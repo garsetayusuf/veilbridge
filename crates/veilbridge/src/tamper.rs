@@ -32,7 +32,7 @@ pub enum Class {
 }
 
 /// Tools that change a file, by the names Claude Code and Codex use.
-const WRITE_TOOLS: [&str; 11] = ["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "ApplyPatch", "write_file", "replace", "create", "edit", "str_replace_editor"];
+const WRITE_TOOLS: [&str; 14] = ["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "ApplyPatch", "write_file", "replace", "create", "edit", "str_replace_editor", "write", "patch", "multiedit"];
 /// Fields that hold a path in the tool inputs of both agents.
 const PATH_FIELDS: [&str; 5] = ["file_path", "path", "notebook_path", "filePath", "target_file"];
 /// Commands that only read, which may name a protected config file.
@@ -60,6 +60,10 @@ pub fn classify(path: &str) -> Option<Class> {
         ".codex/hooks",
         ".gemini/settings",
         ".gemini/hooks",
+        ".config/opencode",
+        ".opencode/plugin",
+        "opencode.json",
+        ".omp/",
         ".copilot/hooks",
         ".copilot/settings",
         ".copilot/config",

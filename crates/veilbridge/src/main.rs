@@ -522,7 +522,7 @@ fn system_dir_for(agent: &str, given: Option<PathBuf>) -> Result<PathBuf> {
 /// Where an agent's hooks should be, for the checks.
 fn where_for(agent: &str, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf) -> Result<integrity::Where> {
     let config_dir = match agent {
-        "claude-code" | "codex" | "gemini-cli" | "copilot-cli" => agent_settings(agent, config_dir)?.parent().map(Path::to_path_buf).unwrap_or_default(),
+        "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "opencode" | "omp" => agent_settings(agent, config_dir)?.parent().map(Path::to_path_buf).unwrap_or_default(),
         _ => PathBuf::new(),
     };
     Ok(integrity::Where { config_dir, paths: managed::Paths { system_dir: system_dir_for(agent, system_dir)?, managed_dir }, project: std::env::current_dir().unwrap_or_default() })
@@ -559,7 +559,10 @@ fn agent_settings(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
         "codex" => ("CODEX_HOME", ".codex", "hooks.json"),
         "gemini-cli" => ("GEMINI_CLI_HOME", ".gemini", "settings.json"),
         "copilot-cli" => ("COPILOT_HOME", ".copilot", "hooks/veilbridge.json"),
-        other => bail!("hooks for {other:?} are not supported yet (claude-code, codex, gemini-cli and copilot-cli)"),
+        // OpenCode keeps plugins under `$XDG_CONFIG_HOME/opencode` (default `~/.config/opencode`).
+        "opencode" => ("OPENCODE_CONFIG_DIR", ".config/opencode", "plugin/veilbridge.js"),
+        "omp" => ("PI_CODING_AGENT_DIR", ".omp/agent", "hooks/pre/veilbridge.js"),
+        other => bail!("hooks for {other:?} are not supported yet (claude-code, codex, gemini-cli, copilot-cli, opencode and omp)"),
     };
     let dir = match config_dir {
         Some(d) => d,
@@ -606,6 +609,7 @@ fn run_hook(agent: &str, event: Option<&str>, home: Option<PathBuf>) -> ExitCode
         "codex" => hook::Agent::Codex,
         "gemini-cli" => hook::Agent::Gemini,
         "copilot-cli" => hook::Agent::Copilot,
+        "shim" => hook::Agent::Shim,
         _ => return fail(&format!("hooks for {agent:?} are not supported")),
     };
     let Ok(home) = home_dir(home) else { return fail("cannot find the Veilbridge home folder") };

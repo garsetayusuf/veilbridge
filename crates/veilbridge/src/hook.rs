@@ -72,6 +72,9 @@ pub enum Agent {
     /// names the event). A hook can rewrite a tool result and the model-facing prompt, but
     /// cannot block a prompt.
     Copilot,
+    /// OpenCode and oh-my-pi run a small JavaScript shim that Veilbridge installs; the shim
+    /// asks this hook in a wire format of Veilbridge's own (see `handle_shim`).
+    Shim,
 }
 
 impl Agent {
@@ -80,6 +83,7 @@ impl Agent {
         match self {
             Agent::Gemini => HookResult::json(json!({ "decision": "deny", "reason": reason })),
             Agent::Copilot => HookResult::json(json!({ "permissionDecision": "deny", "permissionDecisionReason": reason })),
+            Agent::Shim => HookResult::json(json!({ "decision": "deny", "reason": reason })),
             _ => HookResult::json(json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason } })),
         }
     }
@@ -105,6 +109,9 @@ pub fn handle_for(agent: Agent, event_hint: Option<&str>, raw: &str, daemon: &mu
     };
     if agent == Agent::Copilot {
         return handle_copilot(event_hint, &event, daemon);
+    }
+    if agent == Agent::Shim {
+        return handle_shim(event_hint, &event, daemon);
     }
     let session = event.get("session_id").and_then(Value::as_str).unwrap_or("unknown-session").to_string();
     let project = event.get("cwd").and_then(Value::as_str).unwrap_or("unknown-project").to_string();
@@ -380,6 +387,78 @@ fn on_post_tool(agent: Agent, mut response: Value, tool: &str, project: &str, se
         "systemMessage": format!("Veilbridge replaced {replaced} secret{} in the {tool} output before the model saw it.", if replaced == 1 { "" } else { "s" }),
         "hookSpecificOutput": { "hookEventName": "PostToolUse", "updatedToolOutput": response }
     }))
+}
+
+/// The JavaScript-plugin agents (OpenCode, oh-my-pi). Their plugin runs in the agent's own
+/// process and cannot do the checking itself, so it starts `veilbridge hook shim EVENT` with
+/// one JSON object on standard input and acts on the JSON answer:
+///
+/// | event | input | answer |
+/// | --- | --- | --- |
+/// | `prompt` | `cwd`, `session`, `text` | `{}` or `{"decision":"deny","reason":..}` |
+/// | `preTool` | `cwd`, `session`, `tool`, `args` | `{}` or `{"decision":"deny","reason":..}` |
+/// | `postTool` | `cwd`, `session`, `tool`, `output` | `{}` or `{"output": <sanitized text>}` |
+/// | `context` | `cwd`, `session`, `messages` | `{}` or `{"messages": <sanitized messages>}` |
+///
+/// A plugin treats any other outcome (no answer, a crash, bad JSON) as a denial, and a
+/// `postTool` that cannot be checked as a result to withhold.
+fn handle_shim(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> HookResult {
+    let agent = Agent::Shim;
+    if !v.is_object() {
+        return undecodable(agent, event, "the event was not a JSON object");
+    }
+    let project = v.get("cwd").and_then(Value::as_str).unwrap_or("unknown-project").to_string();
+    let session = v.get("session").and_then(Value::as_str).unwrap_or("unknown-session").to_string();
+    let sanitize = |text: &str, daemon: &mut dyn Daemon| -> Result<(String, usize), String> {
+        let outcome = daemon.call(Body::Sanitize { project: project.clone(), session: session.clone(), text: text.into() })?;
+        outcome.into_data::<SanitizeData>().map(|d| (d.text, d.replacements.len())).map_err(|(code, _)| format!("the daemon refused it ({code})"))
+    };
+    match event {
+        Some("prompt") => {
+            let Some(text) = v.get("text").and_then(Value::as_str) else { return undecodable(agent, event, "a prompt event had no text") };
+            match prompt_problem(text, &project, &project, daemon) {
+                Some(reason) => HookResult::json(json!({ "decision": "deny", "reason": reason })),
+                None => HookResult::json(json!({})),
+            }
+        }
+        Some("preTool") => match v.get("args") {
+            Some(args) => {
+                let r = on_pre_tool(agent, args, v.get("tool").and_then(Value::as_str).unwrap_or("a tool"), &project, daemon);
+                if r.stdout.is_none() { HookResult::json(json!({})) } else { r }
+            }
+            None => undecodable(agent, event, "a tool event had no args"),
+        },
+        Some("postTool") => {
+            let tool = v.get("tool").and_then(Value::as_str).unwrap_or("a tool");
+            let Some(text) = v.get("output").and_then(Value::as_str) else { return HookResult::json(json!({})) };
+            if text.len() < MIN_CHECKED {
+                return HookResult::json(json!({}));
+            }
+            match sanitize(text, daemon) {
+                Ok((_, 0)) => HookResult::json(json!({})),
+                Ok((clean, _)) => HookResult::json(json!({ "output": clean })),
+                Err(why) => HookResult::json(json!({ "output": format!("[Veilbridge withheld this {tool} output because it could not be checked for secrets: {why}]") })),
+            }
+        }
+        Some("context") => {
+            let Some(mut messages) = v.get("messages").cloned() else { return undecodable(agent, event, "a context event had no messages") };
+            let mut replaced = 0usize;
+            for s in strings_mut(&mut messages) {
+                if s.len() < MIN_CHECKED {
+                    continue;
+                }
+                match sanitize(s, daemon) {
+                    Ok((clean, n)) => {
+                        replaced += n;
+                        *s = clean;
+                    }
+                    Err(why) => return HookResult::json(json!({ "decision": "deny", "reason": format!("Veilbridge could not check this request for secrets ({why}), so it was not sent.") })),
+                }
+            }
+            if replaced == 0 { HookResult::json(json!({})) } else { HookResult::json(json!({ "messages": messages })) }
+        }
+        _ => HookResult::json(json!({})),
+    }
 }
 
 /// GitHub Copilot CLI. Three events matter, named on the command line:

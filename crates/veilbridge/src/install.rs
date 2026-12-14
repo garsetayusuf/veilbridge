@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 /// The events an agent's hook handles, and the tool-name matcher each takes, if any.
 pub fn events_for(agent: &str) -> Vec<(&'static str, Option<&'static str>)> {
     match agent {
+        "opencode" | "omp" => vec![("plugin", None)],
         "copilot-cli" => vec![("userPromptTransformed", None), ("preToolUse", None), ("postToolUse", None)],
         "gemini-cli" => vec![("BeforeAgent", None), ("BeforeTool", Some(".*")), ("AfterTool", Some(".*")), ("BeforeModel", None)],
         _ => vec![("UserPromptSubmit", None), ("PreToolUse", Some("*")), ("PostToolUse", Some("*"))],
@@ -39,6 +40,9 @@ pub fn install(settings: &Path, exe: &Path, home: &Path) -> Result<usize> {
 pub fn install_for(agent: &str, settings: &Path, exe: &Path, home: &Path) -> Result<usize> {
     if agent == "copilot-cli" {
         return install_copilot(settings, exe, home);
+    }
+    if agent == "opencode" || agent == "omp" {
+        return install_shim(agent, settings, exe, home);
     }
     let marker = marker(agent);
     let mut root = read_settings(settings)?;
@@ -87,6 +91,25 @@ fn install_copilot(file: &Path, exe: &Path, home: &Path) -> Result<usize> {
     Ok(events.len())
 }
 
+/// The JavaScript shim for OpenCode or oh-my-pi, with the paths filled in.
+pub fn render_shim(agent: &str, exe: &Path, home: &Path) -> String {
+    let template = if agent == "omp" { include_str!("shims/omp.js") } else { include_str!("shims/opencode.js") };
+    let literal = |p: &Path| serde_json::to_string(&p.display().to_string()).expect("a path serializes");
+    template.replace("__VEILBRIDGE__", &literal(exe)).replace("__HOME__", &literal(home))
+}
+
+/// OpenCode and oh-my-pi load every script in a plugins folder, so Veilbridge writes one of
+/// its own and never edits the user's.
+fn install_shim(agent: &str, file: &Path, exe: &Path, home: &Path) -> Result<usize> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = file.with_extension("js.veilbridge-tmp");
+    std::fs::write(&tmp, render_shim(agent, exe, home))?;
+    std::fs::rename(&tmp, file)?;
+    Ok(1)
+}
+
 /// Remove Veilbridge's hook entries, leaving everything else. Returns how many were removed.
 #[cfg(test)]
 pub fn uninstall(settings: &Path) -> Result<usize> {
@@ -94,7 +117,7 @@ pub fn uninstall(settings: &Path) -> Result<usize> {
 }
 
 pub fn uninstall_for(agent: &str, settings: &Path) -> Result<usize> {
-    if agent == "copilot-cli" {
+    if agent == "copilot-cli" || agent == "opencode" || agent == "omp" {
         // The file holds nothing but our hooks, so removing it removes exactly them.
         return Ok(if settings.exists() { std::fs::remove_file(settings)?; events_for(agent).len() } else { 0 });
     }

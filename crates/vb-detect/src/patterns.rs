@@ -1,0 +1,319 @@
+//! Pattern and entropy detectors (spec 8.1, steps for patterns and for entropy).
+//!
+//! These catch secrets Veilbridge has never seen. Known-value matching is the
+//! precise detector; these are the safety net, so each one trades recall for a low
+//! false-positive rate with a format check or an entropy floor.
+
+use regex::bytes::Regex;
+
+/// One match: the secret's byte range and how sure the detector is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PatternHit {
+    pub id: &'static str,
+    pub start: usize,
+    pub end: usize,
+    pub confidence: f32,
+}
+
+struct Pattern {
+    id: &'static str,
+    re: Regex,
+    /// Capture group holding the secret (0 = the whole match).
+    group: usize,
+    /// Minimum Shannon entropy in bits per character, for formats that are loose.
+    min_entropy: Option<f64>,
+    confidence: f32,
+}
+
+pub struct PatternSet {
+    patterns: Vec<Pattern>,
+    keyword: Regex,
+}
+
+impl Default for PatternSet {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PatternSet {
+    pub fn new() -> Self {
+        let p = |id: &'static str, re: &str, group: usize, min_entropy: Option<f64>, confidence: f32| Pattern {
+            id,
+            re: Regex::new(re).unwrap_or_else(|e| panic!("bad pattern {id}: {e}")),
+            group,
+            min_entropy,
+            confidence,
+        };
+        let patterns = vec![
+            p("aws-access-key-id", r"\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA)[0-9A-Z]{16}\b", 0, None, 0.9),
+            p("github-token", r"\bgh[pousr]_[A-Za-z0-9]{36,255}\b", 0, None, 0.95),
+            p("github-fine-grained-pat", r"\bgithub_pat_[A-Za-z0-9_]{50,255}\b", 0, None, 0.95),
+            p("slack-token", r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b", 0, None, 0.9),
+            p("stripe-key", r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}\b", 0, None, 0.95),
+            p("anthropic-key", r"\bsk-ant-[A-Za-z0-9_-]{20,}", 0, None, 0.95),
+            p("openai-key", r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}", 0, Some(3.5), 0.85),
+            p("google-api-key", r"\bAIza[0-9A-Za-z_-]{35}", 0, None, 0.9),
+            // The whole block, through its END line, so redacting the match removes the key
+            // body and not only the header. A mention of the header in code or docs has no
+            // key body after it and does not match. A block cut off before its END line
+            // matches to the end of the data.
+            p(
+                "private-key-block",
+                r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----[A-Za-z0-9+/=\s\\:,.-]{40,8000}?(?:-----END (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----|\z)",
+                0,
+                None,
+                0.99,
+            ),
+            p("jwt", r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", 0, None, 0.8),
+            // The password part of scheme://user:password@host.
+            p("connection-string-password", r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:([^\s@/]{3,})@", 1, None, 0.85),
+        ];
+        // Group 1 is the opening quote (if any), group 2 the value.
+        let keyword = Regex::new(
+            r#"(?i)(?:key|token|secret|passw(?:or)?d|pwd|auth|credential)[a-z0-9_]*["']?\s*[:=]\s*(["']?)([A-Za-z0-9_+/=.\-]{16,})"#,
+        )
+        .expect("keyword pattern compiles");
+        PatternSet { patterns, keyword }
+    }
+
+    /// All pattern and entropy matches in `data`.
+    pub fn scan(&self, data: &[u8]) -> Vec<PatternHit> {
+        let mut hits = Vec::new();
+        for pat in &self.patterns {
+            for caps in pat.re.captures_iter(data) {
+                let Some(m) = caps.get(pat.group) else { continue };
+                if let Some(min) = pat.min_entropy
+                    && (shannon_entropy(m.as_bytes()) < min || !m.as_bytes().iter().any(u8::is_ascii_digit))
+                {
+                    continue;
+                }
+                if pat.id == "connection-string-password" && is_placeholder_password(m.as_bytes()) {
+                    continue;
+                }
+                hits.push(PatternHit { id: pat.id, start: m.start(), end: m.end(), confidence: pat.confidence });
+            }
+        }
+        for caps in self.keyword.captures_iter(data) {
+            let (Some(whole), Some(quote), Some(m)) = (caps.get(0), caps.get(1), caps.get(2)) else { continue };
+            if !quote.as_bytes().is_empty() {
+                // A quoted value must close with the same quote: `"abc..."`, not `"abc" + x`.
+                if data.get(m.end()) != quote.as_bytes().first() {
+                    continue;
+                }
+            } else if !is_config_assignment(data, whole.start(), m.end()) {
+                // Unquoted values are secrets only in config style (`KEY=value`, `key: value`),
+                // never in code such as `let poly_key = derive_poly1305_key(...)`.
+                continue;
+            }
+            let value = m.as_bytes();
+            let entropy = shannon_entropy(value);
+            // Random secrets of this length contain a digit with near certainty;
+            // identifiers and header names such as `Authorization-Header-Name` do not.
+            if entropy >= entropy_floor(value) && value.iter().any(u8::is_ascii_digit) && !looks_like_placeholder(value) {
+                hits.push(PatternHit {
+                    id: "high-entropy-near-keyword",
+                    start: m.start(),
+                    end: m.end(),
+                    confidence: (0.5 + (entropy as f32 - 3.5) * 0.15).clamp(0.5, 0.8),
+                });
+            }
+        }
+        dedupe(hits)
+    }
+}
+
+/// Drop a hit that lies inside another with higher confidence (or an earlier equal
+/// one), so one secret matched by two patterns, such as an Anthropic key that also
+/// fits the loose OpenAI format, is reported once.
+fn dedupe(hits: Vec<PatternHit>) -> Vec<PatternHit> {
+    let keep: Vec<bool> = hits
+        .iter()
+        .enumerate()
+        .map(|(i, h)| {
+            !hits.iter().enumerate().any(|(j, o)| {
+                j != i
+                    && o.start <= h.start
+                    && h.end <= o.end
+                    && (o.confidence > h.confidence
+                        || (o.confidence == h.confidence && ((o.end - o.start) > (h.end - h.start) || j < i)))
+            })
+        })
+        .collect();
+    hits.into_iter().zip(keep).filter_map(|(h, k)| k.then_some(h)).collect()
+}
+
+/// Whether the unquoted value ending at `value_end` is the right-hand side of a
+/// config-style assignment: the name starts the line (after `export` or a YAML `- `),
+/// and the value runs to the end of the line, optionally followed by a comment.
+fn is_config_assignment(data: &[u8], keyword_start: usize, value_end: usize) -> bool {
+    // Walk back over the rest of the name: `DATABASE_`, `db.`, `api-`.
+    let mut name_start = keyword_start;
+    while name_start > 0 && (data[name_start - 1].is_ascii_alphanumeric() || matches!(data[name_start - 1], b'_' | b'.' | b'-')) {
+        name_start -= 1;
+    }
+    let line_start = data[..name_start].iter().rposition(|&b| b == b'\n').map_or(0, |p| p + 1);
+    let prefix = String::from_utf8_lossy(&data[line_start..name_start]);
+    let prefix = prefix.trim();
+    let prefix_ok = prefix.is_empty() || prefix == "export" || prefix == "-" || prefix == "set" || prefix == "ENV";
+    let rest_of_line = data[value_end..].iter().take_while(|&&b| b != b'\n').copied().collect::<Vec<u8>>();
+    let rest = String::from_utf8_lossy(&rest_of_line);
+    let rest = rest.trim();
+    let suffix_ok = rest.is_empty() || rest.starts_with('#');
+    prefix_ok && suffix_ok
+}
+
+/// Shannon entropy in bits per byte.
+pub fn shannon_entropy(data: &[u8]) -> f64 {
+    if data.is_empty() {
+        return 0.0;
+    }
+    let mut counts = [0u32; 256];
+    for &b in data {
+        counts[b as usize] += 1;
+    }
+    let n = data.len() as f64;
+    counts.iter().filter(|&&c| c > 0).map(|&c| {
+        let p = f64::from(c) / n;
+        -p * p.log2()
+    }).sum()
+}
+
+/// Hex strings carry at most 4 bits per character, so they get a lower floor.
+fn entropy_floor(value: &[u8]) -> f64 {
+    if value.iter().all(u8::is_ascii_hexdigit) { 3.0 } else { 3.5 }
+}
+
+/// Passwords in documentation URLs such as `postgres://user:password@localhost`.
+fn is_placeholder_password(value: &[u8]) -> bool {
+    const COMMON: [&str; 14] = [
+        "password", "passwd", "pass", "secret", "changeme", "example", "test", "testing", "admin", "root",
+        "postgres", "mysql", "guest", "123456",
+    ];
+    let lower = String::from_utf8_lossy(value).to_ascii_lowercase();
+    COMMON.contains(&lower.as_str())
+        || matches!(value.first(), Some(b'$' | b'{' | b'<' | b'%' | b'*' | b'['))
+        || looks_like_placeholder(value)
+}
+
+/// Values that are obviously not real secrets: documentation placeholders,
+/// templating syntax, and repeated characters.
+fn looks_like_placeholder(value: &[u8]) -> bool {
+    let lower = String::from_utf8_lossy(value).to_ascii_lowercase();
+    const MARKERS: [&str; 10] =
+        ["example", "placeholder", "changeme", "your_", "your-", "xxxx", "<", "${", "{{", "redacted"];
+    if MARKERS.iter().any(|m| lower.contains(m)) {
+        return true;
+    }
+    // Three or fewer distinct characters: "aaaaaaaa", "0000...", "abababab".
+    let mut seen = [false; 256];
+    let mut distinct = 0;
+    for &b in value {
+        if !seen[b as usize] {
+            seen[b as usize] = true;
+            distinct += 1;
+        }
+    }
+    distinct <= 3
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(text: &str) -> Vec<&'static str> {
+        let mut v: Vec<_> = PatternSet::new().scan(text.as_bytes()).into_iter().map(|h| h.id).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    #[test]
+    fn provider_key_formats() {
+        // Fake values built to match each format.
+        assert_eq!(ids("id = AKIAIOSFODNN7EXAMPL3"), vec!["aws-access-key-id"]);
+        assert_eq!(ids("t=ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6"), vec!["github-token"]);
+        assert_eq!(ids("SLACK=xoxb-123456789012-abcdefghijkl"), vec!["slack-token"]);
+        assert_eq!(ids(&format!("sk_{}_{}", "live", "4eC39HqLyjWDarjtT1zdp7dc")), vec!["stripe-key"]);
+        assert_eq!(ids("k: sk-ant-api03-Zx81KqL0aV3mN7pRt92BcDeF"), vec!["anthropic-key"]);
+        assert_eq!(ids("AIzaSyA-1b2C3d4E5f6G7h8I9j0KlMnOpQrStUv"), vec!["google-api-key"]);
+    }
+
+    #[test]
+    fn private_key_match_covers_the_whole_block() {
+        let body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj\nMzEfYyjiWA4R4/M2bS1GB4t7NXp98C3SC6dVMvDuictGeurT8jNbvJZHtCSuYEvu\n";
+        let text = format!("before\n-----BEGIN PRIVATE KEY-----\n{body}-----END PRIVATE KEY-----\nafter");
+        let hits = PatternSet::new().scan(text.as_bytes());
+        let h = hits.iter().find(|h| h.id == "private-key-block").expect("block detected");
+        let matched = &text[h.start..h.end];
+        assert!(matched.starts_with("-----BEGIN") && matched.ends_with("-----END PRIVATE KEY-----"), "{matched:?}");
+        assert!(matched.contains("MIIEvQIBADAN"), "the key body must be inside the match");
+        // A block cut off before its END line still covers what was printed.
+        let cut = format!("-----BEGIN RSA PRIVATE KEY-----\n{body}");
+        let hits = PatternSet::new().scan(cut.as_bytes());
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].end, cut.len());
+    }
+
+    #[test]
+    fn mentioning_the_private_key_header_is_not_a_secret() {
+        for text in [
+            r#"let marker = "-----BEGIN PRIVATE KEY-----";"#,
+            "/// decodes PEM blocks with or without \"-----BEGIN PRIVATE KEY-----\"\nfn decode() {}",
+            "-----BEGIN PRIVATE KEY-----",
+        ] {
+            assert!(ids(text).is_empty(), "{text:?} -> {:?}", ids(text));
+        }
+    }
+
+    #[test]
+    fn documentation_urls_with_placeholder_passwords_are_ignored() {
+        assert!(ids("abc://username:password@example.com:123/path").is_empty());
+        assert!(ids("postgres://app:${DB_PASS}@db/prod").is_empty());
+        assert_eq!(ids("postgres://app:hunter2hunter2@db/prod"), vec!["connection-string-password"]);
+    }
+
+    #[test]
+    fn jwt_and_connection_string_password() {
+        let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1rwW1gFWFOEjXk";
+        assert_eq!(ids(jwt), vec!["jwt"]);
+        let text = "DATABASE_URL=postgres://app:hunter2hunter2@db.internal:5432/prod";
+        let hits = PatternSet::new().scan(text.as_bytes());
+        let h = hits.iter().find(|h| h.id == "connection-string-password").unwrap();
+        assert_eq!(&text[h.start..h.end], "hunter2hunter2", "only the password is the secret");
+    }
+
+    #[test]
+    fn openai_style_keys_need_entropy() {
+        assert_eq!(ids("sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP"), vec!["openai-key"]);
+        assert!(ids("sk-this-is-a-long-kebab-case-identifier-not-a-key-at-all").is_empty());
+    }
+
+    #[test]
+    fn entropy_near_keyword_catches_unknown_secrets() {
+        let hits = ids(r#"api_secret = "q8Zx3Lm2Vb7NcT1yRk5Wd9Pf4Hs6Jg0A""#);
+        assert_eq!(hits, vec!["high-entropy-near-keyword"]);
+        assert_eq!(ids("auth_token: 9f86d081884c7d659a2feaa0c55ad015"), vec!["high-entropy-near-keyword"]);
+    }
+
+    #[test]
+    fn placeholders_and_plain_words_are_not_secrets() {
+        for text in [
+            r#"api_key = "your_api_key_goes_here_please""#,
+            "password = ${DATABASE_PASSWORD_FROM_VAULT}",
+            "secret_key=xxxxxxxxxxxxxxxxxxxxxxxx",
+            "token = \"aaaaaaaaaaaaaaaaaaaaaaaa\"",
+            "auth_header_name = \"Authorization-Header-Name\"",
+            "let token_count = compute_the_total_token_count();",
+        ] {
+            assert!(ids(text).is_empty(), "false positive on {text:?}: {:?}", ids(text));
+        }
+    }
+
+    #[test]
+    fn entropy_values() {
+        assert_eq!(shannon_entropy(b""), 0.0);
+        assert_eq!(shannon_entropy(b"aaaa"), 0.0);
+        assert!((shannon_entropy(b"abcd") - 2.0).abs() < 1e-9);
+    }
+}

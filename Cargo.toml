@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/vb-canary", "crates/vb-harness"]
+members = ["crates/vb-canary", "crates/vb-harness", "crates/vb-detect"]
 
 [workspace.package]
 edition = "2024"

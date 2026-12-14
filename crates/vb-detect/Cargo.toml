@@ -1,0 +1,21 @@
+[package]
+name = "vb-detect"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+getrandom = "0.4.4"
+hex = "0.4.3"
+hmac = "0.13.0"
+memchr = "2.8.4"
+percent-encoding = "2.3.2"
+regex = "1.13.2"
+sha2 = "0.11.3"
+zeroize = "1.9.2"
+
+[dev-dependencies]
+serde_json = "1.0.157"
+vb-canary = { path = "../vb-canary" }

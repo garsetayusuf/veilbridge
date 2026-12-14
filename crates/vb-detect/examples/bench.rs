@@ -1,0 +1,129 @@
+//! Spec 8.4 quality targets, measured on a directory of source code:
+//!
+//! - false positives per 10,000 lines (target: under 1),
+//! - detection latency for a 100 KB payload (target: under 5 ms at p99).
+//!
+//! Usage: cargo run --release -p vb-detect --example bench -- <dir> [--show N]
+//!
+//! Every detection in the corpus is printed (up to N) so a human can judge it: a
+//! secret that really is in the corpus, such as a documented example key, is not a
+//! false positive, and the target is about detections that are not secrets.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use vb_detect::{DetectionKind, Engine, KnownSecrets};
+
+const EXTENSIONS: [&str; 8] = ["rs", "ts", "js", "py", "go", "java", "c", "h"];
+const KNOWN_SECRETS: usize = 50;
+const PAYLOAD: usize = 100 * 1024;
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let dir = PathBuf::from(args.next().expect("usage: bench <dir> [--show N]"));
+    // Examples printed per detector kind.
+    let mut show = 12usize;
+    while let Some(a) = args.next() {
+        if a == "--show" {
+            show = args.next().and_then(|v| v.parse().ok()).unwrap_or(show);
+        }
+    }
+
+    let mut files = Vec::new();
+    walk(&dir, &mut files);
+    files.sort();
+    eprintln!("{} source files under {}", files.len(), dir.display());
+
+    // Fifty random known secrets, each indexed in every encoding.
+    let mut known = KnownSecrets::new();
+    for i in 0..KNOWN_SECRETS {
+        known.add(&format!("SECRET_{i}"), "bench", &random_secret(i)).expect("long enough");
+    }
+    let engine = Engine::new(known);
+
+    let mut lines = 0usize;
+    let mut bytes = 0usize;
+    let mut by_kind: BTreeMap<String, usize> = BTreeMap::new();
+    let mut shown: BTreeMap<String, usize> = BTreeMap::new();
+    let mut payload_source = Vec::new();
+    for f in &files {
+        let Ok(data) = std::fs::read(f) else { continue };
+        lines += data.iter().filter(|&&b| b == b'\n').count();
+        bytes += data.len();
+        for d in engine.scan(&data) {
+            let label = match &d.kind {
+                DetectionKind::Known { encoding, .. } => format!("known/{encoding:?}"),
+                DetectionKind::Pattern { id } => format!("pattern/{id}"),
+                DetectionKind::HighEntropy => "high-entropy-near-keyword".to_string(),
+            };
+            *by_kind.entry(label.clone()).or_default() += 1;
+            let n = shown.entry(label.clone()).or_default();
+            if *n < show {
+                *n += 1;
+                let line = data[..d.start].iter().filter(|&&b| b == b'\n').count() + 1;
+                let ctx_start = data[..d.start].iter().rposition(|&b| b == b'\n').map_or(0, |p| p + 1);
+                let ctx_end = d.end + data[d.end..].iter().position(|&b| b == b'\n').unwrap_or(0);
+                let ctx = String::from_utf8_lossy(&data[ctx_start..ctx_end.min(ctx_start + 140)]);
+                eprintln!("  {label:<34} {}:{line}  {}", f.display(), ctx.trim());
+            }
+        }
+        if payload_source.len() < PAYLOAD * 40 {
+            payload_source.extend_from_slice(&data);
+        }
+    }
+    let total: usize = by_kind.values().sum();
+    println!("corpus: {} files, {lines} lines, {:.1} MB", files.len(), bytes as f64 / 1e6);
+    println!("detections: {total} ({:.2} per 10,000 lines)", total as f64 * 10_000.0 / lines.max(1) as f64);
+    for (k, n) in &by_kind {
+        println!("  {k:<36} {n}");
+    }
+
+    // Latency: scan many different 100 KB slices of the corpus.
+    let mut times = Vec::new();
+    let mut offset = 0;
+    while offset + PAYLOAD <= payload_source.len() && times.len() < 400 {
+        let slice = &payload_source[offset..offset + PAYLOAD];
+        let t = Instant::now();
+        let n = engine.scan(slice).len();
+        std::hint::black_box(n);
+        times.push(t.elapsed().as_secs_f64() * 1000.0);
+        offset += PAYLOAD / 2;
+    }
+    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    if times.is_empty() {
+        println!("latency: corpus too small for a 100 KB payload");
+        return;
+    }
+    let pct = |p: f64| times[((times.len() - 1) as f64 * p).round() as usize];
+    println!(
+        "latency, 100 KB payload, {} known secrets, {} samples: p50 {:.2} ms, p99 {:.2} ms, max {:.2} ms",
+        KNOWN_SECRETS,
+        times.len(),
+        pct(0.5),
+        pct(0.99),
+        times[times.len() - 1]
+    );
+}
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        let Ok(t) = e.file_type() else { continue };
+        if t.is_dir() {
+            walk(&p, out);
+        } else if t.is_file() && p.extension().and_then(|x| x.to_str()).is_some_and(|x| EXTENSIONS.contains(&x)) {
+            out.push(p);
+        }
+    }
+}
+
+/// A 40-character base62 secret, different for every `i` and every run.
+fn random_secret(i: usize) -> String {
+    const B62: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    let mut buf = [0u8; 64];
+    getrandom::fill(&mut buf).expect("OS random source");
+    let body: String = buf.iter().filter(|&&b| b < 248).take(40).map(|&b| B62[(b % 62) as usize] as char).collect();
+    format!("{}{body}", ["sk-proj-", "ghp_", "xoxb-", "sk-live-"][i % 4])
+}

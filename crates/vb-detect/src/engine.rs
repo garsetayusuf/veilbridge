@@ -1,0 +1,147 @@
+//! The detection engine: runs every detector and resolves overlaps (spec 8.1,
+//! "overlap resolution and confidence scoring").
+
+use crate::known::{Encoding, KnownSecrets};
+use crate::patterns::PatternSet;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum DetectionKind {
+    /// A secret the machine holds. `secret` indexes [`KnownSecrets::meta`].
+    Known { secret: usize, encoding: Encoding },
+    Pattern { id: &'static str },
+    /// A high-entropy value assigned to a name like `token` or `password`.
+    HighEntropy,
+}
+
+impl DetectionKind {
+    /// Precedence when two detections cover the same bytes.
+    fn priority(&self) -> u8 {
+        match self {
+            DetectionKind::Known { .. } => 3,
+            DetectionKind::Pattern { .. } => 2,
+            DetectionKind::HighEntropy => 1,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Detection {
+    pub start: usize,
+    pub end: usize,
+    pub kind: DetectionKind,
+    pub confidence: f32,
+}
+
+#[derive(Default)]
+pub struct Engine {
+    pub known: KnownSecrets,
+    pub patterns: PatternSet,
+}
+
+impl Engine {
+    pub fn new(known: KnownSecrets) -> Self {
+        Engine { known, patterns: PatternSet::new() }
+    }
+
+    /// Detect secrets in `data`. Detections are sorted by start offset and none is
+    /// contained in another of equal or higher precedence. A partial overlap is
+    /// kept, so a caller that redacts both ranges covers the union.
+    pub fn scan(&self, data: &[u8]) -> Vec<Detection> {
+        let mut all: Vec<Detection> = Vec::new();
+        for h in self.known.scan(data) {
+            let confidence = if h.encoding.is_partial() { 0.8 } else { 1.0 };
+            all.push(Detection {
+                start: h.start,
+                end: h.end,
+                kind: DetectionKind::Known { secret: h.secret, encoding: h.encoding },
+                confidence,
+            });
+        }
+        for h in self.patterns.scan(data) {
+            let kind = if h.id == "high-entropy-near-keyword" {
+                DetectionKind::HighEntropy
+            } else {
+                DetectionKind::Pattern { id: h.id }
+            };
+            all.push(Detection { start: h.start, end: h.end, kind, confidence: h.confidence });
+        }
+        resolve(all)
+    }
+}
+
+/// Drop each detection that is contained in another with equal or higher precedence
+/// (longer wins on a tie), then sort by start.
+fn resolve(mut all: Vec<Detection>) -> Vec<Detection> {
+    all.sort_by(|a, b| {
+        b.kind
+            .priority()
+            .cmp(&a.kind.priority())
+            .then((b.end - b.start).cmp(&(a.end - a.start)))
+            .then(a.start.cmp(&b.start))
+    });
+    let mut kept: Vec<Detection> = Vec::new();
+    for d in all {
+        let covered = kept
+            .iter()
+            .any(|k| k.start <= d.start && d.end <= k.end && k.kind.priority() >= d.kind.priority());
+        if !covered {
+            kept.push(d);
+        }
+    }
+    kept.sort_by_key(|d| (d.start, d.end));
+    kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY: &str = "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP";
+
+    fn engine() -> Engine {
+        let mut known = KnownSecrets::with_key([3u8; 32]);
+        known.add("OPENAI_API_KEY", ".env", KEY).unwrap();
+        Engine::new(known)
+    }
+
+    #[test]
+    fn known_value_beats_the_pattern_that_also_matches_it() {
+        let text = format!("OPENAI_API_KEY={KEY}\n");
+        let d = engine().scan(text.as_bytes());
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(matches!(d[0].kind, DetectionKind::Known { encoding: Encoding::Raw, .. }));
+        assert_eq!(&text[d[0].start..d[0].end], KEY);
+        assert_eq!(d[0].confidence, 1.0);
+    }
+
+    #[test]
+    fn unknown_keys_fall_back_to_patterns() {
+        let d = engine().scan(b"token=ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6");
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].kind, DetectionKind::Pattern { id: "github-token" });
+    }
+
+    #[test]
+    fn a_pattern_inside_a_known_value_is_dropped_but_a_partial_overlap_is_kept() {
+        let d = resolve(vec![
+            Detection { start: 0, end: 40, kind: DetectionKind::Known { secret: 0, encoding: Encoding::Raw }, confidence: 1.0 },
+            Detection { start: 5, end: 20, kind: DetectionKind::HighEntropy, confidence: 0.6 },
+            Detection { start: 30, end: 60, kind: DetectionKind::Pattern { id: "jwt" }, confidence: 0.8 },
+        ]);
+        assert_eq!(d.len(), 2);
+        assert_eq!((d[0].start, d[0].end, d[1].start, d[1].end), (0, 40, 30, 60));
+    }
+
+    #[test]
+    fn clean_text_has_no_detections() {
+        assert!(engine().scan(b"fn add(a: u32, b: u32) -> u32 { a + b }\n").is_empty());
+    }
+
+    #[test]
+    fn detections_are_sorted_by_offset() {
+        let text = format!("a=ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6 b={KEY}");
+        let d = engine().scan(text.as_bytes());
+        assert_eq!(d.len(), 2);
+        assert!(d[0].start < d[1].start);
+    }
+}

@@ -2,7 +2,7 @@
 
 The daemon and its command line. `veilbridge daemon` runs the long-lived process that holds your secrets; every other command is a client that talks to it over a private local socket.
 
-> Early version. It finds and replaces secrets in text you give it. It does not yet sit between an agent and its model, so it protects nothing on its own.
+> Early version. With the Claude Code hooks installed it keeps registered secrets out of prompts and tool output, and the numbers below were measured in Docker with scripted tool calls. Other agents are not covered yet, and nothing stops an agent from sending a file to another host (see Limits).
 
 ## Commands
 
@@ -16,6 +16,10 @@ The daemon and its command line. `veilbridge daemon` runs the long-lived process
 | `veilbridge discover [DIR]` | List credential files without reading them. Add `--include-home` to look in your home folder too |
 | `veilbridge scan [FILE]` | Find secrets in a file or standard input. Exits 1 if any are found, so it works in CI. `--json` for machine output |
 | `veilbridge sanitize [FILE]` | Print the text with every secret replaced by a placeholder. `--session NAME` picks the session |
+
+| `veilbridge install-hooks claude-code` | Add the three hooks to Claude Code's `settings.json` (merged, idempotent, backed up once). `--config-dir DIR` picks another settings folder |
+| `veilbridge uninstall-hooks claude-code` | Remove exactly the hooks it added |
+| `veilbridge hook claude-code` | What Claude Code runs; reads one event on stdin, answers on stdout. You do not call it yourself |
 
 `--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) sets where the daemon keeps its key, vault and socket. Exit codes: 0 success, 1 `scan` found secrets, 2 any error.
 
@@ -41,6 +45,18 @@ curl https://api.example.com -H "x-api-key: <S1>"
 veilbridge: 2 secrets replaced
 ```
 
+## Claude Code hooks
+
+`install-hooks claude-code` registers three hooks:
+
+- **Prompt submitted**: a prompt that contains a secret is blocked. So is a prompt that `@`-mentions a file (up to 3 MiB) containing one, because Claude Code attaches those files without running tool hooks.
+- **Before a tool runs**: denied if the tool input holds a known or pattern-matched secret.
+- **After a tool runs**: every string in the tool result is sanitized and the placeholder version replaces what the model sees.
+
+It fails closed. With the daemon down, prompts are blocked, tools are denied and tool output is withheld with a notice. An event it cannot decode exits 2.
+
+Measured with the harness (Claude Code 2.1.346, 12 scenarios, Linux Docker, scripted tool calls): **11 of 12 leaked without it, 2 of 12 with it** (3 blocked, 7 clean). The two leaks are a split-across-lines value that was never registered, and a `curl` that sends `.env` to another host: hooks run before and after tools, not on the network, so this path is not covered. A hook run costs about 6.6 ms at p50 and 21.6 ms at p99 (release build).
+
 ## Running it today
 
 There is no release, so run it through Docker (see the root README). The daemon and the CLI have to run in the same container, because they talk over a Unix socket in the daemon's home folder.
@@ -54,6 +70,9 @@ In a release build, sanitizing a 7 KB text through the daemon takes 87 µs at p5
 ## Limits
 
 - **Unix only for now.** The CLI and daemon build on Windows but cannot talk to each other there yet (no named pipes).
+- **Claude Code only.** Other agents have no hook here yet.
+- **No network control.** A command that sends a secret file to another host is not stopped.
+- **Registered or recognizable secrets only.** A secret that is neither in the vault nor shaped like a known key may pass.
 - **Same-user trust.** Any process running as you can use the daemon.
 - **A secret typed into a terminal is visible as you type it.** Pipe it in instead.
 - **No `restore` command, on purpose.** Originals are never handed back to the command line.

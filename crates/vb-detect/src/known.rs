@@ -507,9 +507,19 @@ mod tests {
     #[test]
     fn growing_the_filter_loses_no_secret() {
         let mut k = KnownSecrets::with_key([9u8; 32]);
-        let secrets: Vec<String> = (0..4000).map(|i| format!("tok_{i:05}_Zq7Lm2Xv9Rb4Nc8Wd1Ks6")).collect();
-        for (i, s) in secrets.iter().enumerate() {
-            assert_eq!(k.add("T", "bulk", s).unwrap(), i);
+        let mut secrets: Vec<String> = Vec::new();
+        // Add secrets until the filter has grown, so the test does not depend on how many
+        // variants each secret happens to produce, then add a few more after the rebuild.
+        while k.filter_log2 == MIN_FILTER_LOG2 || secrets.len() < 20 {
+            let s = format!("tok_{:05}_Zq7Lm2Xv9Rb4Nc8Wd1Ks6", secrets.len());
+            assert_eq!(k.add("T", "bulk", &s).unwrap(), secrets.len());
+            secrets.push(s);
+            assert!(secrets.len() < 5000, "the filter never grew");
+        }
+        for _ in 0..30 {
+            let s = format!("tok_{:05}_Zq7Lm2Xv9Rb4Nc8Wd1Ks6", secrets.len());
+            k.add("T", "bulk", &s).unwrap();
+            secrets.push(s);
         }
         assert!(k.filter_log2 > MIN_FILTER_LOG2, "the filter should have grown");
         // Every secret is found raw, and a sample also in base64 and hex.
@@ -517,7 +527,7 @@ mod tests {
             let hits = k.scan(format!("x={s};").as_bytes());
             assert!(hits.iter().any(|h| h.secret == i && h.encoding == Encoding::Raw), "secret {i} lost");
         }
-        for i in (0..secrets.len()).step_by(401) {
+        for i in (0..secrets.len()).step_by(41) {
             let b64 = STANDARD.encode(format!("k={}", secrets[i]));
             assert!(k.scan(b64.as_bytes()).iter().any(|h| h.secret == i && h.encoding == Encoding::Base64), "b64 {i}");
             let hexed = hex::encode(&secrets[i]);

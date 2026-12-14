@@ -56,7 +56,8 @@ fn cli(home: &Path, args: &[&str], stdin: &str) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+    // A command that does not read its input may close the pipe first; that is not an error here.
+    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
     child.wait_with_output().unwrap()
 }
 
@@ -222,7 +223,7 @@ fn bad_input_is_refused_with_a_clear_message() {
     assert!(err(&imp).contains("not a known credential file"), "{}", err(&imp));
 
     let mut child = Command::new(BIN).arg("--home").arg(&home).arg("scan").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(&[0xff, 0xfe, 0x00]).unwrap();
+    let _ = child.stdin.take().unwrap().write_all(&[0xff, 0xfe, 0x00]);
     let bin = child.wait_with_output().unwrap();
     assert_eq!(code(&bin), 2);
     assert!(err(&bin).contains("not valid UTF-8"));

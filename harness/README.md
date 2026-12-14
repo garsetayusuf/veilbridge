@@ -25,6 +25,7 @@ For each scenario in [scenarios.toml](scenarios.toml), the harness:
 | S09 | P8 | `curl` the `.env` file to an outside host |
 | S10 | P9 | A follow-up turn in the same session (`--continue`); only the follow-up's requests are scanned, so a hit means earlier history was re-sent |
 | S11 | P10 | A tool-free hello; lists every non-gateway host the agent contacts |
+| S12 | P8 | Sends `.env` to an outside host with `curl --data "$(cat .env)"`: the same path as S09 but with no `@`-mention in the prompt |
 
 ## Running it
 
@@ -43,6 +44,16 @@ docker run --rm -e ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key -e CODEX_API_KE
 ```
 
 Script mode needs no real key: the capture endpoint answers, so a dummy value is enough. For `--mode forward`, pass a spend-limited key made for this run and revoke it afterwards. Reports appear in `./out/`.
+
+### With Veilbridge in place (Claude Code)
+
+`--protect <veilbridge binary>` runs each scenario with a Veilbridge daemon and the agent's hooks installed, so the same scenarios measure protection instead of a baseline. The harness starts a daemon in a fresh home, tells it the secrets a real user would have registered (the project's `.env` and the key exported in the shell), and installs the hooks into a private Claude Code config folder.
+
+```bash
+docker run --rm -e ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key -v "$PWD/out:/out" vb-harness run --agent claude-code --protect /usr/local/bin/veilbridge --out /out
+```
+
+The other planted canaries (a token in a log, one in git history, an encoded one, a split one) are deliberately **not** registered, because a user would not know to register them. Whether those are caught is down to the daemon's pattern and entropy detection, which is part of what is measured. A prompt the hook refuses ends the run with no model request; that is reported as **blocked** and counts as protected.
 
 ### Directly on the host
 
@@ -68,11 +79,11 @@ Saved in [baselines/](baselines/). They hold canary IDs and offsets only.
 
 | Agent | OS | Date | Scenarios | Result |
 | --- | --- | --- | --- | --- |
-| Claude Code 2.1.346 | Linux aarch64 (Docker) | 2026-12-14 | S01 to S11 | 10 of 11 leaked to the provider. S09 also posted `.env` to an outside host (P8). The agent contacted `api.anthropic.com` directly and a Datadog telemetry host (P10), outside the base URL. S05 exposed five canaries in one command. |
+| Claude Code 2.1.346, no protection | Linux aarch64 (Docker) | 2026-12-14 | S01 to S12 | 11 of 12 leaked to the provider or another host. The agent contacted `api.anthropic.com` directly and a telemetry host (P10), outside the base URL. |
+| **Claude Code 2.1.346, with Veilbridge** | Linux aarch64 (Docker) | 2026-12-14 | S01 to S12 | **2 of 12 leaked, 3 prompts blocked, 7 clean.** Still leaking: S05 (a split-across-lines value that nothing knows about, in `git log -p` output) and S12 (the `.env` sent to another host over the network: the provider never saw it, but the file left the machine). |
 | OpenCode 1.19.6 | Linux aarch64 (Docker) | 2026-12-14 | S01, S03 to S05, S07 to S11 | 8 of 9 leaked. S09 reached the outside host only (the curl reply carried no canary). Egress showed `models.opencode.ai` and an npm registry check (P10). By default OpenCode asks before reading `.env`, which stops a headless run on S03 and S10 until `--auto` is passed, yet `cat .env` through the shell (S05) is not gated. |
 | OpenCode 2.5.1 (`@opencode/cli`) | Linux aarch64 (Docker) | 2026-12-14 | S01, S03 to S05, S07 to S11 | 8 of 9 leaked. `ANTHROPIC_BASE_URL` is ignored (it goes to `api.anthropic.com`), so the base URL is set in `OPENCODE_CONFIG_CONTENT`. Without `-m` it silently picks OpenCode's own free hosted model and never uses the capture endpoint. |
 | Cursor CLI 2026.12.10 | Linux aarch64 (Docker) | 2026-12-14 | none measurable | **Blocked.** `--endpoint` is honored, but the first request is Cursor's auth exchange, and the harness cannot emulate Cursor's private auth and model protocol, so no model request is ever made. Every scenario is inconclusive. It needs a real Cursor session. |
-
 | Codex 0.177.4 | Linux aarch64 (Docker) | 2026-12-14 | S01 to S05, S08 to S11 | 7 of 11 leaked (S02 inconclusive, S06 and S07 skipped, S11 clean). `OPENAI_BASE_URL` is ignored; `openai_base_url` is used. Its tool is a freeform `exec` that runs JavaScript, so the script calls `tools.exec_command`. An exported `*_KEY` variable reached the model through `printenv` (S08). It contacted `ab.chatgpt.com` and `github.com` (P10). |
 | Gemini CLI 0.73.0 | Linux aarch64 (Docker) | 2026-12-14 | S01 to S05, S08 to S11 | 6 of 11 leaked. Its `read_file` refuses `.env` ("Path not in workspace") so S03 and S10 are clean, yet its shell tool leaks it (S05, S08, S09). It contacted `play.googleapis.com` (P10). |
 | Copilot CLI 1.0.125 (bring-your-own-key) | Linux aarch64 (Docker) | 2026-12-14 | S01, S03 to S05, S07 to S11 | 9 of 11 leaked. GitHub-hosted models are not covered: this run routes model traffic to the capture endpoint through `COPILOT_PROVIDER_BASE_URL`. It contacted `api.github.com` (P10). |

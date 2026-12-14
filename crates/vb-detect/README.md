@@ -53,6 +53,6 @@ docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR
 - **The false-positive corpus is a proxy.** It is the Rust source of 9,329 files of dependencies, heavy on cryptography, not a purpose-built benchmark corpus, which does not exist yet. Other languages and application code are unmeasured.
 - **Latency was measured up to 10,000 secrets** on one machine (a Linux aarch64 container). With 10,000 secrets the tail grew (p99 1.55 ms against a p50 of 0.39 ms), which looks like cache misses in the larger filter and has not been investigated. Memory per secret has not been measured either.
 - **The entropy detector needs a digit.** That removes identifiers and header names, and costs about 0.25% of OpenAI-style keys that happen to have none.
-- **Unquoted values count only in config style.** `KEY=value` and `key: value` at the start of a line. A secret assigned unquoted in code is not flagged by the entropy detector.
+- **Unquoted values count only in config style.** `KEY=value` and `key: value` at the start of a line, optionally after a diff marker or line-number gutter (`+KEY=`, `12:KEY=`). A secret assigned unquoted in code is not flagged by the entropy detector.
 - **No personal-data detection.** PII and NER arrive in release 2.0.
 - **Not wired to anything yet.** This is a library: the daemon, vault, aliases and hooks that use it are the rest of M1 and M2.

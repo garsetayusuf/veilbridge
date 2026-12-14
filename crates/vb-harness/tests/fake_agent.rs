@@ -57,6 +57,7 @@ fn options(out: &std::path::Path, agent_cfg: AgentConfig, scenarios: Vec<Scenari
         enable: vec![],
         keep_captures: false,
         default_timeout: Duration::from_secs(30),
+        protect: None,
     }
 }
 

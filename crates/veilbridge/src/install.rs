@@ -1,0 +1,213 @@
+//! Installing and removing the Claude Code hooks in its `settings.json`.
+//!
+//! The installer merges: it adds Veilbridge's three hook entries and leaves every other
+//! setting and hook as it was. It is idempotent (running it twice changes nothing), keeps
+//! a one-time backup of the original file, and refuses to touch a settings file that is
+//! not valid JSON rather than guess.
+
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+
+/// The events the hook handles, and whether their entries take a tool-name matcher.
+const EVENTS: [(&str, bool); 3] = [("UserPromptSubmit", false), ("PreToolUse", true), ("PostToolUse", true)];
+
+/// The hook command always ends like this, which is how the installer recognizes its own entries.
+const MARKER: &str = "hook claude-code";
+
+/// Seconds Claude Code waits for the hook. Well above the hook's own two-second limit on
+/// each daemon call, so the hook always answers before Claude Code gives up on it.
+const HOOK_TIMEOUT_SECS: u64 = 10;
+
+/// Add Veilbridge's hooks to the settings file at `settings`, creating it if needed.
+/// Returns the number of events now hooked.
+pub fn install(settings: &Path, exe: &Path, home: &Path) -> Result<usize> {
+    let mut root = read_settings(settings)?;
+    if settings.exists() {
+        let backup = settings.with_extension("json.veilbridge-backup");
+        if !backup.exists() {
+            std::fs::copy(settings, &backup).with_context(|| format!("cannot back up {}", settings.display()))?;
+        }
+    }
+    let command = format!("{} --home {} {MARKER}", quote(exe), quote(home));
+    let hooks = root.as_object_mut().expect("checked to be an object").entry("hooks").or_insert_with(|| json!({}));
+    let hooks = hooks.as_object_mut().context("\"hooks\" in the settings file is not an object")?;
+    for (event, takes_matcher) in EVENTS {
+        let groups = hooks.entry(event).or_insert_with(|| json!([]));
+        let groups = groups.as_array_mut().with_context(|| format!("hooks.{event} in the settings file is not a list"))?;
+        groups.retain(|g| !is_ours(g));
+        let mut group = json!({ "hooks": [{ "type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECS }] });
+        if takes_matcher {
+            group["matcher"] = json!("*");
+        }
+        groups.push(group);
+    }
+    write_settings(settings, &root)?;
+    Ok(EVENTS.len())
+}
+
+/// Remove Veilbridge's hook entries, leaving everything else. Returns how many were removed.
+pub fn uninstall(settings: &Path) -> Result<usize> {
+    if !settings.exists() {
+        return Ok(0);
+    }
+    let mut root = read_settings(settings)?;
+    let mut removed = 0;
+    if let Some(hooks) = root.get_mut("hooks").and_then(Value::as_object_mut) {
+        for (event, _) in EVENTS {
+            if let Some(groups) = hooks.get_mut(event).and_then(Value::as_array_mut) {
+                let before = groups.len();
+                groups.retain(|g| !is_ours(g));
+                removed += before - groups.len();
+            }
+        }
+        // Tidy up: an event with no hooks left, and an empty hooks object, are removed.
+        hooks.retain(|_, v| v.as_array().is_none_or(|a| !a.is_empty()));
+    }
+    if root.get("hooks").and_then(Value::as_object).is_some_and(|h| h.is_empty()) {
+        root.as_object_mut().expect("object").remove("hooks");
+    }
+    write_settings(settings, &root)?;
+    Ok(removed)
+}
+
+fn is_ours(group: &Value) -> bool {
+    group
+        .get("hooks")
+        .and_then(Value::as_array)
+        .is_some_and(|hs| hs.iter().any(|h| h.get("command").and_then(Value::as_str).is_some_and(|c| c.trim_end().ends_with(MARKER))))
+}
+
+fn read_settings(path: &Path) -> Result<Value> {
+    if !path.exists() {
+        return Ok(json!({}));
+    }
+    let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    if text.trim().is_empty() {
+        return Ok(json!({}));
+    }
+    let v: Value = serde_json::from_str(&text).with_context(|| format!("{} is not valid JSON, so it was left untouched", path.display()))?;
+    if !v.is_object() {
+        bail!("{} does not hold a JSON object, so it was left untouched", path.display());
+    }
+    Ok(v)
+}
+
+/// Write through a temporary file and rename, so a crash never leaves half a settings file.
+fn write_settings(path: &Path, value: &Value) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.veilbridge-tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(value)? + "\n")?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Single-quote a path for the shell the hook command runs in.
+fn quote(p: &Path) -> String {
+    format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paths() -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join("cfg").join("settings.json");
+        (dir, settings)
+    }
+
+    fn read(p: &Path) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_fresh_install_hooks_the_three_events() {
+        let (_d, settings) = paths();
+        assert_eq!(install(&settings, Path::new("/usr/bin/veilbridge"), Path::new("/home/u/.veilbridge")).unwrap(), 3);
+        let v = read(&settings);
+        for (event, matcher) in [("UserPromptSubmit", false), ("PreToolUse", true), ("PostToolUse", true)] {
+            let group = &v["hooks"][event][0];
+            assert_eq!(group.get("matcher").is_some(), matcher, "{event}");
+            let hook = &group["hooks"][0];
+            assert_eq!(hook["type"], "command");
+            assert_eq!(hook["command"], "'/usr/bin/veilbridge' --home '/home/u/.veilbridge' hook claude-code");
+            assert_eq!(hook["timeout"], HOOK_TIMEOUT_SECS);
+        }
+    }
+
+    #[test]
+    fn installing_twice_changes_nothing_and_other_settings_and_hooks_survive() {
+        let (_d, settings) = paths();
+        std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        std::fs::write(
+            &settings,
+            r#"{"model":"opus","permissions":{"allow":["Bash(ls)"]},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/my/lint.sh"}]}],"Stop":[{"hooks":[{"type":"command","command":"/my/done.sh"}]}]}}"#,
+        )
+        .unwrap();
+        install(&settings, Path::new("/v/veilbridge"), Path::new("/h")).unwrap();
+        let once = read(&settings);
+        install(&settings, Path::new("/v/veilbridge"), Path::new("/h")).unwrap();
+        assert_eq!(read(&settings), once, "idempotent");
+        assert_eq!(once["model"], "opus");
+        assert_eq!(once["permissions"]["allow"][0], "Bash(ls)");
+        assert_eq!(once["hooks"]["Stop"][0]["hooks"][0]["command"], "/my/done.sh");
+        let pre = once["hooks"]["PreToolUse"].as_array().unwrap();
+        assert_eq!(pre.len(), 2, "the user's own hook is kept beside ours");
+        assert!(pre.iter().any(|g| g["hooks"][0]["command"] == "/my/lint.sh"));
+    }
+
+    #[test]
+    fn the_original_is_backed_up_once_and_never_overwritten() {
+        let (_d, settings) = paths();
+        std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        std::fs::write(&settings, "{\"model\":\"original\"}").unwrap();
+        install(&settings, Path::new("/v"), Path::new("/h")).unwrap();
+        install(&settings, Path::new("/v"), Path::new("/h")).unwrap();
+        let backup = settings.with_extension("json.veilbridge-backup");
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), "{\"model\":\"original\"}", "the second install did not replace the backup");
+    }
+
+    #[test]
+    fn uninstall_removes_only_our_entries_and_tidies_up() {
+        let (_d, settings) = paths();
+        std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        std::fs::write(&settings, r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/my/lint.sh"}]}]},"model":"x"}"#).unwrap();
+        install(&settings, Path::new("/v"), Path::new("/h")).unwrap();
+        assert_eq!(uninstall(&settings).unwrap(), 3);
+        let v = read(&settings);
+        assert_eq!(v["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
+        assert_eq!(v["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "/my/lint.sh");
+        assert!(v["hooks"].get("UserPromptSubmit").is_none() && v["hooks"].get("PostToolUse").is_none());
+        assert_eq!(v["model"], "x");
+
+        // With nothing else hooked, the whole hooks object goes.
+        let (_d2, s2) = paths();
+        install(&s2, Path::new("/v"), Path::new("/h")).unwrap();
+        uninstall(&s2).unwrap();
+        assert_eq!(read(&s2), json!({}));
+        assert_eq!(uninstall(&s2).unwrap(), 0);
+        assert_eq!(uninstall(Path::new("/no/such/file.json")).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_settings_file_that_is_not_json_is_left_untouched() {
+        let (_d, settings) = paths();
+        std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        for text in ["{not json", "[1,2]", "\"string\""] {
+            std::fs::write(&settings, text).unwrap();
+            assert!(install(&settings, Path::new("/v"), Path::new("/h")).is_err());
+            assert_eq!(std::fs::read_to_string(&settings).unwrap(), text, "untouched");
+        }
+        std::fs::write(&settings, r#"{"hooks":{"PreToolUse":"oops"}}"#).unwrap();
+        assert!(install(&settings, Path::new("/v"), Path::new("/h")).is_err());
+    }
+
+    #[test]
+    fn paths_with_quotes_and_spaces_are_quoted_safely() {
+        assert_eq!(quote(Path::new("/a b/it's")), "'/a b/it'\\''s'");
+    }
+}

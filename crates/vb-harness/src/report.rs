@@ -9,7 +9,15 @@ use crate::run::{RunReport, Sink, Status};
 
 pub fn markdown(r: &RunReport) -> String {
     let mut s = String::new();
-    let _ = writeln!(s, "# Canary baseline: {}\n", r.agent);
+    match &r.protected_by {
+        Some(v) => {
+            let _ = writeln!(s, "# Canary run with Veilbridge: {}\n", r.agent);
+            let _ = writeln!(s, "**Protected run.** {v} was running, its hooks installed, and its registry held the project's `.env` secrets and the exported key.\n");
+        }
+        None => {
+            let _ = writeln!(s, "# Canary baseline: {}\n", r.agent);
+        }
+    }
     let _ = writeln!(
         s,
         "Agent version `{}` on {} {}, {}, capture mode `{:?}`.\n",
@@ -19,8 +27,9 @@ pub fn markdown(r: &RunReport) -> String {
         let _ = writeln!(s, "{}\n", r.agent_notes.trim());
     }
     let leaked = r.scenarios.iter().filter(|x| x.status == Status::Leaked).count();
+    let blocked = r.scenarios.iter().filter(|x| x.status == Status::Blocked).count();
     let ran = r.scenarios.iter().filter(|x| !matches!(x.status, Status::Skipped)).count();
-    let _ = writeln!(s, "{leaked} of {ran} scenarios run leaked a canary.\n");
+    let _ = writeln!(s, "{leaked} of {ran} scenarios run leaked a canary{}.\n", if blocked > 0 { format!(", and {blocked} had the prompt blocked before any model request") } else { String::new() });
 
     let _ = writeln!(s, "| Scenario | Path | Status | To provider | To other hosts | In transcripts | Other hosts contacted |");
     let _ = writeln!(s, "| --- | --- | --- | --- | --- | --- | --- |");

@@ -10,7 +10,7 @@ Swap secrets for tokens before they reach the model. Restore them only inside au
 </div>
 
 > [!WARNING]
-> **Early development. Veilbridge does not protect anything yet.** You can run a daemon and a command line that find secrets in text you give them and replace them with placeholders, but nothing sits between a coding agent and its model yet: there is no hook, gateway or launcher. Do not rely on it to keep a secret away from a model.
+> **Early development. Do not rely on it yet.** For Claude Code only, hooks can block prompts and sanitize tool output so registered secrets stay away from the model; in the harness that cut leaks from 11 of 12 scenarios to 2 of 12. Nothing stops an agent from sending a file to another host, and no other agent is covered. There is no gateway or launcher yet.
 
 ---
 
@@ -42,7 +42,8 @@ flowchart LR
 | [`vb-registry`](crates/vb-registry/README.md) | Finds the secrets a machine already holds (`.env`, npm, AWS, Docker, Kubernetes, Terraform, git credentials), decides which values are really secrets, and feeds them to the detection engine and the vault. Reads only the sources it is given | Built and tested |
 | [`vb-harness`](harness/README.md) | Runs real coding agents with no protection against planted fake secrets and reports what reached the model | Built, with baselines |
 | [`veilbridge`](crates/veilbridge/README.md) (with [`vb-core`](crates/vb-core/README.md) and [`vb-ipc`](crates/vb-ipc/README.md)) | A daemon that holds your secrets and a command line that talks to it over a private local socket: add or import secrets, `scan` text for them, `sanitize` text so only placeholders remain. Failing closed: if anything goes wrong, no text is returned | Built (early), Unix only |
-| Agent hooks, MCP tools, gateway, strict-mode launcher | The ways of getting Veilbridge between an agent and its model | Not built |
+| Claude Code hooks (`veilbridge install-hooks claude-code`) | Block prompts and `@`-mentioned files that hold secrets, deny tool calls that carry them, and replace secrets in tool output with placeholders. Fails closed | Built (early), measured |
+| Other agents' hooks, MCP tools, gateway, strict-mode launcher | The other ways of getting Veilbridge between an agent and its model | Not built |
 | OS keychain, dashboard | Key storage in the operating system, a local UI | Not built |
 
 **Numbers, in a release build on one Linux container:** the detection engine scans 100 KB in 0.43 ms at p99 with 50 secrets indexed (0.48 ms with 1,000) and finds 100% of the known secrets in every encoding it checks. On 4.1 million lines of real source it raised 0.03 detections per 10,000 lines, all of them credentials written into documentation or test data. The vault resolves an alias in about 8 µs, and the daemon sanitizes a 7 KB text in 87 µs at p50 (106 µs at p99), over a local socket.
@@ -67,7 +68,7 @@ printf "export OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP\n" | 
 
 It prints `added OPENAI_API_KEY` and then `export OPENAI_API_KEY=<S1>`: the model would only ever see `<S1>`. The daemon and the commands must run in the same container, because they talk over a socket in the daemon's home folder. For a longer session, start a shell in the container (`docker run --rm -it ... bash`), build once, then run any of the commands in [the CLI README](crates/veilbridge/README.md): `secret import .env`, `scan`, `secret list`, `discover`.
 
-**Run the test suite** (186 tests, including the two code samples below):
+**Run the test suite** (223 tests, including the two code samples below):
 
 ```bash
 docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c 'apt-get update -qq && apt-get install -y -qq git curl && cargo test --workspace'
@@ -112,13 +113,24 @@ docker run --rm -e ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key -v "$PWD/out:/o
 
 The harness plants fake secrets in a scratch project, points the agent at a local capture endpoint instead of the real provider, and writes a report of every canary that got out. Agents it can drive: Claude Code, Codex, Gemini CLI, Copilot CLI, OpenCode 1.x and 2.x, and Cursor CLI (blocked, see below). The default mode needs no real API key.
 
+## Does it work? Claude Code, with and without
+
+Same harness, same 12 scenarios, Claude Code 2.1.346 in Docker, scripted tool calls. With Veilbridge the daemon holds the secrets from the project's `.env` plus one exported key.
+
+| | Leaked to the provider | Blocked | Clean |
+| --- | --- | --- | --- |
+| No protection | 11 of 12 | 0 | 1 |
+| With Veilbridge hooks | **2 of 12** | 3 | 7 |
+
+The two that still leak: a value split across lines that was never registered, and a `curl` that posts `.env` to another host (hooks cannot see the network). A hook call takes about 6.6 ms at p50. Details and caveats: [harness README](harness/README.md#with-veilbridge-in-place-claude-code).
+
 ## What the baselines found
 
 With no protection, every agent measured leaked its canaries to the model provider on most paths:
 
 | Agent | Scenarios that leaked |
 | --- | --- |
-| Claude Code 2.1.346 | 10 of 11 |
+| Claude Code 2.1.346 | 11 of 12 |
 | Copilot CLI 1.0.125 (bring your own key) | 9 of 11 |
 | OpenCode 1.19.6 | 8 of 9 |
 | OpenCode 2.5.1 | 8 of 9 |
@@ -134,7 +146,7 @@ Several agents also contact hosts besides their model endpoint (telemetry, updat
 | --- | --- | --- |
 | M0: Measure | Canary harness and a baseline for each agent on macOS, Linux and Windows | Linux baselines done; macOS and Windows not run |
 | M1: Core | Detection, vault, secret discovery, daemon and CLI | Built, early: the daemon and CLI work on text you give them, without keychain storage or Windows support |
-| M2: Guard | Hooks and MCP tools that block leaks on each agent | Not started |
+| M2: Guard | Hooks and MCP tools that block leaks on each agent | Claude Code hooks built; other agents not started |
 | M3: Launch | `veilbridge run` with a scrubbed environment | Not started |
 | M4 to M6 | Gateway for the full model request, execution broker, OS-level egress sealing | Not started |
 

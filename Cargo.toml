@@ -6,3 +6,10 @@ members = ["crates/vb-canary", "crates/vb-harness", "crates/vb-detect", "crates/
 edition = "2024"
 license = "UNLICENSED"
 publish = false
+
+# Dependencies are compiled with optimizations even in debug and test builds. The crypto
+# (SHA-256, HMAC, ChaCha) and regex crates are otherwise slow enough that one test that
+# indexes thousands of secrets took minutes; this keeps `cargo test` fast while the
+# workspace's own crates still build quickly and keep their debug assertions.
+[profile.dev.package."*"]
+opt-level = 3

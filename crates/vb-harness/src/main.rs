@@ -46,6 +46,10 @@ enum Cmd {
         keep_captures: bool,
         #[arg(long, default_value_t = 300)]
         timeout_secs: u64,
+        /// Run with Veilbridge in place: the path to the `veilbridge` binary. Starts a daemon
+        /// holding the project's secrets and installs the agent's hooks. Claude Code only.
+        #[arg(long, value_name = "PATH")]
+        protect: Option<PathBuf>,
     },
     /// Create a scratch project with planted canaries, and its manifest.
     Scratch {
@@ -84,7 +88,7 @@ enum Cmd {
 #[tokio::main]
 async fn main() -> Result<()> {
     match Cli::parse().cmd {
-        Cmd::Run { agent, agents, scenarios, only, out, mode, enable, keep_captures, timeout_secs } => {
+        Cmd::Run { agent, agents, scenarios, only, out, mode, enable, keep_captures, timeout_secs, protect } => {
             let agents = load_agents(&agents)?;
             let Some(agent_cfg) = agents.agents.get(&agent).cloned() else {
                 bail!("no agent {agent:?}; known: {}", agents.agents.keys().cloned().collect::<Vec<_>>().join(", "));
@@ -103,6 +107,7 @@ async fn main() -> Result<()> {
                 enable,
                 keep_captures,
                 default_timeout: Duration::from_secs(timeout_secs),
+                protect,
             })
             .await?;
             for s in &report.scenarios {

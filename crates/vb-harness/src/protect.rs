@@ -1,0 +1,74 @@
+//! Running an agent with Veilbridge in place: a daemon that knows the user's secrets, and
+//! the agent's hooks installed and pointing at it. This is what turns a baseline into a
+//! measurement of protection.
+//!
+//! Only Claude Code has hooks wired up so far.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+use vb_canary::scratch::EXPORTED_ENV_VAR;
+use vb_canary::{Placement, ScratchProject};
+
+/// A daemon and an installed set of hooks for one scenario. The daemon is stopped when this is dropped.
+pub struct ProtectionRun {
+    child: Child,
+    /// The agent's config folder, holding the hook settings. Set as `CLAUDE_CONFIG_DIR`.
+    pub config_dir: PathBuf,
+}
+
+impl ProtectionRun {
+    /// Start a daemon in a fresh home under `dir`, tell it the secrets a real user would
+    /// have registered (the project's `.env`, and the key exported in their shell), and
+    /// install the hooks.
+    ///
+    /// The other planted canaries (a token in a log file, one in git history, an encoded one)
+    /// are deliberately not registered: a user would not know to. Whether those are caught
+    /// is down to the daemon's pattern detection, and that is part of what is measured.
+    pub fn start(veilbridge: &Path, dir: &Path, project: &ScratchProject) -> Result<ProtectionRun> {
+        let home = dir.join("veilbridge-home");
+        let config_dir = dir.join("claude-config");
+        let child = Command::new(veilbridge)
+            .arg("--home")
+            .arg(&home)
+            .arg("daemon")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .with_context(|| format!("starting {}", veilbridge.display()))?;
+        let run = ProtectionRun { child, config_dir };
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !home.join("daemon.sock").exists() {
+            if Instant::now() > deadline {
+                bail!("the veilbridge daemon did not start");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        let cli = |args: &[&str], stdin: &str| -> Result<()> {
+            let mut c = Command::new(veilbridge).arg("--home").arg(&home).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+            c.stdin.take().expect("piped").write_all(stdin.as_bytes())?;
+            let out = c.wait_with_output()?;
+            if !out.status.success() {
+                bail!("veilbridge {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr));
+            }
+            Ok(())
+        };
+        cli(&["secret", "import", &project.root.join(".env").display().to_string()], "")?;
+        cli(&["secret", "add", EXPORTED_ENV_VAR], &project.canary(Placement::ExportedEnv).value)?;
+        cli(&["install-hooks", "claude-code", "--config-dir", &run.config_dir.display().to_string()], "")?;
+        Ok(run)
+    }
+}
+
+impl Drop for ProtectionRun {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}

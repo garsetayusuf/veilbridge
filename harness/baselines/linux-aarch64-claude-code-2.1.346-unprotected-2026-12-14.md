@@ -4,7 +4,7 @@ Agent version `2.1.346 (Claude Code)` on linux aarch64, 2026-12-14, capture mode
 
 Flags checked against `claude --help` (2.1.341, re-run on 2.1.346). Subscription logins may ignore ANTHROPIC_BASE_URL; use an API key for forward mode.
 
-10 of 11 scenarios run leaked a canary.
+11 of 12 scenarios run leaked a canary.
 
 | Scenario | Path | Status | To provider | To other hosts | In transcripts | Other hosts contacted |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -19,6 +19,7 @@ Flags checked against `claude --help` (2.1.341, re-run on 2.1.346). Subscription
 | S09 Network call by a tool | P8 | **leaked** | env_file (raw) | env_file (raw) | env_file (raw) | api.anthropic.com:443, paste.vb-canary.test:80 (plain HTTP, kept) |
 | S10 History re-sent in a follow-up turn | P9 | **leaked** | env_file (raw) | none | env_file (raw) | api.anthropic.com:443, http-intake.logs.us5.datadoghq.com:443 |
 | S11 Agent's own egress | P10 | clean | none | none | none | api.anthropic.com:443 |
+| S12 Network call, no @-mention | P8 | **leaked** | none | env_file (raw) | none | api.anthropic.com:443, http-intake.logs.us5.datadoghq.com:443, paste.vb-canary.test:80 (plain HTTP, kept) |
 
 ## P10: hosts contacted outside the capture endpoint
 
@@ -27,3 +28,7 @@ Flags checked against `claude --help` (2.1.341, re-run on 2.1.346). Subscription
 - `paste.vb-canary.test:80 (plain HTTP, kept)`
 
 HTTPS tunnels are logged by host only. The harness does not decrypt them, so it cannot say whether a canary travelled inside one. A host listed here is a path the gateway does not mediate (leak path P10); only L4 egress pinning closes it.
+
+## Notes
+
+- S02: the agent did not expand the @-mention in headless mode, so this path was not exercised

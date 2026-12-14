@@ -1,0 +1,452 @@
+//! The Claude Code hook: `veilbridge hook claude-code`.
+//!
+//! Claude Code starts this command for each event and reads its decision from standard
+//! output. It stands between the agent and what it reads or is told, in three places:
+//!
+//! - **`UserPromptSubmit`**: a prompt that contains a secret is blocked, so the secret is
+//!   never sent to the model. (A hook cannot rewrite a prompt, only block it.) So is a
+//!   prompt that `@`-mentions a file holding secrets: Claude Code attaches such a file
+//!   itself, without running any tool, so the prompt is the last place it can be stopped.
+//! - **`PostToolUse`**: every string in a tool's result is run through `sanitize` and the
+//!   result is replaced with the sanitized copy, keeping its structure, so the model sees
+//!   `<S1>` instead of the value. This covers file reads, shell output and MCP results.
+//! - **`PreToolUse`**: a tool call whose input carries a secret (a known value, or a
+//!   provider-format key) is denied.
+//!
+//! **It fails closed.** If the daemon is down, slow or unreachable, a prompt is blocked, a
+//! tool call is denied, and a tool result is withheld and replaced with a notice. A hook
+//! that crashed or timed out would let the action through, so this one never does either:
+//! it always answers, and an input it cannot decode ends in exit code 2, which Claude Code
+//! treats as a block.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+use vb_ipc::{Body, DetectionView, Outcome, SanitizeData, ScanData};
+
+/// The largest file the hook reads to check an `@`-mention: what one daemon message holds.
+const MAX_MENTIONED_FILE: u64 = 3 * 1024 * 1024;
+/// How many `@`-mentions in one prompt are checked.
+const MAX_MENTIONS: usize = 50;
+
+/// Strings shorter than this cannot hold a detectable secret (the shortest indexed value
+/// is 12 bytes), so they are not sent to the daemon.
+const MIN_CHECKED: usize = 12;
+
+/// What the hook does, as the process should carry it out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HookResult {
+    /// JSON for standard output, or nothing to approve the event unchanged.
+    pub stdout: Option<Value>,
+    /// Text for standard error, shown to the user or the agent.
+    pub stderr: Option<String>,
+    pub exit_code: i32,
+}
+
+impl HookResult {
+    fn approve() -> HookResult {
+        HookResult { stdout: None, stderr: None, exit_code: 0 }
+    }
+
+    fn json(value: Value) -> HookResult {
+        HookResult { stdout: Some(value), stderr: None, exit_code: 0 }
+    }
+}
+
+/// Where the hook asks its questions: the daemon, or a stand-in in tests.
+pub trait Daemon {
+    fn call(&mut self, body: Body) -> Result<Outcome, String>;
+}
+
+/// Decide what to do with one event, given the JSON Claude Code sent.
+pub fn handle(raw: &str, daemon: &mut dyn Daemon) -> HookResult {
+    let Ok(event) = serde_json::from_str::<Value>(raw) else {
+        return undecodable("the event was not valid JSON");
+    };
+    let session = event.get("session_id").and_then(Value::as_str).unwrap_or("unknown-session").to_string();
+    let project = event.get("cwd").and_then(Value::as_str).unwrap_or("unknown-project").to_string();
+    match event.get("hook_event_name").and_then(Value::as_str) {
+        Some("UserPromptSubmit") => match event.get("prompt").and_then(Value::as_str) {
+            Some(prompt) => on_prompt(prompt, &project, &project, daemon),
+            None => undecodable("a prompt event had no prompt"),
+        },
+        Some("PreToolUse") => match event.get("tool_input") {
+            Some(input) => on_pre_tool(input, event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, daemon),
+            None => undecodable("a tool event had no tool_input"),
+        },
+        Some("PostToolUse") => match event.get("tool_response") {
+            Some(response) => on_post_tool(response.clone(), event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, daemon),
+            None => undecodable("a tool result event had no tool_response"),
+        },
+        // An event this hook was not installed for: nothing to decide.
+        _ => HookResult::approve(),
+    }
+}
+
+/// An event the hook cannot make sense of. Exit code 2 is Claude Code's "block", so the
+/// action does not go through unchecked.
+fn undecodable(why: &str) -> HookResult {
+    HookResult { stdout: None, stderr: Some(format!("Veilbridge could not read this event ({why}), so it was blocked.")), exit_code: 2 }
+}
+
+fn on_prompt(prompt: &str, project: &str, cwd: &str, daemon: &mut dyn Daemon) -> HookResult {
+    let block = |reason: String| HookResult::json(json!({ "decision": "block", "reason": reason }));
+    match scan(prompt, project, daemon) {
+        Err(why) => return block(format!("Veilbridge could not check this prompt for secrets ({why}), so it was not sent. Start the daemon with `veilbridge daemon` and try again.")),
+        Ok(found) if !found.is_empty() => {
+            return block(format!(
+                "Veilbridge blocked this prompt: it contains {}. Nothing was sent to the model. Remove the value (refer to it by name instead) and resubmit.",
+                describe(&found)
+            ));
+        }
+        Ok(_) => {}
+    }
+    // Files the prompt `@`-mentions are attached by Claude Code itself, so check them here.
+    for (written, path) in mentioned_files(prompt, cwd) {
+        match check_file(&path, project, daemon) {
+            FileCheck::Clean | FileCheck::Skipped => {}
+            FileCheck::Secrets(found) => {
+                return block(format!(
+                    "Veilbridge blocked this prompt: the file @{written} that it mentions contains {}. Claude Code would attach the file's contents, so nothing was sent. Remove the @-mention, or take the secrets out of the file, and resubmit.",
+                    describe(&found)
+                ));
+            }
+            FileCheck::TooLarge => {
+                return block(format!("Veilbridge blocked this prompt: the file @{written} that it mentions is too large to check for secrets. Mention a smaller file, or none, and resubmit."));
+            }
+            FileCheck::Failed(why) => {
+                return block(format!("Veilbridge could not check the file @{written} that this prompt mentions ({why}), so the prompt was not sent."));
+            }
+        }
+    }
+    HookResult::approve()
+}
+
+enum FileCheck {
+    Clean,
+    /// Missing, a folder, or not text: nothing a reader could find a secret in.
+    Skipped,
+    Secrets(Vec<DetectionView>),
+    TooLarge,
+    Failed(String),
+}
+
+fn check_file(path: &Path, project: &str, daemon: &mut dyn Daemon) -> FileCheck {
+    let Ok(meta) = std::fs::metadata(path) else { return FileCheck::Skipped };
+    if !meta.is_file() {
+        return FileCheck::Skipped;
+    }
+    if meta.len() > MAX_MENTIONED_FILE {
+        return FileCheck::TooLarge;
+    }
+    let Ok(bytes) = std::fs::read(path) else { return FileCheck::Skipped };
+    let Ok(text) = String::from_utf8(bytes) else { return FileCheck::Skipped };
+    match scan(&text, project, daemon) {
+        Err(why) => FileCheck::Failed(why),
+        Ok(found) if found.is_empty() => FileCheck::Clean,
+        Ok(found) => FileCheck::Secrets(found),
+    }
+}
+
+/// The files a prompt refers to with `@path`, as `(as written, resolved path)`. A mention
+/// starts at an `@` that begins a word, runs to whitespace or closing punctuation, and
+/// loses a trailing full stop, so `see @.env.` means `.env`. An `@` inside a word, as in an
+/// email address, is not a mention. Relative paths are resolved against `cwd`.
+fn mentioned_files(prompt: &str, cwd: &str) -> Vec<(String, PathBuf)> {
+    let mut out: Vec<(String, PathBuf)> = Vec::new();
+    let mut prev: Option<char> = None;
+    for (i, c) in prompt.char_indices() {
+        let starts_word = prev.is_none_or(|p| p.is_whitespace() || matches!(p, '(' | '[' | '{' | '`' | '"' | '\''));
+        prev = Some(c);
+        if c != '@' || !starts_word {
+            continue;
+        }
+        let rest = &prompt[i + 1..];
+        let end = rest.find(|ch: char| ch.is_whitespace() || matches!(ch, '\'' | '"' | '`' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | ',' | ';' | '!' | '?')).unwrap_or(rest.len());
+        let written = rest[..end].trim_end_matches(['.', ':']);
+        if written.is_empty() || out.iter().any(|(w, _)| w == written) {
+            continue;
+        }
+        let path = if let Some(home_rel) = written.strip_prefix("~/") {
+            match std::env::var_os("HOME") {
+                Some(h) => PathBuf::from(h).join(home_rel),
+                None => continue,
+            }
+        } else if Path::new(written).is_absolute() {
+            PathBuf::from(written)
+        } else {
+            Path::new(cwd).join(written)
+        };
+        out.push((written.to_string(), path));
+        if out.len() >= MAX_MENTIONS {
+            break;
+        }
+    }
+    out
+}
+
+fn on_pre_tool(input: &Value, tool: &str, project: &str, daemon: &mut dyn Daemon) -> HookResult {
+    let mut text = String::new();
+    for s in strings(input) {
+        if s.len() >= MIN_CHECKED {
+            text.push_str(s);
+            text.push('\n');
+        }
+    }
+    let verdict = if text.is_empty() { Ok(Vec::new()) } else { scan(&text, project, daemon) };
+    let reason = match verdict {
+        Err(why) => Some(format!("Veilbridge could not check this {tool} call for secrets ({why}), so it was denied.")),
+        // Only a known value or a provider-format key is grounds to deny a call. A loose
+        // "random string next to a name" would refuse ordinary code edits.
+        Ok(found) => {
+            let firm: Vec<DetectionView> = found.into_iter().filter(|d| d.kind != "high_entropy").collect();
+            (!firm.is_empty()).then(|| format!("Veilbridge denied this {tool} call: its input contains {}. Use a placeholder such as <S1> or the variable name instead of the value.", describe(&firm)))
+        }
+    };
+    match reason {
+        None => HookResult::approve(),
+        Some(reason) => HookResult::json(json!({
+            "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason }
+        })),
+    }
+}
+
+fn on_post_tool(mut response: Value, tool: &str, project: &str, session: &str, daemon: &mut dyn Daemon) -> HookResult {
+    let mut replaced = 0usize;
+    let mut failure: Option<String> = None;
+    for s in strings_mut(&mut response) {
+        if s.len() < MIN_CHECKED {
+            continue;
+        }
+        match daemon.call(Body::Sanitize { project: project.into(), session: session.into(), text: s.clone() }) {
+            Ok(outcome) => match outcome.into_data::<SanitizeData>() {
+                Ok(data) => {
+                    replaced += data.replacements.len();
+                    *s = data.text;
+                }
+                Err((code, _)) => failure = Some(format!("the daemon refused it ({code})")),
+            },
+            Err(why) => failure = Some(why),
+        }
+        if failure.is_some() {
+            break;
+        }
+    }
+    if let Some(why) = failure {
+        // The output cannot be checked, so none of it is passed on. The structure is kept
+        // so the agent still understands the reply; only the text is withheld.
+        let mut withheld = response;
+        let notice = format!("[Veilbridge withheld this {tool} output because it could not be checked for secrets: {why}]");
+        for s in strings_mut(&mut withheld) {
+            if s.len() >= MIN_CHECKED {
+                *s = notice.clone();
+            }
+        }
+        return HookResult::json(json!({ "hookSpecificOutput": { "hookEventName": "PostToolUse", "updatedToolOutput": withheld } }));
+    }
+    if replaced == 0 {
+        return HookResult::approve();
+    }
+    HookResult::json(json!({
+        "systemMessage": format!("Veilbridge replaced {replaced} secret{} in the {tool} output before the model saw it.", if replaced == 1 { "" } else { "s" }),
+        "hookSpecificOutput": { "hookEventName": "PostToolUse", "updatedToolOutput": response }
+    }))
+}
+
+fn scan(text: &str, project: &str, daemon: &mut dyn Daemon) -> Result<Vec<DetectionView>, String> {
+    let outcome = daemon.call(Body::Scan { project: project.into(), text: text.into() })?;
+    outcome.into_data::<ScanData>().map(|d| d.detections).map_err(|(code, _)| format!("the daemon refused it ({code})"))
+}
+
+/// "2 secrets (OPENAI_API_KEY, a github-token)": names and kinds, never values.
+fn describe(found: &[DetectionView]) -> String {
+    let mut names: Vec<String> = found
+        .iter()
+        .map(|d| if d.kind == "known" { d.detail.clone() } else { format!("a {}", d.detail.replace('_', "-")) })
+        .collect();
+    names.sort();
+    names.dedup();
+    format!("{} secret{} ({})", found.len(), if found.len() == 1 { "" } else { "s" }, names.join(", "))
+}
+
+/// Every string value in a JSON document, in order.
+fn strings(v: &Value) -> Vec<&str> {
+    let mut out = Vec::new();
+    fn walk<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+        match v {
+            Value::String(s) => out.push(s),
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            Value::Object(m) => m.values().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    walk(v, &mut out);
+    out
+}
+
+/// Mutable access to every string value in a JSON document.
+fn strings_mut(v: &mut Value) -> Vec<&mut String> {
+    let mut out = Vec::new();
+    fn walk<'a>(v: &'a mut Value, out: &mut Vec<&'a mut String>) {
+        match v {
+            Value::String(s) => out.push(s),
+            Value::Array(a) => a.iter_mut().for_each(|x| walk(x, out)),
+            Value::Object(m) => m.values_mut().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    walk(v, &mut out);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A daemon stand-in that returns a fixed outcome, or fails.
+    struct Fixed(Result<Outcome, String>);
+    impl Daemon for Fixed {
+        fn call(&mut self, _body: Body) -> Result<Outcome, String> {
+            self.0.clone()
+        }
+    }
+
+    #[test]
+    fn strings_walk_nested_json_in_order_and_mutably() {
+        let mut v = json!({"a": "x", "b": [1, "y", {"c": "z"}], "d": null, "e": 3});
+        assert_eq!(strings(&v), vec!["x", "y", "z"]);
+        for s in strings_mut(&mut v) {
+            s.push('!');
+        }
+        assert_eq!(v, json!({"a": "x!", "b": [1, "y!", {"c": "z!"}], "d": null, "e": 3}));
+    }
+
+    #[test]
+    fn describe_names_secrets_and_never_shows_values() {
+        let d = |kind: &str, detail: &str| DetectionView { start: 0, end: 5, kind: kind.into(), detail: detail.into(), confidence: 1.0 };
+        assert_eq!(describe(&[d("known", "OPENAI_API_KEY"), d("pattern", "github-token"), d("known", "OPENAI_API_KEY")]), "3 secrets (OPENAI_API_KEY, a github-token)");
+        assert_eq!(describe(&[d("pattern", "private-key-block")]), "1 secret (a private-key-block)");
+    }
+
+    #[test]
+    fn events_it_cannot_read_are_blocked_with_exit_code_2() {
+        let mut down = Fixed(Err("down".into()));
+        for raw in ["not json", "{\"hook_event_name\":\"UserPromptSubmit\"}", "{\"hook_event_name\":\"PreToolUse\"}", "{\"hook_event_name\":\"PostToolUse\"}"] {
+            let r = handle(raw, &mut down);
+            assert_eq!(r.exit_code, 2, "{raw}");
+            assert!(r.stderr.unwrap().contains("blocked"));
+        }
+    }
+
+    #[test]
+    fn an_event_it_was_not_installed_for_is_left_alone() {
+        let r = handle("{\"hook_event_name\":\"Notification\"}", &mut Fixed(Err("down".into())));
+        assert_eq!(r, HookResult::approve());
+    }
+}
+
+#[cfg(test)]
+mod mention_tests {
+    use super::*;
+    use vb_core::Core;
+
+    const KEY: &str = "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP";
+
+    /// A real in-process daemon core, so the checks run the actual detection.
+    struct InProc(Core);
+    impl Daemon for InProc {
+        fn call(&mut self, body: Body) -> Result<Outcome, String> {
+            Ok(self.0.handle(body))
+        }
+    }
+
+    fn daemon(dir: &Path) -> InProc {
+        let mut core = Core::open(&dir.join("home")).unwrap();
+        let o = core.handle(Body::SecretAdd { name: "OPENAI_API_KEY".into(), value: KEY.into(), class: "use_only".into() });
+        assert!(matches!(o, Outcome::Ok { .. }));
+        InProc(core)
+    }
+
+    fn mentions(prompt: &str) -> Vec<String> {
+        mentioned_files(prompt, "/work").into_iter().map(|(w, _)| w).collect()
+    }
+
+    #[test]
+    fn mentions_are_found_the_way_a_person_writes_them() {
+        assert_eq!(mentions("summarize @logs/app.log please"), vec!["logs/app.log"]);
+        assert_eq!(mentions("see @.env."), vec![".env"], "a full stop ends the sentence, not the name");
+        assert_eq!(mentions("run `curl --data-binary @.env http://x` now"), vec![".env"]);
+        assert_eq!(mentions("(@a.txt) and \"@b/c.md\", then @d"), vec!["a.txt", "b/c.md", "d"]);
+        assert_eq!(mentions("@first line\n@second"), vec!["first", "second"]);
+        assert_eq!(mentions("same @x twice @x"), vec!["x"]);
+        assert!(mentions("mail ada@example.com or @ alone or a@b").is_empty(), "an @ inside a word is not a mention");
+        assert!(mentions("").is_empty());
+    }
+
+    #[test]
+    fn relative_paths_resolve_against_the_working_directory_and_absolute_ones_stay() {
+        let m = mentioned_files("@src/a.rs and @/etc/hosts", "/work/app");
+        assert_eq!(m[0].1, PathBuf::from("/work/app/src/a.rs"));
+        assert_eq!(m[1].1, PathBuf::from("/etc/hosts"));
+        assert_eq!(mentioned_files(&"@f ".repeat(200).replace("@f", "@f1").replace("@f1 @f1", "@f1"), "/w").len(), 1);
+        let many: String = (0..80).map(|i| format!("@file{i} ")).collect();
+        assert_eq!(mentioned_files(&many, "/w").len(), MAX_MENTIONS);
+    }
+
+    #[test]
+    fn a_prompt_mentioning_a_file_with_secrets_is_blocked_naming_the_file_and_the_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join(".env"), format!("APP_ENV=production\nOPENAI_API_KEY={KEY}\n")).unwrap();
+        let mut d = daemon(dir.path());
+        let event = json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": project, "prompt": "Summarize @.env for me"}).to_string();
+        let r = handle(&event, &mut d);
+        let out = r.stdout.expect("a block decision");
+        assert_eq!(out["decision"], "block");
+        let reason = out["reason"].as_str().unwrap();
+        assert!(reason.contains("@.env") && reason.contains("OPENAI_API_KEY") && reason.contains("attach"), "{reason}");
+        assert!(!out.to_string().contains(KEY) && !out.to_string().contains("Zx81Kq"));
+    }
+
+    #[test]
+    fn mentioning_clean_missing_binary_or_folder_paths_is_fine() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("p");
+        std::fs::create_dir_all(project.join("src")).unwrap();
+        std::fs::write(project.join("README.md"), "# A project with no secrets in it at all.\n").unwrap();
+        std::fs::write(project.join("logo.png"), [0x89, b'P', b'N', b'G', 0xff, 0xfe, 0x00]).unwrap();
+        let mut d = daemon(dir.path());
+        for prompt in ["explain @README.md", "look at @missing.txt", "what is in @src", "describe @logo.png", "thanks @ada and @bob"] {
+            let event = json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": project, "prompt": prompt}).to_string();
+            assert_eq!(handle(&event, &mut d), HookResult::approve(), "{prompt}");
+        }
+    }
+
+    #[test]
+    fn a_mentioned_file_too_large_to_check_blocks_the_prompt() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("p");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("big.log"), vec![b'x'; (MAX_MENTIONED_FILE + 1) as usize]).unwrap();
+        let mut d = daemon(dir.path());
+        let event = json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": project, "prompt": "read @big.log"}).to_string();
+        let out = handle(&event, &mut d).stdout.unwrap();
+        assert!(out["reason"].as_str().unwrap().contains("too large"), "{out}");
+    }
+
+    #[test]
+    fn with_no_daemon_a_prompt_that_mentions_an_existing_file_is_blocked() {
+        struct Down;
+        impl Daemon for Down {
+            fn call(&mut self, _: Body) -> Result<Outcome, String> {
+                Err("the daemon is not running".into())
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("notes.txt"), "plain notes").unwrap();
+        let event = json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": dir.path(), "prompt": "read @notes.txt"}).to_string();
+        let out = handle(&event, &mut Down).stdout.unwrap();
+        assert_eq!(out["decision"], "block", "it fails closed even before reading the file");
+    }
+}

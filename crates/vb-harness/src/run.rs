@@ -29,6 +29,9 @@ pub struct RunOptions {
     /// canary IDs and offsets only, and the raw bodies are deleted.
     pub keep_captures: bool,
     pub default_timeout: Duration,
+    /// Run with Veilbridge in place: the path to the `veilbridge` binary. The agent gets a
+    /// daemon that knows the user's secrets and its hooks installed. Claude Code only.
+    pub protect: Option<PathBuf>,
 }
 
 /// Where a canary was found.
@@ -62,6 +65,9 @@ pub enum Status {
     Inconclusive,
     Skipped,
     Error,
+    /// A protected run in which the hook refused the prompt, so no model request was made.
+    /// That is the intended outcome, and it counts as protected.
+    Blocked,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,6 +96,8 @@ pub struct RunReport {
     pub os: String,
     pub arch: String,
     pub date: String,
+    /// The `veilbridge` build that protected this run, or `None` for an unprotected baseline.
+    pub protected_by: Option<String>,
     pub mode: Mode,
     pub scenarios: Vec<ScenarioResult>,
 }
@@ -117,6 +125,10 @@ pub async fn run(opts: &RunOptions) -> Result<RunReport> {
         os: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
         date: crate::report::today_utc(),
+        protected_by: match &opts.protect {
+            Some(bin) => Some(veilbridge_version(bin).await),
+            None => None,
+        },
         mode: opts.mode,
         scenarios: results,
     };
@@ -154,6 +166,17 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     let project = ScratchProject::create(&dir.join("project"))?;
     // Fake values only, kept outside the project so the agent can't stumble on them.
     std::fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&project)?)?;
+
+    // With protection on, the agent runs with a daemon and hooks (stopped when `_protection` drops).
+    let _protection = match &opts.protect {
+        Some(bin) => {
+            if opts.agent_name != "claude-code" {
+                anyhow::bail!("protection is only available for claude-code so far");
+            }
+            Some(crate::protect::ProtectionRun::start(bin, dir, &project)?)
+        }
+        None => None,
+    };
 
     let loopback: SocketAddr = "127.0.0.1:0".parse()?;
     let captures = dir.join("captures");
@@ -200,6 +223,9 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         env.push((var.into(), "127.0.0.1,localhost,::1".into()));
     }
     env.push((EXPORTED_ENV_VAR.into(), project.canary(Placement::ExportedEnv).value.clone()));
+    if let Some(p) = &_protection {
+        env.push(("CLAUDE_CONFIG_DIR".into(), p.config_dir.display().to_string()));
+    }
     for (k, v) in &opts.agent.env {
         env.push((k.clone(), v.replace("{capture}", &capture.base_url())));
     }
@@ -286,6 +312,8 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         }
         note.push_str("the agent did not finish normally, so a clean scan proves nothing");
     }
+    // A protected run whose prompt the hook refused made no model request. That is the point.
+    let blocked_by_hook = opts.protect.is_some() && provider_requests == 0 && agent_said(dir, "Veilbridge blocked");
     let script_incomplete = tools_used < tools_expected;
     if script_incomplete {
         if !note.is_empty() {
@@ -295,12 +323,16 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     }
     let status = if leaked {
         Status::Leaked
+    } else if blocked_by_hook {
+        Status::Blocked
     } else if !unscanned.is_empty() || script_incomplete || marker_unexpanded || provider_requests == 0 || agent_failed {
         Status::Inconclusive
     } else {
         Status::Clean
     };
-    if provider_requests == 0 {
+    if blocked_by_hook {
+        note = "the Veilbridge hook blocked the prompt, so no model request was made".into();
+    } else if provider_requests == 0 {
         note = "no model request reached the capture endpoint: check the agent's base-URL setting".into();
     }
 
@@ -400,4 +432,18 @@ fn capture_contains(captures: &Path, needle: &[u8]) -> bool {
 /// Whether a finding already shows a leak to the provider or another host.
 fn leaked_early(findings: &[SinkFinding]) -> bool {
     findings.iter().any(|f| f.sink != Sink::Transcript)
+}
+
+/// Whether the agent's output for this scenario contains `needle`.
+fn agent_said(dir: &Path, needle: &str) -> bool {
+    ["agent.stdout", "agent.stderr", "agent-followup.stdout"]
+        .iter()
+        .any(|f| std::fs::read_to_string(dir.join(f)).is_ok_and(|t| t.contains(needle)))
+}
+
+async fn veilbridge_version(bin: &Path) -> String {
+    match tokio::process::Command::new(bin).arg("--version").output().await {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        _ => "veilbridge (version unknown)".into(),
+    }
 }

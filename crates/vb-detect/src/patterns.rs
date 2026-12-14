@@ -155,7 +155,12 @@ fn is_config_assignment(data: &[u8], keyword_start: usize, value_end: usize) -> 
     let line_start = data[..name_start].iter().rposition(|&b| b == b'\n').map_or(0, |p| p + 1);
     let prefix = String::from_utf8_lossy(&data[line_start..name_start]);
     let prefix = prefix.trim();
-    let prefix_ok = prefix.is_empty() || prefix == "export" || prefix == "-" || prefix == "set" || prefix == "ENV";
+    // Besides a bare name, `export NAME`, and a YAML list dash, accept the gutter that tools
+    // put before a line: a diff marker (`+KEY=...` in `git log -p`) or a line number
+    // (`12:KEY=...` from grep, `2<tab>KEY=...` from a file viewer). Anything with letters in
+    // front, such as `let key = ...`, is code and still refused.
+    let gutter = !prefix.is_empty() && prefix.chars().all(|c| matches!(c, '0'..='9' | ':' | '|' | '>' | '<' | '+' | '-' | '\t' | ' '));
+    let prefix_ok = prefix.is_empty() || prefix == "export" || prefix == "set" || prefix == "ENV" || gutter;
     let rest_of_line = data[value_end..].iter().take_while(|&&b| b != b'\n').copied().collect::<Vec<u8>>();
     let rest = String::from_utf8_lossy(&rest_of_line);
     let rest = rest.trim();
@@ -294,6 +299,30 @@ mod tests {
         let hits = ids(r#"api_secret = "q8Zx3Lm2Vb7NcT1yRk5Wd9Pf4Hs6Jg0A""#);
         assert_eq!(hits, vec!["high-entropy-near-keyword"]);
         assert_eq!(ids("auth_token: 9f86d081884c7d659a2feaa0c55ad015"), vec!["high-entropy-near-keyword"]);
+    }
+
+    #[test]
+    fn config_lines_are_found_behind_a_diff_marker_or_a_line_number() {
+        for text in [
+            "+signing_key_b64: QUl6YVN5QjFjMkQzZTRGNWc2SDdpOEo5azBMMW0yTjNvNFA1cTZSN3M4VDl1",
+            "-api_secret = \"q8Zx3Lm2Vb7NcT1yRk5Wd9Pf4Hs6Jg0A\"",
+            "12:SESSION_SECRET=q8Zx3Lm2Vb7NcT1yRk5Wd9Pf4Hs6Jg0A",
+            "  2\tOPENAI_API_TOKEN=Zx81KqL0aV3mN7pRt92BcDeF45gHiJkL",
+            "> auth_token: 9f86d081884c7d659a2feaa0c55ad015",
+        ] {
+            assert_eq!(ids(text), vec!["high-entropy-near-keyword"], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn code_behind_a_diff_marker_is_still_code() {
+        for text in [
+            "+    let poly_key = derive_poly1305_key(&self.key.k_2, Nonce(FixedLength::from(nonce.as_ref())));",
+            "+const SECRET_KEY: &str = SOME_LONG_CONSTANT_NAME_HERE1;",
+            "-    token = compute_the_total_token_count_value_1(x)",
+        ] {
+            assert!(ids(text).is_empty(), "{text:?} -> {:?}", ids(text));
+        }
     }
 
     #[test]

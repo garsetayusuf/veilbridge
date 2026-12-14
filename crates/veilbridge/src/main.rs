@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
+mod hook;
+mod install;
+
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use vb_core::Core;
@@ -60,6 +63,25 @@ enum Command {
     /// Manage the secrets the daemon knows.
     #[command(subcommand)]
     Secret(SecretCommand),
+    /// Handle one event from a coding agent's hooks. Not run by hand: the agent runs it.
+    Hook {
+        /// The agent: claude-code.
+        agent: String,
+    },
+    /// Install Veilbridge's hooks into a coding agent's settings.
+    InstallHooks {
+        /// The agent: claude-code.
+        agent: String,
+        /// The agent's config folder (default: $CLAUDE_CONFIG_DIR, else ~/.claude).
+        #[arg(long, value_name = "DIR")]
+        config_dir: Option<PathBuf>,
+    },
+    /// Remove Veilbridge's hooks from a coding agent's settings, leaving everything else.
+    UninstallHooks {
+        agent: String,
+        #[arg(long, value_name = "DIR")]
+        config_dir: Option<PathBuf>,
+    },
     /// List credential files (.env, .npmrc, ...) without reading them.
     Discover {
         /// The folder to look in (default: the current directory).
@@ -89,7 +111,12 @@ enum SecretCommand {
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    let cli = Cli::parse();
+    // The hook has its own exit-code contract with the agent, so it never goes through `run`.
+    if let Command::Hook { agent } = &cli.command {
+        return run_hook(agent, cli.home.clone());
+    }
+    match run(cli) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("veilbridge: {e:#}");
@@ -102,6 +129,20 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let home = home_dir(cli.home)?;
     match cli.command {
         Command::Daemon => daemon(&home).map(|_| ExitCode::SUCCESS),
+        Command::Hook { .. } => unreachable!("handled in main"),
+        Command::InstallHooks { agent, config_dir } => {
+            let settings = agent_settings(&agent, config_dir)?;
+            let exe = std::env::current_exe().context("cannot find this program's own path")?;
+            let n = install::install(&settings, &exe, &std::fs::canonicalize(&home).unwrap_or(home.clone()))?;
+            println!("hooked {n} events in {}", settings.display());
+            println!("Start the daemon with `veilbridge daemon`. Until it runs, the hooks block prompts and withhold tool output, because they cannot check anything.");
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::UninstallHooks { agent, config_dir } => {
+            let settings = agent_settings(&agent, config_dir)?;
+            println!("removed {} hook entries from {}", install::uninstall(&settings)?, settings.display());
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Status => {
             let s: StatusData = call(&home, Body::Status)?;
             println!("daemon running, version {}", s.version);
@@ -266,4 +307,69 @@ fn read_input(input: &str) -> Result<String> {
         bail!("input is over {} MB; split it up", LIMIT / 1024 / 1024);
     }
     String::from_utf8(buf).context("input is not valid UTF-8 text")
+}
+
+/// The settings file for an agent's hooks.
+fn agent_settings(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
+    if agent != "claude-code" {
+        bail!("hooks for {agent:?} are not supported yet (only claude-code)");
+    }
+    let dir = match config_dir {
+        Some(d) => d,
+        None => match std::env::var_os("CLAUDE_CONFIG_DIR") {
+            Some(d) => PathBuf::from(d),
+            None => PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).context("cannot find your home folder; pass --config-dir")?).join(".claude"),
+        },
+    };
+    Ok(dir.join("settings.json"))
+}
+
+/// Talks to the daemon for the hook. One connection, opened on first use.
+struct IpcDaemon {
+    socket: PathBuf,
+    client: Option<Client>,
+}
+
+impl hook::Daemon for IpcDaemon {
+    fn call(&mut self, body: Body) -> Result<Outcome, String> {
+        if self.client.is_none() {
+            self.client = Some(Client::connect(&self.socket).map_err(|e| match e {
+                IpcError::DaemonNotRunning(_) => "the daemon is not running".to_string(),
+                other => other.to_string(),
+            })?);
+        }
+        self.client.as_mut().expect("just connected").call(body).map_err(|e| e.to_string())
+    }
+}
+
+/// Run the hook: read the event, decide, answer. Anything unexpected, including a panic,
+/// ends in exit code 2, which the agent treats as a block, never as an approval.
+fn run_hook(agent: &str, home: Option<PathBuf>) -> ExitCode {
+    const MAX_EVENT: u64 = 64 * 1024 * 1024;
+    let fail = |why: &str| {
+        eprintln!("Veilbridge: {why}, so the action was blocked.");
+        ExitCode::from(2)
+    };
+    if agent != "claude-code" {
+        return fail(&format!("hooks for {agent:?} are not supported"));
+    }
+    let Ok(home) = home_dir(home) else { return fail("cannot find the Veilbridge home folder") };
+    let mut raw = String::new();
+    if std::io::stdin().take(MAX_EVENT + 1).read_to_string(&mut raw).is_err() || raw.len() as u64 > MAX_EVENT {
+        return fail("could not read the event");
+    }
+    let socket = socket_path(&home);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook::handle(&raw, &mut IpcDaemon { socket, client: None })));
+    match result {
+        Ok(r) => {
+            if let Some(out) = r.stdout {
+                println!("{out}");
+            }
+            if let Some(err) = r.stderr {
+                eprintln!("{err}");
+            }
+            ExitCode::from(r.exit_code as u8)
+        }
+        Err(_) => fail("the hook hit an internal error"),
+    }
 }

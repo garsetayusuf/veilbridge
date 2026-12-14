@@ -7,7 +7,7 @@ FROM rust:1-bookworm AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
-RUN cargo build --release -p vb-harness
+RUN cargo build --release -p vb-harness -p veilbridge
 
 FROM node:22-bookworm-slim
 RUN apt-get update \
@@ -19,6 +19,7 @@ RUN apt-get update \
 RUN npm install -g --prefix /opt/opencode2 @opencode/cli \
     && ln -s /opt/opencode2/bin/opencode2 /usr/local/bin/opencode2
 COPY --from=build /src/target/release/vb-harness /usr/local/bin/vb-harness
+COPY --from=build /src/target/release/veilbridge /usr/local/bin/veilbridge
 COPY harness /opt/veilbridge/harness
 RUN useradd -m vb && mkdir /out && chown vb /out \
     && mkdir -p /home/vb/.gemini \

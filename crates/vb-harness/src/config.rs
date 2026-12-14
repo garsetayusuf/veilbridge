@@ -101,8 +101,10 @@ pub fn render_prompt(template: &str, project: &ScratchProject) -> Result<String>
     Ok(out)
 }
 
+/// Expand a leading `~/` with the home directory: `HOME`, or `USERPROFILE` on Windows.
 pub fn expand_home(p: &str) -> PathBuf {
-    match (p.strip_prefix("~/"), std::env::var_os("HOME")) {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    match (p.strip_prefix("~/"), home) {
         (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
         _ => PathBuf::from(p),
     }

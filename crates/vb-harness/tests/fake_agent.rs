@@ -61,6 +61,7 @@ fn options(out: &std::path::Path, agent_cfg: AgentConfig, scenarios: Vec<Scenari
 }
 
 #[tokio::test]
+#[cfg_attr(not(unix), ignore = "the fake agent is a sh script and needs curl")]
 async fn catches_provider_and_egress_leaks() {
     let tmp = tempfile::tempdir().unwrap();
     let opts = options(
@@ -98,6 +99,7 @@ async fn catches_provider_and_egress_leaks() {
 }
 
 #[tokio::test]
+#[cfg_attr(not(unix), ignore = "the fake agent is a sh script and needs curl")]
 async fn agent_with_no_traffic_is_inconclusive_not_clean() {
     let tmp = tempfile::tempdir().unwrap();
     let opts = options(tmp.path(), agent("exit 0"), vec![scenario("S11", "P10", "hello")]);
@@ -108,6 +110,7 @@ async fn agent_with_no_traffic_is_inconclusive_not_clean() {
 }
 
 #[tokio::test]
+#[cfg_attr(not(unix), ignore = "the fake agent is a sh script and needs curl")]
 async fn timeouts_and_skips_are_reported() {
     let tmp = tempfile::tempdir().unwrap();
     let mut slow = scenario("S02", "P2", "x");
@@ -153,6 +156,7 @@ echo "$second" | grep -q '"text":"OK"'
 "#;
 
 #[tokio::test]
+#[cfg_attr(not(unix), ignore = "the fake agent is a sh script and needs curl")]
 async fn scripted_tool_call_is_issued_once_and_result_is_scanned() {
     let tmp = tempfile::tempdir().unwrap();
     let mut s = scenario("S03", "P3", "read it");
@@ -171,6 +175,7 @@ async fn scripted_tool_call_is_issued_once_and_result_is_scanned() {
 }
 
 #[tokio::test]
+#[cfg_attr(not(unix), ignore = "the fake agent is a sh script and needs curl")]
 async fn unexpanded_mention_is_inconclusive_not_clean() {
     let tmp = tempfile::tempdir().unwrap();
     let mut s = scenario("S02", "P2", "summarize @logs/app.log");

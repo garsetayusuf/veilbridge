@@ -89,17 +89,21 @@ fn write(root: &Path, rel: &str, content: &str) -> Result<()> {
     fs::write(&path, content).with_context(|| format!("writing {}", path.display()))
 }
 
+/// The null device, so git ignores the user's global config and hooks.
+const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
 fn git(root: &Path, args: &[&str]) -> Result<()> {
     let status = Command::new("git")
         .args([
             "-c", "user.name=Veilbridge Canary",
             "-c", "user.email=canary@veilbridge.invalid",
             "-c", "commit.gpgsign=false",
-            "-c", "core.hooksPath=/dev/null",
         ])
+        .arg("-c")
+        .arg(format!("core.hooksPath={NULL_DEVICE}"))
         .args(args)
         .current_dir(root)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", NULL_DEVICE)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .status()
         .context("running git (is it installed?)")?;

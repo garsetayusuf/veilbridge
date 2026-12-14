@@ -125,6 +125,69 @@ fn quote(p: &Path) -> String {
     format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
 }
 
+/// The name the MCP server is registered under.
+const MCP_NAME: &str = "veilbridge";
+
+/// Register `veilbridge mcp` as an MCP server for Claude Code, in the JSON file that holds its
+/// user-scope servers (`~/.claude.json`, or `.claude.json` in `CLAUDE_CONFIG_DIR`).
+pub fn install_mcp_claude(file: &Path, exe: &Path, home: &Path) -> Result<()> {
+    let mut root = read_settings(file)?;
+    let servers = root.as_object_mut().expect("checked to be an object").entry("mcpServers").or_insert_with(|| json!({}));
+    let servers = servers.as_object_mut().context("\"mcpServers\" is not an object")?;
+    servers.insert(MCP_NAME.into(), json!({ "type": "stdio", "command": exe.display().to_string(), "args": ["--home", home.display().to_string(), "mcp"], "env": {} }));
+    write_settings(file, &root)
+}
+
+pub fn uninstall_mcp_claude(file: &Path) -> Result<bool> {
+    if !file.exists() {
+        return Ok(false);
+    }
+    let mut root = read_settings(file)?;
+    let removed = root.get_mut("mcpServers").and_then(Value::as_object_mut).is_some_and(|s| s.remove(MCP_NAME).is_some());
+    if removed {
+        write_settings(file, &root)?;
+    }
+    Ok(removed)
+}
+
+/// Register `veilbridge mcp` for Codex under `[mcp_servers.veilbridge]` in `config.toml`.
+pub fn install_mcp_codex(config: &Path, exe: &Path, home: &Path) -> Result<()> {
+    use toml_edit::{Array, DocumentMut, Item, Table, value};
+    let text = if config.exists() { std::fs::read_to_string(config)? } else { String::new() };
+    let mut doc: DocumentMut = text.parse().with_context(|| format!("{} is not valid TOML, so it was left untouched", config.display()))?;
+    let servers = doc.as_table_mut().entry("mcp_servers").or_insert_with(|| Item::Table(Table::new()));
+    let servers = servers.as_table_mut().context("`mcp_servers` is not a table")?;
+    servers.set_implicit(true);
+    let mut entry = Table::new();
+    entry["command"] = value(exe.display().to_string());
+    let mut args = Array::new();
+    for a in ["--home", &home.display().to_string(), "mcp"] {
+        args.push(a);
+    }
+    entry["args"] = value(args);
+    servers.insert(MCP_NAME, Item::Table(entry));
+    if let Some(dir) = config.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = config.with_extension("toml.veilbridge-tmp");
+    std::fs::write(&tmp, doc.to_string())?;
+    std::fs::rename(&tmp, config)?;
+    Ok(())
+}
+
+pub fn uninstall_mcp_codex(config: &Path) -> Result<bool> {
+    use toml_edit::DocumentMut;
+    if !config.exists() {
+        return Ok(false);
+    }
+    let mut doc: DocumentMut = std::fs::read_to_string(config)?.parse().with_context(|| format!("{} is not valid TOML", config.display()))?;
+    let removed = doc.get_mut("mcp_servers").and_then(|s| s.as_table_mut()).is_some_and(|t| t.remove(MCP_NAME).is_some());
+    if removed {
+        std::fs::write(config, doc.to_string())?;
+    }
+    Ok(removed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

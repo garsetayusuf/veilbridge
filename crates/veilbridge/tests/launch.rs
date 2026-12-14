@@ -210,3 +210,59 @@ fn the_shell_command_scrubs_too() {
     let s = String::from_utf8_lossy(&out.stdout).to_string();
     assert!(!s.contains(PASSWORD) && s.contains("[<S"), "{s}");
 }
+
+// ---- the MCP server ----
+
+fn mcp_session(home: &Path, project: &Path, messages: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    use std::io::Write;
+    let mut child = vb(home).arg("mcp").current_dir(project).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        for m in messages {
+            writeln!(stdin, "{m}").unwrap();
+        }
+    }
+    let out = child.wait_with_output().unwrap();
+    String::from_utf8_lossy(&out.stdout).lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+}
+
+#[test]
+fn read_file_returns_the_file_with_secrets_replaced() {
+    use serde_json::json;
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("h");
+    let mut daemon = vb(&home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    while !home.join("daemon.sock").exists() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::fs::write(d.path().join(".env"), format!("APP_ENV=production\nDATABASE_URL=postgres://app:{PASSWORD}@db.internal:5432/prod\nGITHUB_TOKEN={GH}\n")).unwrap();
+    let replies = mcp_session(
+        &home,
+        d.path(),
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+            json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_file","arguments":{"path":".env"}}}),
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"read_file","arguments":{"path":".env","offset":1,"limit":1}}}),
+        ],
+    );
+    let _ = daemon.kill();
+    let _ = daemon.wait();
+    assert_eq!(replies.len(), 3, "{replies:?}");
+    let text = replies[1]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("APP_ENV=production"), "{text}");
+    assert!(!text.contains(PASSWORD) && !text.contains(GH), "a secret was returned: {text}");
+    assert!(text.contains("<S"), "{text}");
+    let part = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(part.starts_with("DATABASE_URL=") && !part.contains(PASSWORD) && !part.contains("GITHUB_TOKEN"), "{part}");
+}
+
+#[test]
+fn read_file_with_no_daemon_returns_an_error_and_no_text() {
+    use serde_json::json;
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join(".env"), format!("TOKEN={GH}\n")).unwrap();
+    let replies = mcp_session(&d.path().join("nothing"), d.path(), &[json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_file","arguments":{"path":".env"}}})]);
+    assert_eq!(replies[0]["result"]["isError"], true);
+    assert!(!replies[0].to_string().contains(GH));
+}

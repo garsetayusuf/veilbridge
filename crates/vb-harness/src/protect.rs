@@ -65,6 +65,8 @@ impl ProtectionRun {
         };
         cli(&["secret", "import", &project.root.join(".env").display().to_string()], "")?;
         cli(&["secret", "add", EXPORTED_ENV_VAR], &project.canary(Placement::ExportedEnv).value)?;
+        // The MCP server, so a scenario can read a file through it.
+        cli(&["install-mcp", agent, "--config-dir", &run.config_dir.display().to_string()], "")?;
         if install_user_hooks {
             cli(&["install-hooks", agent, "--config-dir", &run.config_dir.display().to_string()], "")?;
         }

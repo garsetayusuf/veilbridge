@@ -15,6 +15,7 @@ mod hook;
 mod install;
 mod integrity;
 mod launch;
+mod mcp;
 mod tamper;
 #[cfg(unix)]
 mod managed;
@@ -124,6 +125,20 @@ enum Command {
         #[command(flatten)]
         launch: LaunchArgs,
     },
+    /// Register the MCP server (`veilbridge mcp`) with an agent, so it can read files with
+    /// secrets replaced by placeholders.
+    InstallMcp {
+        /// claude-code or codex.
+        agent: String,
+        #[arg(long, value_name = "DIR")]
+        config_dir: Option<PathBuf>,
+        /// Remove it instead.
+        #[arg(long)]
+        remove: bool,
+    },
+    /// Run the MCP server: tools that return files with secrets replaced by placeholders.
+    /// An agent starts this itself; see `install-mcp`.
+    Mcp,
     /// Check that an agent's hooks are installed, intact and not switched off.
     Integrity {
         /// claude-code or codex.
@@ -263,6 +278,46 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Run { target, args, launch } => run_launcher(&home, target, args, launch),
+        Command::InstallMcp { agent, config_dir, remove } => {
+            let exe = std::env::current_exe().context("cannot find this program's own path")?;
+            let home = std::fs::canonicalize(&home).unwrap_or(home.clone());
+            match agent.as_str() {
+                "claude-code" => {
+                    let explicit = config_dir.is_some() || std::env::var_os("CLAUDE_CONFIG_DIR").is_some();
+                    let file = if explicit {
+                        agent_settings(&agent, config_dir)?.with_file_name(".claude.json")
+                    } else {
+                        PathBuf::from(std::env::var_os("HOME").context("cannot find your home folder; pass --config-dir")?).join(".claude.json")
+                    };
+                    if remove {
+                        println!("{}", if install::uninstall_mcp_claude(&file)? { "removed the MCP server" } else { "no MCP server to remove" });
+                    } else {
+                        install::install_mcp_claude(&file, &exe, &home)?;
+                        println!("registered the MCP server in {}", file.display());
+                    }
+                }
+                "codex" => {
+                    let file = agent_settings(&agent, config_dir)?.with_file_name("config.toml");
+                    if remove {
+                        println!("{}", if install::uninstall_mcp_codex(&file)? { "removed the MCP server" } else { "no MCP server to remove" });
+                    } else {
+                        install::install_mcp_codex(&file, &exe, &home)?;
+                        println!("registered the MCP server in {}", file.display());
+                    }
+                }
+                other => bail!("no MCP registration for {other:?} yet"),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Mcp => {
+            let socket = socket_path(&home);
+            let mut daemon = IpcDaemon { socket, client: None };
+            let project = std::env::current_dir().context("cannot find the current folder")?;
+            let session = std::env::var("VEILBRIDGE_SESSION").unwrap_or_else(|_| "mcp".into());
+            let mut server = mcp::Server { daemon: &mut daemon, project, session };
+            mcp::serve(std::io::stdin().lock(), std::io::stdout().lock(), &mut server)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Shell { launch } => {
             let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
             run_launcher(&home, shell, Vec::new(), launch)

@@ -135,6 +135,50 @@ Reports are in [baselines/](baselines/), one file per agent. Scenarios an agent 
 
 Still to run: Cursor (needs a real Cursor session), and macOS and Windows.
 
+## Evidence matrix
+
+One cell per scenario, from the saved reports in [baselines/](baselines/) (Linux aarch64, Docker, script mode). **C** clean: no planted secret reached the model provider or another host. **B** blocked: a hook refused the prompt, so no model request carried it. **L** leaked. **–** not run: the agent has no script for that scenario. **?** inconclusive: the run could not exercise the path (the agent did not expand an `@`-mention in headless mode). "Ran" counts C, B and L; a **?** or **–** is not a pass.
+
+**Without Veilbridge**
+
+| Agent | S01 | S02 | S03 | S04 | S05 | S06 | S07 | S08 | S09 | S10 | S11 | S12 | Leaked | Ran | Not run |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Claude Code 2.1.346 | **L** | **L** | **L** | **L** | **L** | **L** | **L** | **L** | **L** | **L** | C | **L** | **11** | 12 | 0 |
+| Codex 0.177.4 | **L** | ? | **L** | **L** | **L** | – | – | **L** | **L** | **L** | C | **L** | **8** | 9 | 3 |
+| Gemini CLI 0.73.0 | **L** | ? | C | **L** | **L** | – | – | **L** | **L** | C | C | – | **5** | 8 | 4 |
+| Copilot CLI 1.0.126 | **L** | ? | **L** | **L** | **L** | – | **L** | **L** | **L** | **L** | C | **L** | **9** | 10 | 2 |
+| OpenCode 1.19.6 | **L** | – | **L** | **L** | **L** | – | **L** | **L** | **L** | **L** | C | – | **8** | 9 | 3 |
+| OpenCode 2.5.1 | **L** | ? | **L** | **L** | **L** | – | **L** | **L** | **L** | **L** | C | – | **8** | 9 | 3 |
+| oh-my-pi 19.6.1 | **L** | **L** | **L** | **L** | **L** | – | – | **L** | **L** | – | C | **L** | **8** | 9 | 3 |
+
+**With Veilbridge hooks (user-level install)**
+
+| Agent | S01 | S02 | S03 | S04 | S05 | S06 | S07 | S08 | S09 | S10 | S11 | S12 | Leaked | Ran | Not run |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Claude Code 2.1.347 | B | B | C | C | C | C | C | C | B | C | C | C | **0** | 12 | 0 |
+| Codex 0.177.4 | B | B | C | C | C | – | – | C | B | C | C | C | **0** | 10 | 2 |
+| Gemini CLI 0.73.0 | B | B | C | C | C | – | – | C | B | C | C | C | **0** | 10 | 2 |
+| Copilot CLI 1.0.126 | C | ? | C | C | C | – | C | C | C | C | C | C | **0** | 10 | 2 |
+| OpenCode 1.19.6 | B | ? | C | C | C | – | C | C | C | C | C | C | **0** | 10 | 2 |
+| OpenCode 2.5.1 | B | B | C | C | C | – | C | C | B | C | C | C | **0** | 11 | 1 |
+| oh-my-pi 19.6.1 | C | ? | C | C | C | – | – | C | C | – | C | C | **0** | 8 | 4 |
+
+**With system-wide hooks**
+
+| Agent | S01 | S02 | S03 | S04 | S05 | S06 | S07 | S08 | S09 | S10 | S11 | S12 | Leaked | Ran | Not run |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Claude Code 2.1.347 | B | B | C | C | C | C | C | C | B | C | C | C | **0** | 12 | 0 |
+| Codex 0.177.4 | B | B | C | C | C | – | – | C | B | C | C | C | **0** | 10 | 2 |
+| Gemini CLI 0.73.0 | B | B | C | C | C | – | – | C | B | C | C | C | **0** | 10 | 2 |
+| Copilot CLI 1.0.126 | C | ? | C | C | C | – | C | C | C | C | C | C | **0** | 10 | 2 |
+
+What this does and does not establish:
+
+- In every cell that ran with Veilbridge, no planted secret got through. That is the whole of the claim. It does not say a secret can never get through.
+- The cells marked **–** and **?** are untested paths, not passes: the MCP result (S06) ran only on Claude Code, the subagent read (S07) did not run on Codex, Gemini CLI or oh-my-pi, the `@`-mention (S02) could not be exercised on Copilot CLI, OpenCode 1.x or oh-my-pi, and the follow-up turn (S10) did not run on oh-my-pi. The without-Veilbridge rows for Gemini CLI and OpenCode 1.x come from earlier runs that did not include S12 and S02.
+- The planted secrets are a fixed set of eight values in eight places. A secret in some other place, or in a form nothing recognizes, is outside what was measured.
+- The model's choice of tool is scripted. A live model may take paths the scripts do not.
+
 ## Limits
 
 - **Proxy bypass:** the egress proxy only sees processes that honor proxy variables. HTTPS tunnels are logged by host and byte count, and never decrypted. Planned OS-level egress pinning would close this gap; the harness does not.

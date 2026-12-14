@@ -67,6 +67,8 @@ The checks are the same for every agent: a prompt, a file the prompt mentions, o
 
 ### Measured
 
+The per-scenario evidence for every cell is in the harness README's [evidence matrix](../../harness/README.md#evidence-matrix); a scenario that could not run is shown there as not run, not as a pass.
+
 Each agent ran the same planted-secret scenarios (see the harness README) without Veilbridge and with its hooks. Linux Docker, scripted tool calls, so the model's choice of tool is fixed.
 
 | Agent | Leaked without | Leaked with hooks |

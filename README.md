@@ -10,7 +10,9 @@ Swap secrets for placeholders before they reach the model.
 </div>
 
 > [!WARNING]
-> **Early development. Do not rely on it yet.** It has been tested on the command-line versions of the agents, on Linux, in Docker, with planted fake secrets and scripted tool calls. It has **not** been tested on the desktop apps, on macOS or on Windows. There is no gateway between the agent and its model, and nothing stops an agent from sending a file to another host beyond a check of the shell command line.
+> **Early development. Do not rely on it with real secrets yet.**
+> **Shown:** on the command-line versions of seven coding agents, on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran ([evidence matrix](harness/README.md#evidence-matrix)).
+> **Not shown:** other agents; the desktop apps; macOS and Windows; a live model choosing its own tools; secrets in places or forms the tests did not plant; and an agent sending a file to another host, which only a check of the shell command line stands in the way of. There is no gateway between the agent and its model.
 
 ---
 
@@ -54,7 +56,7 @@ The order is CLI first, then desktop, on purpose: a desktop app starts the same 
 | oh-my-pi | 19.6.1 | yes | no | leaked 8 of 9 without, **0 of 8 with** |
 | Cursor | CLI 2026.12.10 | yes | yes | **not measured**: the harness cannot drive its CLI (see below) |
 
-The agents were all at their latest release when the run was made (Claude Code 2.1.347, Copilot CLI 1.0.126). Counts differ a little between agents because a scenario an agent has no script for is skipped, and an `@`-mention that is not expanded in headless mode is inconclusive; each report names them. 
+The agents were all at their latest release when the run was made (Claude Code 2.1.347, Copilot CLI 1.0.126). Not every scenario could run for every agent (the full per-scenario table is the [evidence matrix](harness/README.md#evidence-matrix)); a scenario that did not run is an untested path, not a pass. Counts differ a little between agents because a scenario an agent has no script for is skipped, and an `@`-mention that is not expanded in headless mode is inconclusive; each report names them. 
 
 **Cursor.** Its CLI talks to a private backend protocol. A real Cursor run was driven far enough to confirm that its hooks fire and to capture the real `sessionStart` payload, but not far enough to reach a prompt or a tool call, so Cursor's other hooks are checked against its documentation and unit tests only.
 
@@ -173,7 +175,7 @@ Speed, in a release build on one Linux container: the detection engine scans 100
 
 ## Results
 
-With no protection, every agent measured leaked its planted secrets to the model provider on most paths. With the hooks, none leaked on any scenario that ran. The two tables below are the same data as the status table, with the extra tests.
+With no protection, every agent measured leaked its planted secrets to the model provider on most paths. With the hooks, no planted secret got through in any scenario that ran. That is a statement about these tests, not a guarantee. The two tables below are the same data as the status table, with the extra tests.
 
 | Test | What it showed |
 | --- | --- |

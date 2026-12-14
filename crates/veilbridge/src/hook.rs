@@ -58,8 +58,22 @@ pub trait Daemon {
     fn call(&mut self, body: Body) -> Result<Outcome, String>;
 }
 
+/// Which agent sent the event. They share event names and payload shapes; they differ in
+/// what a hook may do to a tool's result.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Agent {
+    ClaudeCode,
+    /// Codex can block a tool result but cannot rewrite a built-in tool's output.
+    Codex,
+}
+
 /// Decide what to do with one event, given the JSON Claude Code sent.
+#[cfg(test)]
 pub fn handle(raw: &str, daemon: &mut dyn Daemon) -> HookResult {
+    handle_for(Agent::ClaudeCode, raw, daemon)
+}
+
+pub fn handle_for(agent: Agent, raw: &str, daemon: &mut dyn Daemon) -> HookResult {
     let Ok(event) = serde_json::from_str::<Value>(raw) else {
         return undecodable("the event was not valid JSON");
     };
@@ -75,7 +89,7 @@ pub fn handle(raw: &str, daemon: &mut dyn Daemon) -> HookResult {
             None => undecodable("a tool event had no tool_input"),
         },
         Some("PostToolUse") => match event.get("tool_response") {
-            Some(response) => on_post_tool(response.clone(), event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, daemon),
+            Some(response) => on_post_tool(agent, response.clone(), event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, daemon),
             None => undecodable("a tool result event had no tool_response"),
         },
         // An event this hook was not installed for: nothing to decide.
@@ -263,7 +277,7 @@ fn on_pre_tool(input: &Value, tool: &str, project: &str, daemon: &mut dyn Daemon
     }
 }
 
-fn on_post_tool(mut response: Value, tool: &str, project: &str, session: &str, daemon: &mut dyn Daemon) -> HookResult {
+fn on_post_tool(agent: Agent, mut response: Value, tool: &str, project: &str, session: &str, daemon: &mut dyn Daemon) -> HookResult {
     let mut replaced = 0usize;
     let mut failure: Option<String> = None;
     for s in strings_mut(&mut response) {
@@ -283,6 +297,15 @@ fn on_post_tool(mut response: Value, tool: &str, project: &str, session: &str, d
         if failure.is_some() {
             break;
         }
+    }
+    if agent == Agent::Codex && (failure.is_some() || replaced > 0) {
+        // Codex cannot swap in a sanitized copy of a shell or file result, so the whole
+        // result is withheld and the model is told why. The model never sees the text.
+        let reason = match failure {
+            Some(why) => format!("Veilbridge withheld this {tool} output because it could not be checked for secrets: {why}"),
+            None => format!("Veilbridge withheld this {tool} output because it contained {replaced} secret{}. Ask for a narrower command that does not print them.", if replaced == 1 { "" } else { "s" }),
+        };
+        return HookResult::json(json!({ "decision": "block", "reason": reason }));
     }
     if let Some(why) = failure {
         // The output cannot be checked, so none of it is passed on. The structure is kept

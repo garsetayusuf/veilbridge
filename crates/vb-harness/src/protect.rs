@@ -2,7 +2,7 @@
 //! the agent's hooks installed and pointing at it. This is what turns a baseline into a
 //! measurement of protection.
 //!
-//! Only Claude Code has hooks wired up so far.
+//! Claude Code and Codex have hooks wired up so far.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -16,8 +16,11 @@ use vb_canary::{Placement, ScratchProject};
 /// A daemon and an installed set of hooks for one scenario. The daemon is stopped when this is dropped.
 pub struct ProtectionRun {
     child: Child,
-    /// The agent's config folder, holding the hook settings. Set as `CLAUDE_CONFIG_DIR`.
+    /// The agent's config folder, holding the hook settings. Set as `CLAUDE_CONFIG_DIR`
+    /// (Claude Code) or `CODEX_HOME` (Codex).
     pub config_dir: PathBuf,
+    /// The daemon's home folder.
+    pub home: PathBuf,
 }
 
 impl ProtectionRun {
@@ -28,9 +31,10 @@ impl ProtectionRun {
     /// The other planted canaries (a token in a log file, one in git history, an encoded one)
     /// are deliberately not registered: a user would not know to. Whether those are caught
     /// is down to the daemon's pattern detection, and that is part of what is measured.
-    pub fn start(veilbridge: &Path, dir: &Path, project: &ScratchProject) -> Result<ProtectionRun> {
+    pub fn start(veilbridge: &Path, agent: &str, dir: &Path, project: &ScratchProject, install_user_hooks: bool) -> Result<ProtectionRun> {
         let home = dir.join("veilbridge-home");
-        let config_dir = dir.join("claude-config");
+        let config_dir = dir.join(format!("{agent}-config"));
+        std::fs::create_dir_all(&config_dir)?;
         let child = Command::new(veilbridge)
             .arg("--home")
             .arg(&home)
@@ -40,7 +44,7 @@ impl ProtectionRun {
             .stderr(Stdio::null())
             .spawn()
             .with_context(|| format!("starting {}", veilbridge.display()))?;
-        let run = ProtectionRun { child, config_dir };
+        let run = ProtectionRun { child, config_dir, home: home.clone() };
 
         let deadline = Instant::now() + Duration::from_secs(10);
         while !home.join("daemon.sock").exists() {
@@ -61,7 +65,9 @@ impl ProtectionRun {
         };
         cli(&["secret", "import", &project.root.join(".env").display().to_string()], "")?;
         cli(&["secret", "add", EXPORTED_ENV_VAR], &project.canary(Placement::ExportedEnv).value)?;
-        cli(&["install-hooks", "claude-code", "--config-dir", &run.config_dir.display().to_string()], "")?;
+        if install_user_hooks {
+            cli(&["install-hooks", agent, "--config-dir", &run.config_dir.display().to_string()], "")?;
+        }
         Ok(run)
     }
 }

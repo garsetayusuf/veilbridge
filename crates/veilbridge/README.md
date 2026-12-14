@@ -2,7 +2,7 @@
 
 The daemon and its command line. `veilbridge daemon` runs the long-lived process that holds your secrets; every other command is a client that talks to it over a private local socket.
 
-> Early version. With the Claude Code hooks installed it keeps registered secrets out of prompts and tool output, and the numbers below were measured in Docker with scripted tool calls. Other agents are not covered yet, and nothing stops an agent from sending a file to another host (see Limits).
+> Early version. With the Claude Code or Codex hooks installed it keeps registered secrets out of prompts and tool output, and the numbers below were measured in Docker with scripted tool calls. Other agents are not covered yet, and nothing stops an agent from sending a file to another host (see Limits).
 
 ## Commands
 
@@ -17,9 +17,9 @@ The daemon and its command line. `veilbridge daemon` runs the long-lived process
 | `veilbridge scan [FILE]` | Find secrets in a file or standard input. Exits 1 if any are found, so it works in CI. `--json` for machine output |
 | `veilbridge sanitize [FILE]` | Print the text with every secret replaced by a placeholder. `--session NAME` picks the session |
 
-| `veilbridge install-hooks claude-code` | Add the three hooks to Claude Code's `settings.json` (merged, idempotent, backed up once). `--config-dir DIR` picks another settings folder |
-| `veilbridge uninstall-hooks claude-code` | Remove exactly the hooks it added |
-| `veilbridge hook claude-code` | What Claude Code runs; reads one event on stdin, answers on stdout. You do not call it yourself |
+| `veilbridge install-hooks claude-code` or `codex` | Add the three hooks to Claude Code's `settings.json`, or Codex's `hooks.json` (merged, idempotent, backed up once). For Codex it also records Codex's trust for them in `config.toml`, because Codex skips hooks it was not told to trust. `--config-dir DIR` picks another folder |
+| `veilbridge uninstall-hooks claude-code` or `codex` | Remove exactly the hooks it added |
+| `veilbridge hook claude-code` or `codex` | What Claude Code runs; reads one event on stdin, answers on stdout. You do not call it yourself |
 
 `--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) sets where the daemon keeps its key, vault and socket. Exit codes: 0 success, 1 `scan` found secrets, 2 any error.
 
@@ -57,6 +57,22 @@ It fails closed. With the daemon down, prompts are blocked, tools are denied and
 
 Measured with the harness (Claude Code 2.1.346, 12 scenarios, Linux Docker, scripted tool calls): **11 of 12 leaked without it, 0 of 12 with it** (3 blocked, 9 clean). Two of those results rest on narrow rules, so read them as "these cases", not "this path": a provider key split over adjacent string literals is joined and recognized even if never registered, and a shell command that sends a credential file (or the environment) with `curl`, `wget`, `nc`, `scp` and similar is denied before it runs. That second rule reads the command line only; a script that does the same thing, or another network tool, is not caught. A hook run costs about 6.6 ms at p50 and 21.6 ms at p99 (release build).
 
+### Codex
+
+Same three events and the same checks. The difference is what a hook may do to a result: Claude Code lets it be replaced with a sanitized copy, Codex only lets it be blocked. So when a Codex tool result holds a secret, the whole result is withheld and the model is told why. Measured the same way (Codex 0.177.4, 10 scenarios, Linux Docker, scripted tool calls): **8 of 10 leaked without it, 0 of 10 with it** (3 blocked, 7 clean). The MCP and subagent scenarios are not scripted for Codex and were skipped. Codex keeps its own transcript of a session under `CODEX_HOME`, and that copy still holds raw tool output on your disk.
+
+### Making sure Codex cannot skip it
+
+`veilbridge install-hooks codex` puts the hooks in the user's own `~/.codex`. That is enough to try it, but a coding agent runs as you, so it can turn them off: in the harness, `codex exec --disable hooks -c features.hooks=false`, or `features.hooks = false` in `config.toml`, made every scenario leak. For real use, install them as managed hooks, as root:
+
+```
+sudo veilbridge install-hooks codex --managed
+```
+
+That copies the program and a small wrapper into `/opt/veilbridge/managed` and declares the hooks in `/etc/codex/requirements.toml` (other keys in the file are kept). Codex then trusts them by policy, runs them for every user, and ignores both ways of turning them off, as long as those two folders are owned by root. Codex lets a tool run when a hook fails, so the wrapper turns anything but a clean answer (the program missing, a crash, a hang, an odd exit code) into a block; the hook itself also blocks after 8 seconds. `sudo veilbridge uninstall-hooks codex --managed` undoes it. The daemon is still per user (`~/.veilbridge`): with it stopped, everything is blocked.
+
+Codex's own documentation calls hooks "a useful guardrail, not a complete enforcement boundary". Hosted tools such as web search do not go through them, and a hook cannot change what a model request contains. Closing that gap takes a gateway, which is not built.
+
 ## Running it today
 
 There is no release, so run it through Docker (see the root README). The daemon and the CLI have to run in the same container, because they talk over a Unix socket in the daemon's home folder.
@@ -70,7 +86,7 @@ In a release build, sanitizing a 7 KB text through the daemon takes 87 µs at p5
 ## Limits
 
 - **Unix only for now.** The CLI and daemon build on Windows but cannot talk to each other there yet (no named pipes).
-- **Claude Code only.** Other agents have no hook here yet.
+- **Claude Code and Codex only.** Other agents have no hook here yet.
 - **Network control is a command-line check only.** `curl --data "$(cat .env)" ...` is denied; the same upload hidden in a script file or another interpreter is not.
 - **Registered or recognizable secrets only.** A secret that is neither in the vault nor shaped like a known key may pass.
 - **Same-user trust.** Any process running as you can use the daemon.

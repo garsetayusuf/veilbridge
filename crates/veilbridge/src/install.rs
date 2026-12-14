@@ -13,8 +13,10 @@ use serde_json::{Value, json};
 /// The events the hook handles, and whether their entries take a tool-name matcher.
 const EVENTS: [(&str, bool); 3] = [("UserPromptSubmit", false), ("PreToolUse", true), ("PostToolUse", true)];
 
-/// The hook command always ends like this, which is how the installer recognizes its own entries.
-const MARKER: &str = "hook claude-code";
+/// A hook command always ends `hook <agent>`, which is how the installer recognizes its own entries.
+fn marker(agent: &str) -> String {
+    format!("hook {agent}")
+}
 
 /// Seconds Claude Code waits for the hook. Well above the hook's own two-second limit on
 /// each daemon call, so the hook always answers before Claude Code gives up on it.
@@ -22,7 +24,14 @@ const HOOK_TIMEOUT_SECS: u64 = 10;
 
 /// Add Veilbridge's hooks to the settings file at `settings`, creating it if needed.
 /// Returns the number of events now hooked.
+#[cfg(test)]
 pub fn install(settings: &Path, exe: &Path, home: &Path) -> Result<usize> {
+    install_for("claude-code", settings, exe, home)
+}
+
+/// Add the hooks for `agent`. Codex reads the same file layout as Claude Code.
+pub fn install_for(agent: &str, settings: &Path, exe: &Path, home: &Path) -> Result<usize> {
+    let marker = marker(agent);
     let mut root = read_settings(settings)?;
     if settings.exists() {
         let backup = settings.with_extension("json.veilbridge-backup");
@@ -30,13 +39,13 @@ pub fn install(settings: &Path, exe: &Path, home: &Path) -> Result<usize> {
             std::fs::copy(settings, &backup).with_context(|| format!("cannot back up {}", settings.display()))?;
         }
     }
-    let command = format!("{} --home {} {MARKER}", quote(exe), quote(home));
+    let command = format!("{} --home {} {marker}", quote(exe), quote(home));
     let hooks = root.as_object_mut().expect("checked to be an object").entry("hooks").or_insert_with(|| json!({}));
     let hooks = hooks.as_object_mut().context("\"hooks\" in the settings file is not an object")?;
     for (event, takes_matcher) in EVENTS {
         let groups = hooks.entry(event).or_insert_with(|| json!([]));
         let groups = groups.as_array_mut().with_context(|| format!("hooks.{event} in the settings file is not a list"))?;
-        groups.retain(|g| !is_ours(g));
+        groups.retain(|g| !is_ours(g, &marker));
         let mut group = json!({ "hooks": [{ "type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECS }] });
         if takes_matcher {
             group["matcher"] = json!("*");
@@ -48,7 +57,13 @@ pub fn install(settings: &Path, exe: &Path, home: &Path) -> Result<usize> {
 }
 
 /// Remove Veilbridge's hook entries, leaving everything else. Returns how many were removed.
+#[cfg(test)]
 pub fn uninstall(settings: &Path) -> Result<usize> {
+    uninstall_for("claude-code", settings)
+}
+
+pub fn uninstall_for(agent: &str, settings: &Path) -> Result<usize> {
+    let marker = marker(agent);
     if !settings.exists() {
         return Ok(0);
     }
@@ -58,7 +73,7 @@ pub fn uninstall(settings: &Path) -> Result<usize> {
         for (event, _) in EVENTS {
             if let Some(groups) = hooks.get_mut(event).and_then(Value::as_array_mut) {
                 let before = groups.len();
-                groups.retain(|g| !is_ours(g));
+                groups.retain(|g| !is_ours(g, &marker));
                 removed += before - groups.len();
             }
         }
@@ -72,11 +87,11 @@ pub fn uninstall(settings: &Path) -> Result<usize> {
     Ok(removed)
 }
 
-fn is_ours(group: &Value) -> bool {
+fn is_ours(group: &Value, marker: &str) -> bool {
     group
         .get("hooks")
         .and_then(Value::as_array)
-        .is_some_and(|hs| hs.iter().any(|h| h.get("command").and_then(Value::as_str).is_some_and(|c| c.trim_end().ends_with(MARKER))))
+        .is_some_and(|hs| hs.iter().any(|h| h.get("command").and_then(Value::as_str).is_some_and(|c| c.trim_end().ends_with(marker))))
 }
 
 fn read_settings(path: &Path) -> Result<Value> {

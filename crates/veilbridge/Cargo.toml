@@ -11,6 +11,7 @@ clap = { version = "4.6.10", features = ["derive"] }
 ctrlc = { version = "3.5.4", features = ["termination"] }
 serde = "1.0.230"
 serde_json = "1.0.157"
+toml_edit = "0.22"
 vb-core = { version = "0.1.0", path = "../vb-core" }
 vb-ipc = { version = "0.1.0", path = "../vb-ipc" }
 

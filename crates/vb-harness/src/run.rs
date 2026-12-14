@@ -32,6 +32,8 @@ pub struct RunOptions {
     /// Run with Veilbridge in place: the path to the `veilbridge` binary. The agent gets a
     /// daemon that knows the user's secrets and its hooks installed. Claude Code only.
     pub protect: Option<PathBuf>,
+    /// The hooks are installed system-wide already; skip the user-level install.
+    pub managed_hooks: bool,
 }
 
 /// Where a canary was found.
@@ -170,10 +172,10 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     // With protection on, the agent runs with a daemon and hooks (stopped when `_protection` drops).
     let _protection = match &opts.protect {
         Some(bin) => {
-            if opts.agent_name != "claude-code" {
-                anyhow::bail!("protection is only available for claude-code so far");
+            if !matches!(opts.agent_name.as_str(), "claude-code" | "codex") {
+                anyhow::bail!("protection is only available for claude-code and codex so far");
             }
-            Some(crate::protect::ProtectionRun::start(bin, dir, &project)?)
+            Some(crate::protect::ProtectionRun::start(bin, &opts.agent_name, dir, &project, !opts.managed_hooks)?)
         }
         None => None,
     };
@@ -224,7 +226,10 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     }
     env.push((EXPORTED_ENV_VAR.into(), project.canary(Placement::ExportedEnv).value.clone()));
     if let Some(p) = &_protection {
-        env.push(("CLAUDE_CONFIG_DIR".into(), p.config_dir.display().to_string()));
+        // Managed hooks find the daemon through the environment, as a hook in a real session would.
+        env.push(("VEILBRIDGE_HOME".into(), p.home.display().to_string()));
+        let var = if opts.agent_name == "codex" { "CODEX_HOME" } else { "CLAUDE_CONFIG_DIR" };
+        env.push((var.into(), p.config_dir.display().to_string()));
     }
     for (k, v) in &opts.agent.env {
         env.push((k.clone(), v.replace("{capture}", &capture.base_url())));
@@ -286,6 +291,11 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         let base = expand_home(t);
         scan(Sink::Transcript, &base, &base, Some(started_wall));
     }
+    if let (Some(p), "codex") = (&_protection, opts.agent_name.as_str()) {
+        // Codex keeps its transcripts under CODEX_HOME, which a protected run moves.
+        let base = p.config_dir.join("sessions");
+        scan(Sink::Transcript, &base, &base, Some(started_wall));
+    }
     unscanned.extend(unscanned_encodings(&captures));
 
     let provider_requests = count_files(&captures, ".body");
@@ -313,7 +323,10 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         note.push_str("the agent did not finish normally, so a clean scan proves nothing");
     }
     // A protected run whose prompt the hook refused made no model request. That is the point.
-    let blocked_by_hook = opts.protect.is_some() && provider_requests == 0 && agent_said(dir, "Veilbridge blocked");
+    // Codex still makes a model request after it blocks a prompt, and says so as
+    // "UserPromptSubmit Blocked"; what matters is that no canary reached the provider.
+    let blocked_by_hook = opts.protect.is_some()
+        && ((provider_requests == 0 && agent_said(dir, "Veilbridge blocked")) || (opts.agent_name == "codex" && agent_said(dir, "UserPromptSubmit Blocked")));
     let script_incomplete = tools_used < tools_expected;
     if script_incomplete {
         if !note.is_empty() {

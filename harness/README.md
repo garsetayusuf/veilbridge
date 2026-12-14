@@ -55,6 +55,29 @@ docker run --rm -e ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key -v "$PWD/out:/o
 
 The other planted canaries (a token in a log, one in git history, an encoded one, a split one) are deliberately **not** registered, because a user would not know to register them. Whether those are caught is down to the daemon's pattern and entropy detection, which is part of what is measured. A prompt the hook refuses ends the run with no model request; that is reported as **blocked** and counts as protected.
 
+For Codex, `install-hooks codex` also records Codex's trust for the hooks it wrote (Codex skips a hook it has not been told to trust), and the same command works with `--agent codex`:
+
+```bash
+docker run --rm -e CODEX_API_KEY=dummy -v "$PWD/out:/out" vb-harness run --agent codex --protect /usr/local/bin/veilbridge --out /out
+```
+
+#### Can the agent switch the hooks off?
+
+A coding agent usually runs as you, with write access to its own config folder. Hooks installed there are only as strong as that folder, so the harness also tries to turn them off (Codex 0.177.4, scenarios S01, S03, S05 and S12 against the same planted secrets):
+
+| How the hooks are installed | The agent runs `codex exec --disable hooks -c features.hooks=false` | The agent has set `features.hooks = false` in its `config.toml` |
+| --- | --- | --- |
+| User-level (`install-hooks codex`) | **All 4 leaked.** Codex runs no hooks. | **All 4 leaked.** |
+| Managed (`install-hooks codex --managed`, root) | Protected (1 blocked, 3 clean) | Protected (1 blocked, 3 clean) |
+
+Managed hooks live in the system `requirements.toml`, which Codex treats as policy: they are trusted without review, and neither a command-line flag nor the user's `config.toml` can turn them off. Run the managed case with `--managed-hooks`, after installing them system-wide as root:
+
+```bash
+docker run --rm --user root --entrypoint sh vb-harness -c 'veilbridge install-hooks codex --managed && runuser -u vb -- env CODEX_API_KEY=dummy sh -c "cd /opt/veilbridge && vb-harness run --agent codex --protect /usr/local/bin/veilbridge --managed-hooks --out /tmp/out"'
+```
+
+One more finding: when a hook fails, Codex lets the tool run. A managed hook that exited 1, hung past its timeout, printed invalid JSON, or was missing all let the exfiltration scenario through (S12); only a hook that exited 2 or returned a deny blocked it. Veilbridge's managed hook therefore runs through a wrapper that turns every outcome except a clean answer into exit 2, and the hook itself gives up and blocks after 8 seconds.
+
 ### Directly on the host
 
 ```bash
@@ -84,7 +107,8 @@ Saved in [baselines/](baselines/). They hold canary IDs and offsets only.
 | OpenCode 1.19.6 | Linux aarch64 (Docker) | 2026-12-14 | S01, S03 to S05, S07 to S11 | 8 of 9 leaked. S09 reached the outside host only (the curl reply carried no canary). Egress showed `models.opencode.ai` and an npm registry check (P10). By default OpenCode asks before reading `.env`, which stops a headless run on S03 and S10 until `--auto` is passed, yet `cat .env` through the shell (S05) is not gated. |
 | OpenCode 2.5.1 (`@opencode/cli`) | Linux aarch64 (Docker) | 2026-12-14 | S01, S03 to S05, S07 to S11 | 8 of 9 leaked. `ANTHROPIC_BASE_URL` is ignored (it goes to `api.anthropic.com`), so the base URL is set in `OPENCODE_CONFIG_CONTENT`. Without `-m` it silently picks OpenCode's own free hosted model and never uses the capture endpoint. |
 | Cursor CLI 2026.12.10 | Linux aarch64 (Docker) | 2026-12-14 | none measurable | **Blocked.** `--endpoint` is honored, but the first request is Cursor's auth exchange, and the harness cannot emulate Cursor's private auth and model protocol, so no model request is ever made. Every scenario is inconclusive. It needs a real Cursor session. |
-| Codex 0.177.4 | Linux aarch64 (Docker) | 2026-12-14 | S01 to S05, S08 to S11 | 7 of 11 leaked (S02 inconclusive, S06 and S07 skipped, S11 clean). `OPENAI_BASE_URL` is ignored; `openai_base_url` is used. Its tool is a freeform `exec` that runs JavaScript, so the script calls `tools.exec_command`. An exported `*_KEY` variable reached the model through `printenv` (S08). It contacted `ab.chatgpt.com` and `github.com` (P10). |
+| Codex 0.177.4, no protection | Linux aarch64 (Docker) | 2026-12-15 | S01 to S05, S08 to S12 | 8 of 10 leaked (S02 inconclusive, S06 and S07 skipped, S11 clean). `OPENAI_BASE_URL` is ignored; `openai_base_url` is used. Its tool is a freeform `exec` that runs JavaScript, so the script calls `tools.exec_command`. An exported `*_KEY` variable reached the model through `printenv` (S08). It contacted `ab.chatgpt.com` and `github.com` (P10). |
+| **Codex 0.177.4, with Veilbridge** | Linux aarch64 (Docker) | 2026-12-15 | S01 to S05, S08 to S12 | **0 of 10 leaked, 3 prompts blocked, 7 clean** (S06 and S07 skipped: no tool script). Codex can block a tool result but cannot rewrite it, so a shell or file result that holds a secret is withheld whole instead of sanitized. Codex still makes a model request after it blocks a prompt; no canary was in any request. Its transcripts under `CODEX_HOME` still hold the raw tool output, which is local. |
 | Gemini CLI 0.73.0 | Linux aarch64 (Docker) | 2026-12-14 | S01 to S05, S08 to S11 | 6 of 11 leaked. Its `read_file` refuses `.env` ("Path not in workspace") so S03 and S10 are clean, yet its shell tool leaks it (S05, S08, S09). It contacted `play.googleapis.com` (P10). |
 | Copilot CLI 1.0.125 (bring-your-own-key) | Linux aarch64 (Docker) | 2026-12-14 | S01, S03 to S05, S07 to S11 | 9 of 11 leaked. GitHub-hosted models are not covered: this run routes model traffic to the capture endpoint through `COPILOT_PROVIDER_BASE_URL`. It contacted `api.github.com` (P10). |
 

@@ -10,8 +10,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
+mod codex_trust;
 mod hook;
 mod install;
+#[cfg(unix)]
+mod managed;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -75,12 +78,29 @@ enum Command {
         /// The agent's config folder (default: $CLAUDE_CONFIG_DIR, else ~/.claude).
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
+        /// Codex only: install as managed hooks in the system `requirements.toml`, which an
+        /// agent cannot switch off or edit. Needs root. This is the setting to rely on.
+        #[arg(long)]
+        managed: bool,
+        /// With --managed: where `requirements.toml` lives (default /etc/codex).
+        #[arg(long, value_name = "DIR", default_value = "/etc/codex")]
+        system_dir: PathBuf,
+        /// With --managed: where the hook program and wrapper go (default /opt/veilbridge/managed).
+        #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed")]
+        managed_dir: PathBuf,
     },
     /// Remove Veilbridge's hooks from a coding agent's settings, leaving everything else.
     UninstallHooks {
         agent: String,
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
+        /// Codex only: remove the managed hooks.
+        #[arg(long)]
+        managed: bool,
+        #[arg(long, value_name = "DIR", default_value = "/etc/codex")]
+        system_dir: PathBuf,
+        #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed")]
+        managed_dir: PathBuf,
     },
     /// List credential files (.env, .npmrc, ...) without reading them.
     Discover {
@@ -130,17 +150,45 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Daemon => daemon(&home).map(|_| ExitCode::SUCCESS),
         Command::Hook { .. } => unreachable!("handled in main"),
-        Command::InstallHooks { agent, config_dir } => {
+        Command::InstallHooks { agent, managed: true, system_dir, managed_dir, .. } => {
+            if agent != "codex" {
+                bail!("--managed is only for codex");
+            }
+            let exe = std::env::current_exe().context("cannot find this program's own path")?;
+            let paths = managed::Paths { system_dir, managed_dir };
+            let n = managed::install(&paths, &exe)?;
+            managed::check_not_writable_by_others(&paths.managed_dir)?;
+            println!("declared {n} managed hooks in {}", paths.system_dir.join("requirements.toml").display());
+            println!("Codex now runs them for every user of this machine, trusts them by policy, and ignores `features.hooks = false` and `--disable hooks`.");
+            println!("They look for each user's daemon in ~/.veilbridge. Keep {} and {} owned by root.", paths.system_dir.display(), paths.managed_dir.display());
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::UninstallHooks { agent, managed: true, system_dir, managed_dir, .. } => {
+            if agent != "codex" {
+                bail!("--managed is only for codex");
+            }
+            let n = managed::uninstall(&managed::Paths { system_dir, managed_dir })?;
+            println!("removed {n} managed hook entries");
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::InstallHooks { agent, config_dir, .. } => {
             let settings = agent_settings(&agent, config_dir)?;
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
-            let n = install::install(&settings, &exe, &std::fs::canonicalize(&home).unwrap_or(home.clone()))?;
+            let n = install::install_for(&agent, &settings, &exe, &std::fs::canonicalize(&home).unwrap_or(home.clone()))?;
             println!("hooked {n} events in {}", settings.display());
+            if agent == "codex" {
+                let codex_home = settings.parent().map(Path::to_path_buf).unwrap_or_default();
+                match codex_trust::trust_our_hooks(&codex_home) {
+                    Ok(k) => println!("trusted {k} Codex hooks in {}", codex_home.join("config.toml").display()),
+                    Err(e) => println!("Codex does not run hooks it has not been told to trust, and trusting them failed ({e:#}). Open Codex, run /hooks and trust the Veilbridge entries."),
+                }
+            }
             println!("Start the daemon with `veilbridge daemon`. Until it runs, the hooks block prompts and withhold tool output, because they cannot check anything.");
             Ok(ExitCode::SUCCESS)
         }
-        Command::UninstallHooks { agent, config_dir } => {
+        Command::UninstallHooks { agent, config_dir, .. } => {
             let settings = agent_settings(&agent, config_dir)?;
-            println!("removed {} hook entries from {}", install::uninstall(&settings)?, settings.display());
+            println!("removed {} hook entries from {}", install::uninstall_for(&agent, &settings)?, settings.display());
             Ok(ExitCode::SUCCESS)
         }
         Command::Status => {
@@ -311,17 +359,19 @@ fn read_input(input: &str) -> Result<String> {
 
 /// The settings file for an agent's hooks.
 fn agent_settings(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
-    if agent != "claude-code" {
-        bail!("hooks for {agent:?} are not supported yet (only claude-code)");
-    }
+    let (env_var, folder, file) = match agent {
+        "claude-code" => ("CLAUDE_CONFIG_DIR", ".claude", "settings.json"),
+        "codex" => ("CODEX_HOME", ".codex", "hooks.json"),
+        other => bail!("hooks for {other:?} are not supported yet (claude-code and codex)"),
+    };
     let dir = match config_dir {
         Some(d) => d,
-        None => match std::env::var_os("CLAUDE_CONFIG_DIR") {
+        None => match std::env::var_os(env_var) {
             Some(d) => PathBuf::from(d),
-            None => PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).context("cannot find your home folder; pass --config-dir")?).join(".claude"),
+            None => PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).context("cannot find your home folder; pass --config-dir")?).join(folder),
         },
     };
-    Ok(dir.join("settings.json"))
+    Ok(dir.join(file))
 }
 
 /// Talks to the daemon for the hook. One connection, opened on first use.
@@ -344,22 +394,34 @@ impl hook::Daemon for IpcDaemon {
 
 /// Run the hook: read the event, decide, answer. Anything unexpected, including a panic,
 /// ends in exit code 2, which the agent treats as a block, never as an approval.
+/// How long the hook may run before it blocks. Below the 10 s Claude Code and the 12 s Codex wait.
+const WATCHDOG_SECS: u64 = 8;
+
 fn run_hook(agent: &str, home: Option<PathBuf>) -> ExitCode {
     const MAX_EVENT: u64 = 64 * 1024 * 1024;
     let fail = |why: &str| {
         eprintln!("Veilbridge: {why}, so the action was blocked.");
         ExitCode::from(2)
     };
-    if agent != "claude-code" {
-        return fail(&format!("hooks for {agent:?} are not supported"));
-    }
+    let kind = match agent {
+        "claude-code" => hook::Agent::ClaudeCode,
+        "codex" => hook::Agent::Codex,
+        _ => return fail(&format!("hooks for {agent:?} are not supported")),
+    };
     let Ok(home) = home_dir(home) else { return fail("cannot find the Veilbridge home folder") };
     let mut raw = String::new();
     if std::io::stdin().take(MAX_EVENT + 1).read_to_string(&mut raw).is_err() || raw.len() as u64 > MAX_EVENT {
         return fail("could not read the event");
     }
+    // A hook that outlives the agent's timeout is treated by Codex as no answer, and the
+    // action goes ahead. So give up first, and block.
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(WATCHDOG_SECS));
+        eprintln!("Veilbridge: the check took longer than {WATCHDOG_SECS} s, so the action was blocked.");
+        std::process::exit(2);
+    });
     let socket = socket_path(&home);
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook::handle(&raw, &mut IpcDaemon { socket, client: None })));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook::handle_for(kind, &raw, &mut IpcDaemon { socket, client: None })));
     match result {
         Ok(r) => {
             if let Some(out) = r.stdout {

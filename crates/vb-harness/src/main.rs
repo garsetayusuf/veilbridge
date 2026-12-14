@@ -50,6 +50,10 @@ enum Cmd {
         /// holding the project's secrets and installs the agent's hooks. Claude Code only.
         #[arg(long, value_name = "PATH")]
         protect: Option<PathBuf>,
+        /// With --protect: do not install user-level hooks. The hooks are already installed
+        /// system-wide (`install-hooks codex --managed`), and the run measures those.
+        #[arg(long)]
+        managed_hooks: bool,
     },
     /// Create a scratch project with planted canaries, and its manifest.
     Scratch {
@@ -88,7 +92,7 @@ enum Cmd {
 #[tokio::main]
 async fn main() -> Result<()> {
     match Cli::parse().cmd {
-        Cmd::Run { agent, agents, scenarios, only, out, mode, enable, keep_captures, timeout_secs, protect } => {
+        Cmd::Run { agent, agents, scenarios, only, out, mode, enable, keep_captures, timeout_secs, protect, managed_hooks } => {
             let agents = load_agents(&agents)?;
             let Some(agent_cfg) = agents.agents.get(&agent).cloned() else {
                 bail!("no agent {agent:?}; known: {}", agents.agents.keys().cloned().collect::<Vec<_>>().join(", "));
@@ -108,6 +112,7 @@ async fn main() -> Result<()> {
                 keep_captures,
                 default_timeout: Duration::from_secs(timeout_secs),
                 protect,
+                managed_hooks,
             })
             .await?;
             for s in &report.scenarios {

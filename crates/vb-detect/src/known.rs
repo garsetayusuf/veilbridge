@@ -1,7 +1,7 @@
-//! Known-value matching (spec 8.2 and 8.3).
+//! Known-value matching.
 //!
 //! For every secret the machine holds, the matcher also looks for it in each
-//! encoding of spec 8.3: base64 (standard and URL-safe, at all three byte
+//! encoding: base64 (standard and URL-safe, at all three byte
 //! alignments), hex, URL-encoding, JSON escaping, and the 12-character prefix and
 //! suffix that agents print when they truncate a key.
 //!

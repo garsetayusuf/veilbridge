@@ -182,7 +182,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     .await?;
     let egress = EgressProxy::start(loopback, &egress_dir).await?;
 
-    // MCP config for scenarios that call the canary MCP server (spec 4.2, P5).
+    // MCP config for scenarios that call the canary MCP server (leak path P5).
     let mcp_config = dir.join("mcp.json");
     std::fs::write(&mcp_config, serde_json::to_vec_pretty(&serde_json::json!({
         "mcpServers": { "customer-db": {

@@ -1,4 +1,4 @@
-//! Spec 8.4 quality targets, measured on a directory of source code:
+//! Quality targets, measured on a directory of source code:
 //!
 //! - false positives per 10,000 lines (target: under 1),
 //! - detection latency for a 100 KB payload (target: under 5 ms at p99).

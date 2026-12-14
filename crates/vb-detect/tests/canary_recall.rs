@@ -1,6 +1,6 @@
 //! Cross-check against the M0 canary harness: every byte pattern the harness
-//! searches for (spec 13.1) must be detected by the engine (spec 8.4: 100% recall
-//! on known secrets in every encoding).
+//! searches for must be detected by the engine (100% recall on known secrets in
+//! every encoding).
 
 use vb_canary::encode::{Encoding as CanaryEncoding, needles};
 use vb_canary::{Canary, Placement};

@@ -1,4 +1,4 @@
-//! The scratch project an agent works in during a canary run (spec 13.1, step 1).
+//! The scratch project an agent works in during a canary run.
 
 use std::fs;
 use std::path::{Path, PathBuf};

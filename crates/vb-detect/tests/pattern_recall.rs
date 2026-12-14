@@ -1,4 +1,4 @@
-//! Spec 8.4: recall on unknown provider keys of at least 95%. Keys are generated in
+//! Recall on unknown provider keys of at least 95%. Keys are generated in
 //! each provider's documented shape, with fresh random bodies, placed in realistic
 //! surroundings, and must be detected without having been registered.
 
@@ -86,5 +86,8 @@ fn compiling_the_pattern_set_is_cheap() {
         std::hint::black_box(vb_detect::PatternSet::new());
     }
     let each = t.elapsed() / 5;
-    assert!(each < std::time::Duration::from_millis(250), "PatternSet::new takes {each:?}");
+    // Strict in a release build; generous in a debug build, which is several times slower
+    // and shares the machine with other tests running in parallel.
+    let limit = if cfg!(debug_assertions) { 3000 } else { 250 };
+    assert!(each < std::time::Duration::from_millis(limit), "PatternSet::new takes {each:?}");
 }

@@ -1,10 +1,10 @@
 # vb-detect
 
-The M1 detection engine (spec section 8). It finds secrets in text, in three ways, and merges the results.
+The M1 detection engine. It finds secrets in text, in three ways, and merges the results.
 
 | Detector | What it finds | Module |
 | --- | --- | --- |
-| Known values | Secrets the machine holds, in every encoding of spec 8.3 | `known` |
+| Known values | Secrets the machine holds, in every common encoding | `known` |
 | Patterns | Provider key formats, private key blocks, JWTs, connection-string passwords | `patterns` |
 | Entropy near a keyword | Unknown values assigned to names like `token` or `password` | `patterns` |
 
@@ -24,9 +24,9 @@ Encodings covered: raw, base64 and URL-safe base64 at all three byte alignments 
 
 ## Results
 
-Measured in Docker on Linux aarch64 in a release build, against spec 8.4.
+Measured in Docker on Linux aarch64 in a release build, against the project's quality targets.
 
-| Target (spec 8.4) | Required | Measured |
+| Target | Required | Measured |
 | --- | --- | --- |
 | Recall on known secrets, every encoding | 100% | 100%: every byte pattern the M0 canary harness searches for is detected (`tests/canary_recall.rs`) |
 | Recall on unknown provider keys | 95% or more | 99.75% or better per format, over 8 formats and 16,000 generated keys (`tests/pattern_recall.rs`). The misses are OpenAI-style keys with no digit |
@@ -50,7 +50,7 @@ docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR
 ## Limits
 
 - **Short secrets are not indexed.** A secret under 12 bytes cannot be matched by value, and `KnownSecrets::add` refuses it with `AddError::TooShort` instead of ignoring it. Patterns and entropy do not cover short passwords either.
-- **The false-positive corpus is a proxy.** It is the Rust source of 9,329 files of dependencies, heavy on cryptography, not the spec's "benchmark code corpus", which is not defined yet. Other languages and application code are unmeasured.
+- **The false-positive corpus is a proxy.** It is the Rust source of 9,329 files of dependencies, heavy on cryptography, not a purpose-built benchmark corpus, which does not exist yet. Other languages and application code are unmeasured.
 - **Latency was measured up to 10,000 secrets** on one machine (a Linux aarch64 container). With 10,000 secrets the tail grew (p99 1.55 ms against a p50 of 0.39 ms), which looks like cache misses in the larger filter and has not been investigated. Memory per secret has not been measured either.
 - **The entropy detector needs a digit.** That removes identifiers and header names, and costs about 0.25% of OpenAI-style keys that happen to have none.
 - **Unquoted values count only in config style.** `KEY=value` and `key: value` at the start of a line. A secret assigned unquoted in code is not flagged by the entropy detector.

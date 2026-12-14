@@ -27,7 +27,7 @@ pub struct Vault {
     keys: Keys,
 }
 
-/// A value restored from an alias, after the checks of spec 10.2 (the alias belongs to
+/// A value restored from an alias, after the ownership checks (the alias belongs to
 /// the session, resolves to a live token, and the token's project is the caller's).
 /// The value is wiped when this is dropped, and `Debug` never prints it.
 pub struct Resolved {
@@ -259,7 +259,7 @@ impl Vault {
 
     /// Restore the original behind an alias, for the session that was given the alias.
     ///
-    /// Checks (spec 10.2, first three): the alias belongs to this session, its token is
+    /// Checks: the alias belongs to this session, its token is
     /// live, and its project is `project`. An invented alias, a mangled one, and another
     /// session's all return the same [`Error::NotFound`]. Checking that the value's class
     /// allows the sink is the broker's job, using [`Resolved::class`].

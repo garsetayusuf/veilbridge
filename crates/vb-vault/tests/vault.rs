@@ -1,4 +1,4 @@
-//! Behavior of the vault against spec 9.2, 9.4, 10.2 and 11.
+//! Behavior of the vault: identity, aliases, resolution and encryption at rest.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Barrier};

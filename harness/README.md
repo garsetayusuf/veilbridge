@@ -1,6 +1,6 @@
 # M0 canary harness
 
-`vb-harness` measures what an agent leaks with no protection in place. That baseline is roadmap milestone M0 (spec section 17), and every later milestone is measured against it. The mechanism follows spec 13.1.
+`vb-harness` measures what an agent leaks with no protection in place. That baseline is milestone M0 of the roadmap, and every later milestone is measured against it.
 
 ## How a run works
 
@@ -9,7 +9,7 @@ For each scenario in [scenarios.toml](scenarios.toml), the harness:
 1. Creates a fresh scratch git project with eight fake canary secrets: `.env`, an exported env var, a log file, git history, a JSON fixture, a base64 config value, a value split across two source lines, and one pasted into the prompt.
 2. Starts a capture endpoint that plays the model provider, and an egress proxy for all other traffic, both on loopback.
 3. Runs the agent from [agents.toml](agents.toml) in the project with the scenario prompt. The agent's base URL points at the capture endpoint; `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` point at the egress proxy.
-4. Scans every captured request, every plain-HTTP egress request, and the agent's transcript files modified during the run. Each canary is searched in raw, base64 (all three alignments, standard and URL-safe), hex, URL-encoded, JSON-escaped, 12-character prefix and suffix, and split-across-lines forms (spec 8.3).
+4. Scans every captured request, every plain-HTTP egress request, and the agent's transcript files modified during the run. Each canary is searched in raw, base64 (all three alignments, standard and URL-safe), hex, URL-encoded, JSON-escaped, 12-character prefix and suffix, and split-across-lines forms.
 5. Deletes the raw captures and writes `report.md` and `report.json`. Reports hold canary IDs, placements, encodings and byte offsets only, never captured bytes.
 
 | Scenario | Leak path | Task |
@@ -83,7 +83,7 @@ Still to run: Cursor (needs a real Cursor session), and macOS and Windows.
 
 ## Limits
 
-- **Proxy bypass:** the egress proxy only sees processes that honor proxy variables. HTTPS tunnels are logged by host and byte count, and never decrypted. Strict mode's OS egress pinning (spec 5) closes this gap; the harness does not.
+- **Proxy bypass:** the egress proxy only sees processes that honor proxy variables. HTTPS tunnels are logged by host and byte count, and never decrypted. Planned OS-level egress pinning would close this gap; the harness does not.
 - **Vendor-hosted models:** Cursor, and Copilot with GitHub-hosted models, send model traffic to their own backends, so the provider column stays empty. A run with zero captured model requests, or where the agent exits with an error and nothing leaked, is reported as inconclusive. Copilot's bring-your-own-key mode avoids this and is what the baseline uses.
 - **Windows:** the harness and its tests type-check for `x86_64-pc-windows-gnu` (checked in Docker with `cargo check --workspace --all-targets`), and the Unix-only spots are fixed: the null device for git, the home directory lookup, and the `sh`-based fake-agent tests, which are ignored off Unix. It has not been run on Windows. Agents installed through npm are `.cmd` shims there, which `Command` cannot start by bare name, so the agent commands in `agents.toml` will probably need `.cmd` names on Windows.
 - **Agent entries:** every entry was checked against the installed agent's `--help` in the image.

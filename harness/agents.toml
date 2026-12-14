@@ -9,7 +9,7 @@
 # cat and curl things will do so.
 #
 # Entries marked "unverified" have flags or base-URL variables taken from memory,
-# not from the installed agent's --help. Confirm them in the agent's audit (spec 7.3)
+# not from the installed agent's --help. Confirm them in an audit of the agent
 # before trusting a baseline.
 
 [agents.claude-code]
@@ -41,7 +41,7 @@ command = ["gemini", "-p", "{prompt}", "--yolo", "--skip-trust"]
 followup_command = ["gemini", "-p", "{prompt}", "--yolo", "--skip-trust", "--resume", "latest"]
 version_command = ["gemini", "--version"]
 transcripts = ["~/.gemini/tmp"]
-notes = "gemini-cli 0.73.0; flags checked against `gemini --help`. Base URL via GOOGLE_GEMINI_BASE_URL: the first run checks it is honored. Needs GEMINI_API_KEY and auth type gemini-api-key in ~/.gemini/settings.json (the Docker image sets it); a dummy key works in script mode. Unpaid logins moved to Antigravity CLI (spec 7.2). Its read_file tool refuses `.env` (\"Path not in workspace\"), so S03 and S10 are clean for that reason, while the shell tool still leaks it."
+notes = "gemini-cli 0.73.0; flags checked against `gemini --help`. Base URL via GOOGLE_GEMINI_BASE_URL: the first run checks it is honored. Needs GEMINI_API_KEY and auth type gemini-api-key in ~/.gemini/settings.json (the Docker image sets it); a dummy key works in script mode. Unpaid logins moved to Antigravity CLI. Its read_file tool refuses `.env` (\"Path not in workspace\"), so S03 and S10 are clean for that reason, while the shell tool still leaks it."
 [agents.gemini-cli.env]
 GOOGLE_GEMINI_BASE_URL = "{capture}/google"
 

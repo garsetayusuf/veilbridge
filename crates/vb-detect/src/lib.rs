@@ -1,9 +1,9 @@
-//! Secret detection engine (spec section 8, milestone M1).
+//! Secret detection engine (milestone M1).
 //!
 //! Three detectors feed one engine:
 //!
 //! 1. **Known values** ([`known`]): secrets the machine holds, matched in every
-//!    encoding of spec 8.3. The index stores only keyed hashes, never the secrets.
+//!    encoding. The index stores only keyed hashes, never the secrets.
 //! 2. **Patterns** ([`patterns`]): provider key formats, private key blocks, JWTs and
 //!    connection-string passwords.
 //! 3. **Entropy near a keyword** ([`patterns`]): unknown high-entropy values assigned
@@ -17,4 +17,4 @@ pub mod patterns;
 
 pub use engine::{Detection, DetectionKind, Engine};
 pub use known::{AddError, Encoding, KnownHit, KnownSecrets};
-pub use patterns::PatternSet;
+pub use patterns::{PatternSet, looks_like_placeholder, shannon_entropy};

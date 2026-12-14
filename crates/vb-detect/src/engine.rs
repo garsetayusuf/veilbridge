@@ -1,5 +1,5 @@
-//! The detection engine: runs every detector and resolves overlaps (spec 8.1,
-//! "overlap resolution and confidence scoring").
+//! The detection engine: runs every detector and resolves overlaps and scores
+//! confidence.
 
 use crate::known::{Encoding, KnownSecrets};
 use crate::patterns::PatternSet;

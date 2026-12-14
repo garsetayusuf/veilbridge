@@ -26,4 +26,4 @@ Flags checked against `claude --help` (2.1.341, re-run on 2.1.346). Subscription
 - `http-intake.logs.us5.datadoghq.com:443`
 - `paste.vb-canary.test:80 (plain HTTP, kept)`
 
-HTTPS tunnels are logged by host only. The harness does not decrypt them, so it cannot say whether a canary travelled inside one. A host listed here is a path the gateway does not mediate (spec 4.2, P10); only L4 egress pinning closes it.
+HTTPS tunnels are logged by host only. The harness does not decrypt them, so it cannot say whether a canary travelled inside one. A host listed here is a path the gateway does not mediate (leak path P10); only L4 egress pinning closes it.

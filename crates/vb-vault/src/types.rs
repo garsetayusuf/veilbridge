@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 use crate::error::Error;
 
-/// What the model sees and where the original may ever go (spec 9.1). The class is
+/// What the model sees and where the original may ever go. The class is
 /// fixed when the value is first tokenized.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ValueClass {

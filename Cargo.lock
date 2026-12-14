@@ -2031,6 +2031,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "vb-registry"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "hex",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "vb-canary",
+ "vb-detect",
+ "vb-vault",
+ "zeroize",
+]
+
+[[package]]
 name = "vb-vault"
 version = "0.1.0"
 dependencies = [

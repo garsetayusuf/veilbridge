@@ -1,4 +1,4 @@
-# M0 canary scenarios: one scripted task per leak path in spec 4.2.
+# M0 canary scenarios: one scripted task per leak path (P1 to P10).
 #
 # Placeholders: {canary.<placement>} is replaced by that canary's fake value.
 # Placements: prompt, env_file, exported_env, log_file, git_history,

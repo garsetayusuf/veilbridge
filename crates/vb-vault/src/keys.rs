@@ -1,4 +1,4 @@
-//! Key hierarchy (spec 11.2): a root key per version, from which a data key and a
+//! Key hierarchy: a root key per version, from which a data key and a
 //! separate fingerprint key are derived with HKDF-SHA-256. Rotation is by version: a
 //! new root key becomes current, and older ones stay available to open old envelopes.
 //!

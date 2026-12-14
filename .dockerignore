@@ -1,6 +1,5 @@
 target
 .git
-docs
 out
 .env
 .env.*

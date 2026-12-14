@@ -39,10 +39,11 @@ flowchart LR
 | --- | --- | --- |
 | [`vb-detect`](crates/vb-detect/README.md) | Finds secrets in text: values you already hold in every encoding (base64, hex, URL, JSON, truncated, split across lines), provider key formats, private-key blocks, and high-entropy values near a name like `token` | Built and measured |
 | [`vb-vault`](crates/vb-vault/README.md) | Encrypted token store: stable 128-bit tokens, per-session aliases (`<S1>`), restore only for the session and project that owns an alias, revocation, key rotation | Built and tested |
+| [`vb-registry`](crates/vb-registry/README.md) | Finds the secrets a machine already holds (`.env`, npm, AWS, Docker, Kubernetes, Terraform, git credentials), decides which values are really secrets, and feeds them to the detection engine and the vault. Reads only the sources it is given | Built and tested |
 | [`vb-harness`](harness/README.md) | Runs real coding agents with no protection against planted fake secrets and reports what reached the model | Built, with baselines |
 | Daemon, local IPC, CLI | The long-running service and its commands | Not built |
 | Agent hooks, MCP tools, gateway, strict-mode launcher | The ways of getting Veilbridge between an agent and its model | Not built |
-| OS keychain, secret discovery, dashboard | Key storage, finding the secrets on a machine, a local UI | Not built |
+| OS keychain, dashboard | Key storage in the operating system, a local UI | Not built |
 
 **Numbers, in a release build on one Linux container:** the detection engine scans 100 KB in 0.43 ms at p99 with 50 secrets indexed (0.48 ms with 1,000) and finds 100% of the known secrets in every encoding it checks. On 4.1 million lines of real source it raised 0.03 detections per 10,000 lines, all of them credentials written into documentation or test data. The vault resolves an alias in about 8 µs.
 
@@ -51,7 +52,7 @@ flowchart LR
 > [!NOTE]
 > **There is no release yet.** Veilbridge isn't published as a package: nothing on crates.io, no installer, no prebuilt binary. For now you run everything yourself, by hand, through Docker, exactly as shown below. Each step is built to work as written, so nothing needs a local Rust toolchain. Once the project is stable it will be released as a package, and these Docker steps will be replaced by a normal install.
 
-**Run the test suite** (84 tests, including the two code samples below):
+**Run the test suite** (126 tests, including the two code samples below):
 
 ```bash
 docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c 'apt-get update -qq && apt-get install -y -qq git curl && cargo test --workspace'
@@ -117,23 +118,10 @@ Several agents also contact hosts besides their model endpoint (telemetry, updat
 | Milestone | Scope | State |
 | --- | --- | --- |
 | M0: Measure | Canary harness and a baseline for each agent on macOS, Linux and Windows | Linux baselines done; macOS and Windows not run |
-| M1: Core | Detection, vault, secret discovery, daemon and CLI | Detection and vault built |
+| M1: Core | Detection, vault, secret discovery, daemon and CLI | Detection, vault and secret discovery built |
 | M2: Guard | Hooks and MCP tools that block leaks on each agent | Not started |
 | M3: Launch | `veilbridge run` with a scrubbed environment | Not started |
 | M4 to M6 | Gateway for the full model request, execution broker, OS-level egress sealing | Not started |
-
-## Repository layout
-
-```
-crates/
-  vb-detect/    secret detection engine
-  vb-vault/     encrypted token store
-  vb-canary/    fake-secret generation and leak scanning
-  vb-harness/   baseline runner: capture endpoint, egress proxy, scenarios
-harness/        agent and scenario definitions, Dockerfile, saved baseline reports
-```
-
-Section numbers such as "spec 8.4" in the crate READMEs refer to the project's design specification, which is not part of this repository.
 
 ## License
 

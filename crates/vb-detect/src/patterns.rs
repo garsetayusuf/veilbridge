@@ -1,4 +1,4 @@
-//! Pattern and entropy detectors (spec 8.1, steps for patterns and for entropy).
+//! Pattern and entropy detectors.
 //!
 //! These catch secrets Veilbridge has never seen. Known-value matching is the
 //! precise detector; these are the safety net, so each one trades recall for a low
@@ -55,7 +55,7 @@ impl PatternSet {
             p("openai-key", r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}", 0, Some(3.5), 0.85),
             p("google-api-key", r"\bAIza[0-9A-Za-z_-]{35}", 0, None, 0.9),
             // The whole block, through its END line, so redacting the match removes the key
-            // body and not only the header. A mention of the header in code or docs has no
+            // body and not only the header. A mention of the header in code or comments has no
             // key body after it and does not match. A block cut off before its END line
             // matches to the end of the data.
             p(
@@ -198,7 +198,7 @@ fn is_placeholder_password(value: &[u8]) -> bool {
 
 /// Values that are obviously not real secrets: documentation placeholders,
 /// templating syntax, and repeated characters.
-fn looks_like_placeholder(value: &[u8]) -> bool {
+pub fn looks_like_placeholder(value: &[u8]) -> bool {
     let lower = String::from_utf8_lossy(value).to_ascii_lowercase();
     const MARKERS: [&str; 10] =
         ["example", "placeholder", "changeme", "your_", "your-", "xxxx", "<", "${", "{{", "redacted"];

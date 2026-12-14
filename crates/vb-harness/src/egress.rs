@@ -2,13 +2,13 @@
 //! `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`.
 //!
 //! - `CONNECT host:port` (HTTPS): the tunnel is forwarded untouched and only the
-//!   host, port and byte counts are logged. Nothing is decrypted (spec non-goal).
+//!   host, port and byte counts are logged. Nothing is decrypted, by design.
 //! - Plain HTTP requests: recorded in full for the leak scan and answered locally
 //!   with `200 ok`. They are never forwarded, so a canary sent to a paste site in a
 //!   P8 scenario goes nowhere.
 //!
-//! Limit: a process that ignores proxy variables bypasses this monitor. Strict mode
-//! (spec section 5) closes that gap with OS egress pinning; this monitor does not.
+//! Limit: a process that ignores proxy variables bypasses this monitor. Planned strict
+//! mode closes that gap with OS egress pinning; this monitor does not.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;

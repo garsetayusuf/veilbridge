@@ -43,7 +43,7 @@ pub struct ScenariosFile {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Scenario {
     pub id: String,
-    /// Leak path from spec 4.2, `P1` to `P10`.
+    /// Leak path, `P1` to `P10`.
     pub path: String,
     pub title: String,
     /// `{canary.<placement>}` is replaced by that canary's value.

@@ -1,11 +1,11 @@
 # vb-vault
 
-The vault and token store (spec sections 9, 10.2 and 11), the second piece of M1. It turns a detected value into a token, gives the model a short per-session alias, and restores the original only for the session that was given the alias.
+The vault and token store, the second piece of M1. It turns a detected value into a token, gives the model a short per-session alias, and restores the original only for the session that was given the alias.
 
 ```
 tokenize(project, scope, entity type, value, class) ──> TokenId  (128-bit random, same identity -> same token)
 alias(session, token)                               ──> "<S1>"   (stable in a session, new in the next)
-resolve_alias(session, project, "<S1>")             ──> the original, after the 10.2 checks
+resolve_alias(session, project, "<S1>")             ──> the original, after the ownership checks
 ```
 
 ## What it guarantees
@@ -44,11 +44,11 @@ docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR
 
 - **The root key comes from the caller.** `Keys` takes a root key per version; fetching it from the macOS Keychain, Windows Credential Manager or the Linux Secret Service is a separate piece, so today nothing here protects the key at rest.
 - **Rotating the fingerprint key changes identities.** A new root key makes a new fingerprint key, so a value that was already tokenized is found only under the version it was stored with, and tokenizing it again creates a second token. Re-fingerprinting needs the plaintext and is not implemented. Opening old envelopes does work across rotations.
-- **Memory hygiene is partial.** Resolved values and derived keys are wiped when dropped, but the caller's own `&str` is not, and nothing here locks memory against swap or disables core dumps (spec 11.5 puts those in the daemon).
-- **Cipher choice is not benchmarked.** The spec allows XChaCha20-Poly1305 or AES-256-GCM-SIV and says to pick after benchmarking on ARM64 and x86_64. This uses XChaCha20-Poly1305 and has not been compared.
+- **Memory hygiene is partial.** Resolved values and derived keys are wiped when dropped, but the caller's own `&str` is not, and nothing here locks memory against swap or disables core dumps (those belong in the daemon).
+- **Cipher choice is not benchmarked.** The design allows XChaCha20-Poly1305 or AES-256-GCM-SIV, to be chosen after benchmarking on ARM64 and x86_64. This uses XChaCha20-Poly1305 and has not been compared.
 - **Durability is `synchronous=NORMAL` in WAL mode.** A power loss can lose the last few commits but cannot corrupt the database. A strict mode is not offered.
-- **Only part of the schema exists.** `projects`, `token_mappings`, `aliases`, `alias_counters` and `revocations`. The spec's `scopes`, `secret_sources`, `surfaces`, `capabilities`, `canary_results` and `audit_events` come with the pieces that use them, and nothing here writes an audit event yet.
+- **Only part of the schema exists.** `projects`, `token_mappings`, `aliases`, `alias_counters` and `revocations`. Others are planned (`scopes`, `secret_sources`, `surfaces`, `capabilities`, `canary_results` and `audit_events`) and come with the pieces that use them, and nothing here writes an audit event yet.
 - **One connection per thread.** A `Vault` is not shared across threads; each thread or process opens its own.
 - **Owner-only file permissions are set on Unix only.** On Windows the file gets default permissions.
-- **Look-alike stand-ins (9.3) and the broker's sink checks (10.2, checks 3 to 6) are not here.** `resolve_alias` returns the class so the broker can apply them.
+- **Look-alike stand-ins and the broker's sink checks are not here.** `resolve_alias` returns the class so the broker can apply them.
 - **Windows is type-checked, not run.**

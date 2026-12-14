@@ -1,4 +1,4 @@
-//! The vault and token store (spec sections 9, 10.2 and 11).
+//! The vault and token store.
 //!
 //! SQLite holds metadata and ciphertext. Every original is sealed in a versioned
 //! envelope whose associated data binds the token ID, project and value class, so a

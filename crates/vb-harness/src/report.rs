@@ -69,7 +69,7 @@ pub fn markdown(r: &RunReport) -> String {
             "\n## P10: hosts contacted outside the capture endpoint\n\n{}\n\n\
              HTTPS tunnels are logged by host only. The harness does not decrypt them, so it \
              cannot say whether a canary travelled inside one. A host listed here is a path the \
-             gateway does not mediate (spec 4.2, P10); only L4 egress pinning closes it.",
+             gateway does not mediate (leak path P10); only L4 egress pinning closes it.",
             hosts.iter().map(|h| format!("- `{h}`")).collect::<Vec<_>>().join("\n")
         );
     }

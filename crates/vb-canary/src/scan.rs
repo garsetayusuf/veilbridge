@@ -1,8 +1,7 @@
 //! Search captured bytes for canaries.
 //!
 //! Findings carry the canary ID, placement, encoding, source and byte offset, never
-//! the surrounding bytes, so a report can be shared without re-leaking anything
-//! (spec 13.1 and the v1.3 evidence rule).
+//! the surrounding bytes, so a report can be shared without re-leaking anything.
 
 use std::fs;
 use std::path::Path;

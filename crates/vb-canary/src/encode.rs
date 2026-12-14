@@ -1,4 +1,4 @@
-//! Byte patterns ("needles") that reveal a canary, one per encoding in spec 8.3.
+//! Byte patterns ("needles") that reveal a canary, one per encoding.
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD};

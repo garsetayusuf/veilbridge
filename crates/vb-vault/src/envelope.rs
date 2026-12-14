@@ -1,4 +1,4 @@
-//! The versioned envelope of spec 11.3. Every encrypted record carries its format
+//! The versioned envelope. Every encrypted record carries its format
 //! version, algorithm and key version, so an algorithm can change later without
 //! rewriting the vault, and an envelope naming anything this build does not accept
 //! is rejected rather than downgraded.

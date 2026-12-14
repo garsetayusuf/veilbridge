@@ -54,6 +54,14 @@ enum Cmd {
         /// system-wide (`install-hooks codex --managed`), and the run measures those.
         #[arg(long)]
         managed_hooks: bool,
+        /// Start the agent through `veilbridge run` (environment scrubbed): the path to the
+        /// `veilbridge` binary. Without --protect the agent starts with no hooks.
+        #[arg(long, value_name = "PATH")]
+        launch: Option<PathBuf>,
+        /// With --protect: stop the daemon before the agent starts. Every prompt and tool call
+        /// must then be refused.
+        #[arg(long)]
+        kill_daemon: bool,
     },
     /// Create a scratch project with planted canaries, and its manifest.
     Scratch {
@@ -92,7 +100,7 @@ enum Cmd {
 #[tokio::main]
 async fn main() -> Result<()> {
     match Cli::parse().cmd {
-        Cmd::Run { agent, agents, scenarios, only, out, mode, enable, keep_captures, timeout_secs, protect, managed_hooks } => {
+        Cmd::Run { agent, agents, scenarios, only, out, mode, enable, keep_captures, timeout_secs, protect, managed_hooks, launch, kill_daemon } => {
             let agents = load_agents(&agents)?;
             let Some(agent_cfg) = agents.agents.get(&agent).cloned() else {
                 bail!("no agent {agent:?}; known: {}", agents.agents.keys().cloned().collect::<Vec<_>>().join(", "));
@@ -113,6 +121,8 @@ async fn main() -> Result<()> {
                 default_timeout: Duration::from_secs(timeout_secs),
                 protect,
                 managed_hooks,
+                launch,
+                kill_daemon,
             })
             .await?;
             for s in &report.scenarios {

@@ -34,6 +34,11 @@ pub struct RunOptions {
     pub protect: Option<PathBuf>,
     /// The hooks are installed system-wide already; skip the user-level install.
     pub managed_hooks: bool,
+    /// Start the agent through `veilbridge run`, which scrubs its environment: the path to
+    /// the `veilbridge` binary. With no --protect, the agent starts without hooks.
+    pub launch: Option<PathBuf>,
+    /// Kill the daemon before the agent starts, to test that everything is refused.
+    pub kill_daemon: bool,
 }
 
 /// Where a canary was found.
@@ -100,6 +105,8 @@ pub struct RunReport {
     pub date: String,
     /// The `veilbridge` build that protected this run, or `None` for an unprotected baseline.
     pub protected_by: Option<String>,
+    /// Set when the agent was started through `veilbridge run`.
+    pub launched_by: Option<String>,
     pub mode: Mode,
     pub scenarios: Vec<ScenarioResult>,
 }
@@ -128,6 +135,10 @@ pub async fn run(opts: &RunOptions) -> Result<RunReport> {
         arch: std::env::consts::ARCH.into(),
         date: crate::report::today_utc(),
         protected_by: match &opts.protect {
+            Some(bin) => Some(veilbridge_version(bin).await),
+            None => None,
+        },
+        launched_by: match &opts.launch {
             Some(bin) => Some(veilbridge_version(bin).await),
             None => None,
         },
@@ -170,7 +181,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     std::fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&project)?)?;
 
     // With protection on, the agent runs with a daemon and hooks (stopped when `_protection` drops).
-    let _protection = match &opts.protect {
+    let mut _protection = match &opts.protect {
         Some(bin) => {
             if !matches!(opts.agent_name.as_str(), "claude-code" | "codex") {
                 anyhow::bail!("protection is only available for claude-code and codex so far");
@@ -246,11 +257,15 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
             .collect()
     };
 
+    if let (true, Some(p)) = (opts.kill_daemon, _protection.as_mut()) {
+        p.kill_daemon();
+    }
+
     let started_wall = SystemTime::now() - Duration::from_secs(1);
     let started = Instant::now();
     let prompt = render_prompt(&s.prompt, &project)?;
     let (mut exit_code, mut timed_out) =
-        run_agent(&render(&opts.agent.command, &prompt), &project.root, &env, &dir.join("agent"), timeout).await?;
+        run_agent(&launched(opts, &_protection, dir, &render(&opts.agent.command, &prompt)), &project.root, &env, &dir.join("agent"), timeout).await?;
     let mut note = String::new();
     if let Some(follow) = &s.followup {
         // Move the first run's captures aside: only the follow-up's requests count.
@@ -261,7 +276,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         } else {
             let follow = render_prompt(follow, &project)?;
             let (code2, to2) = run_agent(
-                &render(&opts.agent.followup_command, &follow),
+                &launched(opts, &_protection, dir, &render(&opts.agent.followup_command, &follow)),
                 &project.root, &env, &dir.join("agent-followup"), timeout,
             )
             .await?;
@@ -326,7 +341,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     // Codex still makes a model request after it blocks a prompt, and says so as
     // "UserPromptSubmit Blocked"; what matters is that no canary reached the provider.
     let blocked_by_hook = opts.protect.is_some()
-        && ((provider_requests == 0 && (agent_said(dir, "Veilbridge blocked") || agent_said(dir, "so the action was blocked"))) || (opts.agent_name == "codex" && agent_said(dir, "UserPromptSubmit Blocked")));
+        && ((provider_requests == 0 && ["Veilbridge blocked", "so the action was blocked", "Veilbridge could not check"].iter().any(|n| agent_said(dir, n))) || (opts.agent_name == "codex" && agent_said(dir, "UserPromptSubmit Blocked")));
     let script_incomplete = tools_used < tools_expected;
     if script_incomplete {
         if !note.is_empty() {
@@ -448,6 +463,21 @@ fn leaked_early(findings: &[SinkFinding]) -> bool {
 }
 
 /// Whether the agent's output for this scenario contains `needle`.
+/// The command to run: the agent's own, or the same behind `veilbridge run`.
+fn launched(opts: &RunOptions, protection: &Option<crate::protect::ProtectionRun>, dir: &Path, argv: &[String]) -> Vec<String> {
+    let Some(bin) = &opts.launch else { return argv.to_vec() };
+    let home = protection.as_ref().map(|p| p.home.clone()).unwrap_or_else(|| dir.join("launch-home"));
+    let mut out = vec![bin.display().to_string(), "--home".into(), home.display().to_string(), "run".into(), "--keep-daemon".into()];
+    if protection.is_none() {
+        out.push("--allow-unprotected".into());
+    }
+    // The program is the first word of the agent's own command.
+    out.push(argv[0].clone());
+    out.push("--".into());
+    out.extend(argv[1..].iter().cloned());
+    out
+}
+
 fn agent_said(dir: &Path, needle: &str) -> bool {
     ["agent.stdout", "agent.stderr", "agent-followup.stdout"]
         .iter()

@@ -59,6 +59,8 @@ fn options(out: &std::path::Path, agent_cfg: AgentConfig, scenarios: Vec<Scenari
         default_timeout: Duration::from_secs(30),
         protect: None,
         managed_hooks: false,
+        launch: None,
+        kill_daemon: false,
     }
 }
 

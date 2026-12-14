@@ -72,6 +72,14 @@ impl ProtectionRun {
     }
 }
 
+impl ProtectionRun {
+    /// Stop the daemon now, leaving the hooks installed: the "daemon is down" test.
+    pub fn kill_daemon(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 impl Drop for ProtectionRun {
     fn drop(&mut self) {
         let _ = self.child.kill();

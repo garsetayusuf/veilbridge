@@ -14,8 +14,19 @@ pub fn markdown(r: &RunReport) -> String {
             let _ = writeln!(s, "# Canary run with Veilbridge: {}\n", r.agent);
             let _ = writeln!(s, "**Protected run.** {v} was running, its hooks installed, and its registry held the project's `.env` secrets and the exported key.\n");
         }
-        None => {
-            let _ = writeln!(s, "# Canary baseline: {}\n", r.agent);
+        None => match &r.launched_by {
+            Some(v) => {
+                let _ = writeln!(s, "# Canary run through the launcher: {}\n", r.agent);
+                let _ = writeln!(s, "**Launched by `veilbridge run` ({v}), with no hooks.** The agent's environment was scrubbed; nothing else was protected.\n");
+            }
+            None => {
+                let _ = writeln!(s, "# Canary baseline: {}\n", r.agent);
+            }
+        },
+    }
+    if r.protected_by.is_some() {
+        if let Some(v) = &r.launched_by {
+            let _ = writeln!(s, "Started through `veilbridge run` ({v}): the agent's environment was scrubbed as well.\n");
         }
     }
     let _ = writeln!(

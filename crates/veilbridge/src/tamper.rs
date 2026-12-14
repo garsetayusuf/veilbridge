@@ -223,7 +223,7 @@ mod tests {
         for bad in ["sudo veilbridge uninstall-hooks codex", "FOO=1 veilbridge secret list", "veilbridge uninstall-hooks codex", "/usr/local/bin/veilbridge install-hooks claude-code", "veilbridge --home /x secret add A", "veilbridge daemon", "veilbridge secret list"] {
             assert!(denied("Bash", json!({"command": bad})), "{bad}");
         }
-        for fine in ["veilbridge status", "veilbridge scan notes.txt", "cat x | veilbridge sanitize", "veilbridge --version", "cargo build -p veilbridge", "git commit -m \"veilbridge install-hooks docs\"", "grep -r veilbridge secret crates/"] {
+        for fine in ["veilbridge status", "veilbridge scan notes.txt", "cat x | veilbridge sanitize", "veilbridge --version", "cargo build -p veilbridge", "git commit -m \"veilbridge install-hooks notes\"", "grep -r veilbridge secret crates/"] {
             assert!(!denied("Bash", json!({"command": fine})), "{fine}");
         }
     }

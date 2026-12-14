@@ -283,3 +283,17 @@ fn integrity_checks_every_agents_user_level_install() {
         }
     }
 }
+
+#[test]
+fn a_secret_in_the_agents_arguments_stops_the_launch() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("h");
+    let o = vb(&home).args(["run", "sh", "--", "-c"]).arg(format!("echo STARTED {GH}")).output().unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+    assert!(!String::from_utf8_lossy(&o.stdout).contains("STARTED"));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("arguments contain") && !err.contains(GH), "{err}");
+    // An ordinary argument is fine.
+    let o = vb(&home).args(["run", "sh", "--", "-c", "echo STARTED fine"]).output().unwrap();
+    assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).contains("STARTED"), "{}", text(&o));
+}

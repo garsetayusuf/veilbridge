@@ -217,13 +217,31 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     // 2. The daemon, then the environment.
     let started = ensure_daemon(&opts.home, socket)?;
     let env: Vec<(String, String)> = std::env::vars().collect();
+    // A prompt given on the command line (`claude -p "..."`, `codex exec "..."`) goes straight
+    // to the model's backend, before any hook could see it, so it is checked here.
+    for arg in opts.args.iter().filter(|a| a.len() >= 12) {
+        let found = daemon
+            .call(Body::Scan { project: project.clone(), text: arg.clone() })
+            .map_err(|e| anyhow::anyhow!("cannot check the arguments for secrets: {e}"))?
+            .into_data::<ScanData>()
+            .map_err(|(c, m)| anyhow::anyhow!("the daemon refused to check the arguments: {c} {m}"))?;
+        let firm: Vec<_> = found.detections.iter().filter(|d| d.kind != "high_entropy").collect();
+        if !firm.is_empty() {
+            let mut names: Vec<String> = firm.iter().map(|d| if d.kind == "known" { d.detail.clone() } else { format!("a {}", d.detail.replace('_', "-")) }).collect();
+            names.sort();
+            names.dedup();
+            eprintln!("veilbridge: not starting {}: its arguments contain {} ({}). Nothing was sent. Refer to the value by name instead.", opts.target, if firm.len() == 1 { "a secret".to_string() } else { format!("{} secrets", firm.len()) }, names.join(", "));
+            stop_daemon(started, opts.keep_daemon, socket);
+            return Ok(ExitCode::from(2));
+        }
+    }
     let plan = plan_env(&env, t.keep, &opts.keep, opts.remove_only, &project, &session, daemon)?;
     eprintln!("{}", banner(&session, layer, &plan));
     if opts.dry_run {
         for s in &plan.report {
             eprintln!("  {} ({}){}", s.name, s.why, s.placeholder.as_ref().map(|p| format!(" -> {p}")).unwrap_or_else(|| " -> removed".into()));
         }
-        stop_daemon(started, opts.keep_daemon);
+        stop_daemon(started, opts.keep_daemon, socket);
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -292,7 +310,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     // Anything the agent left running goes with it.
     // SAFETY: as above.
     unsafe { libc::kill(-pgid, libc::SIGKILL) };
-    stop_daemon(started, opts.keep_daemon);
+    stop_daemon(started, opts.keep_daemon, socket);
     Ok(code)
 }
 
@@ -319,11 +337,18 @@ fn take_back_terminal(own: i32) {
     }
 }
 
-/// Stop a daemon this launcher started, unless told to leave it.
-fn stop_daemon(started: Option<u32>, keep: bool) {
+/// Stop a daemon this launcher started, unless told to leave it, and wait until it has gone, so
+/// that the next launch does not meet a daemon that is half way out.
+fn stop_daemon(started: Option<u32>, keep: bool, socket: &Path) {
     if let (Some(pid), false) = (started, keep) {
         // SIGTERM lets the daemon remove its socket. `kill` is the portable way without a libc dependency.
         let _ = Command::new("kill").arg(pid.to_string()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        for _ in 0..100 {
+            if !socket.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
     }
 }
 

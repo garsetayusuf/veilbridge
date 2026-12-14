@@ -18,4 +18,4 @@ pub use envelope::{AEAD, Envelope, FORMAT_VERSION};
 pub use error::Error;
 pub use keys::Keys;
 pub use types::{TokenId, ValueClass};
-pub use vault::{Resolved, Vault};
+pub use vault::{LoadReport, Resolved, Vault};

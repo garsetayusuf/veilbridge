@@ -98,6 +98,9 @@ pub struct Unindexable {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct IndexReport {
     pub indexed: usize,
+    /// For each secret the detection engine was given, in the order it numbers them, the
+    /// index of that item in [`Registry::items`]. This is how a detection maps back to its item.
+    pub indexed_items: Vec<usize>,
     /// Secrets too short (under 12 bytes) to find by value. They are reported so the user
     /// knows detection will not catch them, instead of being silently dropped.
     pub unindexable: Vec<Unindexable>,
@@ -176,7 +179,13 @@ impl Registry {
 
     /// Add a secret by hand (`veilbridge secret add`). It is always a secret.
     pub fn add_manual(&mut self, name: &str, value: &str, class: ValueClass) {
-        let prov = Provenance { source: "manual".into(), kind: None, key: name.to_string(), line: 0, last_seen: now() };
+        self.add_with_source(name, value, class, "manual");
+    }
+
+    /// Add a secret that is always a secret, recording `source` as where it came from, for
+    /// example `vault` for a value restored after a restart.
+    pub fn add_with_source(&mut self, name: &str, value: &str, class: ValueClass, source: &str) {
+        let prov = Provenance { source: source.into(), kind: None, key: name.to_string(), line: 0, last_seen: now() };
         self.insert(value.to_string(), class, Verdict::Secret, Reason::Manual, prov);
     }
 
@@ -206,17 +215,16 @@ impl Registry {
         }
     }
 
-    fn selected(&self) -> impl Iterator<Item = &Item> {
-        self.items.iter().filter(|i| self.include_uncertain || i.verdict == Verdict::Secret)
-    }
-
     /// Teach the detection engine every value held here, in all its encodings.
     pub fn index_into(&self, known: &mut KnownSecrets) -> IndexReport {
         let mut report = IndexReport::default();
-        for item in self.selected() {
+        for (i, item) in self.items.iter().enumerate().filter(|(_, it)| self.include_uncertain || it.verdict == Verdict::Secret) {
             let source = item.provenance[0].source.clone();
             match known.add(item.name(), &source, item.value()) {
-                Ok(_) => report.indexed += 1,
+                Ok(_) => {
+                    report.indexed += 1;
+                    report.indexed_items.push(i);
+                }
                 Err(_) => report.unindexable.push(Unindexable { name: item.name().to_string(), source }),
             }
         }

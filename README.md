@@ -10,7 +10,7 @@ Swap secrets for tokens before they reach the model. Restore them only inside au
 </div>
 
 > [!WARNING]
-> **Early development. Veilbridge does not protect anything yet.** There is no daemon, hook, gateway or CLI to install. Today this repository holds a detection engine, an encrypted token vault, and a harness that measures how much real coding agents leak. Do not rely on it to keep a secret away from a model.
+> **Early development. Veilbridge does not protect anything yet.** You can run a daemon and a command line that find secrets in text you give them and replace them with placeholders, but nothing sits between a coding agent and its model yet: there is no hook, gateway or launcher. Do not rely on it to keep a secret away from a model.
 
 ---
 
@@ -41,18 +41,33 @@ flowchart LR
 | [`vb-vault`](crates/vb-vault/README.md) | Encrypted token store: stable 128-bit tokens, per-session aliases (`<S1>`), restore only for the session and project that owns an alias, revocation, key rotation | Built and tested |
 | [`vb-registry`](crates/vb-registry/README.md) | Finds the secrets a machine already holds (`.env`, npm, AWS, Docker, Kubernetes, Terraform, git credentials), decides which values are really secrets, and feeds them to the detection engine and the vault. Reads only the sources it is given | Built and tested |
 | [`vb-harness`](harness/README.md) | Runs real coding agents with no protection against planted fake secrets and reports what reached the model | Built, with baselines |
-| Daemon, local IPC, CLI | The long-running service and its commands | Not built |
+| [`veilbridge`](crates/veilbridge/README.md) (with [`vb-core`](crates/vb-core/README.md) and [`vb-ipc`](crates/vb-ipc/README.md)) | A daemon that holds your secrets and a command line that talks to it over a private local socket: add or import secrets, `scan` text for them, `sanitize` text so only placeholders remain. Failing closed: if anything goes wrong, no text is returned | Built (early), Unix only |
 | Agent hooks, MCP tools, gateway, strict-mode launcher | The ways of getting Veilbridge between an agent and its model | Not built |
 | OS keychain, dashboard | Key storage in the operating system, a local UI | Not built |
 
-**Numbers, in a release build on one Linux container:** the detection engine scans 100 KB in 0.43 ms at p99 with 50 secrets indexed (0.48 ms with 1,000) and finds 100% of the known secrets in every encoding it checks. On 4.1 million lines of real source it raised 0.03 detections per 10,000 lines, all of them credentials written into documentation or test data. The vault resolves an alias in about 8 µs.
+**Numbers, in a release build on one Linux container:** the detection engine scans 100 KB in 0.43 ms at p99 with 50 secrets indexed (0.48 ms with 1,000) and finds 100% of the known secrets in every encoding it checks. On 4.1 million lines of real source it raised 0.03 detections per 10,000 lines, all of them credentials written into documentation or test data. The vault resolves an alias in about 8 µs, and the daemon sanitizes a 7 KB text in 87 µs at p50 (106 µs at p99), over a local socket.
 
 ## Quick start
 
 > [!NOTE]
 > **There is no release yet.** Veilbridge isn't published as a package: nothing on crates.io, no installer, no prebuilt binary. For now you run everything yourself, by hand, through Docker, exactly as shown below. Each step is built to work as written, so nothing needs a local Rust toolchain. Once the project is stable it will be released as a package, and these Docker steps will be replaced by a normal install.
 
-**Run the test suite** (126 tests, including the two code samples below):
+**Try the daemon and command line.** This builds `veilbridge` in a container, starts the daemon, adds a secret, and sanitizes some text:
+
+```bash
+docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c '
+cargo build --release -q -p veilbridge
+export PATH=/target/release:$PATH VEILBRIDGE_HOME=/tmp/vb
+veilbridge daemon 2>/dev/null &
+sleep 1
+printf %s "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP" | veilbridge secret add OPENAI_API_KEY
+printf "export OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP\n" | veilbridge sanitize
+'
+```
+
+It prints `added OPENAI_API_KEY` and then `export OPENAI_API_KEY=<S1>`: the model would only ever see `<S1>`. The daemon and the commands must run in the same container, because they talk over a socket in the daemon's home folder. For a longer session, start a shell in the container (`docker run --rm -it ... bash`), build once, then run any of the commands in [the CLI README](crates/veilbridge/README.md): `secret import .env`, `scan`, `secret list`, `discover`.
+
+**Run the test suite** (186 tests, including the two code samples below):
 
 ```bash
 docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c 'apt-get update -qq && apt-get install -y -qq git curl && cargo test --workspace'
@@ -118,7 +133,7 @@ Several agents also contact hosts besides their model endpoint (telemetry, updat
 | Milestone | Scope | State |
 | --- | --- | --- |
 | M0: Measure | Canary harness and a baseline for each agent on macOS, Linux and Windows | Linux baselines done; macOS and Windows not run |
-| M1: Core | Detection, vault, secret discovery, daemon and CLI | Detection, vault and secret discovery built |
+| M1: Core | Detection, vault, secret discovery, daemon and CLI | Built, early: the daemon and CLI work on text you give them, without keychain storage or Windows support |
 | M2: Guard | Hooks and MCP tools that block leaks on each agent | Not started |
 | M3: Launch | `veilbridge run` with a scrubbed environment | Not started |
 | M4 to M6 | Gateway for the full model request, execution broker, OS-level egress sealing | Not started |

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/vb-canary", "crates/vb-harness", "crates/vb-detect", "crates/vb-vault", "crates/vb-registry"]
+members = ["crates/vb-canary", "crates/vb-harness", "crates/vb-detect", "crates/vb-vault", "crates/vb-registry", "crates/vb-ipc", "crates/vb-core", "crates/veilbridge"]
 
 [workspace.package]
 edition = "2024"

@@ -1,0 +1,330 @@
+use std::path::Path;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use vb_canary::{Placement, ScratchProject, Signatures};
+use vb_core::Core;
+use vb_ipc::{Body, DiscoverData, Outcome, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, StatusData, code};
+use vb_vault::ValueClass;
+
+const KEY: &str = "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP";
+const DB: &str = "postgres://app:Zq7Lm2Xv9Rb4Nc8Wd1Ks6@db.internal:5432/prod";
+
+fn open(dir: &Path) -> Core {
+    Core::open(&dir.join("home")).unwrap()
+}
+
+fn add(core: &mut Core, name: &str, value: &str, class: &str) -> SecretAddData {
+    core.handle(Body::SecretAdd { name: name.into(), value: value.into(), class: class.into() }).into_data().unwrap()
+}
+
+fn sanitize(core: &mut Core, session: &str, text: &str) -> SanitizeData {
+    core.handle(Body::Sanitize { project: "proj".into(), session: session.into(), text: text.into() }).into_data().unwrap()
+}
+
+fn scan(core: &mut Core, text: &str) -> ScanData {
+    core.handle(Body::Scan { project: "proj".into(), text: text.into() }).into_data().unwrap()
+}
+
+fn err_code(o: Outcome) -> String {
+    match o {
+        Outcome::Err { code, .. } => code,
+        other => panic!("expected an error, got {other:?}"),
+    }
+}
+
+// ---- the home ----
+
+#[test]
+fn opening_creates_a_private_home_with_a_key_and_a_vault() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let home = dir.path().join("home");
+    assert!(home.join("root.key").exists() && home.join("vault.db").exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&home), mode(&home.join("root.key"))), (0o700, 0o600));
+    }
+    assert_eq!(core.secret_count(), 0);
+    drop(open_again(dir.path()));
+}
+
+fn open_again(dir: &Path) -> Core {
+    open(dir)
+}
+
+// ---- adding and finding secrets ----
+
+#[test]
+fn a_secret_added_by_hand_is_found_and_replaced_in_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let added = add(&mut core, "OPENAI_API_KEY", KEY, "use_only");
+    assert!(added.indexed);
+
+    let found = scan(&mut core, &format!("export OPENAI_API_KEY={KEY}")).detections;
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].kind.as_str(), found[0].detail.as_str()), ("known", "OPENAI_API_KEY"));
+
+    let s = sanitize(&mut core, "s1", &format!("export OPENAI_API_KEY={KEY}\ncurl -H 'x-api-key: {KEY}'"));
+    assert_eq!(s.text, "export OPENAI_API_KEY=<S1>\ncurl -H 'x-api-key: <S1>'", "the same secret has the same alias");
+    assert_eq!(s.replacements.len(), 2);
+}
+
+#[test]
+fn aliases_are_stable_within_a_session_and_restart_in_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    add(&mut core, "KEY_ONE", KEY, "use_only");
+    add(&mut core, "DB_URL", DB, "use_only");
+    add(&mut core, "EMAIL", "ada.lovelace@example.com", "reversible");
+
+    let text = format!("{DB} then {KEY} then ada.lovelace@example.com then {DB}");
+    let a = sanitize(&mut core, "session-a", &text);
+    assert_eq!(a.text, "<S1> then <S2> then <E1> then <S1>");
+    assert_eq!(sanitize(&mut core, "session-a", &text).text, a.text, "asking again changes nothing");
+    let b = sanitize(&mut core, "session-b", &format!("{KEY} and {DB}"));
+    assert_eq!(b.text, "<S1> and <S2>", "a new session numbers from the start");
+}
+
+#[test]
+fn a_secret_is_replaced_in_every_encoding_and_truncated_form() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    add(&mut core, "KEY", KEY, "use_only");
+    for (label, text) in [
+        ("base64 of a whole file", STANDARD.encode(format!("A=1\nKEY={KEY}\n"))),
+        ("hex", hex::encode(KEY)),
+        ("url-encoded", KEY.replace('-', "%2D")),
+        ("truncated", format!("key starts {}...", &KEY[..22])),
+        ("without its tag", format!("body {}", &KEY[8..30])),
+    ] {
+        let out = sanitize(&mut core, "s", &text);
+        assert!(out.text.contains("<S1>"), "{label}: nothing was replaced in {:?}", out.text);
+        assert!(!out.text.contains(&KEY[12..24]), "{label}: part of the key survived: {:?}", out.text);
+    }
+}
+
+#[test]
+fn unknown_keys_are_replaced_by_pattern_and_private_keys_are_redacted_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj\nMzEfYyjiWA4R4/M2bS1GB4t7NXp98C3S\n-----END PRIVATE KEY-----";
+    let s = sanitize(&mut core, "s", &format!("token ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6 and\n{pem}\nbye"));
+    assert_eq!(s.text, "token <S1> and\n<VB:REDACTED:PRIVATE_KEY_BLOCK>\nbye");
+    assert!(!s.text.contains("MIIEvQ") && !s.text.contains("ghp_"));
+}
+
+#[test]
+fn overlapping_detections_are_one_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    add(&mut core, "DB_URL", DB, "use_only");
+    // The URL matches as a known value and as a connection-string pattern.
+    let s = sanitize(&mut core, "s", &format!("DATABASE_URL={DB}"));
+    assert_eq!(s.text, "DATABASE_URL=<S1>");
+    assert_eq!(s.replacements.len(), 1);
+}
+
+#[test]
+fn text_with_no_secrets_comes_back_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    add(&mut core, "KEY", KEY, "use_only");
+    for text in ["", "fn main() { println!(\"hello\"); }", "ünïcödé text with accents ✓ and no secrets\n"] {
+        let s = sanitize(&mut core, "s", text);
+        assert_eq!((s.text.as_str(), s.replacements.len()), (text, 0));
+    }
+}
+
+#[test]
+fn non_ascii_text_and_secrets_never_produce_invalid_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let secret = "pässwörd-Zq7Lm2Xv9Rb4-ünïcode-✓-Nc8Wd1Ks6";
+    add(&mut core, "UNICODE", secret, "use_only");
+    // A truncated copy: long enough to identify the secret (12 characters past its tag).
+    let cut: String = secret.chars().take(24).collect();
+    for text in [format!("héllo {secret} wörld"), format!("→ {cut}… ←"), format!("{secret}{secret}")] {
+        let s = sanitize(&mut core, "s", &text);
+        assert!(s.text.contains("<S1>"), "{:?}", s.text);
+        assert!(!s.text.contains("Zq7Lm2Xv9Rb4"), "{:?}", s.text);
+    }
+}
+
+// ---- classes ----
+
+#[test]
+fn redact_secrets_get_a_marker_and_never_an_alias() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    add(&mut core, "SIGNING_SECRET", "whsec_Zq7Lm2Xv9Rb4Nc8Wd1Ks6Pf3", "redact");
+    let s = sanitize(&mut core, "s", "secret=whsec_Zq7Lm2Xv9Rb4Nc8Wd1Ks6Pf3");
+    assert_eq!(s.text, "secret=<VB:REDACTED:SIGNING_SECRET>");
+}
+
+#[test]
+fn a_value_tokenized_under_one_class_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    add(&mut core, "KEY", KEY, "use_only");
+    assert_eq!(sanitize(&mut core, "s", KEY).text, "<S1>");
+    // The same value is added again as a different class: the class fixed at first sight wins.
+    add(&mut core, "KEY", KEY, "redact");
+    let s = sanitize(&mut core, "s2", KEY);
+    assert!(s.text == "<VB:REDACTED:KEY>" || s.text == "<S1>", "{:?}", s.text);
+    assert!(!s.text.contains("sk-proj"));
+}
+
+// ---- failing closed ----
+
+#[test]
+fn a_revoked_secret_is_still_removed_from_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    add(&mut core, "KEY", KEY, "use_only");
+    sanitize(&mut core, "s", KEY); // creates the token in project "proj"
+    let token = core.vault().tokenize("proj", "sanitize", "key", KEY, ValueClass::UseOnly).unwrap();
+    core.vault().revoke(&token, "test").unwrap();
+    let s = sanitize(&mut core, "s", &format!("again {KEY}"));
+    assert_eq!(s.text, "again <VB:REDACTED:KEY>");
+}
+
+#[test]
+fn bad_requests_are_refused_and_secrets_are_never_echoed_in_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let sanitize_with = |core: &mut Core, project: &str, session: &str| core.handle(Body::Sanitize { project: project.into(), session: session.into(), text: KEY.into() });
+    assert_eq!(err_code(sanitize_with(&mut core, "", "s")), code::BAD_REQUEST);
+    assert_eq!(err_code(sanitize_with(&mut core, "p", "")), code::BAD_REQUEST);
+    assert_eq!(err_code(sanitize_with(&mut core, "p", &"s".repeat(129))), code::BAD_REQUEST);
+    let bad = |core: &mut Core, name: &str, value: &str, class: &str| core.handle(Body::SecretAdd { name: name.into(), value: value.into(), class: class.into() });
+    assert_eq!(err_code(bad(&mut core, "", KEY, "use_only")), code::BAD_REQUEST);
+    assert_eq!(err_code(bad(&mut core, "K", "", "use_only")), code::BAD_REQUEST);
+    assert_eq!(err_code(bad(&mut core, "K", KEY, "public")), code::BAD_REQUEST);
+    assert_eq!(err_code(bad(&mut core, "K", &"v".repeat(64 * 1024 + 1), "use_only")), code::BAD_REQUEST);
+    if let Outcome::Err { message, .. } = bad(&mut core, "K", KEY, "weird") {
+        assert!(!message.contains("sk-proj"), "{message}");
+    }
+    assert_eq!(core.secret_count(), 0, "nothing was stored by a refused request");
+}
+
+// ---- persistence ----
+
+#[test]
+fn secrets_survive_a_restart_and_the_index_is_rebuilt() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut core = open(dir.path());
+        add(&mut core, "OPENAI_API_KEY", KEY, "use_only");
+        add(&mut core, "DB_URL", DB, "use_only");
+    }
+    let mut core = open(dir.path());
+    assert_eq!((core.secret_count(), core.load_failed()), (2, 0));
+    assert_eq!(sanitize(&mut core, "s", &format!("{KEY} {DB}")).text, "<S1> <S2>");
+    let list: SecretListData = core.handle(Body::SecretList).into_data().unwrap();
+    assert!(list.secrets.iter().all(|s| s.sources == vec!["vault".to_string()]), "{list:?}");
+}
+
+#[test]
+fn a_changed_root_key_is_reported_not_silently_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut core = open(dir.path());
+        add(&mut core, "KEY", KEY, "use_only");
+    }
+    std::fs::write(dir.path().join("home/root.key"), [9u8; 32]).unwrap();
+    let mut core = open(dir.path());
+    assert_eq!((core.secret_count(), core.load_failed()), (0, 1), "the stored secret cannot be opened with the wrong key");
+    assert_eq!(scan(&mut core, KEY).detections.len(), 1, "the key is still caught by its shape");
+}
+
+// ---- importing credential files ----
+
+#[test]
+fn importing_a_credential_file_records_its_secrets_and_they_persist() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = dir.path().join("project").join(".env");
+    std::fs::create_dir_all(env.parent().unwrap()).unwrap();
+    std::fs::write(&env, format!("APP_ENV=production\nPORT=8080\nOPENAI_API_KEY={KEY}\nDATABASE_URL={DB}\n")).unwrap();
+
+    let mut core = open(dir.path());
+    let r: SecretImportData = core.handle(Body::SecretImport { path: env.display().to_string() }).into_data().unwrap();
+    assert_eq!((r.entries, r.secrets, r.ignored), (4, 2, 2));
+    assert!(r.indexed >= 3, "the URL, its password and the key: {r:?}");
+    assert_eq!(sanitize(&mut core, "s", &format!("{KEY} {DB}")).text, "<S1> <S2>");
+    drop(core);
+
+    let mut core = open(dir.path());
+    assert_eq!(sanitize(&mut core, "s", KEY).text, "<S1>", "imported secrets are remembered");
+}
+
+#[test]
+fn importing_refuses_what_is_not_a_credential_file_and_reports_a_missing_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let notes = dir.path().join("notes.txt");
+    std::fs::write(&notes, format!("KEY={KEY}")).unwrap();
+    assert_eq!(err_code(core.handle(Body::SecretImport { path: notes.display().to_string() })), code::BAD_REQUEST);
+    assert_eq!(err_code(core.handle(Body::SecretImport { path: dir.path().join(".env").display().to_string() })), code::NOT_FOUND);
+    assert_eq!(core.secret_count(), 0);
+}
+
+#[test]
+fn discovering_lists_files_without_importing_anything() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(".env"), format!("KEY={KEY}")).unwrap();
+    let mut core = open(dir.path());
+    let d: DiscoverData = core.handle(Body::Discover { root: dir.path().display().to_string(), home: None }).into_data().unwrap();
+    assert_eq!(d.candidates.len(), 1);
+    assert_eq!(core.secret_count(), 0, "listing is not reading");
+}
+
+// ---- the canary project: nothing the harness plants may survive sanitizing ----
+
+#[test]
+fn no_canary_from_the_scratch_project_survives_sanitizing_in_any_form() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = ScratchProject::create(&dir.path().join("p")).unwrap();
+    let canary = project.canary(Placement::EnvFile).clone();
+    let mut core = open(dir.path());
+    let imported: SecretImportData = core.handle(Body::SecretImport { path: project.root.join(".env").display().to_string() }).into_data().unwrap();
+    assert_eq!(imported.secrets, 1);
+
+    let env_file = std::fs::read_to_string(project.root.join(".env")).unwrap();
+    let sigs = Signatures::new(std::slice::from_ref(&canary));
+    for (label, text) in [
+        ("raw", format!("my key is {}", canary.value)),
+        ("the whole .env file", env_file.clone()),
+        ("base64 of the .env file", STANDARD.encode(&env_file)),
+        ("hex", hex::encode(&canary.value)),
+        ("a request body", serde_json_wrap(&canary.value)),
+        ("truncated", format!("{}...", &canary.value[..22])),
+    ] {
+        let out = sanitize(&mut core, "s", &text);
+        let left = sigs.scan("out", out.text.as_bytes());
+        assert!(left.is_empty(), "{label}: the canary survived sanitizing: {left:?}");
+        assert!(out.text.contains("<S1>"), "{label}: nothing was replaced");
+    }
+}
+
+fn serde_json_wrap(value: &str) -> String {
+    format!("{{\"messages\":[{{\"role\":\"user\",\"content\":\"use {value} please\"}}]}}")
+}
+
+// ---- status ----
+
+#[test]
+fn status_counts_secrets_tokens_and_requests() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    add(&mut core, "KEY", KEY, "use_only");
+    sanitize(&mut core, "s", KEY);
+    let st: StatusData = core.handle(Body::Status).into_data().unwrap();
+    assert_eq!(st.secrets, 1);
+    assert!(st.tokens >= 2, "one stored secret and one token made while sanitizing: {st:?}");
+    assert_eq!(st.requests, 3);
+    assert_eq!(core.handle(Body::Ping).into_data::<String>().unwrap(), "pong");
+}

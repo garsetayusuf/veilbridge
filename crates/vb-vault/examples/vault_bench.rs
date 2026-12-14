@@ -1,6 +1,6 @@
 //! Throughput of the vault's hot paths, on a file-backed vault in the temp directory.
 //!
-//! Usage: cargo run --release -p vb-vault --example bench
+//! Usage: cargo run --release -p vb-vault --example vault_bench
 
 use std::time::Instant;
 

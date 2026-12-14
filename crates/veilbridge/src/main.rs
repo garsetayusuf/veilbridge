@@ -1,0 +1,269 @@
+//! `veilbridge`: the daemon and its command line.
+//!
+//! `veilbridge daemon` runs the long-lived process that holds the secrets. Every other
+//! command is a client that connects to it over a private local socket.
+//!
+//! Exit codes: 0 on success, 1 when `scan` finds secrets, 2 on any error.
+
+use std::io::{IsTerminal, Read};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
+
+use anyhow::{Context, Result, bail};
+use clap::{Parser, Subcommand};
+use vb_core::Core;
+use vb_ipc::{
+    Body, Client, DiscoverData, IpcError, Outcome, PROTOCOL_VERSION, Response, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData,
+    ServeConfig, Server, StatusData, bind,
+};
+
+/// Keep secrets and personal data on this machine while using AI coding agents.
+#[derive(Parser)]
+#[command(name = "veilbridge", version, about, long_about = None)]
+struct Cli {
+    /// Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge).
+    #[arg(long, global = true, value_name = "DIR")]
+    home: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run the daemon in the foreground. Stop it with Ctrl-C.
+    Daemon,
+    /// Show whether the daemon is running and what it holds.
+    Status,
+    /// Find secrets in a file or standard input. Exits 1 if any are found.
+    Scan {
+        /// A file to read, or `-` for standard input.
+        #[arg(default_value = "-")]
+        input: String,
+        /// Print the result as JSON.
+        #[arg(long)]
+        json: bool,
+        /// The project the text belongs to (default: the current directory).
+        #[arg(long)]
+        project: Option<String>,
+    },
+    /// Print a file or standard input with every secret replaced by a placeholder.
+    Sanitize {
+        #[arg(default_value = "-")]
+        input: String,
+        #[arg(long)]
+        project: Option<String>,
+        /// Placeholders are stable within a session and numbered from 1 in each new one.
+        #[arg(long, default_value = "default")]
+        session: String,
+    },
+    /// Manage the secrets the daemon knows.
+    #[command(subcommand)]
+    Secret(SecretCommand),
+    /// List credential files (.env, .npmrc, ...) without reading them.
+    Discover {
+        /// The folder to look in (default: the current directory).
+        dir: Option<PathBuf>,
+        /// Also look for the usual credential files in your home folder.
+        #[arg(long)]
+        include_home: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum SecretCommand {
+    /// Add a secret. The value is read from standard input, never from the command line.
+    Add {
+        name: String,
+        /// use_only (default), reversible, or redact.
+        #[arg(long, default_value = "use_only")]
+        class: String,
+    },
+    /// Read credential files and record their secrets.
+    Import {
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+    },
+    /// List the secrets, with where each came from. Values are never shown.
+    List,
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("veilbridge: {e:#}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<ExitCode> {
+    let home = home_dir(cli.home)?;
+    match cli.command {
+        Command::Daemon => daemon(&home).map(|_| ExitCode::SUCCESS),
+        Command::Status => {
+            let s: StatusData = call(&home, Body::Status)?;
+            println!("daemon running, version {}", s.version);
+            println!("  up for {}s, {} requests served", s.uptime_secs, s.requests);
+            println!("  {} secrets known, {} tokens in the vault", s.secrets, s.tokens);
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Scan { input, json, project } => {
+            let text = read_input(&input)?;
+            let data: ScanData = call(&home, Body::Scan { project: project_name(project)?, text })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&data)?);
+            } else if data.detections.is_empty() {
+                println!("no secrets found");
+            } else {
+                println!("{} secret{} found:", data.detections.len(), if data.detections.len() == 1 { "" } else { "s" });
+                for d in &data.detections {
+                    println!("  {:>8}..{:<8} {:<13} {:<28} confidence {:.2}", d.start, d.end, d.kind, d.detail, d.confidence);
+                }
+            }
+            Ok(if data.detections.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(1) })
+        }
+        Command::Sanitize { input, project, session } => {
+            let text = read_input(&input)?;
+            let data: SanitizeData = call(&home, Body::Sanitize { project: project_name(project)?, session, text })?;
+            print!("{}", data.text);
+            eprintln!("veilbridge: {} secret{} replaced", data.replacements.len(), if data.replacements.len() == 1 { "" } else { "s" });
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Secret(SecretCommand::Add { name, class }) => {
+            if std::io::stdin().is_terminal() {
+                eprintln!("Paste the value, then press Ctrl-D. (It is shown as you type; pipe it in to avoid that.)");
+            }
+            let mut value = String::new();
+            std::io::stdin().read_to_string(&mut value)?;
+            let value = value.strip_suffix('\n').map(|v| v.strip_suffix('\r').unwrap_or(v)).unwrap_or(&value).to_string();
+            let r: SecretAddData = call(&home, Body::SecretAdd { name: name.clone(), value, class })?;
+            println!("added {}", r.name);
+            if !r.indexed {
+                eprintln!("veilbridge: warning: the value is under 12 bytes, so it is stored but cannot be found in text by its value");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Secret(SecretCommand::Import { paths }) => {
+            for path in paths {
+                let abs = std::fs::canonicalize(&path).with_context(|| format!("cannot find {}", path.display()))?;
+                let r: SecretImportData = call(&home, Body::SecretImport { path: abs.display().to_string() })?;
+                println!("{}: {} entries, {} secrets ({} uncertain), {} ignored", abs.display(), r.entries, r.secrets, r.uncertain, r.ignored);
+                for name in r.unindexable {
+                    eprintln!("veilbridge: warning: {name} is under 12 bytes and cannot be found in text by its value");
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Secret(SecretCommand::List) => {
+            let r: SecretListData = call(&home, Body::SecretList)?;
+            if r.secrets.is_empty() {
+                println!("no secrets");
+            }
+            for s in &r.secrets {
+                println!("{:<32} {:<10} {:<9} {}", s.name, s.class, s.verdict, s.sources.join(", "));
+                println!("{:<32} {}", "", s.reason);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Discover { dir, include_home } => {
+            let root = match dir {
+                Some(d) => d,
+                None => std::env::current_dir()?,
+            };
+            let home_folder = if include_home { std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|h| h.to_string_lossy().into_owned()) } else { None };
+            let r: DiscoverData = call(&home, Body::Discover { root: std::fs::canonicalize(&root)?.display().to_string(), home: home_folder })?;
+            if r.candidates.is_empty() {
+                println!("no credential files found");
+            }
+            for c in &r.candidates {
+                println!("{:<16} {}", c.kind, c.path);
+            }
+            if !r.candidates.is_empty() {
+                eprintln!("veilbridge: nothing was read. Use `veilbridge secret import <file>` for the ones you want.");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+fn daemon(home: &Path) -> Result<()> {
+    let core = Core::open(home).with_context(|| format!("cannot open {}", home.display()))?;
+    if core.load_failed() > 0 {
+        eprintln!(
+            "veilbridge: warning: {} stored secret(s) could not be opened. The root key in {} is not the one they were sealed with.",
+            core.load_failed(),
+            home.join("root.key").display()
+        );
+    }
+    let socket = socket_path(home);
+    let listener = bind(&socket).with_context(|| format!("cannot listen on {}", socket.display()))?;
+    let core = Arc::new(Mutex::new(core));
+    let server = Server::start(listener, socket.clone(), ServeConfig::default(), {
+        let core = core.clone();
+        move |req| {
+            // A handler that panicked leaves the lock poisoned; keep serving rather than fail every later request.
+            let mut core = core.lock().unwrap_or_else(|e| e.into_inner());
+            Response { v: PROTOCOL_VERSION, id: req.id, outcome: core.handle(req.body) }
+        }
+    })?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    ctrlc::set_handler(move || {
+        let _ = tx.send(());
+    })?;
+    eprintln!("veilbridge: daemon listening on {} ({} secrets loaded). Press Ctrl-C to stop.", socket.display(), core.lock().map(|c| c.secret_count()).unwrap_or(0));
+    let _ = rx.recv();
+    eprintln!("veilbridge: stopping");
+    server.stop();
+    Ok(())
+}
+
+fn call<T: for<'de> serde::Deserialize<'de>>(home: &Path, body: Body) -> Result<T> {
+    let mut client = match Client::connect(&socket_path(home)) {
+        Ok(c) => c,
+        Err(IpcError::DaemonNotRunning(p)) => bail!("the daemon is not running (nothing is listening at {}). Start it with `veilbridge daemon`.", p.display()),
+        Err(e) => return Err(e.into()),
+    };
+    match client.call(body)? {
+        Outcome::Err { code, message } => bail!("{message} ({code})"),
+        ok => ok.into_data().map_err(|(code, message)| anyhow::anyhow!("{message} ({code})")),
+    }
+}
+
+fn socket_path(home: &Path) -> PathBuf {
+    home.join("daemon.sock")
+}
+
+fn home_dir(arg: Option<PathBuf>) -> Result<PathBuf> {
+    if let Some(h) = arg {
+        return Ok(h);
+    }
+    if let Some(h) = std::env::var_os("VEILBRIDGE_HOME") {
+        return Ok(PathBuf::from(h));
+    }
+    let user_home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).context("cannot find your home folder; pass --home")?;
+    Ok(PathBuf::from(user_home).join(".veilbridge"))
+}
+
+fn project_name(arg: Option<String>) -> Result<String> {
+    match arg {
+        Some(p) => Ok(p),
+        None => Ok(std::env::current_dir()?.display().to_string()),
+    }
+}
+
+/// Read a file or, for `-`, standard input, as UTF-8 text within the daemon's message limit.
+fn read_input(input: &str) -> Result<String> {
+    const LIMIT: u64 = 3 * 1024 * 1024;
+    let mut buf = Vec::new();
+    if input == "-" {
+        std::io::stdin().take(LIMIT + 1).read_to_end(&mut buf)?;
+    } else {
+        std::fs::File::open(input).with_context(|| format!("cannot read {input}"))?.take(LIMIT + 1).read_to_end(&mut buf)?;
+    }
+    if buf.len() as u64 > LIMIT {
+        bail!("input is over {} MB; split it up", LIMIT / 1024 / 1024);
+    }
+    String::from_utf8(buf).context("input is not valid UTF-8 text")
+}

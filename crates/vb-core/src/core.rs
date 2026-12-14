@@ -1,0 +1,239 @@
+use std::path::Path;
+use std::time::Instant;
+
+use vb_detect::{DetectionKind, Engine, KnownSecrets};
+use vb_ipc::{
+    Body, CandidateView, DetectionView, DiscoverData, Outcome, ScanData, SecretAddData, SecretImportData, SecretListData, SecretView, StatusData,
+    code,
+};
+use vb_registry::{Registry, Source, candidates};
+use vb_vault::{Error as VaultError, Keys, ValueClass, Vault};
+use zeroize::Zeroize;
+
+use crate::error::CoreError;
+use crate::keyfile::load_or_create_root_key;
+
+/// Secrets the user added or imported are stored in the vault under this project, so they
+/// survive a restart. Tokens made while sanitizing text belong to the caller's project.
+pub(crate) const REGISTRY_PROJECT: &str = "_registry";
+const REGISTRY_SCOPE: &str = "registry";
+
+const MAX_NAME: usize = 256;
+const MAX_VALUE: usize = 64 * 1024;
+
+pub struct Core {
+    pub(crate) engine: Engine,
+    pub(crate) registry: Registry,
+    pub(crate) vault: Vault,
+    /// For each secret the engine was given, the index of its item in the registry.
+    pub(crate) indexed_items: Vec<usize>,
+    started: Instant,
+    requests: u64,
+    load_failed: usize,
+}
+
+impl Core {
+    /// Open (or create) a daemon home: a private folder holding the root key and the vault.
+    /// Secrets stored before are read back and the detection index is rebuilt from them.
+    pub fn open(home: &Path) -> Result<Core, CoreError> {
+        create_private_dir(home)?;
+        let key = load_or_create_root_key(&home.join("root.key"))?;
+        let mut raw = *key;
+        let keys = Keys::new(1, raw);
+        raw.zeroize();
+        let vault = Vault::open(&home.join("vault.db"), keys)?;
+
+        let mut registry = Registry::default();
+        let report = vault.for_each_live_value(REGISTRY_PROJECT, |entity, class, value| registry.add_with_source(entity, value, class, "vault"))?;
+        let mut core = Core {
+            engine: Engine::default(),
+            registry,
+            vault,
+            indexed_items: Vec::new(),
+            started: Instant::now(),
+            requests: 0,
+            load_failed: report.failed,
+        };
+        core.reindex();
+        Ok(core)
+    }
+
+    /// Stored secrets that could not be read back, which means the root key is not the one
+    /// they were sealed with. The caller should warn the user.
+    pub fn load_failed(&self) -> usize {
+        self.load_failed
+    }
+
+    pub fn secret_count(&self) -> usize {
+        self.registry.items().len()
+    }
+
+    /// The vault, for tests that need to revoke a token or inspect rows.
+    #[doc(hidden)]
+    pub fn vault(&self) -> &Vault {
+        &self.vault
+    }
+
+    /// Rebuild the detection index from the registry. It is rebuilt whole, with a fresh
+    /// key, after every change to the set of secrets; changes are rare and a rebuild of
+    /// thousands of secrets takes tens of milliseconds.
+    fn reindex(&mut self) {
+        let mut known = KnownSecrets::new();
+        let report = self.registry.index_into(&mut known);
+        self.indexed_items = report.indexed_items;
+        // Only the secrets change; the compiled patterns are kept.
+        self.engine.known = known;
+    }
+
+    fn persist(&self, name: &str, value: &str, class: ValueClass) -> Result<(), VaultError> {
+        match self.vault.tokenize(REGISTRY_PROJECT, REGISTRY_SCOPE, &entity_name(name), value, class) {
+            // Already stored under another class, or revoked by the user: leave it as it is.
+            Ok(_) | Err(VaultError::ClassConflict { .. }) | Err(VaultError::Revoked) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Answer one request. Replies never carry a secret value.
+    pub fn handle(&mut self, body: Body) -> Outcome {
+        self.requests += 1;
+        match body {
+            Body::Ping => Outcome::ok(&"pong"),
+            Body::Status => Outcome::ok(&StatusData {
+                version: env!("CARGO_PKG_VERSION").to_string(),
+                uptime_secs: self.started.elapsed().as_secs(),
+                secrets: self.registry.items().len(),
+                tokens: self.vault.token_count().unwrap_or(0),
+                requests: self.requests,
+            }),
+            Body::Scan { project, text } => {
+                if project.is_empty() {
+                    return Outcome::err(code::BAD_REQUEST, "project must not be empty");
+                }
+                Outcome::ok(&ScanData { detections: self.scan_views(&text) })
+            }
+            Body::Sanitize { project, session, text } => {
+                if project.is_empty() || session.is_empty() || session.len() > 128 {
+                    return Outcome::err(code::BAD_REQUEST, "project and session must be set (session at most 128 bytes)");
+                }
+                match self.sanitize(&project, &session, &text) {
+                    Ok(data) => Outcome::ok(&data),
+                    Err(outcome) => outcome,
+                }
+            }
+            Body::SecretAdd { name, value, class } => self.secret_add(&name, &value, &class),
+            Body::SecretImport { path } => self.secret_import(&path),
+            Body::SecretList => Outcome::ok(&SecretListData {
+                secrets: self
+                    .registry
+                    .items()
+                    .iter()
+                    .map(|i| {
+                        let mut sources: Vec<String> = i.provenance.iter().map(|p| p.source.clone()).collect();
+                        sources.sort();
+                        sources.dedup();
+                        SecretView {
+                            name: i.name().to_string(),
+                            class: i.class.as_str().to_string(),
+                            verdict: format!("{:?}", i.verdict).to_lowercase(),
+                            reason: i.reason.to_string(),
+                            sources,
+                        }
+                    })
+                    .collect(),
+            }),
+            Body::Discover { root, home } => {
+                let found = candidates(Path::new(&root), home.as_deref().map(Path::new));
+                Outcome::ok(&DiscoverData {
+                    candidates: found.into_iter().map(|s| CandidateView { path: s.path.display().to_string(), kind: format!("{:?}", s.kind) }).collect(),
+                })
+            }
+        }
+    }
+
+    fn scan_views(&self, text: &str) -> Vec<DetectionView> {
+        self.engine
+            .scan(text.as_bytes())
+            .into_iter()
+            .map(|d| {
+                let (kind, detail) = match &d.kind {
+                    DetectionKind::Known { secret, .. } => ("known", self.engine.known.meta(*secret).name.clone()),
+                    DetectionKind::Pattern { id } => ("pattern", (*id).to_string()),
+                    DetectionKind::HighEntropy => ("high_entropy", "high_entropy_near_keyword".to_string()),
+                };
+                DetectionView { start: d.start, end: d.end, kind: kind.to_string(), detail, confidence: d.confidence }
+            })
+            .collect()
+    }
+
+    fn secret_add(&mut self, name: &str, value: &str, class: &str) -> Outcome {
+        let Some(class) = parse_class(class) else {
+            return Outcome::err(code::BAD_REQUEST, "class must be use_only, reversible or redact");
+        };
+        if name.trim().is_empty() || name.len() > MAX_NAME {
+            return Outcome::err(code::BAD_REQUEST, format!("name must be 1 to {MAX_NAME} bytes"));
+        }
+        if value.is_empty() || value.len() > MAX_VALUE {
+            return Outcome::err(code::BAD_REQUEST, format!("value must be 1 to {MAX_VALUE} bytes"));
+        }
+        self.registry.add_manual(name, value, class);
+        if let Err(e) = self.persist(name, value, class) {
+            return Outcome::err(code::INTERNAL, format!("could not store the secret: {e}"));
+        }
+        self.reindex();
+        Outcome::ok(&SecretAddData { name: name.to_string(), indexed: value.len() >= 12 })
+    }
+
+    fn secret_import(&mut self, path: &str) -> Outcome {
+        let path = Path::new(path);
+        let Some(source) = Source::detect(path) else {
+            return Outcome::err(code::BAD_REQUEST, "not a known credential file name (.env, .npmrc, .pypirc, .git-credentials, ...)");
+        };
+        let scan = match self.registry.scan_source(&source) {
+            Ok(r) => r,
+            Err(vb_registry::Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => return Outcome::err(code::NOT_FOUND, "no such file"),
+            Err(vb_registry::Error::Io(e)) => return Outcome::err(code::NOT_PERMITTED, format!("cannot read the file: {e}")),
+            Err(e) => return Outcome::err(code::BAD_REQUEST, e.to_string()),
+        };
+        for item in self.registry.items() {
+            if let Err(e) = self.persist(item.name(), item.value(), item.class) {
+                return Outcome::err(code::INTERNAL, format!("could not store the secrets: {e}"));
+            }
+        }
+        let mut known = KnownSecrets::new();
+        let index = self.registry.index_into(&mut known);
+        self.indexed_items = index.indexed_items;
+        // Only the secrets change; the compiled patterns are kept.
+        self.engine.known = known;
+        Outcome::ok(&SecretImportData {
+            entries: scan.entries,
+            secrets: scan.secrets,
+            uncertain: scan.uncertain,
+            ignored: scan.ignored,
+            indexed: self.indexed_items.len(),
+            unindexable: index.unindexable.into_iter().map(|u| u.name).collect(),
+        })
+    }
+}
+
+pub(crate) fn parse_class(s: &str) -> Option<ValueClass> {
+    s.parse().ok()
+}
+
+/// A name for the vault's entity type: lowercase letters, digits and underscores.
+pub(crate) fn entity_name(name: &str) -> String {
+    let mut s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    s.truncate(64);
+    s
+}
+
+fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(path)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(path)
+    }
+}

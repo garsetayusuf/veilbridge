@@ -1,0 +1,235 @@
+//! The messages. Every request is `{"v": 1, "id": 7, "op": "scan", ...}` and every reply is
+//! `{"v": 1, "id": 7, "status": "ok", "data": ...}` or `{"v": 1, "id": 7, "status": "err",
+//! "code": "...", "message": "..."}`.
+//!
+//! Request bodies hold text and secret values, so their `Debug` output shows only the
+//! operation and sizes. Replies never carry a secret value: the daemon has no operation
+//! that returns one.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+pub const PROTOCOL_VERSION: u32 = 1;
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    pub v: u32,
+    /// Correlation ID, echoed in the reply.
+    pub id: u64,
+    #[serde(flatten)]
+    pub body: Body,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Body {
+    Ping,
+    Status,
+    /// Find secrets in `text` and describe them. Nothing is stored.
+    Scan { project: String, text: String },
+    /// Replace every secret in `text` with its placeholder for `session`.
+    Sanitize { project: String, session: String, text: String },
+    /// Add a secret by hand. `class` is `use_only`, `reversible` or `redact`.
+    SecretAdd { name: String, value: String, class: String },
+    /// Read one credential file the user named, and record its secrets.
+    SecretImport { path: String },
+    SecretList,
+    /// List credential files under `root` (and in `home`) without reading them.
+    Discover { root: String, home: Option<String> },
+}
+
+impl fmt::Debug for Body {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Body::Ping => write!(f, "Ping"),
+            Body::Status => write!(f, "Status"),
+            Body::Scan { project, text } => write!(f, "Scan {{ project: {project:?}, text: [{} bytes] }}", text.len()),
+            Body::Sanitize { project, session, text } => {
+                write!(f, "Sanitize {{ project: {project:?}, session: {session:?}, text: [{} bytes] }}", text.len())
+            }
+            Body::SecretAdd { name, class, .. } => write!(f, "SecretAdd {{ name: {name:?}, class: {class:?}, value: [hidden] }}"),
+            Body::SecretImport { path } => write!(f, "SecretImport {{ path: {path:?} }}"),
+            Body::SecretList => write!(f, "SecretList"),
+            Body::Discover { root, .. } => write!(f, "Discover {{ root: {root:?} }}"),
+        }
+    }
+}
+
+impl fmt::Debug for Request {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Request {{ v: {}, id: {}, {:?} }}", self.v, self.id, self.body)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Response {
+    pub v: u32,
+    pub id: u64,
+    #[serde(flatten)]
+    pub outcome: Outcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum Outcome {
+    Ok { data: serde_json::Value },
+    Err { code: String, message: String },
+}
+
+impl Outcome {
+    pub fn ok<T: Serialize>(data: &T) -> Outcome {
+        Outcome::Ok { data: serde_json::to_value(data).expect("reply data serializes") }
+    }
+
+    pub fn err(code: &str, message: impl Into<String>) -> Outcome {
+        Outcome::Err { code: code.to_string(), message: message.into() }
+    }
+
+    /// The reply data as a typed value, or the error as `(code, message)`.
+    pub fn into_data<T: for<'de> Deserialize<'de>>(self) -> Result<T, (String, String)> {
+        match self {
+            Outcome::Ok { data } => serde_json::from_value(data).map_err(|e| ("bad_reply".into(), e.to_string())),
+            Outcome::Err { code, message } => Err((code, message)),
+        }
+    }
+}
+
+/// Error codes the daemon uses.
+pub mod code {
+    pub const BAD_REQUEST: &str = "bad_request";
+    pub const UNSUPPORTED_VERSION: &str = "unsupported_version";
+    pub const NOT_FOUND: &str = "not_found";
+    pub const NOT_PERMITTED: &str = "not_permitted";
+    pub const INTERNAL: &str = "internal";
+}
+
+// ---- reply data ----
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StatusData {
+    pub version: String,
+    pub uptime_secs: u64,
+    pub secrets: usize,
+    pub tokens: u64,
+    pub requests: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DetectionView {
+    pub start: usize,
+    pub end: usize,
+    /// `known`, `pattern` or `high_entropy`.
+    pub kind: String,
+    /// What matched: the secret's name, the pattern's id, or the entropy rule.
+    pub detail: String,
+    pub confidence: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScanData {
+    pub detections: Vec<DetectionView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReplacementView {
+    pub start: usize,
+    pub end: usize,
+    pub placeholder: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SanitizeData {
+    pub text: String,
+    pub replacements: Vec<ReplacementView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SecretAddData {
+    pub name: String,
+    /// False when the value is under 12 bytes: it is stored but cannot be matched by value.
+    pub indexed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SecretImportData {
+    pub entries: usize,
+    pub secrets: usize,
+    pub uncertain: usize,
+    pub ignored: usize,
+    pub indexed: usize,
+    pub unindexable: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SecretView {
+    pub name: String,
+    pub class: String,
+    pub verdict: String,
+    pub reason: String,
+    pub sources: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SecretListData {
+    pub secrets: Vec<SecretView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CandidateView {
+    pub path: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DiscoverData {
+    pub candidates: Vec<CandidateView>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requests_use_a_flat_tagged_wire_format() {
+        let r = Request { v: 1, id: 7, body: Body::Scan { project: "p".into(), text: "hi".into() } };
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json, serde_json::json!({"v": 1, "id": 7, "op": "scan", "project": "p", "text": "hi"}));
+        assert_eq!(serde_json::from_value::<Request>(json).unwrap(), r);
+        assert_eq!(serde_json::to_value(Request { v: 1, id: 1, body: Body::Ping }).unwrap(), serde_json::json!({"v": 1, "id": 1, "op": "ping"}));
+    }
+
+    #[test]
+    fn replies_are_ok_or_err_with_the_id_echoed() {
+        let ok = Response { v: 1, id: 9, outcome: Outcome::ok(&ScanData { detections: vec![] }) };
+        assert_eq!(serde_json::to_value(&ok).unwrap(), serde_json::json!({"v": 1, "id": 9, "status": "ok", "data": {"detections": []}}));
+        let err = Response { v: 1, id: 9, outcome: Outcome::err(code::NOT_FOUND, "no such file") };
+        assert_eq!(serde_json::to_value(&err).unwrap(), serde_json::json!({"v": 1, "id": 9, "status": "err", "code": "not_found", "message": "no such file"}));
+    }
+
+    #[test]
+    fn unknown_operations_and_missing_fields_do_not_parse() {
+        assert!(serde_json::from_str::<Request>(r#"{"v":1,"id":1,"op":"reveal_secret"}"#).is_err());
+        assert!(serde_json::from_str::<Request>(r#"{"v":1,"id":1,"op":"scan","project":"p"}"#).is_err());
+        assert!(serde_json::from_str::<Request>(r#"{"v":1,"op":"ping"}"#).is_err());
+    }
+
+    #[test]
+    fn debug_shows_sizes_and_never_text_or_values() {
+        let text = format!(
+            "{:?} {:?} {:?}",
+            Body::Scan { project: "p".into(), text: "sk-proj-SECRETSECRET".into() },
+            Body::Sanitize { project: "p".into(), session: "s".into(), text: "sk-proj-SECRETSECRET".into() },
+            Body::SecretAdd { name: "KEY".into(), value: "sk-proj-SECRETSECRET".into(), class: "use_only".into() }
+        );
+        assert!(!text.contains("SECRETSECRET"), "{text}");
+        assert!(text.contains("20 bytes"));
+    }
+
+    #[test]
+    fn typed_data_comes_back_out_of_an_outcome() {
+        let o = Outcome::ok(&StatusData { version: "0.1".into(), uptime_secs: 5, secrets: 2, tokens: 3, requests: 4 });
+        assert_eq!(o.into_data::<StatusData>().unwrap().secrets, 2);
+        assert_eq!(Outcome::err("x", "boom").into_data::<StatusData>().unwrap_err(), ("x".into(), "boom".into()));
+    }
+}

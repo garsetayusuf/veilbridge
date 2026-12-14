@@ -1,0 +1,287 @@
+#![cfg(unix)]
+//! End to end: a real daemon process, driven only through the real `veilbridge` command.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+const BIN: &str = env!("CARGO_BIN_EXE_veilbridge");
+const KEY: &str = "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP";
+const DB: &str = "postgres://app:Zq7Lm2Xv9Rb4Nc8Wd1Ks6@db.internal:5432/prod";
+
+struct Daemon {
+    child: Child,
+    home: PathBuf,
+}
+
+impl Daemon {
+    fn start(home: &Path) -> Daemon {
+        let child = Command::new(BIN).arg("--home").arg(home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let d = Daemon { child, home: home.to_path_buf() };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !home.join("daemon.sock").exists() {
+            assert!(Instant::now() < deadline, "the daemon did not start");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        d
+    }
+
+    /// Stop it the polite way, as Ctrl-C or a service manager would.
+    fn stop(mut self) {
+        Command::new("kill").arg("-TERM").arg(self.child.id().to_string()).status().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "the daemon did not stop on SIGTERM");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!self.home.join("daemon.sock").exists(), "a stopped daemon leaves no socket behind");
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn cli(home: &Path, args: &[&str], stdin: &str) -> Output {
+    let mut child = Command::new(BIN)
+        .arg("--home")
+        .arg(home)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+fn err(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+fn code(o: &Output) -> i32 {
+    o.status.code().unwrap()
+}
+
+fn setup() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    (dir, home)
+}
+
+#[test]
+fn status_reports_a_running_daemon() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    let o = cli(&home, &["status"], "");
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains("daemon running") && out(&o).contains("0 secrets known"), "{}", out(&o));
+}
+
+#[test]
+fn add_a_secret_then_scan_and_sanitize_text_that_contains_it() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+
+    let o = cli(&home, &["secret", "add", "OPENAI_API_KEY"], &format!("{KEY}\n"));
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(out(&o).trim(), "added OPENAI_API_KEY");
+    assert!(!out(&o).contains(KEY) && !err(&o).contains(KEY));
+
+    let text = format!("export OPENAI_API_KEY={KEY}\n");
+    let scan = cli(&home, &["scan"], &text);
+    assert_eq!(code(&scan), 1, "scan exits 1 when it finds a secret");
+    assert!(out(&scan).contains("1 secret found") && out(&scan).contains("OPENAI_API_KEY") && out(&scan).contains("known"), "{}", out(&scan));
+    assert!(!out(&scan).contains(KEY), "scan never prints the secret");
+
+    let json = cli(&home, &["scan", "--json"], &text);
+    let v: serde_json::Value = serde_json::from_str(&out(&json)).unwrap();
+    assert_eq!(v["detections"][0]["detail"], "OPENAI_API_KEY");
+    assert_eq!((v["detections"][0]["start"].as_u64(), v["detections"][0]["end"].as_u64()), (Some(22), Some(22 + KEY.len() as u64)));
+
+    let san = cli(&home, &["sanitize"], &text);
+    assert_eq!(code(&san), 0);
+    assert_eq!(out(&san), "export OPENAI_API_KEY=<S1>\n", "only the placeholder is printed");
+    assert!(err(&san).contains("1 secret replaced"));
+    assert!(!out(&san).contains(KEY) && !err(&san).contains(KEY));
+}
+
+#[test]
+fn clean_text_exits_zero_and_changes_nothing() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    cli(&home, &["secret", "add", "KEY"], KEY);
+    let text = "fn main() {\n    println!(\"hello\");\n}\n";
+    let scan = cli(&home, &["scan"], text);
+    assert_eq!((code(&scan), out(&scan).trim()), (0, "no secrets found"));
+    assert_eq!(out(&cli(&home, &["sanitize"], text)), text);
+    assert_eq!(out(&cli(&home, &["sanitize"], "")), "");
+}
+
+#[test]
+fn sessions_keep_aliases_stable_and_number_from_one() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    cli(&home, &["secret", "add", "KEY"], KEY);
+    cli(&home, &["secret", "add", "DB"], DB);
+    let text = format!("{DB} {KEY} {DB}");
+    assert_eq!(out(&cli(&home, &["sanitize", "--session", "a"], &text)), "<S1> <S2> <S1>");
+    assert_eq!(out(&cli(&home, &["sanitize", "--session", "a"], &text)), "<S1> <S2> <S1>");
+    assert_eq!(out(&cli(&home, &["sanitize", "--session", "b"], &format!("{KEY} {DB}"))), "<S1> <S2>");
+}
+
+#[test]
+fn import_a_credential_file_and_list_what_was_found_without_showing_values() {
+    let (dir, home) = setup();
+    let _daemon = Daemon::start(&home);
+    let env = dir.path().join("project").join(".env");
+    std::fs::create_dir_all(env.parent().unwrap()).unwrap();
+    std::fs::write(&env, format!("APP_ENV=production\nPORT=8080\nOPENAI_API_KEY={KEY}\nDATABASE_URL={DB}\n")).unwrap();
+
+    let disc = cli(&home, &["discover", dir.path().to_str().unwrap()], "");
+    assert!(out(&disc).contains("DotEnv") && out(&disc).contains(".env"), "{}", out(&disc));
+    assert!(err(&disc).contains("nothing was read"));
+    assert_eq!(out(&cli(&home, &["status"], "")).matches("0 secrets known").count(), 1, "discovering imported nothing");
+
+    let imp = cli(&home, &["secret", "import", env.to_str().unwrap()], "");
+    assert_eq!(code(&imp), 0, "{}", err(&imp));
+    assert!(out(&imp).contains("4 entries, 2 secrets"), "{}", out(&imp));
+
+    let list = cli(&home, &["secret", "list"], "");
+    assert!(out(&list).contains("OPENAI_API_KEY") && out(&list).contains("DATABASE_URL") && out(&list).contains(".env"), "{}", out(&list));
+    assert!(!out(&list).contains("APP_ENV") && !out(&list).contains("PORT"), "configuration is not a secret");
+    for secret in [KEY, "Zq7Lm2Xv9Rb4Nc8Wd1Ks6"] {
+        assert!(!out(&list).contains(secret) && !err(&list).contains(secret), "list must never print a value");
+    }
+    assert_eq!(out(&cli(&home, &["sanitize"], &format!("{KEY} {DB}"))), "<S1> <S2>");
+}
+
+#[test]
+fn secrets_survive_stopping_and_restarting_the_daemon() {
+    let (_d, home) = setup();
+    let daemon = Daemon::start(&home);
+    cli(&home, &["secret", "add", "KEY"], KEY);
+    daemon.stop();
+
+    let down = cli(&home, &["scan"], KEY);
+    assert_eq!(code(&down), 2);
+    assert!(err(&down).contains("daemon is not running") && err(&down).contains("veilbridge daemon"), "{}", err(&down));
+
+    let _again = Daemon::start(&home);
+    assert_eq!(out(&cli(&home, &["sanitize"], &format!("key {KEY}"))), "key <S1>");
+    assert!(out(&cli(&home, &["status"], "")).contains("1 secrets known"));
+}
+
+#[test]
+fn every_command_says_plainly_when_there_is_no_daemon() {
+    let (_d, home) = setup();
+    for args in [&["status"][..], &["scan"], &["sanitize"], &["secret", "list"], &["secret", "add", "K"]] {
+        let o = cli(&home, args, "value-that-must-not-be-echoed");
+        assert_eq!(code(&o), 2, "{args:?}");
+        assert!(err(&o).contains("not running"), "{args:?}: {}", err(&o));
+        assert!(!err(&o).contains("value-that-must-not-be-echoed") && out(&o).is_empty());
+    }
+}
+
+#[test]
+fn a_second_daemon_on_the_same_home_is_refused() {
+    let (_d, home) = setup();
+    let _first = Daemon::start(&home);
+    let second = Command::new(BIN).arg("--home").arg(&home).arg("daemon").stdin(Stdio::null()).output().unwrap();
+    assert_eq!(code(&second), 2);
+    assert!(err(&second).contains("already running"), "{}", err(&second));
+    assert!(cli(&home, &["status"], "").status.success(), "the first one is unaffected");
+}
+
+#[test]
+fn bad_input_is_refused_with_a_clear_message() {
+    let (dir, home) = setup();
+    let _daemon = Daemon::start(&home);
+    let o = cli(&home, &["secret", "add", "K", "--class", "public"], KEY);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("class must be"), "{}", err(&o));
+    assert!(!err(&o).contains(KEY));
+
+    let missing = cli(&home, &["scan", dir.path().join("nope").to_str().unwrap()], "");
+    assert_eq!(code(&missing), 2);
+    assert!(err(&missing).contains("cannot read"));
+
+    let notes = dir.path().join("notes.txt");
+    std::fs::write(&notes, "x").unwrap();
+    let imp = cli(&home, &["secret", "import", notes.to_str().unwrap()], "");
+    assert_eq!(code(&imp), 2);
+    assert!(err(&imp).contains("not a known credential file"), "{}", err(&imp));
+
+    let mut child = Command::new(BIN).arg("--home").arg(&home).arg("scan").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(&[0xff, 0xfe, 0x00]).unwrap();
+    let bin = child.wait_with_output().unwrap();
+    assert_eq!(code(&bin), 2);
+    assert!(err(&bin).contains("not valid UTF-8"));
+}
+
+#[test]
+fn a_short_secret_is_stored_but_the_user_is_warned_it_cannot_be_matched() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    let o = cli(&home, &["secret", "add", "PIN"], "1234567\n");
+    assert_eq!(code(&o), 0);
+    assert!(err(&o).contains("under 12 bytes"), "{}", err(&o));
+}
+
+#[test]
+fn two_homes_do_not_share_secrets() {
+    let (_d1, home1) = setup();
+    let (_d2, home2) = setup();
+    let _a = Daemon::start(&home1);
+    let _b = Daemon::start(&home2);
+    cli(&home1, &["secret", "add", "KEY"], KEY);
+    assert_eq!(code(&cli(&home1, &["scan"], KEY)), 1);
+    assert_eq!(code(&cli(&home2, &["scan"], KEY)), 1, "the pattern still catches an OpenAI-shaped key in the other home");
+    assert_eq!(out(&cli(&home2, &["status"], "")).matches("0 secrets known").count(), 1);
+    assert!(out(&cli(&home1, &["status"], "")).contains("1 secrets known"));
+}
+
+#[test]
+fn a_large_input_round_trips_and_an_oversized_one_is_refused() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    cli(&home, &["secret", "add", "KEY"], KEY);
+    let big = format!("{}{KEY}{}", "line of ordinary text\n".repeat(60_000), "\nmore\n".repeat(1000));
+    let o = cli(&home, &["sanitize"], &big);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains("<S1>") && !out(&o).contains(KEY));
+    let huge = "x".repeat(3 * 1024 * 1024 + 10);
+    let o = cli(&home, &["scan"], &huge);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("input is over"), "{}", err(&o));
+}
+
+#[test]
+fn a_request_to_the_daemon_is_fast() {
+    use vb_ipc::{Body, Client};
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    cli(&home, &["secret", "add", "KEY"], KEY);
+    let mut client = Client::connect(&home.join("daemon.sock")).unwrap();
+    let text = format!("{}token {KEY}\n{}", "ordinary line of code here\n".repeat(200), "more code\n".repeat(200));
+    let mut times: Vec<Duration> = (0..300)
+        .map(|_| {
+            let t = Instant::now();
+            client.call(Body::Sanitize { project: "p".into(), session: "s".into(), text: text.clone() }).unwrap();
+            t.elapsed()
+        })
+        .collect();
+    times.sort();
+    let p99 = times[times.len() * 99 / 100];
+    eprintln!("sanitize a {} byte text through the daemon: p50 {:?}, p99 {:?}", text.len(), times[times.len() / 2], p99);
+    assert!(p99 < Duration::from_millis(30), "p99 {p99:?} is over the 30 ms budget");
+}

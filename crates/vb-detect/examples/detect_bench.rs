@@ -3,7 +3,7 @@
 //! - false positives per 10,000 lines (target: under 1),
 //! - detection latency for a 100 KB payload (target: under 5 ms at p99).
 //!
-//! Usage: cargo run --release -p vb-detect --example bench -- <dir> [--show N]
+//! Usage: cargo run --release -p vb-detect --example detect_bench -- <dir> [--show N]
 //!
 //! Every detection in the corpus is printed (up to N) so a human can judge it: a
 //! secret that really is in the corpus, such as a documented example key, is not a

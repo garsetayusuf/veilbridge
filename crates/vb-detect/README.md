@@ -44,7 +44,7 @@ The first version of the matcher took 3.2 ms at p99. Profiling showed known-valu
 Reproduce the last two results, with 50, 1,000 or 10,000 secrets, using:
 
 ```bash
-docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c 'cargo fetch -q; cargo run --release -q -p vb-detect --example bench -- /usr/local/cargo/registry/src --secrets 1000'
+docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c 'cargo fetch -q; cargo run --release -q -p vb-detect --example detect_bench -- /usr/local/cargo/registry/src --secrets 1000'
 ```
 
 ## Limits

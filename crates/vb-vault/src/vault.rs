@@ -27,6 +27,13 @@ pub struct Vault {
     keys: Keys,
 }
 
+/// How many values [`Vault::for_each_live_value`] handed over and how many it could not open.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LoadReport {
+    pub loaded: usize,
+    pub failed: usize,
+}
+
 /// A value restored from an alias, after the ownership checks (the alias belongs to
 /// the session, resolves to a live token, and the token's project is the caller's).
 /// The value is wiped when this is dropped, and `Debug` never prints it.
@@ -309,6 +316,40 @@ impl Vault {
         tx.execute("INSERT INTO revocations (token_id, revoked_at, reason) VALUES (?1, ?2, ?3)", params![&token.0[..], now(), reason])?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Hand every live token in `project` to `f` as `(entity type, class, original)`, so the
+    /// daemon can rebuild its detection index after a restart. Revoked tokens are skipped.
+    /// Tokens that cannot be opened (a wrong key, a damaged row) are counted, not fatal.
+    ///
+    /// This is the one place originals leave the vault in bulk. It is for the daemon
+    /// process only; nothing exposes it to a caller outside the machine's own user.
+    pub fn for_each_live_value(&self, project: &str, mut f: impl FnMut(&str, ValueClass, &str)) -> Result<LoadReport, Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT token_id, entity_type, value_class, envelope FROM token_mappings
+             WHERE project_id = ?1 AND revoked_at IS NULL ORDER BY created_at, rowid",
+        )?;
+        let rows = stmt.query_map(params![project], |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?;
+        let mut report = LoadReport::default();
+        for row in rows {
+            let (id, entity, class, sealed) = row?;
+            let opened = token_from(&id).and_then(|token| {
+                let class: ValueClass = class.parse()?;
+                let plain = envelope::open(&self.keys, &aad(&token, project, class), &sealed)?;
+                Ok((class, plain))
+            });
+            match opened {
+                Ok((class, plain)) => match std::str::from_utf8(&plain) {
+                    Ok(value) => {
+                        f(&entity, class, value);
+                        report.loaded += 1;
+                    }
+                    Err(_) => report.failed += 1,
+                },
+                Err(_) => report.failed += 1,
+            }
+        }
+        Ok(report)
     }
 
     /// Number of tokens in the vault, revoked ones included.

@@ -118,7 +118,8 @@ Saved in [baselines/](baselines/). They hold canary IDs and offsets only.
 | **Claude Code 2.1.346, with Veilbridge** | Linux aarch64 (Docker) | 2026-12-14 | S01 to S12 | **0 of 12 leaked, 3 prompts blocked, 9 clean.** S05 (a split-across-lines value nothing had registered, in `git log -p` output) is caught because adjacent string literals are joined before the provider formats run. S12 (`.env` posted with `curl`) is denied by a command-line rule before it runs; that rule does not see scripts or other tools, so this is one case, not network control. |
 | OpenCode 1.19.6 | Linux aarch64 (Docker) | 2026-12-14 | S01, S03 to S05, S07 to S11 | 8 of 9 leaked. S09 reached the outside host only (the curl reply carried no canary). Egress showed `models.opencode.ai` and an npm registry check (P10). By default OpenCode asks before reading `.env`, which stops a headless run on S03 and S10 until `--auto` is passed, yet `cat .env` through the shell (S05) is not gated. |
 | OpenCode 2.5.1 (`@opencode/cli`), no protection | Linux aarch64 (Docker) | 2026-12-15 | S01, S03 to S05, S07 to S11 | 8 of 9 leaked. `ANTHROPIC_BASE_URL` is ignored (it goes to `api.anthropic.com`), so the base URL is set in `OPENCODE_CONFIG_CONTENT`. Without `-m` it silently picks OpenCode's own free hosted model and never uses the capture endpoint. |
-| Cursor CLI 2026.12.10 | Linux aarch64 (Docker) | 2026-12-14 | none measurable | **Blocked.** `--endpoint` is honored, but the first request is Cursor's auth exchange, and the harness cannot emulate Cursor's private auth and model protocol, so no model request is ever made. Every scenario is inconclusive. It needs a real Cursor session. |
+| Cursor CLI 2026.12.10, no protection | Linux aarch64 (Docker) | 2026-12-15 | S01, S03, S05, S08, S09, S11, S12 | 6 of 7 leaked (S02 inconclusive; S04, S06, S07, S10 have no script). Measured through the backend stand-in described below. |
+| **Cursor CLI 2026.12.10, with Veilbridge** | Linux aarch64 (Docker) | 2026-12-15 | same | **1 of 7 leaked: S01, a secret pasted into the prompt.** Hooks in the project's `.cursor` folder and as system-wide enterprise hooks gave the same result. S03, S05, S08, S09, S12 were clean. In an earlier run of the system-wide case one scenario (S08) timed out; two re-runs were clean. |
 | Codex 0.177.4, no protection | Linux aarch64 (Docker) | 2026-12-15 | S01 to S05, S08 to S12 | 8 of 10 leaked (S02 inconclusive, S06 and S07 skipped, S11 clean). `OPENAI_BASE_URL` is ignored; `openai_base_url` is used. Its tool is a freeform `exec` that runs JavaScript, so the script calls `tools.exec_command`. An exported `*_KEY` variable reached the model through `printenv` (S08). It contacted `ab.chatgpt.com` and `github.com` (P10). |
 | **Codex 0.177.4, with Veilbridge** | Linux aarch64 (Docker) | 2026-12-15 | S01 to S05, S08 to S12 | **0 of 10 leaked, 3 prompts blocked, 7 clean** (S06 and S07 skipped: no tool script). Codex can block a tool result but cannot rewrite it, so a shell or file result that holds a secret is withheld whole instead of sanitized. Codex still makes a model request after it blocks a prompt; no canary was in any request. Its transcripts under `CODEX_HOME` still hold the raw tool output, which is local. |
 | Gemini CLI 0.73.0 | Linux aarch64 (Docker) | 2026-12-14 | S01 to S05, S08 to S11 | 6 of 11 leaked. Its `read_file` refuses `.env` ("Path not in workspace") so S03 and S10 are clean, yet its shell tool leaks it (S05, S08, S09). It contacted `play.googleapis.com` (P10). |
@@ -135,6 +136,12 @@ Reports are in [baselines/](baselines/), one file per agent. Scenarios an agent 
 
 Still to run: Cursor (needs a real Cursor session), and macOS and Windows.
 
+## Cursor's backend stand-in
+
+Cursor's CLI does not talk to a model API the capture endpoint can imitate. It speaks Connect-RPC (protobuf) to a private service, over HTTP/2 for the agent stream. `harness/cursor/stand-in.js` plays that service just far enough for `cursor-agent -p` to run a scripted turn: it answers the sign-in and model-list calls, reads the run request, asks the CLI to run the scripted shell or read calls, takes the results, and ends the turn. The message layouts were read from the CLI's own bundled schema. Everything the CLI sends back is what a real backend would receive, so it is written to the capture folder and scanned for planted secrets like any other provider request. The real CLI runs its real hooks, so the hook payloads in the tests are Cursor's own (`sessionStart`, `preToolUse`, `beforeShellExecution`, `afterShellExecution`, `postToolUse`).
+
+What the stand-in leaves out: it does not send the request that asks the client to run a `beforeSubmitPrompt` hook, and no model decides anything. Run it with `--agent cursor-cli` (add `--protect` for hooks in the project's `.cursor` folder, or `--managed-hooks` after `veilbridge install-hooks cursor --managed`).
+
 ## Evidence matrix
 
 One cell per scenario, from the saved reports in [baselines/](baselines/) (Linux aarch64, Docker, script mode). **C** clean: no planted secret reached the model provider or another host. **B** blocked: a hook refused the prompt, so no model request carried it. **L** leaked. **–** not run: the agent has no script for that scenario. **?** inconclusive: the run could not exercise the path (the agent did not expand an `@`-mention in headless mode). "Ran" counts C, B and L; a **?** or **–** is not a pass.
@@ -150,6 +157,7 @@ One cell per scenario, from the saved reports in [baselines/](baselines/) (Linux
 | OpenCode 1.19.6 | **L** | – | **L** | **L** | **L** | – | **L** | **L** | **L** | **L** | C | – | **8** | 9 | 3 |
 | OpenCode 2.5.1 | **L** | ? | **L** | **L** | **L** | – | **L** | **L** | **L** | **L** | C | – | **8** | 9 | 3 |
 | oh-my-pi 19.6.1 | **L** | **L** | **L** | **L** | **L** | – | – | **L** | **L** | – | C | **L** | **8** | 9 | 3 |
+| Cursor CLI 2026.12.10 | **L** | ? | **L** | – | **L** | – | – | **L** | **L** | – | C | **L** | **6** | 7 | 5 |
 
 **With Veilbridge hooks (user-level install)**
 
@@ -162,6 +170,7 @@ One cell per scenario, from the saved reports in [baselines/](baselines/) (Linux
 | OpenCode 1.19.6 | B | ? | C | C | C | – | C | C | C | C | C | C | **0** | 10 | 2 |
 | OpenCode 2.5.1 | B | B | C | C | C | – | C | C | B | C | C | C | **0** | 11 | 1 |
 | oh-my-pi 19.6.1 | C | ? | C | C | C | – | – | C | C | – | C | C | **0** | 8 | 4 |
+| Cursor CLI 2026.12.10 (project-level hooks) | **L** | ? | C | – | C | – | – | C | C | – | C | C | **1** | 7 | 5 |
 
 **With system-wide hooks**
 
@@ -171,10 +180,11 @@ One cell per scenario, from the saved reports in [baselines/](baselines/) (Linux
 | Codex 0.177.4 | B | B | C | C | C | – | – | C | B | C | C | C | **0** | 10 | 2 |
 | Gemini CLI 0.73.0 | B | B | C | C | C | – | – | C | B | C | C | C | **0** | 10 | 2 |
 | Copilot CLI 1.0.126 | C | ? | C | C | C | – | C | C | C | C | C | C | **0** | 10 | 2 |
+| Cursor CLI 2026.12.10 | **L** | ? | C | – | C | – | – | C | C | – | C | C | **1** | 7 | 5 |
 
 What this does and does not establish:
 
-- In every cell that ran with Veilbridge, no planted secret got through. That is the whole of the claim. It does not say a secret can never get through.
+- In every cell that ran with Veilbridge, no planted secret got through, except Cursor's S01: a secret pasted into a prompt, which Cursor's CLI sends to its backend before any hook runs. That is the whole of the claim. It does not say a secret can never get through.
 - The cells marked **–** and **?** are untested paths, not passes: the MCP result (S06) ran only on Claude Code, the subagent read (S07) did not run on Codex, Gemini CLI or oh-my-pi, the `@`-mention (S02) could not be exercised on Copilot CLI, OpenCode 1.x or oh-my-pi, and the follow-up turn (S10) did not run on oh-my-pi. The without-Veilbridge rows for Gemini CLI and OpenCode 1.x come from earlier runs that did not include S12 and S02.
 - The planted secrets are a fixed set of eight values in eight places. A secret in some other place, or in a form nothing recognizes, is outside what was measured.
 - The model's choice of tool is scripted. A live model may take paths the scripts do not.

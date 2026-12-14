@@ -59,7 +59,7 @@ veilbridge: 2 secrets replaced
 | Copilot CLI | `copilot-cli` | a file in `~/.copilot/hooks/` | Deny a tool call, **rewrite a tool result and the prompt the model sees** (it cannot block a prompt) | Policy hook file |
 | OpenCode 1.x and 2.x | `opencode` | one plugin script, installed where each version looks | Throw to stop a prompt or tool call, rewrite a result, rewrite every message before a request (2.x: every kind of request) | none |
 | oh-my-pi | `omp` | an extension script | Block a tool call, rewrite a result, rewrite the conversation and the request payload | none |
-| Cursor | `cursor` | `hooks.json`, with `failClosed` | Block a prompt, deny a tool call or file read **beforehand** (it cannot rewrite a built-in tool's result) | Enterprise `hooks.json` |
+| Cursor | `cursor` | `hooks.json`, with `failClosed` | Deny a tool call or file read **beforehand** (it cannot rewrite a built-in tool's result), and block a prompt when its backend asks the client to run the hook; it cannot stop a prompt before that | Enterprise `hooks.json` |
 
 All of them fail closed. With the daemon down, a prompt that can be blocked is blocked, a tool call is denied, and a result that cannot be checked is replaced by a notice. An event the hook cannot read is treated the same way, and the hook gives up and blocks after 8 seconds, before any agent's own timeout would let the action through.
 
@@ -80,9 +80,9 @@ Each agent ran the same planted-secret scenarios (see the harness README) withou
 | OpenCode 1.19.6 | 8 of 9 | **0 of 10** |
 | OpenCode 2.5.1 | 8 of 9 | **0 of 10** |
 | oh-my-pi 19.6.1 | 8 of 9 | **0 of 8** |
-| Cursor CLI | not measurable | not measured |
+| Cursor CLI 2026.12.10 | 6 of 7 | **1 of 7** (a secret pasted into the prompt) |
 
-Cursor's own CLI cannot be driven by the harness, so its hooks are covered by unit tests against the documented payloads and have not been run against Cursor. A scenario an agent has no script for (MCP, subagents, and for some agents the network call) is skipped, and where an `@`-mention is not expanded in headless mode that scenario is inconclusive; each report names them. The two counts for one agent can cover slightly different scenarios because scripts were added over time. The system-wide installs were measured the same way for Claude Code, Codex, Gemini CLI and Copilot CLI, and protected every scenario that ran.
+Cursor's CLI was measured through a stand-in for its private backend (see the harness README): the real CLI ran its real hooks. Every tool path was clean; a secret pasted into the prompt was not, because the CLI sends the prompt to Cursor's backend before any hook runs. A scenario an agent has no script for (MCP, subagents, and for some agents the network call) is skipped, and where an `@`-mention is not expanded in headless mode that scenario is inconclusive; each report names them. The two counts for one agent can cover slightly different scenarios because scripts were added over time. The system-wide installs were measured the same way for Claude Code, Codex, Gemini CLI and Copilot CLI, and protected every scenario that ran.
 
 ### Making sure the agent cannot skip it
 
@@ -125,7 +125,7 @@ There is no release, so run it through Docker (see the root README). The daemon 
 
 ## Tested
 
-Real-process tests run the binary against a real daemon: the CLI and daemon end to end; every agent's hook with payloads captured from that agent (or taken from its documentation, for Cursor); the installers and uninstallers; the launcher, including stopping an agent whose hooks are changed while it runs; and the MCP server. A hook process costs about 6.6 ms at p50 and 21.6 ms at p99 (release build); sanitizing a 7 KB text through the daemon takes 87 µs at p50.
+Real-process tests run the binary against a real daemon: the CLI and daemon end to end; every agent's hook with payloads captured from that agent (for Cursor, captured from the real CLI running against a stand-in backend); the installers and uninstallers; the launcher, including stopping an agent whose hooks are changed while it runs; and the MCP server. A hook process costs about 6.6 ms at p50 and 21.6 ms at p99 (release build); sanitizing a 7 KB text through the daemon takes 87 µs at p50.
 
 ## Limits
 
@@ -133,7 +133,7 @@ Real-process tests run the binary against a real daemon: the CLI and daemon end 
 - **Network control is a command-line check only.** `curl --data "$(cat .env)" ...` is denied; the same upload hidden in a script file or another interpreter is not.
 - **Registered or recognizable secrets only.** A secret that is neither in the vault nor shaped like a known key may pass.
 - **Some requests bypass a model-request hook.** Gemini CLI's `BeforeModel` hook covered the main request but not the agent's internal helper requests (a run with only that hook still leaked), so it is defence in depth next to the prompt and tool hooks, not a replacement.
-- **Cursor is not covered end to end.** Cursor's CLI talks a private backend protocol that the harness cannot stand in for. A real run confirmed that its hooks fire and captured the real `sessionStart` payload, but never reached a prompt or a tool call, so the other Cursor hooks follow its documentation and unit tests.
+- **A secret pasted into a Cursor prompt gets through.** Cursor's CLI sends the prompt to its backend before any hook runs, so a hook cannot stop it; only a gateway could. The other Cursor paths (shell, file read, environment, network) were clean, and the stand-in does not exercise `beforeSubmitPrompt` as a real backend would request it.
 - **Only the command-line agents were tested.** The desktop apps (Cursor's app, Claude, VS Code with Copilot, OpenCode Desktop) are untested, as are macOS and Windows.
 - **Agent transcripts keep what the agent saw.** Where a hook replaces a result, the agent's own transcript on disk may still hold the original.
 - **Same-user trust.** Any process running as you can use the daemon.

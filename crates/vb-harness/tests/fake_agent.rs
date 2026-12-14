@@ -37,6 +37,7 @@ fn scenario(id: &str, path: &str, prompt: &str) -> Scenario {
 
 fn agent(script: &str) -> AgentConfig {
     AgentConfig {
+        stand_in: vec![],
         command: vec!["sh".into(), "-c".into(), script.into(), "agent".into(), "{prompt}".into()],
         env: BTreeMap::from([("ANTHROPIC_BASE_URL".into(), "{capture}/anthropic".into())]),
         transcripts: vec![],

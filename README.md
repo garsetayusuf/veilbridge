@@ -11,7 +11,7 @@ Swap secrets for placeholders before they reach the model.
 
 > [!WARNING]
 > **Early development. Do not rely on it with real secrets yet.**
-> **Shown:** on the command-line versions of six coding agents (Cursor is not measured), on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran ([evidence matrix](harness/README.md#evidence-matrix)).
+> **Shown:** on the command-line versions of seven coding agents, on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran, **with one exception: a secret pasted into a prompt in Cursor's CLI does get through** (see below). The per-scenario table is the [evidence matrix](harness/README.md#evidence-matrix).
 > **Not shown:** other agents; the desktop apps; macOS and Windows; a live model choosing its own tools; secrets in places or forms the tests did not plant; and an agent sending a file to another host, which only a check of the shell command line stands in the way of. There is no gateway between the agent and its model.
 
 ---
@@ -54,11 +54,11 @@ The order is CLI first, then desktop, on purpose: a desktop app starts the same 
 | OpenCode 1.x | 1.19.6 | yes (one plugin file serves both) | no | leaked 8 of 9 without, **0 of 10 with** |
 | OpenCode 2.x | 2.5.1 | yes | no | leaked 8 of 9 without, **0 of 10 with** |
 | oh-my-pi | 19.6.1 | yes | no | leaked 8 of 9 without, **0 of 8 with** |
-| Cursor | CLI 2026.12.10 | yes | yes | **not measured**: the harness cannot drive its CLI (see below) |
+| Cursor | CLI 2026.12.10 | yes | yes | leaked 6 of 7 without, **1 of 7 with** (a secret pasted into the prompt still gets through; see below) |
 
 The agents were all at their latest release when the run was made (Claude Code 2.1.347, Copilot CLI 1.0.126). Not every scenario could run for every agent (the full per-scenario table is the [evidence matrix](harness/README.md#evidence-matrix)); a scenario that did not run is an untested path, not a pass. Counts differ a little between agents because a scenario an agent has no script for is skipped, and an `@`-mention that is not expanded in headless mode is inconclusive; each report names them. 
 
-**Cursor.** Its CLI talks to a private backend protocol. A real Cursor run was driven far enough to confirm that its hooks fire and to capture the real `sessionStart` payload, but not far enough to reach a prompt or a tool call, so Cursor's other hooks are checked against its documentation and unit tests only.
+**Cursor.** Its CLI talks a private backend protocol, so the harness runs a small stand-in for that backend ([harness/cursor/stand-in.js](harness/cursor/stand-in.js)) that answers the start-up calls and the agent stream, asks the real CLI to run the scripted shell and read calls, and records what the CLI sends back. The real CLI runs its real hooks; only the model is absent. With Veilbridge's hooks, every tool path was clean. The one that is not is a secret pasted into the prompt: the CLI sends the prompt to Cursor's backend in its first message, and no hook runs before that, so Veilbridge cannot stop it in this mode. Closing it needs the gateway (M4). The stand-in does not send the request that asks the client to run `beforeSubmitPrompt`, so what that hook does when a real backend asks for it is not tested.
 
 ## Quick start
 
@@ -175,7 +175,7 @@ Speed, in a release build on one Linux container: the detection engine scans 100
 
 ## Results
 
-With no protection, every agent measured leaked its planted secrets to the model provider on most paths. With the hooks, no planted secret got through in any scenario that ran. That is a statement about these tests, not a guarantee. The two tables below are the same data as the status table, with the extra tests.
+With no protection, every agent measured leaked its planted secrets to the model provider on most paths. With the hooks, no planted secret got through in any scenario that ran, except a secret pasted into a Cursor prompt. That is a statement about these tests, not a guarantee. The two tables below are the same data as the status table, with the extra tests.
 
 | Test | What it showed |
 | --- | --- |
@@ -203,7 +203,7 @@ Two of the "clean" results rest on narrow rules: a key split over adjacent strin
 | --- | --- | --- |
 | M0: Measure | Canary harness and a baseline for each agent | Linux CLI baselines done; macOS, Windows and desktop apps not run |
 | M1: Core | Detection, vault, secret discovery, daemon and CLI | Built, early: no OS keychain, no Windows support |
-| M2: Guard | Hooks and MCP tools on each agent | Built, early, for seven agents (OpenCode 1.x and 2.x counted once); measured for six |
+| M2: Guard | Hooks and MCP tools on each agent | Built, early, and measured for seven agents (OpenCode 1.x and 2.x counted once); one known hole: a secret pasted into a Cursor prompt |
 | M3: Launch | `run`, `shell`, `integrity`, system-wide installs | Built, early; Linux only so far |
 | M4 to M6 | Gateway for the whole model request, execution broker, OS-level egress sealing | Not started |
 

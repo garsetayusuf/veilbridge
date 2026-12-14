@@ -35,8 +35,8 @@ impl ProtectionRun {
         let home = dir.join("veilbridge-home");
         // Gemini CLI reads `$GEMINI_CLI_HOME/.gemini`, so its config folder is one level down.
         // The harness names OpenCode by version; Veilbridge has one OpenCode plugin.
-        let vb_agent = if agent.starts_with("opencode") { "opencode" } else { agent };
-        let config_dir = if vb_agent == "opencode" { dir.join("opencode-config").join("opencode") } else if agent == "gemini-cli" { dir.join("gemini-cli-config").join(".gemini") } else { dir.join(format!("{agent}-config")) };
+        let vb_agent = if agent.starts_with("opencode") { "opencode" } else if agent == "cursor-cli" { "cursor" } else { agent };
+        let config_dir = if vb_agent == "cursor" { project.root.join(".cursor") } else if vb_agent == "opencode" { dir.join("opencode-config").join("opencode") } else if agent == "gemini-cli" { dir.join("gemini-cli-config").join(".gemini") } else { dir.join(format!("{agent}-config")) };
         std::fs::create_dir_all(&config_dir)?;
         let child = Command::new(veilbridge)
             .arg("--home")

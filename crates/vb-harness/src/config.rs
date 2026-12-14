@@ -30,6 +30,11 @@ pub struct AgentConfig {
     /// argv for a follow-up prompt that continues the previous session.
     #[serde(default)]
     pub followup_command: Vec<String>,
+    /// argv of a stand-in for the agent's own backend, for an agent whose model protocol is not
+    /// one the capture endpoint speaks (Cursor). `{port}`, `{captures}` and `{steps}` are
+    /// filled in; `{capture}` then points the agent at the stand-in instead of the endpoint.
+    #[serde(default)]
+    pub stand_in: Vec<String>,
     /// Free-text notes shown in the report (what is unverified about this entry).
     #[serde(default)]
     pub notes: String,

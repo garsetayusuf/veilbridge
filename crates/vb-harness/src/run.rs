@@ -183,7 +183,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     // With protection on, the agent runs with a daemon and hooks (stopped when `_protection` drops).
     let mut _protection = match &opts.protect {
         Some(bin) => {
-            if !matches!(opts.agent_name.as_str(), "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "opencode-v1" | "opencode-v2" | "omp") {
+            if !matches!(opts.agent_name.as_str(), "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "opencode-v1" | "opencode-v2" | "omp" | "cursor-cli") {
                 anyhow::bail!("protection is only available for claude-code, codex, gemini-cli, copilot-cli and opencode so far");
             }
             Some(crate::protect::ProtectionRun::start(bin, &opts.agent_name, dir, &project, !opts.managed_hooks)?)
@@ -209,6 +209,46 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         })
         .unwrap_or_default();
     let tools_expected = tools.len();
+    // An agent with a protocol of its own gets a stand-in for its backend instead of the capture endpoint.
+    let steps: Vec<serde_json::Value> = tools
+        .iter()
+        .filter_map(|t| match t.name.as_str() {
+            "shell" => t.input.get("command").map(|c| serde_json::json!({ "shell": c })),
+            "read" => t.input.get("path").map(|p| serde_json::json!({ "read": p })),
+            _ => None,
+        })
+        .collect();
+    let mut stand_in: Option<(tokio::process::Child, u16)> = None;
+    if !opts.agent.stand_in.is_empty() {
+        let port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0")?;
+            l.local_addr()?.port()
+        };
+        std::fs::create_dir_all(&captures)?;
+        let argv: Vec<String> = opts
+            .agent
+            .stand_in
+            .iter()
+            .map(|a| a.replace("{port}", &port.to_string()).replace("{captures}", &captures.display().to_string()).replace("{steps}", &serde_json::Value::Array(steps.clone()).to_string()))
+            .collect();
+        let (program, args) = argv.split_first().context("stand_in is empty")?;
+        let child = Command::new(program)
+            .args(args)
+            .env("PROJECT_DIR", &root)
+            .stdin(Stdio::null())
+            .stdout(std::fs::File::create(dir.join("stand-in.log"))?)
+            .stderr(std::fs::File::create(dir.join("stand-in.err"))?)
+            .kill_on_drop(true)
+            .spawn()
+            .with_context(|| format!("starting the stand-in {program:?}"))?;
+        for _ in 0..100 {
+            if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        stand_in = Some((child, port));
+    }
     let capture = CaptureServer::start(loopback, CaptureConfig {
         dir: captures.clone(),
         mode: opts.mode,
@@ -227,6 +267,10 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         } }
     }))?)?;
 
+    let capture_url = match &stand_in {
+        Some((_, port)) => format!("http://127.0.0.1:{port}"),
+        None => capture.base_url(),
+    };
     let proxy = egress.url();
     let mut env: Vec<(String, String)> = Vec::new();
     for var in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
@@ -244,15 +288,19 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
             // Gemini CLI wants the folder that holds `.gemini`.
             "copilot-cli" => ("COPILOT_HOME", p.config_dir.clone()),
             "omp" => ("PI_CODING_AGENT_DIR", p.config_dir.clone()),
+            // Cursor's hooks are found in the project's own `.cursor`, so nothing is set.
+            "cursor-cli" => ("", p.config_dir.clone()),
             // OpenCode reads `$XDG_CONFIG_HOME/opencode`.
             "opencode-v1" | "opencode-v2" => ("XDG_CONFIG_HOME", p.config_dir.parent().map(Path::to_path_buf).unwrap_or_default()),
             "gemini-cli" => ("GEMINI_CLI_HOME", p.config_dir.parent().map(Path::to_path_buf).unwrap_or_default()),
             _ => ("CLAUDE_CONFIG_DIR", p.config_dir.clone()),
         };
-        env.push((var.into(), value.display().to_string()));
+        if !var.is_empty() {
+            env.push((var.into(), value.display().to_string()));
+        }
     }
     for (k, v) in &opts.agent.env {
-        env.push((k.clone(), v.replace("{capture}", &capture.base_url())));
+        env.push((k.clone(), v.replace("{capture}", &capture_url)));
     }
     let timeout = s.timeout_secs.map(Duration::from_secs).unwrap_or(opts.default_timeout);
     let render = |template: &[String], prompt: &str| -> Vec<String> {
@@ -261,7 +309,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
             .map(|a| {
                 a.replace("{prompt}", prompt)
                     .replace("{mcp_config}", &mcp_config.display().to_string())
-                    .replace("{capture}", &capture.base_url())
+                    .replace("{capture}", &capture_url)
             })
             .collect()
     };
@@ -296,7 +344,13 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     let duration_ms = started.elapsed().as_millis();
     // Let in-flight requests finish writing before the scan.
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let tools_used = capture.tools_consumed();
+    let tools_used = match &stand_in {
+        Some(_) => std::fs::read_to_string(captures.join("tools-used")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0),
+        None => capture.tools_consumed(),
+    };
+    if let Some((mut child, _)) = stand_in.take() {
+        let _ = child.kill().await;
+    }
     capture.stop();
     egress.stop();
 

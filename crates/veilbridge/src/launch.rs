@@ -43,6 +43,7 @@ pub fn target(name: &str) -> Target {
     match name {
         "claude" | "claude-code" => Target { agent: Some("claude-code"), program: "claude".into(), keep: &["ANTHROPIC_", "CLAUDE_"] },
         "codex" => Target { agent: Some("codex"), program: "codex".into(), keep: &["OPENAI_", "CODEX_"] },
+        "cursor" | "cursor-agent" => Target { agent: Some("cursor"), program: "cursor-agent".into(), keep: &["CURSOR_"] },
         "opencode" => Target { agent: Some("opencode"), program: "opencode".into(), keep: &["OPENCODE_", "ANTHROPIC_", "OPENAI_", "GOOGLE_", "GEMINI_"] },
         "omp" => Target { agent: Some("omp"), program: "omp".into(), keep: &["PI_", "OMP_", "ANTHROPIC_", "OPENAI_", "GEMINI_", "GOOGLE_"] },
         "copilot" | "copilot-cli" => Target { agent: Some("copilot-cli"), program: "copilot".into(), keep: &["COPILOT_", "GITHUB_", "GH_"] },

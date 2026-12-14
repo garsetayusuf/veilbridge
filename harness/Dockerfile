@@ -18,6 +18,9 @@ RUN apt-get update \
 # gets its own prefix and is exposed as `opencode2` beside the 1.x install.
 RUN npm install -g --prefix /opt/opencode2 @opencode/cli \
     && ln -s /opt/opencode2/bin/opencode2 /usr/local/bin/opencode2
+# oh-my-pi runs on Bun, so both live in their own prefix, with `omp` on the path.
+RUN npm install -g --prefix /opt/omp bun@1.4.5 @oh-my-pi/pi-coding-agent@19.6.1 \
+    && ln -s /opt/omp/bin/omp /usr/local/bin/omp && ln -s /opt/omp/bin/bun /usr/local/bin/bun
 COPY --from=build /src/target/release/vb-harness /usr/local/bin/vb-harness
 COPY --from=build /src/target/release/veilbridge /usr/local/bin/veilbridge
 COPY harness /opt/veilbridge/harness

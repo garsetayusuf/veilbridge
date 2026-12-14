@@ -183,8 +183,8 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     // With protection on, the agent runs with a daemon and hooks (stopped when `_protection` drops).
     let mut _protection = match &opts.protect {
         Some(bin) => {
-            if !matches!(opts.agent_name.as_str(), "claude-code" | "codex" | "gemini-cli" | "copilot-cli") {
-                anyhow::bail!("protection is only available for claude-code, codex, gemini-cli and copilot-cli so far");
+            if !matches!(opts.agent_name.as_str(), "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "opencode-v1" | "opencode-v2" | "omp") {
+                anyhow::bail!("protection is only available for claude-code, codex, gemini-cli, copilot-cli and opencode so far");
             }
             Some(crate::protect::ProtectionRun::start(bin, &opts.agent_name, dir, &project, !opts.managed_hooks)?)
         }
@@ -243,6 +243,9 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
             "codex" => ("CODEX_HOME", p.config_dir.clone()),
             // Gemini CLI wants the folder that holds `.gemini`.
             "copilot-cli" => ("COPILOT_HOME", p.config_dir.clone()),
+            "omp" => ("PI_CODING_AGENT_DIR", p.config_dir.clone()),
+            // OpenCode reads `$XDG_CONFIG_HOME/opencode`.
+            "opencode-v1" | "opencode-v2" => ("XDG_CONFIG_HOME", p.config_dir.parent().map(Path::to_path_buf).unwrap_or_default()),
             "gemini-cli" => ("GEMINI_CLI_HOME", p.config_dir.parent().map(Path::to_path_buf).unwrap_or_default()),
             _ => ("CLAUDE_CONFIG_DIR", p.config_dir.clone()),
         };

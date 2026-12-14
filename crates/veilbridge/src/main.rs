@@ -243,6 +243,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 "claude-code" => managed::install_claude(&paths, &exe)?,
                 "gemini-cli" => managed::install_gemini(&paths, &exe)?,
                 "copilot-cli" => managed::install_copilot(&paths, &exe)?,
+                "cursor" => managed::install_cursor(&paths, &exe)?,
                 other => bail!("--managed is not supported for {other:?}"),
             };
             managed::check_not_writable_by_others(&paths.managed_dir)?;
@@ -258,6 +259,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 "claude-code" => managed::uninstall_claude(&paths)?,
                 "gemini-cli" => managed::uninstall_gemini(&paths)?,
                 "copilot-cli" => managed::uninstall_copilot(&paths)?,
+                "cursor" => managed::uninstall_cursor(&paths)?,
                 other => bail!("--managed is not supported for {other:?}"),
             };
             println!("removed {n} managed hook entries");
@@ -515,6 +517,8 @@ fn system_dir_for(agent: &str, given: Option<PathBuf>) -> Result<PathBuf> {
         "gemini-cli" if cfg!(target_os = "macos") => PathBuf::from("/Library/Application Support/GeminiCli"),
         "gemini-cli" => PathBuf::from("/etc/gemini-cli"),
         "copilot-cli" => PathBuf::from("/etc/github-copilot"),
+        "cursor" if cfg!(target_os = "macos") => PathBuf::from("/Library/Application Support/Cursor"),
+        "cursor" => PathBuf::from("/etc/cursor"),
         _ => PathBuf::from("/etc/codex"),
     }))
 }
@@ -522,7 +526,7 @@ fn system_dir_for(agent: &str, given: Option<PathBuf>) -> Result<PathBuf> {
 /// Where an agent's hooks should be, for the checks.
 fn where_for(agent: &str, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf) -> Result<integrity::Where> {
     let config_dir = match agent {
-        "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "opencode" | "omp" => agent_settings(agent, config_dir)?.parent().map(Path::to_path_buf).unwrap_or_default(),
+        "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "opencode" | "omp" | "cursor" => agent_settings(agent, config_dir)?.parent().map(Path::to_path_buf).unwrap_or_default(),
         _ => PathBuf::new(),
     };
     Ok(integrity::Where { config_dir, paths: managed::Paths { system_dir: system_dir_for(agent, system_dir)?, managed_dir }, project: std::env::current_dir().unwrap_or_default() })
@@ -560,9 +564,10 @@ fn agent_settings(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
         "gemini-cli" => ("GEMINI_CLI_HOME", ".gemini", "settings.json"),
         "copilot-cli" => ("COPILOT_HOME", ".copilot", "hooks/veilbridge.json"),
         // OpenCode keeps plugins under `$XDG_CONFIG_HOME/opencode` (default `~/.config/opencode`).
+        "cursor" => ("CURSOR_CONFIG_DIR", ".cursor", "hooks.json"),
         "opencode" => ("OPENCODE_CONFIG_DIR", ".config/opencode", "plugin/veilbridge.js"),
         "omp" => ("PI_CODING_AGENT_DIR", ".omp/agent", "hooks/pre/veilbridge.js"),
-        other => bail!("hooks for {other:?} are not supported yet (claude-code, codex, gemini-cli, copilot-cli, opencode and omp)"),
+        other => bail!("hooks for {other:?} are not supported yet (claude-code, codex, gemini-cli, copilot-cli, opencode, omp and cursor)"),
     };
     let dir = match config_dir {
         Some(d) => d,
@@ -610,6 +615,7 @@ fn run_hook(agent: &str, event: Option<&str>, home: Option<PathBuf>) -> ExitCode
         "gemini-cli" => hook::Agent::Gemini,
         "copilot-cli" => hook::Agent::Copilot,
         "shim" => hook::Agent::Shim,
+        "cursor" => hook::Agent::Cursor,
         _ => return fail(&format!("hooks for {agent:?} are not supported")),
     };
     let Ok(home) = home_dir(home) else { return fail("cannot find the Veilbridge home folder") };

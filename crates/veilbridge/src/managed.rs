@@ -148,7 +148,7 @@ pub fn uninstall_codex(paths: &Paths) -> Result<usize> {
 /// Remove the agent's wrapper, and the program once no wrapper needs it.
 fn remove_program(paths: &Paths, agent: &str) {
     let _ = std::fs::remove_file(paths.wrapper(agent));
-    let others = ["codex", "claude-code", "gemini-cli", "copilot-cli"].iter().any(|a| paths.wrapper(a).exists());
+    let others = ["codex", "claude-code", "gemini-cli", "copilot-cli", "cursor"].iter().any(|a| paths.wrapper(a).exists());
     if !others {
         let _ = std::fs::remove_file(paths.managed_dir.join(BINARY));
     }
@@ -275,6 +275,24 @@ pub fn uninstall_copilot(paths: &Paths) -> Result<usize> {
     let file = paths.system_dir.join("policy.d").join(COPILOT_POLICY);
     let removed = if file.exists() { std::fs::remove_file(&file)?; crate::install::events_for("copilot-cli").len() } else { 0 };
     remove_program(paths, "copilot-cli");
+    Ok(removed)
+}
+
+/// Install for Cursor as enterprise hooks (`/etc/cursor/hooks.json`, or the macOS equivalent),
+/// which Cursor ranks above team, project and user hooks.
+pub fn install_cursor(paths: &Paths, exe: &Path) -> Result<usize> {
+    let wrapper = install_program(paths, exe, "cursor")?;
+    std::fs::create_dir_all(&paths.system_dir).with_context(|| format!("cannot create {} (run with sudo?)", paths.system_dir.display()))?;
+    let file = paths.system_dir.join("hooks.json");
+    let commands: Vec<(&str, String)> = crate::install::events_for("cursor").into_iter().map(|(e, _)| (e, format!("{} {e}", wrapper.display()))).collect();
+    let n = crate::install::merge_cursor_hooks(&file, &commands, "cursor-hook ")?;
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644))?;
+    Ok(n)
+}
+
+pub fn uninstall_cursor(paths: &Paths) -> Result<usize> {
+    let removed = crate::install::remove_cursor_hooks(&paths.system_dir.join("hooks.json"), "cursor-hook ")?;
+    remove_program(paths, "cursor");
     Ok(removed)
 }
 

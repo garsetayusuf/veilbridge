@@ -75,6 +75,10 @@ pub enum Agent {
     /// OpenCode and oh-my-pi run a small JavaScript shim that Veilbridge installs; the shim
     /// asks this hook in a wire format of Veilbridge's own (see `handle_shim`).
     Shim,
+    /// Cursor: payloads carry no event name (the command line gives it), a hook with
+    /// `failClosed` treats an empty answer as a block (so every answer is explicit), and
+    /// a built-in tool's result cannot be rewritten, so reads are stopped beforehand.
+    Cursor,
 }
 
 impl Agent {
@@ -84,6 +88,7 @@ impl Agent {
             Agent::Gemini => HookResult::json(json!({ "decision": "deny", "reason": reason })),
             Agent::Copilot => HookResult::json(json!({ "permissionDecision": "deny", "permissionDecisionReason": reason })),
             Agent::Shim => HookResult::json(json!({ "decision": "deny", "reason": reason })),
+            Agent::Cursor => HookResult::json(json!({ "permission": "deny", "user_message": reason.clone(), "agent_message": reason })),
             _ => HookResult::json(json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason } })),
         }
     }
@@ -112,6 +117,9 @@ pub fn handle_for(agent: Agent, event_hint: Option<&str>, raw: &str, daemon: &mu
     }
     if agent == Agent::Shim {
         return handle_shim(event_hint, &event, daemon);
+    }
+    if agent == Agent::Cursor {
+        return handle_cursor(event_hint, &event, daemon);
     }
     let session = event.get("session_id").and_then(Value::as_str).unwrap_or("unknown-session").to_string();
     let project = event.get("cwd").and_then(Value::as_str).unwrap_or("unknown-project").to_string();
@@ -387,6 +395,116 @@ fn on_post_tool(agent: Agent, mut response: Value, tool: &str, project: &str, se
         "systemMessage": format!("Veilbridge replaced {replaced} secret{} in the {tool} output before the model saw it.", if replaced == 1 { "" } else { "s" }),
         "hookSpecificOutput": { "hookEventName": "PostToolUse", "updatedToolOutput": response }
     }))
+}
+
+/// Cursor. A built-in tool's result cannot be rewritten (only an MCP tool's can), so the
+/// hooks stop a read before it happens:
+///
+/// - `beforeSubmitPrompt`: block a prompt that holds a secret or mentions a file that does.
+/// - `beforeReadFile`: the payload carries the file's content, which is checked.
+/// - `preToolUse`: the usual checks, plus a refusal of a shell command that reads a
+///   credential file or dumps the environment (its output could not be sanitized later).
+/// - `postToolUse`: an MCP tool's output is rewritten.
+///
+/// The hooks are installed with `failClosed`, under which an empty answer is a block, so
+/// every answer here is an explicit allow or deny.
+fn handle_cursor(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> HookResult {
+    let agent = Agent::Cursor;
+    if !v.is_object() {
+        return undecodable(agent, event, "the event was not a JSON object");
+    }
+    let project = v.get("cwd").and_then(Value::as_str).or_else(|| v.get("workspace_roots").and_then(|r| r.get(0)).and_then(Value::as_str)).unwrap_or("unknown-project").to_string();
+    let session = v.get("conversation_id").or_else(|| v.get("session_id")).and_then(Value::as_str).unwrap_or("unknown-session").to_string();
+    let allow = || HookResult::json(json!({ "permission": "allow" }));
+    match event {
+        Some("beforeSubmitPrompt") => {
+            let Some(prompt) = v.get("prompt").and_then(Value::as_str) else { return undecodable(agent, event, "a prompt event had no prompt") };
+            let mut problem = prompt_problem(prompt, &project, &project, daemon);
+            // Files attached to the prompt are sent as they are.
+            if problem.is_none() {
+                for a in v.get("attachments").and_then(Value::as_array).into_iter().flatten() {
+                    if let Some(path) = a.get("file_path").and_then(Value::as_str) {
+                        match check_file(Path::new(path), &project, daemon) {
+                            FileCheck::Secrets(found) => problem = Some(format!("Veilbridge blocked this prompt: the attached file {path} contains {}.", describe(&found))),
+                            FileCheck::Failed(why) => problem = Some(format!("Veilbridge could not check the attached file {path} ({why}), so the prompt was not sent.")),
+                            FileCheck::TooLarge => problem = Some(format!("Veilbridge blocked this prompt: the attached file {path} is too large to check.")),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            match problem {
+                Some(reason) => HookResult::json(json!({ "continue": false, "user_message": reason })),
+                None => HookResult::json(json!({ "continue": true })),
+            }
+        }
+        Some("beforeReadFile") => {
+            let path = v.get("file_path").and_then(Value::as_str).unwrap_or("a file");
+            if let Some(reason) = crate::tamper::refusal("Read", &json!({ "file_path": path })) {
+                return agent.deny_tool(reason);
+            }
+            let Some(content) = v.get("content").and_then(Value::as_str) else { return allow() };
+            if content.len() < MIN_CHECKED {
+                return allow();
+            }
+            match scan(content, &project, daemon) {
+                Err(why) => agent.deny_tool(format!("Veilbridge could not check {path} for secrets ({why}), so it was not read.")),
+                Ok(found) if !found.is_empty() => agent.deny_tool(format!("Veilbridge denied reading {path}: it contains {}. Ask for the variable names, or use the veilbridge read_file tool, which returns the file with placeholders.", describe(&found))),
+                Ok(_) => allow(),
+            }
+        }
+        Some("preToolUse") => {
+            let tool = v.get("tool_name").and_then(Value::as_str).unwrap_or("a tool");
+            let Some(input) = v.get("tool_input") else { return undecodable(agent, event, "a tool event had no tool_input") };
+            if let Some(command) = input.get("command").and_then(Value::as_str)
+                && (reads_credentials(command) || dumps_environment_text(command))
+            {
+                return agent.deny_tool(format!("Veilbridge denied this {tool} call: it would print a credential file or the environment, and Cursor does not let a hook clean a shell result afterwards. Ask for the variable names instead."));
+            }
+            let r = on_pre_tool(agent, input, tool, &project, daemon);
+            if r.stdout.is_none() { allow() } else { r }
+        }
+        Some("postToolUse") => {
+            // Only an MCP tool's output can be replaced.
+            let Some(out) = v.get("tool_output") else { return HookResult::json(json!({})) };
+            let tool = v.get("tool_name").and_then(Value::as_str).unwrap_or("a tool");
+            if !tool.starts_with("MCP") {
+                return HookResult::json(json!({}));
+            }
+            let mut value = match out {
+                Value::String(s) => serde_json::from_str(s).unwrap_or_else(|_| out.clone()),
+                other => other.clone(),
+            };
+            let mut replaced = 0usize;
+            for s in strings_mut(&mut value) {
+                if s.len() < MIN_CHECKED {
+                    continue;
+                }
+                match daemon.call(Body::Sanitize { project: project.clone(), session: session.clone(), text: s.clone() }).map_err(|e| e.to_string()).and_then(|o| o.into_data::<SanitizeData>().map_err(|(c, _)| c)) {
+                    Ok(d) => {
+                        replaced += d.replacements.len();
+                        *s = d.text;
+                    }
+                    Err(why) => return HookResult::json(json!({ "updated_mcp_tool_output": { "withheld": format!("Veilbridge withheld this {tool} output because it could not be checked for secrets ({why})") } })),
+                }
+            }
+            if replaced == 0 { HookResult::json(json!({})) } else { HookResult::json(json!({ "updated_mcp_tool_output": value })) }
+        }
+        _ => HookResult::json(json!({})),
+    }
+}
+
+/// A command that prints a credential file: its output would reach the model unsanitized.
+fn reads_credentials(command: &str) -> bool {
+    const READERS: [&str; 16] = ["cat", "head", "tail", "less", "more", "grep", "rg", "sed", "awk", "cp", "base64", "xxd", "od", "strings", "bat", "type"];
+    command.split(['\n', ';', '|', '&']).map(str::trim).any(|segment| {
+        let words: Vec<&str> = segment.split(|c: char| c.is_whitespace() || "\"'`$()<>=,".contains(c)).filter(|w| !w.is_empty()).collect();
+        words.first().is_some_and(|first| READERS.contains(&first.rsplit('/').next().unwrap_or(first))) && words.iter().any(|w| names_credential_source(w))
+    })
+}
+
+fn dumps_environment_text(command: &str) -> bool {
+    command.split(['\n', ';', '|', '&']).map(str::trim).any(|seg| matches!(seg.split_whitespace().next(), Some("printenv" | "env" | "set")) && seg.split_whitespace().count() == 1)
 }
 
 /// The JavaScript-plugin agents (OpenCode, oh-my-pi). Their plugin runs in the agent's own

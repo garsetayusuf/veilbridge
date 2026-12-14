@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 pub fn events_for(agent: &str) -> Vec<(&'static str, Option<&'static str>)> {
     match agent {
         "opencode" | "omp" => vec![("plugin", None)],
+        "cursor" => vec![("beforeSubmitPrompt", None), ("preToolUse", None), ("beforeReadFile", None), ("postToolUse", None)],
         "copilot-cli" => vec![("userPromptTransformed", None), ("preToolUse", None), ("postToolUse", None)],
         "gemini-cli" => vec![("BeforeAgent", None), ("BeforeTool", Some(".*")), ("AfterTool", Some(".*")), ("BeforeModel", None)],
         _ => vec![("UserPromptSubmit", None), ("PreToolUse", Some("*")), ("PostToolUse", Some("*"))],
@@ -43,6 +44,10 @@ pub fn install_for(agent: &str, settings: &Path, exe: &Path, home: &Path) -> Res
     }
     if agent == "opencode" || agent == "omp" {
         return install_shim(agent, settings, exe, home);
+    }
+    if agent == "cursor" {
+        let commands = events_for("cursor").into_iter().map(|(e, _)| (e, format!("{} --home {} hook cursor {e}", quote(exe), quote(home)))).collect::<Vec<_>>();
+        return merge_cursor_hooks(settings, &commands, "hook cursor ");
     }
     let marker = marker(agent);
     let mut root = read_settings(settings)?;
@@ -91,6 +96,42 @@ fn install_copilot(file: &Path, exe: &Path, home: &Path) -> Result<usize> {
     Ok(events.len())
 }
 
+/// Cursor's hook files list hook definitions straight under each event (no groups), and the
+/// same file holds the user's own hooks, so entries are merged in by command.
+pub fn merge_cursor_hooks(file: &Path, commands: &[(&str, String)], ours: &str) -> Result<usize> {
+    let mut root = read_settings(file)?;
+    root.as_object_mut().expect("checked to be an object").entry("version").or_insert_with(|| json!(1));
+    let hooks = root.as_object_mut().expect("object").entry("hooks").or_insert_with(|| json!({}));
+    let hooks = hooks.as_object_mut().context("\"hooks\" in the hooks file is not an object")?;
+    for (event, command) in commands {
+        let list = hooks.entry(*event).or_insert_with(|| json!([]));
+        let list = list.as_array_mut().with_context(|| format!("hooks.{event} is not a list"))?;
+        list.retain(|d| !d["command"].as_str().is_some_and(|c| c.contains(ours)));
+        // failClosed: if the hook crashes or times out, Cursor blocks instead of letting it through.
+        list.push(json!({ "command": command, "failClosed": true, "timeout": HOOK_TIMEOUT_SECS }));
+    }
+    write_settings(file, &root)?;
+    Ok(commands.len())
+}
+
+pub fn remove_cursor_hooks(file: &Path, ours: &str) -> Result<usize> {
+    if !file.exists() {
+        return Ok(0);
+    }
+    let mut root = read_settings(file)?;
+    let mut removed = 0;
+    if let Some(hooks) = root.get_mut("hooks").and_then(Value::as_object_mut) {
+        for list in hooks.values_mut().filter_map(Value::as_array_mut) {
+            let before = list.len();
+            list.retain(|d| !d["command"].as_str().is_some_and(|c| c.contains(ours)));
+            removed += before - list.len();
+        }
+        hooks.retain(|_, v| v.as_array().is_none_or(|a| !a.is_empty()));
+    }
+    write_settings(file, &root)?;
+    Ok(removed)
+}
+
 /// The JavaScript shim for OpenCode or oh-my-pi, with the paths filled in.
 pub fn render_shim(agent: &str, exe: &Path, home: &Path) -> String {
     let template = if agent == "omp" { include_str!("shims/omp.js") } else { include_str!("shims/opencode.js") };
@@ -117,6 +158,9 @@ pub fn uninstall(settings: &Path) -> Result<usize> {
 }
 
 pub fn uninstall_for(agent: &str, settings: &Path) -> Result<usize> {
+    if agent == "cursor" {
+        return remove_cursor_hooks(settings, "hook cursor ");
+    }
     if agent == "copilot-cli" || agent == "opencode" || agent == "omp" {
         // The file holds nothing but our hooks, so removing it removes exactly them.
         return Ok(if settings.exists() { std::fs::remove_file(settings)?; events_for(agent).len() } else { 0 });

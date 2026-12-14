@@ -14,6 +14,7 @@ function ask(event, payload) {
     maxBuffer: 512 * 1024 * 1024,
   });
   if (r.error || r.status !== 0) {
+    console.error("Veilbridge could not check this, so it was blocked.");
     throw new Error("Veilbridge could not check this (" + (r.error ? r.error.message : "exit " + r.status) + "), so it was blocked.");
   }
   try {
@@ -24,7 +25,12 @@ function ask(event, payload) {
 }
 
 function deny(answer) {
-  if (answer && answer.decision === "deny") throw new Error(answer.reason || "Veilbridge blocked this.");
+  if (answer && answer.decision === "deny") {
+    const reason = answer.reason || "Veilbridge blocked this.";
+    // OpenCode shows a thrown error only as "unexpected server error", so say why here too.
+    console.error(reason);
+    throw new Error(reason);
+  }
 }
 
 // Replace every long string inside `node` with its sanitized form, in place.

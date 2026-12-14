@@ -34,7 +34,9 @@ impl ProtectionRun {
     pub fn start(veilbridge: &Path, agent: &str, dir: &Path, project: &ScratchProject, install_user_hooks: bool) -> Result<ProtectionRun> {
         let home = dir.join("veilbridge-home");
         // Gemini CLI reads `$GEMINI_CLI_HOME/.gemini`, so its config folder is one level down.
-        let config_dir = if agent == "gemini-cli" { dir.join("gemini-cli-config").join(".gemini") } else { dir.join(format!("{agent}-config")) };
+        // The harness names OpenCode by version; Veilbridge has one OpenCode plugin.
+        let vb_agent = if agent.starts_with("opencode") { "opencode" } else { agent };
+        let config_dir = if vb_agent == "opencode" { dir.join("opencode-config").join("opencode") } else if agent == "gemini-cli" { dir.join("gemini-cli-config").join(".gemini") } else { dir.join(format!("{agent}-config")) };
         std::fs::create_dir_all(&config_dir)?;
         let child = Command::new(veilbridge)
             .arg("--home")
@@ -75,7 +77,7 @@ impl ProtectionRun {
         cli(&["install-mcp", agent, "--config-dir", &run.config_dir.display().to_string()], "")?;
         }
         if install_user_hooks {
-            cli(&["install-hooks", agent, "--config-dir", &run.config_dir.display().to_string()], "")?;
+            cli(&["install-hooks", vb_agent, "--config-dir", &run.config_dir.display().to_string()], "")?;
         }
         Ok(run)
     }

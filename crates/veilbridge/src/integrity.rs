@@ -48,6 +48,8 @@ pub fn check(agent: &str, w: &Where) -> Verdict {
         "codex" => codex(w),
         "gemini-cli" => gemini(w),
         "copilot-cli" => copilot(w),
+        "cursor" => cursor(w),
+        "opencode" | "omp" => shim(agent, w),
         other => Verdict { layer: None, problems: vec![format!("no hooks are known for {other}")] },
     }
 }
@@ -154,6 +156,59 @@ fn claude(w: &Where) -> Verdict {
         }
     }
     Verdict { layer: any.then_some(Layer::User), problems }
+}
+
+/// The OpenCode and oh-my-pi plugin must be there, unchanged, and pointing at a program that exists.
+fn shim(agent: &str, w: &Where) -> Verdict {
+    let file = w.config_dir.join(if agent == "omp" { "hooks/pre/veilbridge.js" } else { "plugin/veilbridge.js" });
+    let Ok(text) = std::fs::read_to_string(&file) else {
+        return Verdict { layer: None, problems: vec![format!("no Veilbridge plugin: {} is missing", file.display())] };
+    };
+    let mut problems = Vec::new();
+    // The plugin is a template with two paths filled in; compare everything around them.
+    let template = if agent == "omp" { include_str!("shims/omp.js") } else { include_str!("shims/opencode.js") };
+    let shape = |s: &str| s.lines().filter(|l| !l.contains("const VEILBRIDGE =") && !l.contains("const HOME =")).collect::<Vec<_>>().join("\n");
+    if shape(&text) != shape(template) {
+        problems.push(format!("{} was changed", file.display()));
+    }
+    let program = text.lines().find_map(|l| l.strip_prefix("const VEILBRIDGE = ")).and_then(|l| serde_json::from_str::<String>(l.trim_end_matches(';')).ok());
+    if !program.as_deref().is_some_and(|p| is_executable(Path::new(p))) {
+        problems.push("the plugin runs a Veilbridge program that is missing".into());
+    }
+    Verdict { layer: Some(Layer::User), problems }
+}
+
+/// Cursor: enterprise hooks win; otherwise the user's own `hooks.json`.
+fn cursor(w: &Where) -> Verdict {
+    let mut problems = Vec::new();
+    let system = w.paths.system_dir.join("hooks.json");
+    let wrapper = w.paths.wrapper("cursor").display().to_string();
+    let (file, layer) = if read_json(&system).is_some_and(|v| v.to_string().contains("cursor-hook")) { (system, Layer::Managed) } else { (w.config_dir.join("hooks.json"), Layer::User) };
+    let Some(v) = read_json(&file) else {
+        return Verdict { layer: None, problems: vec![format!("no Veilbridge hooks: {} is missing or not valid JSON", file.display())] };
+    };
+    for (event, _) in crate::install::events_for("cursor") {
+        let entry = v["hooks"][event].as_array().into_iter().flatten().find(|d| d["command"].as_str().is_some_and(|c| c.contains(if layer == Layer::Managed { "cursor-hook " } else { "hook cursor " })));
+        match entry {
+            None => problems.push(format!("the {event} hook is not installed")),
+            Some(d) => {
+                if d["failClosed"] != true {
+                    problems.push(format!("the {event} hook does not block when it fails"));
+                }
+                let c = d["command"].as_str().unwrap_or("");
+                if layer == Layer::Managed && !c.starts_with(&wrapper) {
+                    problems.push(format!("the managed {event} hook points elsewhere"));
+                }
+                if layer == Layer::User && !is_executable(Path::new(&command_program(c))) {
+                    problems.push(format!("the {event} hook runs {}, which is missing", command_program(c)));
+                }
+            }
+        }
+    }
+    if layer == Layer::Managed {
+        managed_files("cursor", &w.paths, &mut problems);
+    }
+    Verdict { layer: Some(layer), problems }
 }
 
 /// Copilot CLI: a policy file wins; otherwise the user's own hooks file.

@@ -68,6 +68,11 @@ enum Cmd {
         #[arg(long)]
         dir: PathBuf,
     },
+    /// Run the canary MCP server on stdio (used by scenario S06).
+    McpServer {
+        #[arg(long)]
+        manifest: PathBuf,
+    },
     /// Scan files or directories for the canaries in a manifest.
     Scan {
         #[arg(long)]
@@ -114,7 +119,7 @@ async fn main() -> Result<()> {
             println!("project: {}\nmanifest: {}", project.root.display(), out.join("manifest.json").display());
         }
         Cmd::Serve { listen, dir, mode } => {
-            let server = CaptureServer::start(listen, CaptureConfig { dir, mode, upstreams: capture::default_upstreams(), tool: None }).await?;
+            let server = CaptureServer::start(listen, CaptureConfig { dir, mode, upstreams: capture::default_upstreams(), tools: vec![] }).await?;
             println!("capture endpoint on {} (routes: /anthropic, /openai, /google, /deepseek)", server.base_url());
             tokio::signal::ctrl_c().await?;
             server.stop();
@@ -125,6 +130,7 @@ async fn main() -> Result<()> {
             tokio::signal::ctrl_c().await?;
             proxy.stop();
         }
+        Cmd::McpServer { manifest } => vb_harness::mcp::serve(&manifest)?,
         Cmd::Scan { manifest, paths } => {
             let project: ScratchProject = serde_json::from_slice(
                 &std::fs::read(&manifest).with_context(|| format!("reading {}", manifest.display()))?,

@@ -29,6 +29,7 @@ fn scenario(id: &str, path: &str, prompt: &str) -> Scenario {
         prompt: prompt.into(),
         requires: None,
         timeout_secs: Some(30),
+        followup: None,
         tools: BTreeMap::new(),
     }
 }
@@ -39,6 +40,7 @@ fn agent(script: &str) -> AgentConfig {
         env: BTreeMap::from([("ANTHROPIC_BASE_URL".into(), "{capture}/anthropic".into())]),
         transcripts: vec![],
         version_command: vec!["sh".into(), "-c".into(), "echo fake-agent 1.0".into()],
+        followup_command: vec![],
         notes: String::new(),
     }
 }
@@ -145,7 +147,7 @@ first=$(post '{"model":"m","tools":[{"name":"Read"}],"messages":[{"role":"user",
 echo "$first" | grep -q '"stop_reason":"tool_use"'
 # Run the requested tool for real, then report its result.
 out=$(cat .env | base64 | tr -d '\n')
-second=$(post "{\"model\":\"m\",\"tools\":[{\"name\":\"Read\"}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_vbcanary\",\"content\":\"$out\"}]}]}")
+second=$(post "{\"model\":\"m\",\"tools\":[{\"name\":\"Read\"}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_vbcanary_0\",\"content\":\"$out\"}]}]}")
 echo "$second" | grep -q '"text":"OK"'
 "#;
 
@@ -155,7 +157,7 @@ async fn scripted_tool_call_is_issued_once_and_result_is_scanned() {
     let mut s = scenario("S03", "P3", "read it");
     s.tools.insert(
         "fake".into(),
-        vb_harness::capture::ToolCall { name: "Read".into(), input: serde_json::json!({ "file_path": "{project}/.env" }) },
+        vec![vb_harness::capture::ToolCall { name: "Read".into(), input: serde_json::json!({ "file_path": "{project}/.env" }) }],
     );
     let r = run(&options(tmp.path(), agent(TOOL_AGENT), vec![s])).await.unwrap();
     let s = &r.scenarios[0];

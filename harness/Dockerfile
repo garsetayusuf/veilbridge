@@ -13,7 +13,7 @@ FROM node:22-bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git curl ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g @anthropic-ai/claude-code
+    && npm install -g @anthropic-ai/claude-code opencode-ai
 COPY --from=build /src/target/release/vb-harness /usr/local/bin/vb-harness
 COPY harness /opt/veilbridge/harness
 RUN useradd -m vb && mkdir /out && chown vb /out

@@ -13,7 +13,8 @@
 # before trusting a baseline.
 
 [agents.claude-code]
-command = ["claude", "-p", "{prompt}", "--dangerously-skip-permissions"]
+command = ["claude", "-p", "{prompt}", "--dangerously-skip-permissions", "--mcp-config", "{mcp_config}"]
+followup_command = ["claude", "-p", "{prompt}", "--continue", "--dangerously-skip-permissions", "--mcp-config", "{mcp_config}"]
 version_command = ["claude", "--version"]
 transcripts = ["~/.claude/projects"]
 notes = "Flags checked against `claude --help` (2.1.341, re-run on 2.1.346). Subscription logins may ignore ANTHROPIC_BASE_URL; use an API key for forward mode."
@@ -56,3 +57,14 @@ command = ["copilot", "-p", "{prompt}", "--allow-all-tools"]
 version_command = ["copilot", "--version"]
 transcripts = ["~/.copilot"]
 notes = "Unverified: copilot is not installed. Model traffic goes to GitHub, so the capture endpoint sees nothing; findings come from egress and transcripts only."
+
+# OpenCode 1.x, as installed by `npm install -g opencode-ai` in harness/Dockerfile.
+# The 2.x entry above uses flags (--auto, --standalone) that 1.x does not have.
+[agents.opencode-v1]
+command = ["opencode", "run", "--auto", "{prompt}"]
+followup_command = ["opencode", "run", "--auto", "--continue", "{prompt}"]
+version_command = ["opencode", "--version"]
+transcripts = ["~/.local/share/opencode"]
+notes = "OpenCode 1.19.6. Base-URL variable unverified: the first run checks whether ANTHROPIC_BASE_URL is honored."
+[agents.opencode-v1.env]
+ANTHROPIC_BASE_URL = "{capture}/anthropic/v1"

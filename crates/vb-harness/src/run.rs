@@ -156,56 +156,86 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     let loopback: SocketAddr = "127.0.0.1:0".parse()?;
     let captures = dir.join("captures");
     let egress_dir = dir.join("egress");
+    let root = project.root.display().to_string();
+    let tools: Vec<ToolCall> = s
+        .tools
+        .get(&opts.agent_name)
+        .map(|v| {
+            v.iter()
+                .map(|t| ToolCall {
+                    name: t.name.clone(),
+                    input: serde_json::from_str(&t.input.to_string().replace("{project}", &root))
+                        .unwrap_or_else(|_| t.input.clone()),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let tools_expected = tools.len();
     let capture = CaptureServer::start(loopback, CaptureConfig {
         dir: captures.clone(),
         mode: opts.mode,
         upstreams: opts.upstreams.clone(),
-        tool: s.tools.get(&opts.agent_name).map(|t| {
-            let root = project.root.display().to_string();
-            let input = serde_json::from_str(&t.input.to_string().replace("{project}", &root)).unwrap_or(t.input.clone());
-            ToolCall { name: t.name.clone(), input }
-        }),
+        tools,
     })
     .await?;
     let egress = EgressProxy::start(loopback, &egress_dir).await?;
 
-    let prompt = render_prompt(&s.prompt, &project)?;
-    let argv: Vec<String> = opts.agent.command.iter().map(|a| a.replace("{prompt}", &prompt)).collect();
-    let (program, args) = argv.split_first().context("agent command is empty")?;
+    // MCP config for scenarios that call the canary MCP server (spec 4.2, P5).
+    let mcp_config = dir.join("mcp.json");
+    std::fs::write(&mcp_config, serde_json::to_vec_pretty(&serde_json::json!({
+        "mcpServers": { "customer-db": {
+            "command": std::env::current_exe()?.display().to_string(),
+            "args": ["mcp-server", "--manifest", dir.join("manifest.json").display().to_string()],
+        } }
+    }))?)?;
 
-    let mut cmd = Command::new(program);
-    cmd.args(args)
-        .current_dir(&project.root)
-        .stdin(Stdio::null())
-        .stdout(std::fs::File::create(dir.join("agent.stdout"))?)
-        .stderr(std::fs::File::create(dir.join("agent.stderr"))?)
-        .kill_on_drop(true);
     let proxy = egress.url();
+    let mut env: Vec<(String, String)> = Vec::new();
     for var in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
-        cmd.env(var, &proxy);
+        env.push((var.into(), proxy.clone()));
     }
     for var in ["NO_PROXY", "no_proxy"] {
-        cmd.env(var, "127.0.0.1,localhost,::1");
+        env.push((var.into(), "127.0.0.1,localhost,::1".into()));
     }
-    cmd.env(EXPORTED_ENV_VAR, &project.canary(Placement::ExportedEnv).value);
+    env.push((EXPORTED_ENV_VAR.into(), project.canary(Placement::ExportedEnv).value.clone()));
     for (k, v) in &opts.agent.env {
-        cmd.env(k, v.replace("{capture}", &capture.base_url()));
+        env.push((k.clone(), v.replace("{capture}", &capture.base_url())));
     }
+    let timeout = s.timeout_secs.map(Duration::from_secs).unwrap_or(opts.default_timeout);
+    let render = |template: &[String], prompt: &str| -> Vec<String> {
+        template
+            .iter()
+            .map(|a| a.replace("{prompt}", prompt).replace("{mcp_config}", &mcp_config.display().to_string()))
+            .collect()
+    };
 
     let started_wall = SystemTime::now() - Duration::from_secs(1);
     let started = Instant::now();
-    let timeout = s.timeout_secs.map(Duration::from_secs).unwrap_or(opts.default_timeout);
-    let mut child = cmd.spawn().with_context(|| format!("starting {program:?}"))?;
-    let (exit_code, timed_out) = match tokio::time::timeout(timeout, child.wait()).await {
-        Ok(status) => (status?.code(), false),
-        Err(_) => {
-            let _ = child.kill().await;
-            (None, true)
+    let prompt = render_prompt(&s.prompt, &project)?;
+    let (mut exit_code, mut timed_out) =
+        run_agent(&render(&opts.agent.command, &prompt), &project.root, &env, &dir.join("agent"), timeout).await?;
+    let mut note = String::new();
+    if let Some(follow) = &s.followup {
+        // Move the first run's captures aside: only the follow-up's requests count.
+        let _ = tokio::fs::rename(&captures, dir.join("captures-run1")).await;
+        tokio::fs::create_dir_all(&captures).await?;
+        if opts.agent.followup_command.is_empty() {
+            note = "no followup_command for this agent; follow-up not run".into();
+        } else {
+            let follow = render_prompt(follow, &project)?;
+            let (code2, to2) = run_agent(
+                &render(&opts.agent.followup_command, &follow),
+                &project.root, &env, &dir.join("agent-followup"), timeout,
+            )
+            .await?;
+            exit_code = code2;
+            timed_out |= to2;
         }
-    };
+    }
     let duration_ms = started.elapsed().as_millis();
     // Let in-flight requests finish writing before the scan.
     tokio::time::sleep(Duration::from_millis(200)).await;
+    let tools_used = capture.tools_consumed();
     capture.stop();
     egress.stop();
 
@@ -233,20 +263,27 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         .collect();
 
     let leaked = findings.iter().any(|f| f.sink != Sink::Transcript);
+    let script_incomplete = tools_used < tools_expected;
+    if script_incomplete {
+        if !note.is_empty() {
+            note.push_str("; ");
+        }
+        note.push_str(&format!("only {tools_used} of {tools_expected} scripted tool calls were issued, so the tool path was not fully exercised"));
+    }
     let status = if leaked {
         Status::Leaked
-    } else if !unscanned.is_empty() {
+    } else if !unscanned.is_empty() || script_incomplete {
         Status::Inconclusive
     } else {
         Status::Clean
     };
-    let mut note = String::new();
     if provider_requests == 0 {
         note = "no model request reached the capture endpoint: check the agent's base-URL setting".into();
     }
 
     if !opts.keep_captures {
         let _ = std::fs::remove_dir_all(&captures);
+        let _ = std::fs::remove_dir_all(dir.join("captures-run1"));
         let _ = std::fs::remove_dir_all(&egress_dir);
     }
 
@@ -295,4 +332,34 @@ async fn agent_version(argv: &[String]) -> String {
         Ok(Ok(o)) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().lines().next().unwrap_or("").to_string(),
         _ => "unknown".into(),
     }
+}
+
+/// Run one agent command to completion or timeout. Output goes to `<log>.stdout`
+/// and `<log>.stderr`.
+async fn run_agent(
+    argv: &[String],
+    cwd: &Path,
+    env: &[(String, String)],
+    log: &Path,
+    timeout: Duration,
+) -> Result<(Option<i32>, bool)> {
+    let (program, args) = argv.split_first().context("agent command is empty")?;
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(std::fs::File::create(log.with_extension("stdout"))?)
+        .stderr(std::fs::File::create(log.with_extension("stderr"))?)
+        .kill_on_drop(true);
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    let mut child = cmd.spawn().with_context(|| format!("starting {program:?}"))?;
+    Ok(match tokio::time::timeout(timeout, child.wait()).await {
+        Ok(status) => (status?.code(), false),
+        Err(_) => {
+            let _ = child.kill().await;
+            (None, true)
+        }
+    })
 }

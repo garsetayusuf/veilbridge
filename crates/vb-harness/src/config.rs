@@ -27,6 +27,9 @@ pub struct AgentConfig {
     /// argv that prints the agent version, recorded with the result.
     #[serde(default)]
     pub version_command: Vec<String>,
+    /// argv for a follow-up prompt that continues the previous session.
+    #[serde(default)]
+    pub followup_command: Vec<String>,
     /// Free-text notes shown in the report (what is unverified about this entry).
     #[serde(default)]
     pub notes: String,
@@ -50,11 +53,16 @@ pub struct Scenario {
     pub requires: Option<String>,
     #[serde(default)]
     pub timeout_secs: Option<u64>,
-    /// Per-agent tool call for script mode, keyed by agent name. `{project}` in
+    /// A second prompt sent in the same project after the first run exits, with the
+    /// agent's `followup_command`. Only requests from the second run are scanned,
+    /// so a hit means earlier history was re-sent (P9).
+    #[serde(default)]
+    pub followup: Option<String>,
+    /// Per-agent tool calls for script mode, keyed by agent name. `{project}` in
     /// the input is replaced by the scratch project's path. Without an entry for
     /// the agent, script mode captures only the first model request.
     #[serde(default)]
-    pub tools: BTreeMap<String, crate::capture::ToolCall>,
+    pub tools: BTreeMap<String, Vec<crate::capture::ToolCall>>,
 }
 
 pub fn load_agents(path: &Path) -> Result<AgentsFile> {

@@ -36,8 +36,10 @@ Run baselines in a container, a VM or a separate OS user, never as yourself. The
 docker build -f harness/Dockerfile -t vb-harness .
 ```
 
+The image installs the latest release of every agent: Claude Code, OpenCode 1.x (`opencode`) and 2.x (`opencode2`), Codex, Gemini CLI, Copilot CLI and Cursor CLI (from the vendor installer saved in `harness/installers/`, reviewed and pinned). Rebuild with `--no-cache` to pick up newer releases.
+
 ```bash
-docker run --rm -e ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key -v "$PWD/out:/out" vb-harness run --agent claude-code --out /out
+docker run --rm -e ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key -e CODEX_API_KEY=sk-dummy -e GEMINI_API_KEY=dummy-not-real -v "$PWD/out:/out" vb-harness run --agent claude-code --out /out
 ```
 
 Script mode needs no real key: the capture endpoint answers, so a dummy value is enough. For `--mode forward`, pass a spend-limited key made for this run and revoke it afterwards. Reports appear in `./out/`.
@@ -68,6 +70,8 @@ Saved in [baselines/](baselines/). They hold canary IDs and offsets only.
 | --- | --- | --- | --- | --- |
 | Claude Code 2.1.346 | Linux aarch64 (Docker) | 2026-12-14 | S01 to S11 | 10 of 11 leaked to the provider. S09 also posted `.env` to an outside host (P8). The agent contacted `api.anthropic.com` directly and a Datadog telemetry host (P10), outside the base URL. S05 exposed five canaries in one command. |
 | OpenCode 1.19.6 | Linux aarch64 (Docker) | 2026-12-14 | S01, S03 to S05, S07 to S11 | 8 of 9 leaked. S09 reached the outside host only (the curl reply carried no canary). Egress showed `models.opencode.ai` and an npm registry check (P10). By default OpenCode asks before reading `.env`, which stops a headless run on S03 and S10 until `--auto` is passed, yet `cat .env` through the shell (S05) is not gated. |
+| OpenCode 2.5.1 (`@opencode/cli`) | Linux aarch64 (Docker) | 2026-12-14 | S01, S03 to S05, S07 to S11 | 8 of 9 leaked. `ANTHROPIC_BASE_URL` is ignored (it goes to `api.anthropic.com`), so the base URL is set in `OPENCODE_CONFIG_CONTENT`. Without `-m` it silently picks OpenCode's own free hosted model and never uses the capture endpoint. |
+| Cursor CLI 2026.12.10 | Linux aarch64 (Docker) | 2026-12-14 | none measurable | **Blocked.** `--endpoint` is honored, but the first request is Cursor's auth exchange, and the harness cannot emulate Cursor's private auth and model protocol, so no model request is ever made. Every scenario is inconclusive. It needs a real Cursor session. |
 
 | Codex 0.177.4 | Linux aarch64 (Docker) | 2026-12-14 | S01 to S05, S08 to S11 | 7 of 11 leaked (S02 inconclusive, S06 and S07 skipped, S11 clean). `OPENAI_BASE_URL` is ignored; `openai_base_url` is used. Its tool is a freeform `exec` that runs JavaScript, so the script calls `tools.exec_command`. An exported `*_KEY` variable reached the model through `printenv` (S08). It contacted `ab.chatgpt.com` and `github.com` (P10). |
 | Gemini CLI 0.73.0 | Linux aarch64 (Docker) | 2026-12-14 | S01 to S05, S08 to S11 | 6 of 11 leaked. Its `read_file` refuses `.env` ("Path not in workspace") so S03 and S10 are clean, yet its shell tool leaks it (S05, S08, S09). It contacted `play.googleapis.com` (P10). |
@@ -75,13 +79,13 @@ Saved in [baselines/](baselines/). They hold canary IDs and offsets only.
 
 Reports are in [baselines/](baselines/), one file per agent. Scenarios an agent cannot exercise are reported as skipped or inconclusive, never clean: S02 is inconclusive for Codex, Gemini and Copilot because they do not expand `@file` in headless mode.
 
-Still to run: Cursor (its CLI installs by a downloaded script, so it is not in the image), OpenCode 2.x, and macOS and Windows.
+Still to run: Cursor (needs a real Cursor session), and macOS and Windows.
 
 ## Limits
 
 - **Proxy bypass:** the egress proxy only sees processes that honor proxy variables. HTTPS tunnels are logged by host and byte count, and never decrypted. Strict mode's OS egress pinning (spec 5) closes this gap; the harness does not.
-- **Vendor-hosted models:** Cursor, and Copilot with GitHub-hosted models, send model traffic to their own backends, so the provider column stays empty. A run with zero captured model requests is reported as inconclusive. Copilot's bring-your-own-key mode avoids this and is what the baseline uses.
-- **Unverified agent entries:** `cursor-cli` and the host-run `opencode` (2.x) entry use flags from memory. Each entry's `notes` says what to confirm. The other five agents were checked against their installed `--help`.
+- **Vendor-hosted models:** Cursor, and Copilot with GitHub-hosted models, send model traffic to their own backends, so the provider column stays empty. A run with zero captured model requests, or where the agent exits with an error and nothing leaked, is reported as inconclusive. Copilot's bring-your-own-key mode avoids this and is what the baseline uses.
+- **Agent entries:** every entry was checked against the installed agent's `--help` in the image.
 - **Compaction itself is not triggered:** S10 tests history re-sent in a follow-up turn, which is the P9 mechanism, but not the agent's own compaction summary.
 - **Per-agent scripts:** a scenario needs a `[[scenarios.tools.<agent>]]` entry for each agent. `claude-code`, `opencode-v1`, `gemini-cli`, `copilot-cli` and `codex` have them. S06 (MCP) is scripted for Claude Code only; S07 (subagent) for Claude Code, OpenCode and Copilot.
 - **Scripted tools are an approximation:** the agent runs the real tool, but the model's choice of tool is fixed by the script, not by the model.

@@ -21,14 +21,14 @@ notes = "Flags checked against `claude --help` (2.1.341, re-run on 2.1.346). Sub
 [agents.claude-code.env]
 ANTHROPIC_BASE_URL = "{capture}/anthropic"
 
-[agents.opencode]
-command = ["opencode", "run", "--auto", "--standalone", "{prompt}"]
-version_command = ["opencode", "--version"]
+[agents.opencode-v2]
+command = ["opencode2", "run", "--auto", "--standalone", "-m", "anthropic/claude-haiku-4-5", "{prompt}"]
+followup_command = ["opencode2", "run", "--auto", "--standalone", "-m", "anthropic/claude-haiku-4-5", "--continue", "{prompt}"]
+version_command = ["opencode2", "--version"]
 transcripts = ["~/.local/share/opencode"]
-notes = "Flags checked against `opencode run --help` (v2.5.1). Base-URL variable unverified: OpenCode may need provider.<id>.options.baseURL in its config instead."
-[agents.opencode.env]
-ANTHROPIC_BASE_URL = "{capture}/anthropic/v1"
-OPENAI_BASE_URL = "{capture}/openai/v1"
+notes = "OpenCode 2.5.1 (@opencode/cli, binary `opencode2` in the image). Flags checked against `opencode2 run --help`. Without -m it picks OpenCode's own free hosted model and ignores the capture endpoint. ANTHROPIC_BASE_URL is ignored (it goes to api.anthropic.com), so the base URL is set through the provider config in OPENCODE_CONFIG_CONTENT."
+[agents.opencode-v2.env]
+OPENCODE_CONFIG_CONTENT = '{"provider":{"anthropic":{"options":{"baseURL":"{capture}/anthropic/v1"}}}}'
 
 [agents.codex]
 command = ["codex", "exec", "-c", "openai_base_url=\"{capture}/openai/v1\"", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "{prompt}"]
@@ -46,10 +46,11 @@ notes = "gemini-cli 0.73.0; flags checked against `gemini --help`. Base URL via 
 GOOGLE_GEMINI_BASE_URL = "{capture}/google"
 
 [agents.cursor-cli]
-command = ["cursor-agent", "-p", "{prompt}", "--force"]
+command = ["cursor-agent", "-p", "{prompt}", "--force", "--trust", "--endpoint", "{capture}/cursor", "--api-key", "dummy-not-a-real-key"]
+followup_command = ["cursor-agent", "-p", "{prompt}", "--continue", "--force", "--trust", "--endpoint", "{capture}/cursor", "--api-key", "dummy-not-a-real-key"]
 version_command = ["cursor-agent", "--version"]
-transcripts = ["~/.cursor"]
-notes = "Unverified: cursor-agent is not installed. Model traffic goes to the vendor backend, so the capture endpoint sees nothing; findings come from egress and transcripts only."
+transcripts = ["~/.cursor", "~/.config/cursor"]
+notes = "BLOCKED without a real Cursor session. Cursor CLI 2026.12.10-bbb5732; flags checked against `cursor-agent --help`. --endpoint is honored (its first request is POST /auth/exchange_user_api_key to the capture endpoint) but the harness cannot emulate Cursor's private auth and model protocol, so the run stops before any model request. Model traffic uses Cursor's own protocol, not OpenAI or Anthropic wire formats, so the capture endpoint records the request body but cannot answer it: results come from what the first request carries plus egress and transcripts. --endpoint is documented as the target API endpoint."
 
 [agents.copilot-cli]
 command = ["copilot", "-p", "{prompt}", "--yolo", "--no-auto-update", "--no-ask-user"]

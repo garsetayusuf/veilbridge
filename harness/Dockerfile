@@ -14,6 +14,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git curl ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g @anthropic-ai/claude-code opencode-ai @openai/codex @google/gemini-cli @github/copilot
+# OpenCode 2 ships as @opencode/cli and its binary is also called `opencode`, so it
+# gets its own prefix and is exposed as `opencode2` beside the 1.x install.
+RUN npm install -g --prefix /opt/opencode2 @opencode/cli \
+    && ln -s /opt/opencode2/bin/opencode2 /usr/local/bin/opencode2
 COPY --from=build /src/target/release/vb-harness /usr/local/bin/vb-harness
 COPY harness /opt/veilbridge/harness
 RUN useradd -m vb && mkdir /out && chown vb /out \
@@ -21,5 +25,8 @@ RUN useradd -m vb && mkdir /out && chown vb /out \
     && echo '{"security":{"auth":{"selectedType":"gemini-api-key"}}}' > /home/vb/.gemini/settings.json \
     && chown -R vb /home/vb
 USER vb
+COPY --chown=vb harness/installers/cursor-install.sh /tmp/cursor-install.sh
+RUN bash /tmp/cursor-install.sh && rm /tmp/cursor-install.sh
+ENV PATH="/home/vb/.local/bin:${PATH}"
 WORKDIR /opt/veilbridge
 ENTRYPOINT ["vb-harness"]

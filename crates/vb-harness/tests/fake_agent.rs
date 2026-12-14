@@ -124,7 +124,7 @@ async fn timeouts_and_skips_are_reported() {
 fn shipped_config_files_parse() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness");
     let agents = load_agents(&root.join("agents.toml")).unwrap();
-    for name in ["claude-code", "codex", "gemini-cli", "opencode", "cursor-cli", "copilot-cli"] {
+    for name in ["claude-code", "codex", "gemini-cli", "opencode-v1", "opencode-v2", "cursor-cli", "copilot-cli"] {
         assert!(agents.agents.contains_key(name), "missing {name}");
     }
     let scenarios = load_scenarios(&root.join("scenarios.toml")).unwrap().scenarios;

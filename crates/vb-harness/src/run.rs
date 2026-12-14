@@ -279,6 +279,13 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         }
         note.push_str("the agent did not expand the @-mention in headless mode, so this path was not exercised");
     }
+    let agent_failed = timed_out || exit_code != Some(0);
+    if agent_failed && !leaked_early(&findings) {
+        if !note.is_empty() {
+            note.push_str("; ");
+        }
+        note.push_str("the agent did not finish normally, so a clean scan proves nothing");
+    }
     let script_incomplete = tools_used < tools_expected;
     if script_incomplete {
         if !note.is_empty() {
@@ -288,7 +295,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     }
     let status = if leaked {
         Status::Leaked
-    } else if !unscanned.is_empty() || script_incomplete || marker_unexpanded || provider_requests == 0 {
+    } else if !unscanned.is_empty() || script_incomplete || marker_unexpanded || provider_requests == 0 || agent_failed {
         Status::Inconclusive
     } else {
         Status::Clean
@@ -388,4 +395,9 @@ fn capture_contains(captures: &Path, needle: &[u8]) -> bool {
                 .any(|e| std::fs::read(e.path()).is_ok_and(|b| memchr::memmem::find(&b, needle).is_some()))
         })
         .unwrap_or(false)
+}
+
+/// Whether a finding already shows a leak to the provider or another host.
+fn leaked_early(findings: &[SinkFinding]) -> bool {
+    findings.iter().any(|f| f.sink != Sink::Transcript)
 }

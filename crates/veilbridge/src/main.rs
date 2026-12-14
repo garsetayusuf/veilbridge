@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex};
 mod codex_trust;
 mod hook;
 mod install;
+#[cfg(unix)]
 mod integrity;
+#[cfg(unix)]
 mod launch;
 mod mcp;
 mod tamper;
@@ -235,6 +237,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Daemon => daemon(&home).map(|_| ExitCode::SUCCESS),
         Command::Hook { .. } => unreachable!("handled in main"),
+        #[cfg(unix)]
         Command::InstallHooks { agent, managed: true, system_dir, managed_dir, .. } => {
             let paths = managed::Paths { system_dir: system_dir_for(&agent, system_dir)?, managed_dir };
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
@@ -252,6 +255,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("They look for each user's daemon in ~/.veilbridge. Keep {} and {} owned by root.", paths.system_dir.display(), paths.managed_dir.display());
             Ok(ExitCode::SUCCESS)
         }
+        #[cfg(unix)]
         Command::UninstallHooks { agent, managed: true, system_dir, managed_dir, .. } => {
             let paths = managed::Paths { system_dir: system_dir_for(&agent, system_dir)?, managed_dir };
             let n = match agent.as_str() {
@@ -285,6 +289,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("removed {} hook entries from {}", install::uninstall_for(&agent, &settings)?, settings.display());
             Ok(ExitCode::SUCCESS)
         }
+        #[cfg(unix)]
         Command::Run { target, args, launch } => run_launcher(&home, target, args, launch),
         Command::InstallMcp { agent, config_dir, remove } => {
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
@@ -326,10 +331,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             mcp::serve(std::io::stdin().lock(), std::io::stdout().lock(), &mut server)?;
             Ok(ExitCode::SUCCESS)
         }
+        #[cfg(unix)]
         Command::Shell { launch } => {
             let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
             run_launcher(&home, shell, Vec::new(), launch)
         }
+        #[cfg(unix)]
         Command::Integrity { agent, config_dir, system_dir, managed_dir } => {
             let w = where_for(&agent, config_dir, system_dir, managed_dir)?;
             let v = integrity::check(&agent, &w);
@@ -341,6 +348,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 println!("  problem: {p}");
             }
             Ok(if v.ok() { ExitCode::SUCCESS } else { ExitCode::from(1) })
+        }
+        #[cfg(not(unix))]
+        Command::InstallHooks { managed: true, .. } | Command::UninstallHooks { managed: true, .. } | Command::Run { .. } | Command::Shell { .. } | Command::Integrity { .. } => {
+            bail!("this command is only available on macOS and Linux for now")
         }
         Command::Status => {
             let s: StatusData = call(&home, Body::Status)?;
@@ -524,6 +535,7 @@ fn system_dir_for(agent: &str, given: Option<PathBuf>) -> Result<PathBuf> {
 }
 
 /// Where an agent's hooks should be, for the checks.
+#[cfg(unix)]
 fn where_for(agent: &str, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf) -> Result<integrity::Where> {
     let config_dir = match agent {
         "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "opencode" | "omp" | "cursor" => agent_settings(agent, config_dir)?.parent().map(Path::to_path_buf).unwrap_or_default(),
@@ -532,6 +544,7 @@ fn where_for(agent: &str, config_dir: Option<PathBuf>, system_dir: Option<PathBu
     Ok(integrity::Where { config_dir, paths: managed::Paths { system_dir: system_dir_for(agent, system_dir)?, managed_dir }, project: std::env::current_dir().unwrap_or_default() })
 }
 
+#[cfg(unix)]
 fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -> Result<ExitCode> {
     let agent = launch::target(&target).agent.unwrap_or("none");
     let where_ = where_for(agent, l.config_dir, l.system_dir, l.managed_dir)?;

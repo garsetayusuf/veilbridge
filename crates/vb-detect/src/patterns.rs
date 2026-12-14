@@ -28,6 +28,9 @@ struct Pattern {
 pub struct PatternSet {
     patterns: Vec<Pattern>,
     keyword: Regex,
+    /// A short quoted string with nothing odd in it: one piece of a value written as
+    /// `"abc" + "def"` over several lines.
+    literal: Regex,
 }
 
 impl Default for PatternSet {
@@ -51,6 +54,9 @@ impl PatternSet {
             p("github-fine-grained-pat", r"\bgithub_pat_[A-Za-z0-9_]{50,255}\b", 0, None, 0.95),
             p("slack-token", r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b", 0, None, 0.9),
             p("stripe-key", r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}\b", 0, None, 0.95),
+            // Public by design, but a source file that splits one over several lines is
+            // treating it as private, and hiding it from a model costs nothing.
+            p("stripe-publishable-key", r"\bpk_(?:live|test)_[A-Za-z0-9]{16,}\b", 0, None, 0.7),
             p("anthropic-key", r"\bsk-ant-[A-Za-z0-9_-]{20,}", 0, None, 0.95),
             p("openai-key", r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}", 0, Some(3.5), 0.85),
             p("google-api-key", r"\bAIza[0-9A-Za-z_-]{35}", 0, None, 0.9),
@@ -74,7 +80,9 @@ impl PatternSet {
             r#"(?i)(?:key|token|secret|passw(?:or)?d|pwd|auth|credential)[a-z0-9_]*["']?\s*[:=]\s*(["']?)([A-Za-z0-9_+/=.\-]{16,})"#,
         )
         .expect("keyword pattern compiles");
-        PatternSet { patterns, keyword }
+        let literal = Regex::new(r#""([A-Za-z0-9_+/=.\-]{2,})"|'([A-Za-z0-9_+/=.\-]{2,})'"#)
+            .expect("literal pattern compiles");
+        PatternSet { patterns, keyword, literal }
     }
 
     /// All pattern and entropy matches in `data`.
@@ -119,8 +127,57 @@ impl PatternSet {
                 });
             }
         }
+        self.joined_literals(data, &mut hits);
         dedupe(hits)
     }
+
+    /// Provider keys that source code splits over adjacent string literals, as in
+    /// `"pk_live_ab" +\n  "cdef"`. The pieces are joined and the provider formats run on
+    /// the result. A match counts only when it crosses a join, since one inside a single
+    /// literal was found already. The hit covers the literals' contents, so redacting it
+    /// leaves the quotes in place.
+    fn joined_literals(&self, data: &[u8], hits: &mut Vec<PatternHit>) {
+        let pieces: Vec<(usize, usize)> = self
+            .literal
+            .captures_iter(data)
+            .filter_map(|c| c.get(1).or_else(|| c.get(2)).map(|m| (m.start(), m.end())))
+            .collect();
+        let mut i = 0;
+        while i < pieces.len() {
+            // Extend the chain while the gap is only spaces, a `+`, a diff marker and one
+            // line break, and the quote characters themselves.
+            let mut j = i;
+            while j + 1 < pieces.len() && is_join_gap(&data[pieces[j].1 + 1..pieces[j + 1].0 - 1]) {
+                j += 1;
+            }
+            if j > i {
+                let joined: Vec<u8> = (i..=j).flat_map(|k| data[pieces[k].0..pieces[k].1].iter().copied()).collect();
+                let first_len = pieces[i].1 - pieces[i].0;
+                for pat in self.patterns.iter().filter(|p| p.id != "private-key-block" && p.id != "connection-string-password") {
+                    for m in pat.re.find_iter(&joined) {
+                        if m.start() < first_len && m.end() > first_len || (m.start() >= first_len && i + 1 < j) {
+                            hits.push(PatternHit {
+                                id: pat.id,
+                                start: pieces[i].0,
+                                end: pieces[j].1,
+                                confidence: pat.confidence,
+                            });
+                        }
+                    }
+                }
+            }
+            i = j + 1;
+        }
+    }
+}
+
+/// True for the text between two string literals that are one value: spaces, `+`,
+/// a diff marker, at most one line break.
+fn is_join_gap(gap: &[u8]) -> bool {
+    gap.len() <= 24
+        && gap.iter().filter(|&&b| b == b'\n').count() <= 1
+        && gap.iter().all(|&b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'+' | b'-'))
+        && gap.contains(&b'+')
 }
 
 /// Drop a hit that lies inside another with higher confidence (or an earlier equal
@@ -242,6 +299,23 @@ mod tests {
         assert_eq!(ids(&format!("sk_{}_{}", "live", "4eC39HqLyjWDarjtT1zdp7dc")), vec!["stripe-key"]);
         assert_eq!(ids("k: sk-ant-api03-Zx81KqL0aV3mN7pRt92BcDeF"), vec!["anthropic-key"]);
         assert_eq!(ids("AIzaSyA-1b2C3d4E5f6G7h8I9j0KlMnOpQrStUv"), vec!["google-api-key"]);
+    }
+
+    #[test]
+    fn a_key_split_over_adjacent_literals_is_found() {
+        let key = format!("pk_{}_{}", "live", "AbCd1234EfGh5678IjKl9012");
+        let (a, b) = key.split_at(key.len() / 2);
+        let plain = format!("const K =\n  \"{a}\" +\n  \"{b}\";\n");
+        let diff = format!("+export const K =\n+  \"{a}\" +\n+  \"{b}\";\n");
+        for text in [plain, diff] {
+            let hits = PatternSet::new().scan(text.as_bytes());
+            assert_eq!(hits.len(), 1, "{text}");
+            let covered = &text[hits[0].start..hits[0].end];
+            assert!(covered.starts_with(a) && covered.ends_with(b), "{covered:?}");
+        }
+        // Ordinary concatenation of short literals is not a secret.
+        assert!(PatternSet::new().scan(b"let s = \"hello\" + \" world\";").is_empty());
+        assert!(PatternSet::new().scan(b"const A = \"abcd1234\" + \"efgh5678\";").is_empty());
     }
 
     #[test]

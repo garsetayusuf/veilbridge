@@ -10,7 +10,7 @@ Swap secrets for tokens before they reach the model. Restore them only inside au
 </div>
 
 > [!WARNING]
-> **Early development. Do not rely on it yet.** For Claude Code only, hooks can block prompts and sanitize tool output so registered secrets stay away from the model; in the harness that cut leaks from 11 of 12 scenarios to 2 of 12. Nothing stops an agent from sending a file to another host, and no other agent is covered. There is no gateway or launcher yet.
+> **Early development. Do not rely on it yet.** For Claude Code only, hooks can block prompts and sanitize tool output so registered secrets stay away from the model; in the harness that cut leaks from 11 of 12 scenarios to 0 of 12. There is no network control beyond a check of the shell command line, and no other agent is covered. There is no gateway or launcher yet.
 
 ---
 
@@ -68,7 +68,7 @@ printf "export OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP\n" | 
 
 It prints `added OPENAI_API_KEY` and then `export OPENAI_API_KEY=<S1>`: the model would only ever see `<S1>`. The daemon and the commands must run in the same container, because they talk over a socket in the daemon's home folder. For a longer session, start a shell in the container (`docker run --rm -it ... bash`), build once, then run any of the commands in [the CLI README](crates/veilbridge/README.md): `secret import .env`, `scan`, `secret list`, `discover`.
 
-**Run the test suite** (223 tests, including the two code samples below):
+**Run the test suite** (225 tests, including the two code samples below):
 
 ```bash
 docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c 'apt-get update -qq && apt-get install -y -qq git curl && cargo test --workspace'
@@ -120,9 +120,9 @@ Same harness, same 12 scenarios, Claude Code 2.1.346 in Docker, scripted tool ca
 | | Leaked to the provider | Blocked | Clean |
 | --- | --- | --- | --- |
 | No protection | 11 of 12 | 0 | 1 |
-| With Veilbridge hooks | **2 of 12** | 3 | 7 |
+| With Veilbridge hooks | **0 of 12** | 3 | 9 |
 
-The two that still leak: a value split across lines that was never registered, and a `curl` that posts `.env` to another host (hooks cannot see the network). A hook call takes about 6.6 ms at p50. Details and caveats: [harness README](harness/README.md#with-veilbridge-in-place-claude-code).
+Two of the clean results rest on narrow rules: a key split over adjacent string literals is joined and recognized, and a shell command that sends a credential file with `curl` or similar is denied. Neither is general network control. A hook call takes about 6.6 ms at p50. Details and caveats: [harness README](harness/README.md#with-veilbridge-in-place-claude-code).
 
 ## What the baselines found
 

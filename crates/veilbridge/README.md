@@ -55,7 +55,7 @@ veilbridge: 2 secrets replaced
 
 It fails closed. With the daemon down, prompts are blocked, tools are denied and tool output is withheld with a notice. An event it cannot decode exits 2.
 
-Measured with the harness (Claude Code 2.1.346, 12 scenarios, Linux Docker, scripted tool calls): **11 of 12 leaked without it, 2 of 12 with it** (3 blocked, 7 clean). The two leaks are a split-across-lines value that was never registered, and a `curl` that sends `.env` to another host: hooks run before and after tools, not on the network, so this path is not covered. A hook run costs about 6.6 ms at p50 and 21.6 ms at p99 (release build).
+Measured with the harness (Claude Code 2.1.346, 12 scenarios, Linux Docker, scripted tool calls): **11 of 12 leaked without it, 0 of 12 with it** (3 blocked, 9 clean). Two of those results rest on narrow rules, so read them as "these cases", not "this path": a provider key split over adjacent string literals is joined and recognized even if never registered, and a shell command that sends a credential file (or the environment) with `curl`, `wget`, `nc`, `scp` and similar is denied before it runs. That second rule reads the command line only; a script that does the same thing, or another network tool, is not caught. A hook run costs about 6.6 ms at p50 and 21.6 ms at p99 (release build).
 
 ## Running it today
 
@@ -71,7 +71,7 @@ In a release build, sanitizing a 7 KB text through the daemon takes 87 µs at p5
 
 - **Unix only for now.** The CLI and daemon build on Windows but cannot talk to each other there yet (no named pipes).
 - **Claude Code only.** Other agents have no hook here yet.
-- **No network control.** A command that sends a secret file to another host is not stopped.
+- **Network control is a command-line check only.** `curl --data "$(cat .env)" ...` is denied; the same upload hidden in a script file or another interpreter is not.
 - **Registered or recognizable secrets only.** A secret that is neither in the vault nor shaped like a known key may pass.
 - **Same-user trust.** Any process running as you can use the daemon.
 - **A secret typed into a terminal is visible as you type it.** Pipe it in instead.

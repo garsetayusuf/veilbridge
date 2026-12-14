@@ -198,7 +198,7 @@ impl Classifier {
         self.patterns
             .scan(value.as_bytes())
             .into_iter()
-            .filter(|h| h.id != "high-entropy-near-keyword" && h.id != "private-key-block")
+            .filter(|h| !matches!(h.id, "high-entropy-near-keyword" | "private-key-block" | "stripe-publishable-key"))
             .filter(|h| (h.end - h.start) * 2 >= value.len())
             .map(|h| match h.id {
                 "connection-string-password" => Reason::ConnectionString,

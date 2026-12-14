@@ -49,11 +49,12 @@ The order is CLI first, then desktop, on purpose: a desktop app starts the same 
 | Codex | 0.177.4 | yes | yes | leaked 8 of 10 without, **0 of 10 with** |
 | Gemini CLI | 0.73.0 | yes | yes | leaked 6 of 11 without, **0 of 10 with** |
 | Copilot CLI | 1.0.126 | yes | yes | leaked 9 of 11 without, **0 of 10 with** |
-| OpenCode 1.x and 2.x | 1.19.6, 2.5.1 | yes (one plugin file for both) | no | 1.x: leaked 8 of 9 without, **0 of 10 with** |
+| OpenCode 1.x | 1.19.6 | yes (one plugin file serves both) | no | leaked 8 of 9 without, **0 of 10 with** |
+| OpenCode 2.x | 2.5.1 | yes | no | leaked 8 of 9 without, **0 of 10 with** |
 | oh-my-pi | 19.6.1 | yes | no | leaked 8 of 9 without, **0 of 8 with** |
 | Cursor | CLI 2026.12.10 | yes | yes | **not measured**: the harness cannot drive its CLI (see below) |
 
-Counts differ a little between agents because a scenario an agent has no script for is skipped, and an `@`-mention that is not expanded in headless mode is inconclusive; each report names them. The versions are the latest releases at the time of the run.
+The agents were all at their latest release when the run was made (Claude Code 2.1.347, Copilot CLI 1.0.126). Counts differ a little between agents because a scenario an agent has no script for is skipped, and an `@`-mention that is not expanded in headless mode is inconclusive; each report names them. 
 
 **Cursor.** Its CLI talks to a private backend protocol. A real Cursor run was driven far enough to confirm that its hooks fire and to capture the real `sessionStart` payload, but not far enough to reach a prompt or a tool call, so Cursor's other hooks are checked against its documentation and unit tests only.
 
@@ -87,7 +88,7 @@ veilbridge run claude                       # starts Claude Code with its enviro
 
 `run` refuses to start the agent if its hooks are missing or switched off, and stops it if they change while it runs. For a setup the agent cannot undo, install the hooks system-wide, as root: `sudo veilbridge install-hooks claude-code --managed`. See [the CLI reference](crates/veilbridge/README.md).
 
-**3. Run the test suite** (286 tests, including the two code samples below):
+**3. Run the test suite** (288 tests, including the two code samples below):
 
 ```bash
 docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c 'apt-get update -qq && apt-get install -y -qq git curl && cargo test --workspace'
@@ -134,7 +135,7 @@ assert_eq!(original.value(), "postgres://app:s3cret@db.internal/prod");
 
 ## Commands
 
-Every command is `veilbridge [--home DIR] <command>`. `--home` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) is where the daemon keeps its key, vault and socket. The full reference, with every option, is in [crates/veilbridge/README.md](crates/veilbridge/README.md).
+Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) is where the daemon keeps its key, vault and socket. The full reference, with every option, is in [crates/veilbridge/README.md](crates/veilbridge/README.md).
 
 | Command | What it is for |
 | --- | --- |
@@ -177,7 +178,7 @@ With no protection, every agent measured leaked its planted secrets to the model
 | Test | What it showed |
 | --- | --- |
 | Hooks in the user's own folder, agent switches them off | **Everything leaked** for Claude Code, Codex and Gemini CLI |
-| The same attack against a system-wide install | Held, for all four agents that have one and were attacked |
+| The same attack against a system-wide install | Held (Claude Code, Codex, Gemini CLI) |
 | Daemon killed before the agent starts | Every prompt and tool call refused (Claude Code, Codex) |
 | Launcher alone, no hooks | Closed the inherited-environment path (Claude Code, Codex); nothing else |
 | MCP `read_file` | Returned `OPENAI_API_KEY=<S1>` for a `.env` (Claude Code) |
@@ -189,7 +190,7 @@ Two of the "clean" results rest on narrow rules: a key split over adjacent strin
 - **No gateway.** Nothing sanitizes the whole model request, so anything an agent sends that no hook sees goes through. Gemini CLI's request hook, for one, missed the agent's own helper requests.
 - **No network control.** An agent can still send a file to another host by a route the command-line check does not catch.
 - **Desktop apps, macOS and Windows are untested** (see Status).
-- **User-level hooks can be switched off by the agent** on the agents measured; a system-wide install prevents it, but only where the agent has a system layer and root owns the folders. OpenCode and oh-my-pi have none.
+- **User-level hooks can be switched off by the agent** on Claude Code, Codex and Gemini CLI, and probably elsewhere; a system-wide install prevents it, but only where the agent has a system layer and root owns the folders. OpenCode and oh-my-pi have none.
 - **Only registered or recognizable secrets.** A secret the daemon has never seen and that looks like nothing in particular may pass.
 - **Agent transcripts on disk** may still hold what the agent saw before a hook rewrote it.
 - **The root key is a file** in the home folder, not in the OS keychain. Any process running as you can use the daemon.
@@ -200,7 +201,7 @@ Two of the "clean" results rest on narrow rules: a key split over adjacent strin
 | --- | --- | --- |
 | M0: Measure | Canary harness and a baseline for each agent | Linux CLI baselines done; macOS, Windows and desktop apps not run |
 | M1: Core | Detection, vault, secret discovery, daemon and CLI | Built, early: no OS keychain, no Windows support |
-| M2: Guard | Hooks and MCP tools on each agent | Built, early, for seven agents; measured for six |
+| M2: Guard | Hooks and MCP tools on each agent | Built, early, for seven agents (OpenCode 1.x and 2.x counted once); measured for six |
 | M3: Launch | `run`, `shell`, `integrity`, system-wide installs | Built, early; Linux only so far |
 | M4 to M6 | Gateway for the whole model request, execution broker, OS-level egress sealing | Not started |
 

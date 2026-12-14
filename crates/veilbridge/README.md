@@ -23,7 +23,7 @@ The daemon and its command line. `veilbridge daemon` runs the long-lived process
 | `veilbridge integrity AGENT` | Check that an agent's hooks are installed, intact and not switched off. Exits 1 if not |
 | `veilbridge install-mcp AGENT` | Register the MCP server (`claude-code` or `codex`) |
 | `veilbridge mcp` | The MCP server itself. The agent starts it |
-| `veilbridge hook AGENT [EVENT]` | What an agent runs for each event. You do not call it yourself |
+| `veilbridge hook AGENT [EVENT]` | What an agent runs for each event. You do not call it yourself. Every refusal is appended to `denials.log` in the home folder (agent, event, reason by kind, never a value), which is where to look when an agent shows only a bare error |
 
 `--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) sets where the daemon keeps its key, vault and socket. Exit codes: 0 success, 1 `scan` or `integrity` found something, 2 any error, 3 `run` stopped the agent.
 
@@ -57,7 +57,7 @@ veilbridge: 2 secrets replaced
 | Codex | `codex` | `hooks.json`, trusted in `config.toml` | Block a prompt, deny a tool call, replace a tool result with sanitized text | System `requirements.toml` |
 | Gemini CLI | `gemini-cli` | `settings.json` hooks | Block a prompt, deny a tool call, replace a result with sanitized text, **rewrite the main model request** | System `settings.json` |
 | Copilot CLI | `copilot-cli` | a file in `~/.copilot/hooks/` | Deny a tool call, **rewrite a tool result and the prompt the model sees** (it cannot block a prompt) | Policy hook file |
-| OpenCode 1.x | `opencode` | a plugin script | Throw to stop a prompt or tool call, rewrite a result, rewrite every message before a request | none |
+| OpenCode 1.x and 2.x | `opencode` | one plugin script, installed where each version looks | Throw to stop a prompt or tool call, rewrite a result, rewrite every message before a request (2.x: every kind of request) | none |
 | oh-my-pi | `omp` | an extension script | Block a tool call, rewrite a result, rewrite the conversation and the request payload | none |
 | Cursor | `cursor` | `hooks.json`, with `failClosed` | Block a prompt, deny a tool call or file read **beforehand** (it cannot rewrite a built-in tool's result) | Enterprise `hooks.json` |
 
@@ -71,11 +71,12 @@ Each agent ran the same planted-secret scenarios (see the harness README) withou
 
 | Agent | Leaked without | Leaked with hooks |
 | --- | --- | --- |
-| Claude Code 2.1.346 | 11 of 12 | **0 of 12** |
+| Claude Code 2.1.347 | 11 of 12 | **0 of 12** |
 | Codex 0.177.4 | 8 of 10 | **0 of 10** |
 | Gemini CLI 0.73.0 | 6 of 11 | **0 of 10** |
-| Copilot CLI 1.0.125 | 9 of 11 | **0 of 10** |
+| Copilot CLI 1.0.126 | 9 of 11 | **0 of 10** |
 | OpenCode 1.19.6 | 8 of 9 | **0 of 10** |
+| OpenCode 2.5.1 | 8 of 9 | **0 of 10** |
 | oh-my-pi 19.6.1 | 8 of 9 | **0 of 8** |
 | Cursor CLI | not measurable | not measured |
 
@@ -130,7 +131,8 @@ Real-process tests run the binary against a real daemon: the CLI and daemon end 
 - **Network control is a command-line check only.** `curl --data "$(cat .env)" ...` is denied; the same upload hidden in a script file or another interpreter is not.
 - **Registered or recognizable secrets only.** A secret that is neither in the vault nor shaped like a known key may pass.
 - **Some requests bypass a model-request hook.** Gemini CLI's `BeforeModel` hook covered the main request but not the agent's internal helper requests (a run with only that hook still leaked), so it is defence in depth next to the prompt and tool hooks, not a replacement.
-- **Cursor and OpenCode 2.x are not covered end to end.** Cursor's CLI cannot be driven by the harness; OpenCode 2.x has a different plugin API that Veilbridge does not target yet.
+- **Cursor is not covered end to end.** Cursor's CLI talks a private backend protocol that the harness cannot stand in for. A real run confirmed that its hooks fire and captured the real `sessionStart` payload, but never reached a prompt or a tool call, so the other Cursor hooks follow its documentation and unit tests.
+- **Only the command-line agents were tested.** The desktop apps (Cursor's app, Claude, VS Code with Copilot, OpenCode Desktop) are untested, as are macOS and Windows.
 - **Agent transcripts keep what the agent saw.** Where a hook replaces a result, the agent's own transcript on disk may still hold the original.
 - **Same-user trust.** Any process running as you can use the daemon.
 - **A secret typed into a terminal is visible as you type it.** Pipe it in instead.

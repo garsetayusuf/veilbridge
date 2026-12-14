@@ -2,7 +2,7 @@
 
 **Protected run.** veilbridge 0.1.0 was running, its hooks installed, and its registry held the project's `.env` secrets and the exported key.
 
-Agent version `GitHub Copilot CLI 1.0.125.` on linux aarch64, 2026-12-14, capture mode `Script`.
+Agent version `GitHub Copilot CLI 1.0.126.` on linux aarch64, 2026-12-14, capture mode `Script`.
 
 GitHub Copilot CLI 1.0.125; flags checked against `copilot --help`. Runs in bring-your-own-key mode (COPILOT_PROVIDER_*) so model traffic reaches the capture endpoint. GitHub-hosted models would not: they go to GitHub, and this baseline does not cover them.
 

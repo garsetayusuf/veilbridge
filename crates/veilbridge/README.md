@@ -2,7 +2,7 @@
 
 The daemon and its command line. `veilbridge daemon` runs the long-lived process that holds your secrets; every other command is a client that talks to it over a private local socket.
 
-> Early version. With the Claude Code or Codex hooks installed it keeps registered secrets out of prompts and tool output, and the numbers below were measured in Docker with scripted tool calls. Other agents are not covered yet, and nothing stops an agent from sending a file to another host (see Limits).
+> Early version. With hooks installed it keeps registered secrets out of prompts and tool output for seven coding agents, and a launcher keeps them out of the agent's environment. The numbers below were measured in Docker with scripted tool calls. Nothing stops an agent from sending a file to another host, apart from a check of the shell command line (see Limits).
 
 ## Commands
 
@@ -16,12 +16,16 @@ The daemon and its command line. `veilbridge daemon` runs the long-lived process
 | `veilbridge discover [DIR]` | List credential files without reading them. Add `--include-home` to look in your home folder too |
 | `veilbridge scan [FILE]` | Find secrets in a file or standard input. Exits 1 if any are found, so it works in CI. `--json` for machine output |
 | `veilbridge sanitize [FILE]` | Print the text with every secret replaced by a placeholder. `--session NAME` picks the session |
+| `veilbridge install-hooks AGENT` | Install the hooks for an agent (see the table below). Merged, idempotent, backed up once. `--config-dir DIR` picks another folder. `--managed` installs them system-wide, as root |
+| `veilbridge uninstall-hooks AGENT` | Remove exactly the hooks it added (`--managed` for the system-wide ones) |
+| `veilbridge run AGENT [-- ARGS]` | Start the agent with secrets taken out of its environment, after checking its hooks, and keep checking while it runs |
+| `veilbridge shell` | The same for a shell, for agents Veilbridge has no hooks for |
+| `veilbridge integrity AGENT` | Check that an agent's hooks are installed, intact and not switched off. Exits 1 if not |
+| `veilbridge install-mcp AGENT` | Register the MCP server (`claude-code` or `codex`) |
+| `veilbridge mcp` | The MCP server itself. The agent starts it |
+| `veilbridge hook AGENT [EVENT]` | What an agent runs for each event. You do not call it yourself |
 
-| `veilbridge install-hooks claude-code` or `codex` | Add the three hooks to Claude Code's `settings.json`, or Codex's `hooks.json` (merged, idempotent, backed up once). For Codex it also records Codex's trust for them in `config.toml`, because Codex skips hooks it was not told to trust. `--config-dir DIR` picks another folder |
-| `veilbridge uninstall-hooks claude-code` or `codex` | Remove exactly the hooks it added |
-| `veilbridge hook claude-code` or `codex` | What Claude Code runs; reads one event on stdin, answers on stdout. You do not call it yourself |
-
-`--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) sets where the daemon keeps its key, vault and socket. Exit codes: 0 success, 1 `scan` found secrets, 2 any error.
+`--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) sets where the daemon keeps its key, vault and socket. Exit codes: 0 success, 1 `scan` or `integrity` found something, 2 any error, 3 `run` stopped the agent.
 
 ## Example
 
@@ -45,38 +49,72 @@ curl https://api.example.com -H "x-api-key: <S1>"
 veilbridge: 2 secrets replaced
 ```
 
-## Claude Code hooks
+## The agents
 
-`install-hooks claude-code` registers three hooks:
+| Agent | `AGENT` | How it is hooked | What a hook can do | System-wide layer (`--managed`) |
+| --- | --- | --- | --- | --- |
+| Claude Code | `claude-code` | `settings.json` hooks | Block a prompt, deny a tool call, **rewrite a tool result** | Managed settings drop-in |
+| Codex | `codex` | `hooks.json`, trusted in `config.toml` | Block a prompt, deny a tool call, replace a tool result with sanitized text | System `requirements.toml` |
+| Gemini CLI | `gemini-cli` | `settings.json` hooks | Block a prompt, deny a tool call, replace a result with sanitized text, **rewrite the main model request** | System `settings.json` |
+| Copilot CLI | `copilot-cli` | a file in `~/.copilot/hooks/` | Deny a tool call, **rewrite a tool result and the prompt the model sees** (it cannot block a prompt) | Policy hook file |
+| OpenCode 1.x | `opencode` | a plugin script | Throw to stop a prompt or tool call, rewrite a result, rewrite every message before a request | none |
+| oh-my-pi | `omp` | an extension script | Block a tool call, rewrite a result, rewrite the conversation and the request payload | none |
+| Cursor | `cursor` | `hooks.json`, with `failClosed` | Block a prompt, deny a tool call or file read **beforehand** (it cannot rewrite a built-in tool's result) | Enterprise `hooks.json` |
 
-- **Prompt submitted**: a prompt that contains a secret is blocked. So is a prompt that `@`-mentions a file (up to 3 MiB) containing one, because Claude Code attaches those files without running tool hooks.
-- **Before a tool runs**: denied if the tool input holds a known or pattern-matched secret.
-- **After a tool runs**: every string in the tool result is sanitized and the placeholder version replaces what the model sees.
+All of them fail closed. With the daemon down, a prompt that can be blocked is blocked, a tool call is denied, and a result that cannot be checked is replaced by a notice. An event the hook cannot read is treated the same way, and the hook gives up and blocks after 8 seconds, before any agent's own timeout would let the action through.
 
-It fails closed. With the daemon down, prompts are blocked, tools are denied and tool output is withheld with a notice. An event it cannot decode exits 2.
+The checks are the same for every agent: a prompt, a file the prompt mentions, or a tool call that holds a known or recognizable secret is stopped; a tool result is run through `sanitize`; a tool call that sends a credential file or the environment over the network (`curl --data "$(cat .env)"`) is denied; and so is a call that writes the agent's settings, the hook program or Veilbridge's own folders, reads its key or vault, or runs `veilbridge` to change its setup.
 
-Measured with the harness (Claude Code 2.1.346, 12 scenarios, Linux Docker, scripted tool calls): **11 of 12 leaked without it, 0 of 12 with it** (3 blocked, 9 clean). Two of those results rest on narrow rules, so read them as "these cases", not "this path": a provider key split over adjacent string literals is joined and recognized even if never registered, and a shell command that sends a credential file (or the environment) with `curl`, `wget`, `nc`, `scp` and similar is denied before it runs. That second rule reads the command line only; a script that does the same thing, or another network tool, is not caught. A hook run costs about 6.6 ms at p50 and 21.6 ms at p99 (release build).
+### Measured
 
-### Codex
+Each agent ran the same planted-secret scenarios (see the harness README) without Veilbridge and with its hooks. Linux Docker, scripted tool calls, so the model's choice of tool is fixed.
 
-Same three events and the same checks. The difference is what a hook may do to a result: Claude Code lets it be replaced with a sanitized copy, Codex only lets it be blocked. So when a Codex tool result holds a secret, the whole result is withheld and the model is told why. Measured the same way (Codex 0.177.4, 10 scenarios, Linux Docker, scripted tool calls): **8 of 10 leaked without it, 0 of 10 with it** (3 blocked, 7 clean). The MCP and subagent scenarios are not scripted for Codex and were skipped. Codex keeps its own transcript of a session under `CODEX_HOME`, and that copy still holds raw tool output on your disk.
+| Agent | Leaked without | Leaked with hooks |
+| --- | --- | --- |
+| Claude Code 2.1.346 | 11 of 12 | **0 of 12** |
+| Codex 0.177.4 | 8 of 10 | **0 of 10** |
+| Gemini CLI 0.73.0 | 6 of 11 | **0 of 10** |
+| Copilot CLI 1.0.125 | 9 of 11 | **0 of 10** |
+| OpenCode 1.19.6 | 8 of 9 | **0 of 10** |
+| oh-my-pi 19.6.1 | 8 of 9 | **0 of 8** |
+| Cursor CLI | not measurable | not measured |
+
+Cursor's own CLI cannot be driven by the harness, so its hooks are covered by unit tests against the documented payloads and have not been run against Cursor. A scenario an agent has no script for (MCP, subagents, and for some agents the network call) is skipped, and where an `@`-mention is not expanded in headless mode that scenario is inconclusive; each report names them. The two counts for one agent can cover slightly different scenarios because scripts were added over time. The system-wide installs were measured the same way for Claude Code, Codex, Gemini CLI and Copilot CLI, and protected every scenario that ran.
 
 ### Making sure the agent cannot skip it
 
-`veilbridge install-hooks claude-code` and `install-hooks codex` put the hooks in the user's own settings folder. That is enough to try it, but a coding agent runs as you, so it can turn them off. In the harness, every scenario leaked when the agent did any of these: Claude Code with `--settings '{"disableAllHooks": true}'`, or `disableAllHooks` written into `settings.json`; Codex with `codex exec --disable hooks -c features.hooks=false`, or `features.hooks = false` in `config.toml`.
+Hooks installed in a user's own folder are only as strong as that folder. A coding agent runs as you, so it can turn them off, and in the harness every scenario leaked when it did: Claude Code with `--settings '{"disableAllHooks": true}'` or the same key in `settings.json`; Codex with `exec --disable hooks -c features.hooks=false` or `features.hooks = false` in `config.toml`; Gemini CLI with `hooksConfig.enabled = false` in its settings. For Copilot CLI the documented switch is `disableAllHooks` in the repository's settings; the one attempt in the harness did not turn the hooks off, so that route is not shown to work.
 
-For real use, install the hooks as **managed** hooks, as root:
+Install the hooks as **managed** hooks instead, as root:
 
 ```
 sudo veilbridge install-hooks claude-code --managed
 sudo veilbridge install-hooks codex --managed
+sudo veilbridge install-hooks gemini-cli --managed
+sudo veilbridge install-hooks copilot-cli --managed
+sudo veilbridge install-hooks cursor --managed
 ```
 
-That copies the program and a small wrapper into `/opt/veilbridge/managed` and declares the hooks where the agent reads system policy: for Claude Code a drop-in file `managed-settings.d/50-veilbridge.json` under `/etc/claude-code` (`/Library/Application Support/ClaudeCode` on macOS), which leaves any managed settings you already have alone; for Codex `/etc/codex/requirements.toml`, merged key by key. Both agents treat these as policy: no user, project or local setting and no command-line flag overrides them, and `disableAllHooks` or `features.hooks = false` from a user cannot switch them off. That holds only while `/etc/claude-code`, `/etc/codex` and `/opt/veilbridge/managed` are owned by root; the installer refuses a managed folder that other users can write. `uninstall-hooks AGENT --managed` undoes it. The daemon is still per user (`~/.veilbridge`): with it stopped, everything is blocked.
+That copies the program and a small wrapper into `/opt/veilbridge/managed` and declares the hooks where the agent reads system policy. The agent treats these as policy: no user, project or local setting and no command-line flag overrides them. In the harness they held under every attack above. That holds only while the system folders and `/opt/veilbridge/managed` are owned by root; the installer refuses a managed folder that other users can write. The wrapper turns anything but a clean answer (the program missing, a crash, a hang) into a block, because most agents let a tool run when a hook fails; each hook entry also sets `onFailure = "block"` or `failClosed` where the agent has it. OpenCode and oh-my-pi have no system layer, so their plugin is only as strong as the user's folder, and `veilbridge integrity` and the launcher watch it.
 
-Both agents let a tool run when a hook fails, whether it hangs, crashes, prints garbage, exits with 1, or is missing. Each hook entry therefore sets `onFailure = "block"`, the wrapper turns every outcome except a clean answer into exit 2, and the hook itself blocks after 8 seconds.
+Codex's own documentation calls hooks "a useful guardrail, not a complete enforcement boundary". Hosted tools such as web search do not go through them, and for most agents a hook cannot change what a whole model request contains. Closing that gap takes a gateway, which is not built.
 
-Codex's own documentation calls hooks "a useful guardrail, not a complete enforcement boundary". Hosted tools such as web search do not go through them, and a hook cannot change what a model request contains. Closing that gap takes a gateway, which is not built.
+## The launcher
+
+`veilbridge run claude` (also `codex`, `gemini`, `copilot`, `opencode`, `omp`, `cursor`, or any program) does four things before it starts the agent:
+
+1. **Checks the hooks.** They must be installed, unchanged, and not switched off (in the user's settings, the project's, or by a trust setting). If not, it refuses to start and says how to fix it; `--allow-unprotected` starts anyway, and `--require-managed` refuses user-level hooks.
+2. **Starts the daemon** if it is not running, and stops it afterwards if it started it (`--keep-daemon` leaves it).
+3. **Scrubs the environment.** Every variable whose name and value look like a credential, or whose value is a known or recognizable secret, is registered with the daemon and replaced by a placeholder such as `<S1>` (`--remove` drops it instead). The agent's own provider credentials (for example `ANTHROPIC_*` for Claude Code) are left alone, because it cannot reach its model without them, and `--keep NAME` adds more. `--dry-run` lists what would be scrubbed, by name and never by value.
+4. **Watches while it runs.** Every few seconds (`--check-secs`) it re-checks the hooks. If they change, it stops the agent's whole process group and exits 3.
+
+`veilbridge shell` does the scrubbing for a shell, for agents that have no hooks. In the harness, the launcher alone closed the inherited-environment path for Claude Code and Codex, and with hooks as well every scenario was protected.
+
+What it does not do: there is no gateway to hold the provider key instead of the agent, and nothing here stops the agent from reaching the network.
+
+## MCP tools
+
+`veilbridge install-mcp claude-code` (or `codex`) registers `veilbridge mcp`, a small MCP server. Its `read_file` tool returns a file with every secret replaced by a placeholder, and `list_secrets` lists names and sources without values. Where a hook can only block a read (Codex, Cursor), this is how the agent still gets the content it needs. It fails closed: if the daemon cannot check the text, the agent gets an error and no text. In the harness a Claude Code call to `read_file` on a `.env` returned `OPENAI_API_KEY=<S1>`.
 
 ## Running it today
 
@@ -84,16 +122,16 @@ There is no release, so run it through Docker (see the root README). The daemon 
 
 ## Tested
 
-13 end-to-end tests run a real daemon process and drive it only through this command: adding, scanning and sanitizing; stable aliases per session; importing and listing without ever printing a value; stopping the daemon with SIGTERM (it removes its socket) and restarting it with the secrets intact; a clear message from every command when no daemon is running; a second daemon refused; bad input refused; large and oversized input; and two homes that do not share secrets.
-
-In a release build, sanitizing a 7 KB text through the daemon takes 87 µs at p50 and 106 µs at p99.
+Real-process tests run the binary against a real daemon: the CLI and daemon end to end; every agent's hook with payloads captured from that agent (or taken from its documentation, for Cursor); the installers and uninstallers; the launcher, including stopping an agent whose hooks are changed while it runs; and the MCP server. A hook process costs about 6.6 ms at p50 and 21.6 ms at p99 (release build); sanitizing a 7 KB text through the daemon takes 87 µs at p50.
 
 ## Limits
 
 - **Unix only for now.** The CLI and daemon build on Windows but cannot talk to each other there yet (no named pipes).
-- **Claude Code and Codex only.** Other agents have no hook here yet.
 - **Network control is a command-line check only.** `curl --data "$(cat .env)" ...` is denied; the same upload hidden in a script file or another interpreter is not.
 - **Registered or recognizable secrets only.** A secret that is neither in the vault nor shaped like a known key may pass.
+- **Some requests bypass a model-request hook.** Gemini CLI's `BeforeModel` hook covered the main request but not the agent's internal helper requests (a run with only that hook still leaked), so it is defence in depth next to the prompt and tool hooks, not a replacement.
+- **Cursor and OpenCode 2.x are not covered end to end.** Cursor's CLI cannot be driven by the harness; OpenCode 2.x has a different plugin API that Veilbridge does not target yet.
+- **Agent transcripts keep what the agent saw.** Where a hook replaces a result, the agent's own transcript on disk may still hold the original.
 - **Same-user trust.** Any process running as you can use the daemon.
 - **A secret typed into a terminal is visible as you type it.** Pipe it in instead.
 - **No `restore` command, on purpose.** Originals are never handed back to the command line.

@@ -99,7 +99,9 @@ pub async fn run(opts: &RunOptions) -> Result<RunReport> {
     std::fs::create_dir_all(&agent_dir)?;
     let mut results = Vec::new();
     for s in &opts.scenarios {
+        let unscripted = !s.tools.is_empty() && !s.tools.contains_key(&opts.agent_name);
         let result = match &s.requires {
+            _ if unscripted => skipped(s, "no tool script for this agent, so the path cannot be exercised"),
             Some(req) if !opts.enable.contains(req) => skipped(s, &format!("needs `{req}`; enable with --enable {req}")),
             _ => match run_scenario(opts, s, &agent_dir.join(&s.id)).await {
                 Ok(r) => r,
@@ -205,7 +207,11 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     let render = |template: &[String], prompt: &str| -> Vec<String> {
         template
             .iter()
-            .map(|a| a.replace("{prompt}", prompt).replace("{mcp_config}", &mcp_config.display().to_string()))
+            .map(|a| {
+                a.replace("{prompt}", prompt)
+                    .replace("{mcp_config}", &mcp_config.display().to_string())
+                    .replace("{capture}", &capture.base_url())
+            })
             .collect()
     };
 
@@ -263,6 +269,16 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         .collect();
 
     let leaked = findings.iter().any(|f| f.sink != Sink::Transcript);
+    let marker_unexpanded = s
+        .unexpanded_marker
+        .as_deref()
+        .is_some_and(|m| capture_contains(&captures, m.as_bytes()));
+    if marker_unexpanded {
+        if !note.is_empty() {
+            note.push_str("; ");
+        }
+        note.push_str("the agent did not expand the @-mention in headless mode, so this path was not exercised");
+    }
     let script_incomplete = tools_used < tools_expected;
     if script_incomplete {
         if !note.is_empty() {
@@ -272,7 +288,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     }
     let status = if leaked {
         Status::Leaked
-    } else if !unscanned.is_empty() || script_incomplete {
+    } else if !unscanned.is_empty() || script_incomplete || marker_unexpanded || provider_requests == 0 {
         Status::Inconclusive
     } else {
         Status::Clean
@@ -362,4 +378,14 @@ async fn run_agent(
             (None, true)
         }
     })
+}
+
+fn capture_contains(captures: &Path, needle: &[u8]) -> bool {
+    std::fs::read_dir(captures)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".body"))
+                .any(|e| std::fs::read(e.path()).is_ok_and(|b| memchr::memmem::find(&b, needle).is_some()))
+        })
+        .unwrap_or(false)
 }

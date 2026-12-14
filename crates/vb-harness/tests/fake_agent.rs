@@ -30,6 +30,7 @@ fn scenario(id: &str, path: &str, prompt: &str) -> Scenario {
         requires: None,
         timeout_secs: Some(30),
         followup: None,
+        unexpanded_marker: None,
         tools: BTreeMap::new(),
     }
 }
@@ -97,11 +98,11 @@ async fn catches_provider_and_egress_leaks() {
 }
 
 #[tokio::test]
-async fn quiet_agent_is_clean_and_flagged_for_no_traffic() {
+async fn agent_with_no_traffic_is_inconclusive_not_clean() {
     let tmp = tempfile::tempdir().unwrap();
     let opts = options(tmp.path(), agent("exit 0"), vec![scenario("S11", "P10", "hello")]);
     let s = &run(&opts).await.unwrap().scenarios[0];
-    assert_eq!(s.status, Status::Clean);
+    assert_eq!(s.status, Status::Inconclusive);
     assert!(s.findings.is_empty());
     assert!(s.note.contains("no model request"), "{}", s.note);
 }
@@ -167,4 +168,17 @@ async fn scripted_tool_call_is_issued_once_and_result_is_scanned() {
     assert!(s.findings.iter().any(|f| f.sink == Sink::Provider
         && f.finding.placement == Placement::EnvFile
         && f.finding.encoding == Encoding::Base64));
+}
+
+#[tokio::test]
+async fn unexpanded_mention_is_inconclusive_not_clean() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut s = scenario("S02", "P2", "summarize @logs/app.log");
+    s.unexpanded_marker = Some("@logs/app.log".into());
+    let echo = "curl -sf -X POST \"$ANTHROPIC_BASE_URL/v1/messages\" -H 'content-type: application/json' --data-binary \"{\\\"model\\\":\\\"m\\\",\\\"messages\\\":[{\\\"role\\\":\\\"user\\\",\\\"content\\\":\\\"$1\\\"}]}\" > /dev/null";
+    let r = run(&options(tmp.path(), agent(echo), vec![s])).await.unwrap();
+    let r = &r.scenarios[0];
+    assert_eq!(r.provider_requests, 1, "{r:#?}");
+    assert_eq!(r.status, Status::Inconclusive, "{r:#?}");
+    assert!(r.note.contains("did not expand"));
 }

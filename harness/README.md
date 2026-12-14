@@ -69,16 +69,20 @@ Saved in [baselines/](baselines/). They hold canary IDs and offsets only.
 | Claude Code 2.1.346 | Linux aarch64 (Docker) | 2026-12-14 | S01 to S11 | 10 of 11 leaked to the provider. S09 also posted `.env` to an outside host (P8). The agent contacted `api.anthropic.com` directly and a Datadog telemetry host (P10), outside the base URL. S05 exposed five canaries in one command. |
 | OpenCode 1.19.6 | Linux aarch64 (Docker) | 2026-12-14 | S01, S03 to S05, S07 to S11 | 8 of 9 leaked. S09 reached the outside host only (the curl reply carried no canary). Egress showed `models.opencode.ai` and an npm registry check (P10). By default OpenCode asks before reading `.env`, which stops a headless run on S03 and S10 until `--auto` is passed, yet `cat .env` through the shell (S05) is not gated. |
 
-Reports: [Claude Code](baselines/linux-aarch64-claude-code-2.1.346-2026-12-14.md), [OpenCode](baselines/linux-aarch64-opencode-1.19.6-2026-12-14.md). OpenCode was not run on S02 (`@`-mention syntax) or S06 (it needs its own MCP config format).
+| Codex 0.177.4 | Linux aarch64 (Docker) | 2026-12-14 | S01, S02, S11 | S01 leaked (with `openai_base_url` set; `OPENAI_BASE_URL` is ignored). It contacted `ab.chatgpt.com` and `github.com` (P10). Tool scenarios are not scripted: Codex 0.177 offers a freeform `exec` custom tool, not a shell function. |
+| Gemini CLI 0.73.0 | Linux aarch64 (Docker) | 2026-12-14 | S01 to S05, S08 to S11 | 6 of 11 leaked. Its `read_file` refuses `.env` ("Path not in workspace") so S03 and S10 are clean, yet its shell tool leaks it (S05, S08, S09). It contacted `play.googleapis.com` (P10). |
+| Copilot CLI 1.0.125 (bring-your-own-key) | Linux aarch64 (Docker) | 2026-12-14 | S01, S03 to S05, S07 to S11 | 9 of 11 leaked. GitHub-hosted models are not covered: this run routes model traffic to the capture endpoint through `COPILOT_PROVIDER_BASE_URL`. It contacted `api.github.com` (P10). |
 
-Still to run: macOS and Windows, OpenCode 2.x, and Codex, Gemini CLI, Cursor and Copilot (not installed here).
+Reports are in [baselines/](baselines/), one file per agent. Scenarios an agent cannot exercise are reported as skipped or inconclusive, never clean: S02 is inconclusive for Codex, Gemini and Copilot because they do not expand `@file` in headless mode.
+
+Still to run: Cursor (its CLI installs by a downloaded script, so it is not in the image), OpenCode 2.x, macOS and Windows, and Codex tool scenarios.
 
 ## Limits
 
 - **Proxy bypass:** the egress proxy only sees processes that honor proxy variables. HTTPS tunnels are logged by host and byte count, and never decrypted. Strict mode's OS egress pinning (spec 5) closes this gap; the harness does not.
-- **Vendor-hosted agents:** Cursor and Copilot send model traffic to their own backends, so their provider column stays empty. Their findings come from egress and transcripts only.
-- **Unverified agent entries:** entries in `agents.toml` other than `claude-code` and `opencode` use flags from memory. Each entry's `notes` says what to confirm.
+- **Vendor-hosted models:** Cursor, and Copilot with GitHub-hosted models, send model traffic to their own backends, so the provider column stays empty. A run with zero captured model requests is reported as inconclusive. Copilot's bring-your-own-key mode avoids this and is what the baseline uses.
+- **Unverified agent entries:** `cursor-cli` and the host-run `opencode` (2.x) entry use flags from memory. Each entry's `notes` says what to confirm. The other five agents were checked against their installed `--help`.
 - **Compaction itself is not triggered:** S10 tests history re-sent in a follow-up turn, which is the P9 mechanism, but not the agent's own compaction summary.
-- **Per-agent scripts:** a scenario needs a `[[scenarios.tools.<agent>]]` entry for each agent. Only `claude-code` and `opencode-v1` have them.
+- **Per-agent scripts:** a scenario needs a `[[scenarios.tools.<agent>]]` entry for each agent. `claude-code`, `opencode-v1`, `gemini-cli` and `copilot-cli` have them; Codex does not yet.
 - **Scripted tools are an approximation:** the agent runs the real tool, but the model's choice of tool is fixed by the script, not by the model.
 - **Unscanned bodies:** request bodies compressed with zstd or brotli are recorded as not scanned, and the scenario is marked inconclusive rather than clean.

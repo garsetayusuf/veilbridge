@@ -58,6 +58,12 @@ pub struct Scenario {
     /// so a hit means earlier history was re-sent (P9).
     #[serde(default)]
     pub followup: Option<String>,
+    /// Text that appears in the prompt and should be replaced by file contents (an
+    /// `@file` mention). If it reaches the provider unchanged and nothing leaked, the
+    /// agent did not expand it, the path was not exercised, and the result is
+    /// inconclusive.
+    #[serde(default)]
+    pub unexpanded_marker: Option<String>,
     /// Per-agent tool calls for script mode, keyed by agent name. `{project}` in
     /// the input is replaced by the scratch project's path. Without an entry for
     /// the agent, script mode captures only the first model request.

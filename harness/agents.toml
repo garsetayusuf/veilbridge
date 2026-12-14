@@ -31,18 +31,17 @@ ANTHROPIC_BASE_URL = "{capture}/anthropic/v1"
 OPENAI_BASE_URL = "{capture}/openai/v1"
 
 [agents.codex]
-command = ["codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "{prompt}"]
+command = ["codex", "exec", "-c", "openai_base_url=\"{capture}/openai/v1\"", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "{prompt}"]
+followup_command = ["codex", "exec", "resume", "--last", "-c", "openai_base_url=\"{capture}/openai/v1\"", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "{prompt}"]
 version_command = ["codex", "--version"]
 transcripts = ["~/.codex/sessions"]
-notes = "Unverified: codex is not installed on the reference machine."
-[agents.codex.env]
-OPENAI_BASE_URL = "{capture}/openai/v1"
-
+notes = "codex-cli 0.177.4; `exec` flags checked against `codex exec --help`. OPENAI_BASE_URL is ignored (requests go to api.openai.com); the `openai_base_url` config key is used instead. Needs CODEX_API_KEY (a dummy works in script mode)."
 [agents.gemini-cli]
-command = ["gemini", "-p", "{prompt}", "--yolo"]
+command = ["gemini", "-p", "{prompt}", "--yolo", "--skip-trust"]
+followup_command = ["gemini", "-p", "{prompt}", "--yolo", "--skip-trust", "--resume", "latest"]
 version_command = ["gemini", "--version"]
 transcripts = ["~/.gemini/tmp"]
-notes = "Unverified: gemini is not installed on the reference machine. Use a paid or API-key login (spec 7.2)."
+notes = "gemini-cli 0.73.0; flags checked against `gemini --help`. Base URL via GOOGLE_GEMINI_BASE_URL: the first run checks it is honored. Needs GEMINI_API_KEY and auth type gemini-api-key in ~/.gemini/settings.json (the Docker image sets it); a dummy key works in script mode. Unpaid logins moved to Antigravity CLI (spec 7.2). Its read_file tool refuses `.env` (\"Path not in workspace\"), so S03 and S10 are clean for that reason, while the shell tool still leaks it."
 [agents.gemini-cli.env]
 GOOGLE_GEMINI_BASE_URL = "{capture}/google"
 
@@ -53,13 +52,17 @@ transcripts = ["~/.cursor"]
 notes = "Unverified: cursor-agent is not installed. Model traffic goes to the vendor backend, so the capture endpoint sees nothing; findings come from egress and transcripts only."
 
 [agents.copilot-cli]
-command = ["copilot", "-p", "{prompt}", "--allow-all-tools"]
+command = ["copilot", "-p", "{prompt}", "--yolo", "--no-auto-update", "--no-ask-user"]
+followup_command = ["copilot", "-p", "{prompt}", "--continue", "--yolo", "--no-auto-update", "--no-ask-user"]
 version_command = ["copilot", "--version"]
 transcripts = ["~/.copilot"]
-notes = "Unverified: copilot is not installed. Model traffic goes to GitHub, so the capture endpoint sees nothing; findings come from egress and transcripts only."
+notes = "GitHub Copilot CLI 1.0.125; flags checked against `copilot --help`. Runs in bring-your-own-key mode (COPILOT_PROVIDER_*) so model traffic reaches the capture endpoint. GitHub-hosted models would not: they go to GitHub, and this baseline does not cover them."
+[agents.copilot-cli.env]
+COPILOT_PROVIDER_BASE_URL = "{capture}/anthropic"
+COPILOT_PROVIDER_TYPE = "anthropic"
+COPILOT_PROVIDER_API_KEY = "sk-ant-dummy-not-a-real-key"
+COPILOT_MODEL = "claude-sonnet-4"
 
-# OpenCode 1.x, as installed by `npm install -g opencode-ai` in harness/Dockerfile.
-# The 2.x entry above uses flags (--auto, --standalone) that 1.x does not have.
 [agents.opencode-v1]
 command = ["opencode", "run", "--auto", "{prompt}"]
 followup_command = ["opencode", "run", "--auto", "--continue", "{prompt}"]

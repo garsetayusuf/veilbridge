@@ -164,12 +164,14 @@ async fn handle_inner(st: Arc<AppState>, req: Request) -> Result<Response> {
 
     match st.cfg.mode {
         Mode::Script => {
-            if provider == "anthropic" && rest.ends_with("/messages") && is_main_request(&body) {
+            let google = provider == "google" && rest.contains("enerateContent");
+            let anthropic = provider == "anthropic" && rest.ends_with("/messages");
+            if (anthropic || google) && is_main_request(&body) {
                 loop {
                     let i = st.tool_next.load(Ordering::SeqCst);
                     let Some(tool) = st.cfg.tools.get(i) else { break };
                     if st.tool_next.compare_exchange(i, i + 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
-                        return Ok(tool_use_reply(tool, i, &body));
+                        return Ok(if google { gemini_function_call(tool, &rest) } else { tool_use_reply(tool, i, &body) });
                     }
                 }
             }
@@ -412,4 +414,16 @@ fn tool_use_reply(tool: &ToolCall, step: usize, body: &[u8]) -> Response {
         ("message_delta", serde_json::json!({ "type": "message_delta", "delta": { "stop_reason": "tool_use", "stop_sequence": null }, "usage": { "output_tokens": 1 } })),
         ("message_stop", serde_json::json!({ "type": "message_stop" })),
     ], false)
+}
+
+/// A Gemini `generateContent` reply that asks the agent to run one function.
+fn gemini_function_call(tool: &ToolCall, rest: &str) -> Response {
+    let reply = serde_json::json!({
+        "candidates": [{
+            "content": { "role": "model", "parts": [{ "functionCall": { "name": tool.name, "args": tool.input } }] },
+            "finishReason": "STOP", "index": 0
+        }],
+        "usageMetadata": { "promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2 }
+    });
+    if rest.contains("streamGenerateContent") { sse(&[("", reply)], false) } else { json(reply) }
 }

@@ -13,10 +13,13 @@ FROM node:22-bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git curl ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g @anthropic-ai/claude-code opencode-ai
+    && npm install -g @anthropic-ai/claude-code opencode-ai @openai/codex @google/gemini-cli @github/copilot
 COPY --from=build /src/target/release/vb-harness /usr/local/bin/vb-harness
 COPY harness /opt/veilbridge/harness
-RUN useradd -m vb && mkdir /out && chown vb /out
+RUN useradd -m vb && mkdir /out && chown vb /out \
+    && mkdir -p /home/vb/.gemini \
+    && echo '{"security":{"auth":{"selectedType":"gemini-api-key"}}}' > /home/vb/.gemini/settings.json \
+    && chown -R vb /home/vb
 USER vb
 WORKDIR /opt/veilbridge
 ENTRYPOINT ["vb-harness"]

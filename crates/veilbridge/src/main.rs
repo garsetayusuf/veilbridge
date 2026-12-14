@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 mod codex_trust;
 mod hook;
 mod install;
+mod tamper;
 #[cfg(unix)]
 mod managed;
 
@@ -434,6 +435,7 @@ fn run_hook(agent: &str, home: Option<PathBuf>) -> ExitCode {
         eprintln!("Veilbridge: the check took longer than {WATCHDOG_SECS} s, so the action was blocked.");
         std::process::exit(2);
     });
+    tamper::set_home(&home);
     let socket = socket_path(&home);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook::handle_for(kind, &raw, &mut IpcDaemon { socket, client: None })));
     match result {

@@ -241,6 +241,11 @@ fn dumps_environment(words: &[&str]) -> bool {
 }
 
 fn on_pre_tool(input: &Value, tool: &str, project: &str, daemon: &mut dyn Daemon) -> HookResult {
+    if let Some(reason) = crate::tamper::refusal(tool, input) {
+        return HookResult::json(json!({
+            "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason }
+        }));
+    }
     if let Some(command) = input.get("command").and_then(Value::as_str)
         && sends_credentials_over_network(command)
     {

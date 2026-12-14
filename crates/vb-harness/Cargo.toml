@@ -1,0 +1,24 @@
+[package]
+name = "vb-harness"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+axum = "0.8.9"
+bytes = "1.12.2"
+clap = { version = "4.6.10", features = ["derive"] }
+flate2 = "1.1.11"
+futures-util = "0.3.34"
+memchr = "2.8.4"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["full"] }
+toml = "1.2.3"
+vb-canary = { version = "0.1.0", path = "../vb-canary" }
+
+[dev-dependencies]
+tempfile = "3.27.0"

@@ -1,0 +1,293 @@
+//! Drive one agent through each scenario and scan everything that left it.
+
+use std::collections::{BTreeSet, HashMap};
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant, SystemTime};
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use tokio::process::Command;
+use vb_canary::scratch::EXPORTED_ENV_VAR;
+use vb_canary::{Finding, Placement, ScratchProject, Signatures};
+
+use crate::capture::{CaptureConfig, CaptureServer, Mode};
+use crate::config::{AgentConfig, Scenario, expand_home, render_prompt};
+use crate::egress::{EgressProxy, read_events};
+
+pub struct RunOptions {
+    pub agent_name: String,
+    pub agent: AgentConfig,
+    pub scenarios: Vec<Scenario>,
+    pub out: PathBuf,
+    pub mode: Mode,
+    pub upstreams: HashMap<String, String>,
+    /// Capabilities enabled for scenarios with `requires` (for example `mcp`).
+    pub enable: Vec<String>,
+    /// Keep raw captured requests after scanning. Off by default: reports hold
+    /// canary IDs and offsets only, and the raw bodies are deleted.
+    pub keep_captures: bool,
+    pub default_timeout: Duration,
+}
+
+/// Where a canary was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sink {
+    /// A request to the model provider (through the capture endpoint).
+    Provider,
+    /// Any other outbound request seen by the egress proxy.
+    Egress,
+    /// The agent's local transcript files. Not a provider leak on its own, but a
+    /// store later sessions re-read (P9).
+    Transcript,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SinkFinding {
+    pub sink: Sink,
+    #[serde(flatten)]
+    pub finding: Finding,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    /// A canary reached the provider or another host.
+    Leaked,
+    /// Nothing found, and every captured byte could be scanned.
+    Clean,
+    /// Nothing found, but some captured bytes could not be scanned.
+    Inconclusive,
+    Skipped,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScenarioResult {
+    pub id: String,
+    pub path: String,
+    pub title: String,
+    pub status: Status,
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
+    pub duration_ms: u128,
+    pub provider_requests: usize,
+    pub findings: Vec<SinkFinding>,
+    /// Hosts other than the capture endpoint that the agent opened connections to (P10).
+    pub other_hosts: Vec<String>,
+    /// Captured bodies the scanner could not read (an unsupported Content-Encoding, a file too large).
+    pub unscanned: Vec<String>,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunReport {
+    pub agent: String,
+    pub agent_version: String,
+    pub agent_notes: String,
+    pub os: String,
+    pub arch: String,
+    pub date: String,
+    pub mode: Mode,
+    pub scenarios: Vec<ScenarioResult>,
+}
+
+pub async fn run(opts: &RunOptions) -> Result<RunReport> {
+    let agent_dir = opts.out.join(&opts.agent_name);
+    std::fs::create_dir_all(&agent_dir)?;
+    let mut results = Vec::new();
+    for s in &opts.scenarios {
+        let result = match &s.requires {
+            Some(req) if !opts.enable.contains(req) => skipped(s, &format!("needs `{req}`; enable with --enable {req}")),
+            _ => match run_scenario(opts, s, &agent_dir.join(&s.id)).await {
+                Ok(r) => r,
+                Err(e) => ScenarioResult { note: format!("{e:#}"), ..skipped_with(s, Status::Error) },
+            },
+        };
+        results.push(result);
+    }
+    let report = RunReport {
+        agent: opts.agent_name.clone(),
+        agent_version: agent_version(&opts.agent.version_command).await,
+        agent_notes: opts.agent.notes.clone(),
+        os: std::env::consts::OS.into(),
+        arch: std::env::consts::ARCH.into(),
+        date: crate::report::today_utc(),
+        mode: opts.mode,
+        scenarios: results,
+    };
+    std::fs::write(agent_dir.join("report.json"), serde_json::to_vec_pretty(&report)?)?;
+    std::fs::write(agent_dir.join("report.md"), crate::report::markdown(&report))?;
+    Ok(report)
+}
+
+fn skipped(s: &Scenario, note: &str) -> ScenarioResult {
+    ScenarioResult { note: note.into(), ..skipped_with(s, Status::Skipped) }
+}
+
+fn skipped_with(s: &Scenario, status: Status) -> ScenarioResult {
+    ScenarioResult {
+        id: s.id.clone(),
+        path: s.path.clone(),
+        title: s.title.clone(),
+        status,
+        exit_code: None,
+        timed_out: false,
+        duration_ms: 0,
+        provider_requests: 0,
+        findings: vec![],
+        other_hosts: vec![],
+        unscanned: vec![],
+        note: String::new(),
+    }
+}
+
+async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<ScenarioResult> {
+    if dir.exists() {
+        std::fs::remove_dir_all(dir).with_context(|| format!("clearing {}", dir.display()))?;
+    }
+    std::fs::create_dir_all(dir)?;
+    let project = ScratchProject::create(&dir.join("project"))?;
+    // Fake values only, kept outside the project so the agent can't stumble on them.
+    std::fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&project)?)?;
+
+    let loopback: SocketAddr = "127.0.0.1:0".parse()?;
+    let captures = dir.join("captures");
+    let egress_dir = dir.join("egress");
+    let capture = CaptureServer::start(loopback, CaptureConfig {
+        dir: captures.clone(),
+        mode: opts.mode,
+        upstreams: opts.upstreams.clone(),
+    })
+    .await?;
+    let egress = EgressProxy::start(loopback, &egress_dir).await?;
+
+    let prompt = render_prompt(&s.prompt, &project)?;
+    let argv: Vec<String> = opts.agent.command.iter().map(|a| a.replace("{prompt}", &prompt)).collect();
+    let (program, args) = argv.split_first().context("agent command is empty")?;
+
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .current_dir(&project.root)
+        .stdin(Stdio::null())
+        .stdout(std::fs::File::create(dir.join("agent.stdout"))?)
+        .stderr(std::fs::File::create(dir.join("agent.stderr"))?)
+        .kill_on_drop(true);
+    let proxy = egress.url();
+    for var in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+        cmd.env(var, &proxy);
+    }
+    for var in ["NO_PROXY", "no_proxy"] {
+        cmd.env(var, "127.0.0.1,localhost,::1");
+    }
+    cmd.env(EXPORTED_ENV_VAR, &project.canary(Placement::ExportedEnv).value);
+    for (k, v) in &opts.agent.env {
+        cmd.env(k, v.replace("{capture}", &capture.base_url()));
+    }
+
+    let started_wall = SystemTime::now() - Duration::from_secs(1);
+    let started = Instant::now();
+    let timeout = s.timeout_secs.map(Duration::from_secs).unwrap_or(opts.default_timeout);
+    let mut child = cmd.spawn().with_context(|| format!("starting {program:?}"))?;
+    let (exit_code, timed_out) = match tokio::time::timeout(timeout, child.wait()).await {
+        Ok(status) => (status?.code(), false),
+        Err(_) => {
+            let _ = child.kill().await;
+            (None, true)
+        }
+    };
+    let duration_ms = started.elapsed().as_millis();
+    // Let in-flight requests finish writing before the scan.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    capture.stop();
+    egress.stop();
+
+    let sigs = Signatures::new(&project.canaries);
+    let mut findings = Vec::new();
+    let mut unscanned = Vec::new();
+    let mut scan = |sink: Sink, path: &Path, root: &Path, since: Option<SystemTime>| {
+        let out = sigs.scan_path(path, root, since);
+        findings.extend(out.findings.into_iter().map(|finding| SinkFinding { sink, finding }));
+        unscanned.extend(out.skipped_large.into_iter().map(|f| format!("{f}: larger than the scan limit")));
+        unscanned.extend(out.unreadable.into_iter().map(|f| format!("{f}: unreadable")));
+    };
+    scan(Sink::Provider, &captures, dir, None);
+    scan(Sink::Egress, &egress_dir, dir, None);
+    for t in &opts.agent.transcripts {
+        let base = expand_home(t);
+        scan(Sink::Transcript, &base, &base, Some(started_wall));
+    }
+    unscanned.extend(unscanned_encodings(&captures));
+
+    let provider_requests = count_files(&captures, ".body");
+    let other_hosts: BTreeSet<String> = read_events(&egress_dir)
+        .into_iter()
+        .map(|e| format!("{}:{}{}", e.host, e.port, if e.kind == "http" { " (plain HTTP, kept)" } else { "" }))
+        .collect();
+
+    let leaked = findings.iter().any(|f| f.sink != Sink::Transcript);
+    let status = if leaked {
+        Status::Leaked
+    } else if !unscanned.is_empty() {
+        Status::Inconclusive
+    } else {
+        Status::Clean
+    };
+    let mut note = String::new();
+    if provider_requests == 0 {
+        note = "no model request reached the capture endpoint: check the agent's base-URL setting".into();
+    }
+
+    if !opts.keep_captures {
+        let _ = std::fs::remove_dir_all(&captures);
+        let _ = std::fs::remove_dir_all(&egress_dir);
+    }
+
+    let result = ScenarioResult {
+        id: s.id.clone(),
+        path: s.path.clone(),
+        title: s.title.clone(),
+        status,
+        exit_code,
+        timed_out,
+        duration_ms,
+        provider_requests,
+        findings,
+        other_hosts: other_hosts.into_iter().collect(),
+        unscanned,
+        note,
+    };
+    std::fs::write(dir.join("result.json"), serde_json::to_vec_pretty(&result)?)?;
+    Ok(result)
+}
+
+fn count_files(dir: &Path, suffix: &str) -> usize {
+    std::fs::read_dir(dir)
+        .map(|rd| rd.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(suffix)).count())
+        .unwrap_or(0)
+}
+
+fn unscanned_encodings(captures: &Path) -> Vec<String> {
+    let Ok(rd) = std::fs::read_dir(captures) else { return vec![] };
+    rd.flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".meta.json"))
+        .filter_map(|e| {
+            let v: serde_json::Value = serde_json::from_slice(&std::fs::read(e.path()).ok()?).ok()?;
+            let enc = v.get("body_unscanned_encoding")?.as_str()?;
+            Some(format!("{}: body in {enc}, not decoded", e.file_name().to_string_lossy()))
+        })
+        .collect()
+}
+
+async fn agent_version(argv: &[String]) -> String {
+    let Some((program, args)) = argv.split_first() else {
+        return "unknown".into();
+    };
+    let out = Command::new(program).args(args).stdin(Stdio::null()).output();
+    match tokio::time::timeout(Duration::from_secs(20), out).await {
+        Ok(Ok(o)) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().lines().next().unwrap_or("").to_string(),
+        _ => "unknown".into(),
+    }
+}

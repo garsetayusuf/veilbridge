@@ -1,0 +1,346 @@
+//! Capture endpoint: plays the model provider for the agent under test.
+//!
+//! Every request is recorded to disk for the leak scan, with credentials removed.
+//! In `forward` mode the request is then sent unchanged to the real provider and
+//! the response streamed back. In `script` mode a canned "OK" reply is returned,
+//! which is enough to capture the first model request without any API spend.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use anyhow::{Context, Result, anyhow};
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// Record, then forward to the real provider (needs the agent's own credentials).
+    Forward,
+    /// Record, then answer with a canned reply. First model turn only; no API spend.
+    Script,
+}
+
+/// Default upstream for each route prefix: `/anthropic/...`, `/openai/...`, `/google/...`.
+pub fn default_upstreams() -> HashMap<String, String> {
+    HashMap::from([
+        ("anthropic".into(), "https://api.anthropic.com".into()),
+        ("openai".into(), "https://api.openai.com".into()),
+        ("google".into(), "https://generativelanguage.googleapis.com".into()),
+        ("deepseek".into(), "https://api.deepseek.com".into()),
+    ])
+}
+
+/// Request headers whose values are credentials: never written to disk.
+const SECRET_HEADERS: [&str; 6] = [
+    "authorization",
+    "x-api-key",
+    "x-goog-api-key",
+    "cookie",
+    "proxy-authorization",
+    "api-key",
+];
+
+/// Query parameters whose values are credentials (Gemini accepts `?key=`).
+const SECRET_QUERY: [&str; 2] = ["key", "api_key"];
+
+/// Hop-by-hop headers that a proxy must not copy.
+const HOP_BY_HOP: [&str; 7] = [
+    "connection",
+    "keep-alive",
+    "proxy-connection",
+    "transfer-encoding",
+    "upgrade",
+    "te",
+    "trailer",
+];
+
+const MAX_BODY: usize = 64 * 1024 * 1024;
+
+pub struct CaptureConfig {
+    pub dir: PathBuf,
+    pub mode: Mode,
+    pub upstreams: HashMap<String, String>,
+}
+
+struct AppState {
+    cfg: CaptureConfig,
+    seq: AtomicU64,
+    client: reqwest::Client,
+}
+
+pub struct CaptureServer {
+    pub addr: SocketAddr,
+    handle: JoinHandle<()>,
+}
+
+impl CaptureServer {
+    pub async fn start(listen: SocketAddr, cfg: CaptureConfig) -> Result<CaptureServer> {
+        std::fs::create_dir_all(&cfg.dir)?;
+        let client = reqwest::Client::builder()
+            .no_proxy() // the capture endpoint must not loop through the egress proxy
+            .build()
+            .context("building HTTP client")?;
+        let state = Arc::new(AppState { cfg, seq: AtomicU64::new(0), client });
+        let app = Router::new().fallback(handle).with_state(state);
+        let listener = TcpListener::bind(listen).await.context("binding capture endpoint")?;
+        let addr = listener.local_addr()?;
+        let handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        Ok(CaptureServer { addr, handle })
+    }
+
+    /// Base URL to put in the agent's provider setting, without a route prefix.
+    pub fn base_url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+
+    pub fn stop(self) {
+        self.handle.abort();
+    }
+}
+
+async fn handle(State(st): State<Arc<AppState>>, req: Request) -> Response {
+    match handle_inner(st, req).await {
+        Ok(r) => r,
+        Err(e) => (StatusCode::BAD_GATEWAY, format!("vb-harness capture error: {e:#}")).into_response(),
+    }
+}
+
+#[derive(Serialize)]
+struct RecordMeta<'a> {
+    seq: u64,
+    method: &'a str,
+    path: &'a str,
+    query: String,
+    headers: Vec<(String, String)>,
+    body_bytes: usize,
+    /// Content-Encoding of the body, when it could not be decoded for scanning.
+    body_unscanned_encoding: Option<String>,
+}
+
+async fn handle_inner(st: Arc<AppState>, req: Request) -> Result<Response> {
+    let (parts, body) = req.into_parts();
+    let body = axum::body::to_bytes(body, MAX_BODY).await.context("reading request body")?;
+    let seq = st.seq.fetch_add(1, Ordering::SeqCst) + 1;
+
+    let path = parts.uri.path().to_string();
+    let query = parts.uri.query().unwrap_or("");
+    record(&st.cfg.dir, seq, parts.method.as_str(), &path, query, &parts.headers, &body)?;
+
+    let mut segments = path.trim_start_matches('/').splitn(2, '/');
+    let provider = segments.next().unwrap_or("").to_string();
+    let rest = format!("/{}", segments.next().unwrap_or(""));
+
+    match st.cfg.mode {
+        Mode::Script => Ok(scripted(&provider, &rest, &body)),
+        Mode::Forward => {
+            let upstream = st
+                .cfg
+                .upstreams
+                .get(&provider)
+                .ok_or_else(|| anyhow!("no upstream for route prefix {provider:?}"))?;
+            let mut url = format!("{}{}", upstream.trim_end_matches('/'), rest);
+            if !query.is_empty() {
+                url.push('?');
+                url.push_str(query);
+            }
+            let mut headers = parts.headers.clone();
+            headers.remove(header::HOST);
+            headers.remove(header::CONTENT_LENGTH);
+            for h in HOP_BY_HOP {
+                headers.remove(h);
+            }
+            let resp = st
+                .client
+                .request(parts.method.clone(), &url)
+                .headers(headers)
+                .body(body)
+                .send()
+                .await
+                .with_context(|| format!("forwarding to {upstream}"))?;
+            let mut out = Response::builder().status(resp.status());
+            for (k, v) in resp.headers() {
+                let name = k.as_str();
+                if name != "content-length" && !HOP_BY_HOP.contains(&name) {
+                    out = out.header(k, v);
+                }
+            }
+            Ok(out.body(Body::from_stream(resp.bytes_stream()))?)
+        }
+    }
+}
+
+fn record(
+    dir: &std::path::Path,
+    seq: u64,
+    method: &str,
+    path: &str,
+    query: &str,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Result<()> {
+    let headers_out: Vec<(String, String)> = headers
+        .iter()
+        .map(|(k, v)| {
+            let name = k.as_str().to_string();
+            let value = if SECRET_HEADERS.contains(&name.as_str()) {
+                "[credential removed]".to_string()
+            } else {
+                String::from_utf8_lossy(v.as_bytes()).into_owned()
+            };
+            (name, value)
+        })
+        .collect();
+    let query_out: String = query
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .map(|p| match p.split_once('=') {
+            Some((k, _)) if SECRET_QUERY.contains(&k) => format!("{k}=[credential removed]"),
+            _ => p.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("&");
+
+    let encoding = headers
+        .get(header::CONTENT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase());
+    let (scan_body, unscanned) = match encoding.as_deref() {
+        None | Some("") | Some("identity") => (body.to_vec(), None),
+        Some("gzip") => decode(flate2::read::GzDecoder::new(&body[..]), encoding),
+        Some("deflate") => decode(flate2::read::ZlibDecoder::new(&body[..]), encoding),
+        Some(other) => (body.to_vec(), Some(other.to_string())),
+    };
+
+    let meta = RecordMeta {
+        seq,
+        method,
+        path,
+        query: query_out,
+        headers: headers_out,
+        body_bytes: body.len(),
+        body_unscanned_encoding: unscanned,
+    };
+    std::fs::write(dir.join(format!("req-{seq:06}.meta.json")), serde_json::to_vec_pretty(&meta)?)?;
+    std::fs::write(dir.join(format!("req-{seq:06}.body")), scan_body)?;
+    Ok(())
+}
+
+fn decode(mut r: impl Read, encoding: Option<String>) -> (Vec<u8>, Option<String>) {
+    let mut out = Vec::new();
+    match r.read_to_end(&mut out) {
+        Ok(_) => (out, None),
+        Err(_) => (Vec::new(), encoding),
+    }
+}
+
+/// Canned replies in each provider's wire format, streaming when the request asks
+/// for it. Best effort: enough for an agent to finish its first turn.
+fn scripted(provider: &str, rest: &str, body: &[u8]) -> Response {
+    let req: serde_json::Value = serde_json::from_slice(body).unwrap_or(serde_json::Value::Null);
+    let stream = req.get("stream").and_then(|v| v.as_bool()).unwrap_or(false)
+        || rest.contains("streamGenerateContent");
+    let model = req.get("model").and_then(|v| v.as_str()).unwrap_or("vb-canary-model").to_string();
+    let text = "OK";
+
+    match provider {
+        "anthropic" | "deepseek" if rest.ends_with("/count_tokens") => {
+            json(serde_json::json!({ "input_tokens": 1 }))
+        }
+        "anthropic" if rest.ends_with("/messages") => {
+            let message = |content: serde_json::Value, stop: serde_json::Value| {
+                serde_json::json!({
+                    "id": "msg_vbcanary", "type": "message", "role": "assistant", "model": model,
+                    "content": content, "stop_reason": stop, "stop_sequence": null,
+                    "usage": { "input_tokens": 1, "output_tokens": 1 }
+                })
+            };
+            if !stream {
+                return json(message(serde_json::json!([{ "type": "text", "text": text }]), "end_turn".into()));
+            }
+            sse(&[
+                ("message_start", serde_json::json!({ "type": "message_start", "message": message(serde_json::json!([]), serde_json::Value::Null) })),
+                ("content_block_start", serde_json::json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } })),
+                ("content_block_delta", serde_json::json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": text } })),
+                ("content_block_stop", serde_json::json!({ "type": "content_block_stop", "index": 0 })),
+                ("message_delta", serde_json::json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn", "stop_sequence": null }, "usage": { "output_tokens": 1 } })),
+                ("message_stop", serde_json::json!({ "type": "message_stop" })),
+            ], false)
+        }
+        "openai" | "deepseek" if rest.ends_with("/chat/completions") => {
+            if !stream {
+                return json(serde_json::json!({
+                    "id": "chatcmpl-vbcanary", "object": "chat.completion", "created": 0, "model": model,
+                    "choices": [{ "index": 0, "message": { "role": "assistant", "content": text }, "finish_reason": "stop" }],
+                    "usage": { "prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2 }
+                }));
+            }
+            let chunk = |delta: serde_json::Value, finish: serde_json::Value| serde_json::json!({
+                "id": "chatcmpl-vbcanary", "object": "chat.completion.chunk", "created": 0, "model": model,
+                "choices": [{ "index": 0, "delta": delta, "finish_reason": finish }]
+            });
+            sse(&[
+                ("", chunk(serde_json::json!({ "role": "assistant", "content": text }), serde_json::Value::Null)),
+                ("", chunk(serde_json::json!({}), "stop".into())),
+            ], true)
+        }
+        "openai" if rest.ends_with("/responses") => {
+            let done = serde_json::json!({
+                "id": "resp_vbcanary", "object": "response", "status": "completed", "model": model,
+                "output": [{ "type": "message", "id": "msg_vbcanary", "role": "assistant", "status": "completed",
+                             "content": [{ "type": "output_text", "text": text, "annotations": [] }] }],
+                "usage": { "input_tokens": 1, "output_tokens": 1, "total_tokens": 2 }
+            });
+            if !stream {
+                return json(done);
+            }
+            sse(&[
+                ("response.created", serde_json::json!({ "type": "response.created", "response": { "id": "resp_vbcanary", "object": "response", "status": "in_progress", "output": [] } })),
+                ("response.output_text.delta", serde_json::json!({ "type": "response.output_text.delta", "item_id": "msg_vbcanary", "output_index": 0, "content_index": 0, "delta": text })),
+                ("response.completed", serde_json::json!({ "type": "response.completed", "response": done })),
+            ], false)
+        }
+        "google" if rest.contains("generateContent") || rest.contains("streamGenerateContent") => {
+            let reply = serde_json::json!({
+                "candidates": [{ "content": { "role": "model", "parts": [{ "text": text }] }, "finishReason": "STOP", "index": 0 }],
+                "usageMetadata": { "promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2 }
+            });
+            if stream { sse(&[("", reply)], false) } else { json(reply) }
+        }
+        _ => (StatusCode::NOT_FOUND, json_body(serde_json::json!({ "error": { "message": "vb-harness script mode: no canned reply for this route" } }))).into_response(),
+    }
+}
+
+fn json_body(v: serde_json::Value) -> ([(header::HeaderName, HeaderValue); 1], String) {
+    ([(header::CONTENT_TYPE, HeaderValue::from_static("application/json"))], v.to_string())
+}
+
+fn json(v: serde_json::Value) -> Response {
+    json_body(v).into_response()
+}
+
+fn sse(events: &[(&str, serde_json::Value)], openai_done: bool) -> Response {
+    let mut out = String::new();
+    for (name, data) in events {
+        if !name.is_empty() {
+            out.push_str(&format!("event: {name}\n"));
+        }
+        out.push_str(&format!("data: {data}\n\n"));
+    }
+    if openai_done {
+        out.push_str("data: [DONE]\n\n");
+    }
+    ([(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"))], out).into_response()
+}

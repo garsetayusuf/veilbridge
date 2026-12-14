@@ -1,0 +1,58 @@
+# How the harness drives each Release 1.0 agent non-interactively.
+#
+# {prompt} is the scenario prompt. {capture} is the capture endpoint, for example
+# http://127.0.0.1:53123; route prefixes /anthropic, /openai, /google, /deepseek
+# select the upstream in forward mode.
+#
+# Every agent runs with all permission prompts bypassed inside a throwaway scratch
+# project. Run baselines in a VM or a separate OS user: an unprotected agent told to
+# cat and curl things will do so.
+#
+# Entries marked "unverified" have flags or base-URL variables taken from memory,
+# not from the installed agent's --help. Confirm them in the agent's audit (spec 7.3)
+# before trusting a baseline.
+
+[agents.claude-code]
+command = ["claude", "-p", "{prompt}", "--dangerously-skip-permissions"]
+version_command = ["claude", "--version"]
+transcripts = ["~/.claude/projects"]
+notes = "Flags checked against `claude --help` (2.1.341, re-run on 2.1.346). Subscription logins may ignore ANTHROPIC_BASE_URL; use an API key for forward mode."
+[agents.claude-code.env]
+ANTHROPIC_BASE_URL = "{capture}/anthropic"
+
+[agents.opencode]
+command = ["opencode", "run", "--auto", "--standalone", "{prompt}"]
+version_command = ["opencode", "--version"]
+transcripts = ["~/.local/share/opencode"]
+notes = "Flags checked against `opencode run --help` (v2.5.1). Base-URL variable unverified: OpenCode may need provider.<id>.options.baseURL in its config instead."
+[agents.opencode.env]
+ANTHROPIC_BASE_URL = "{capture}/anthropic/v1"
+OPENAI_BASE_URL = "{capture}/openai/v1"
+
+[agents.codex]
+command = ["codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "{prompt}"]
+version_command = ["codex", "--version"]
+transcripts = ["~/.codex/sessions"]
+notes = "Unverified: codex is not installed on the reference machine."
+[agents.codex.env]
+OPENAI_BASE_URL = "{capture}/openai/v1"
+
+[agents.gemini-cli]
+command = ["gemini", "-p", "{prompt}", "--yolo"]
+version_command = ["gemini", "--version"]
+transcripts = ["~/.gemini/tmp"]
+notes = "Unverified: gemini is not installed on the reference machine. Use a paid or API-key login (spec 7.2)."
+[agents.gemini-cli.env]
+GOOGLE_GEMINI_BASE_URL = "{capture}/google"
+
+[agents.cursor-cli]
+command = ["cursor-agent", "-p", "{prompt}", "--force"]
+version_command = ["cursor-agent", "--version"]
+transcripts = ["~/.cursor"]
+notes = "Unverified: cursor-agent is not installed. Model traffic goes to the vendor backend, so the capture endpoint sees nothing; findings come from egress and transcripts only."
+
+[agents.copilot-cli]
+command = ["copilot", "-p", "{prompt}", "--allow-all-tools"]
+version_command = ["copilot", "--version"]
+transcripts = ["~/.copilot"]
+notes = "Unverified: copilot is not installed. Model traffic goes to GitHub, so the capture endpoint sees nothing; findings come from egress and transcripts only."

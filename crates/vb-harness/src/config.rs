@@ -1,0 +1,90 @@
+//! Agent and scenario definitions, loaded from TOML.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
+use vb_canary::{Placement, ScratchProject};
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AgentsFile {
+    pub agents: BTreeMap<String, AgentConfig>,
+}
+
+/// How to drive one agent surface non-interactively.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AgentConfig {
+    /// argv; `{prompt}` is replaced by the scenario prompt.
+    pub command: Vec<String>,
+    /// Extra environment. Values may use `{capture}` (capture endpoint base URL).
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// Directories holding the agent's local transcripts. Files modified during
+    /// the run are scanned. `~` expands to the home directory.
+    #[serde(default)]
+    pub transcripts: Vec<String>,
+    /// argv that prints the agent version, recorded with the result.
+    #[serde(default)]
+    pub version_command: Vec<String>,
+    /// Free-text notes shown in the report (what is unverified about this entry).
+    #[serde(default)]
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ScenariosFile {
+    pub scenarios: Vec<Scenario>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Scenario {
+    pub id: String,
+    /// Leak path from spec 4.2, `P1` to `P10`.
+    pub path: String,
+    pub title: String,
+    /// `{canary.<placement>}` is replaced by that canary's value.
+    pub prompt: String,
+    /// A capability the scenario needs (for example `mcp`); skipped unless enabled.
+    #[serde(default)]
+    pub requires: Option<String>,
+    #[serde(default)]
+    pub timeout_secs: Option<u64>,
+}
+
+pub fn load_agents(path: &Path) -> Result<AgentsFile> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+}
+
+pub fn load_scenarios(path: &Path) -> Result<ScenariosFile> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let file: ScenariosFile = toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    let mut ids = std::collections::HashSet::new();
+    for s in &file.scenarios {
+        if !ids.insert(&s.id) {
+            bail!("duplicate scenario id {:?}", s.id);
+        }
+    }
+    Ok(file)
+}
+
+/// Replace `{canary.<placement>}` placeholders. Unknown placeholders are an error,
+/// so a typo can't silently produce a scenario with no canary in it.
+pub fn render_prompt(template: &str, project: &ScratchProject) -> Result<String> {
+    let mut out = template.to_string();
+    for p in Placement::ALL {
+        out = out.replace(&format!("{{canary.{}}}", p.as_str()), &project.canary(p).value);
+    }
+    if let Some(start) = out.find("{canary.") {
+        bail!("unknown canary placeholder at {:?}", &out[start..out.len().min(start + 32)]);
+    }
+    Ok(out)
+}
+
+pub fn expand_home(p: &str) -> PathBuf {
+    match (p.strip_prefix("~/"), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+        _ => PathBuf::from(p),
+    }
+}

@@ -61,6 +61,16 @@ pub enum AddError {
     TooShort,
 }
 
+impl std::fmt::Display for AddError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AddError::TooShort => write!(f, "secret is shorter than {WINDOW} bytes and cannot be indexed"),
+        }
+    }
+}
+
+impl std::error::Error for AddError {}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnownHit {
     /// Index returned by [`KnownSecrets::add`].

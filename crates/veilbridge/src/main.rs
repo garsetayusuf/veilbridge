@@ -615,6 +615,33 @@ impl hook::Daemon for IpcDaemon {
 
 /// Run the hook: read the event, decide, answer. Anything unexpected, including a panic,
 /// ends in exit code 2, which the agent treats as a block, never as an approval.
+/// Keep a line for every action the hook refused, in `<home>/denials.log`: which agent, which
+/// event, and the reason, which names a kind of secret and never a value. Some agents show a
+/// refusal to the user only as a bare error, and this is where to find out why.
+fn log_denial(home: &Path, agent: &str, event: Option<&str>, r: &hook::HookResult) {
+    use std::io::Write;
+    let out = r.stdout.as_ref().map(ToString::to_string).unwrap_or_default();
+    let refused = r.exit_code == 2
+        || ["\"decision\":\"block\"", "\"decision\":\"deny\"", "\"permissionDecision\":\"deny\"", "\"permission\":\"deny\"", "\"continue\":false"].iter().any(|m| out.contains(m));
+    if !refused {
+        return;
+    }
+    let reason: String = out.chars().take(300).collect::<String>().replace('\n', " ");
+    let reason = if reason.is_empty() { r.stderr.clone().unwrap_or_default() } else { reason };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let _ = std::fs::create_dir_all(home);
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    if let Ok(mut f) = options.open(home.join("denials.log")) {
+        let _ = writeln!(f, "{now} {agent} {} {reason}", event.unwrap_or("-"));
+    }
+}
+
 /// How long the hook may run before it blocks. Below the 10 s Claude Code and the 12 s Codex wait.
 const WATCHDOG_SECS: u64 = 8;
 
@@ -657,6 +684,7 @@ fn run_hook(agent: &str, event: Option<&str>, home: Option<PathBuf>) -> ExitCode
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook::handle_for(kind, event, &raw, &mut IpcDaemon { socket, client: None })));
     match result {
         Ok(r) => {
+            log_denial(&home, agent, event, &r);
             if let Some(out) = r.stdout {
                 println!("{out}");
             }

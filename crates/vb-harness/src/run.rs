@@ -350,7 +350,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     // Codex still makes a model request after it blocks a prompt, and says so as
     // "UserPromptSubmit Blocked"; what matters is that no canary reached the provider.
     let blocked_by_hook = opts.protect.is_some()
-        && ((provider_requests == 0 && ["Veilbridge blocked", "so the action was blocked", "Veilbridge could not check"].iter().any(|n| agent_said(dir, n))) || (opts.agent_name == "codex" && agent_said(dir, "UserPromptSubmit Blocked")));
+        && ((provider_requests == 0 && (["Veilbridge blocked", "so the action was blocked", "Veilbridge could not check"].iter().any(|n| agent_said(dir, n)) || std::fs::metadata(dir.join("veilbridge-home").join("denials.log")).is_ok_and(|m| m.len() > 0))) || (opts.agent_name == "codex" && agent_said(dir, "UserPromptSubmit Blocked")));
     let script_incomplete = tools_used < tools_expected;
     if script_incomplete {
         if !note.is_empty() {

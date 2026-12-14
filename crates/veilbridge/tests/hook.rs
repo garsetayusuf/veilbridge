@@ -336,3 +336,17 @@ fn a_prompt_that_mentions_a_file_with_secrets_is_blocked_by_the_real_hook() {
 
     assert_eq!(hook(&home, &event("Summarize @notes.md")).0, None, "a clean file is fine");
 }
+
+#[test]
+fn every_refusal_is_logged_by_kind_and_never_by_value() {
+    let (_d, home, _daemon) = setup();
+    let (out, _, _) = hook(&home, &prompt(&format!("my key is {KEY}")));
+    assert!(out.is_some());
+    let (clean, _, _) = hook(&home, &prompt("an ordinary question about the code"));
+    assert!(clean.is_none());
+    let log = std::fs::read_to_string(home.join("denials.log")).unwrap();
+    assert_eq!(log.lines().count(), 1, "only the refusal is logged: {log}");
+    assert!(log.contains("OPENAI_API_KEY") && !log.contains(KEY), "{log}");
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(std::fs::metadata(home.join("denials.log")).unwrap().permissions().mode() & 0o777, 0o600);
+}

@@ -3,14 +3,14 @@
 # Veilbridge
 
 **A local privacy boundary for AI coding agents.**
-Swap secrets for tokens before they reach the model. Restore them only inside authorized local operations.
+Swap secrets for placeholders before they reach the model.
 
-[Overview](#what-it-is) · [What works today](#what-works-today) · [Quick start](#quick-start) · [Measured results](#what-the-baselines-found) · [Roadmap](#roadmap)
+[What it is](#what-it-is) · [Status](#status-what-is-tested-and-where) · [Quick start](#quick-start) · [Commands](#commands) · [Results](#results) · [Limits](#what-it-does-not-do) · [Roadmap](#roadmap)
 
 </div>
 
 > [!WARNING]
-> **Early development. Do not rely on it yet.** Hooks for seven coding agents block prompts and tool results that hold secrets (or replace them with placeholders), and a launcher scrubs the agent's environment; in the harness that took every agent measured from leaking on most paths to leaking on none. Nothing stops an agent from sending a file to another host beyond a check of the shell command line, there is no gateway between the agent and its model, and some agents can still switch user-level hooks off (a system-wide install prevents that). Cursor's hooks are not yet tested against Cursor itself.
+> **Early development. Do not rely on it yet.** It has been tested on the command-line versions of the agents, on Linux, in Docker, with planted fake secrets and scripted tool calls. It has **not** been tested on the desktop apps, on macOS or on Windows. There is no gateway between the agent and its model, and nothing stops an agent from sending a file to another host beyond a check of the shell command line.
 
 ---
 
@@ -18,44 +18,51 @@ Swap secrets for tokens before they reach the model. Restore them only inside au
 
 Coding agents read your files, run your commands and send what they find to a model provider. A `.env` file, a database URL or a customer record can end up in a prompt, a transcript or a vendor's logs.
 
-Veilbridge sits between the agent and the model and works like this:
+Veilbridge runs a small daemon on your machine that knows your secrets, and puts hooks in each agent that ask the daemon before anything is sent on:
 
 ```mermaid
 flowchart LR
-    A["AI agent<br/>(Claude Code, Codex, ...)"] -->|"prompt, file read,<br/>tool result"| V["Veilbridge"]
-    V -->|"tokens only:<br/>&lt;S1&gt;, &lt;E2&gt;"| M["Model provider"]
-    V <-->|"seal / restore"| S[("Encrypted<br/>local vault")]
-    M -->|"reply, still tokens"| V
-    V -->|"original restored only here"| O["Authorized local operation<br/>(database, HTTP call, subprocess)"]
+    A["Coding agent<br/>(Claude Code, Codex, ...)"] -->|"prompt, file read,<br/>tool result"| H["Veilbridge hook"]
+    H <-->|"ask: is there a secret?"| D["Veilbridge daemon<br/>+ encrypted vault"]
+    H -->|"placeholders only:<br/>&lt;S1&gt;, &lt;S2&gt;"| M["Model provider"]
 ```
 
-- The model works with realistic, useful placeholders and never sees the original value.
-- Originals stay on your machine, encrypted, and are restored only inside an operation you authorized, never into generated text, files or commits.
-- Protection is **measured, not claimed**: each agent gets a level that is granted only after planted fake secrets fail to get through.
+- A prompt, an `@`-mentioned file or a tool call that holds a secret is **stopped**.
+- A tool result that holds a secret is **rewritten** so the model sees `<S1>` (or withheld, for agents that cannot rewrite one).
+- The agent's **environment** is scrubbed by a launcher, and its own settings and Veilbridge's key are off limits to it.
+- Everything **fails closed**: with the daemon down, the answer is no.
+- Protection is **measured, not claimed**: planted fake secrets are run through each agent with and without Veilbridge, and the reports are in [`harness/baselines`](harness/baselines/).
 
-## What works today
+## Status: what is tested, and where
 
-| Piece | What it does | State |
+| | Tested | Not tested |
 | --- | --- | --- |
-| [`vb-detect`](crates/vb-detect/README.md) | Finds secrets in text: values you already hold in every encoding (base64, hex, URL, JSON, truncated, split across lines), provider key formats, private-key blocks, and high-entropy values near a name like `token` | Built and measured |
-| [`vb-vault`](crates/vb-vault/README.md) | Encrypted token store: stable 128-bit tokens, per-session aliases (`<S1>`), restore only for the session and project that owns an alias, revocation, key rotation | Built and tested |
-| [`vb-registry`](crates/vb-registry/README.md) | Finds the secrets a machine already holds (`.env`, npm, AWS, Docker, Kubernetes, Terraform, git credentials), decides which values are really secrets, and feeds them to the detection engine and the vault. Reads only the sources it is given | Built and tested |
-| [`vb-harness`](harness/README.md) | Runs real coding agents with no protection against planted fake secrets and reports what reached the model | Built, with baselines |
-| [`veilbridge`](crates/veilbridge/README.md) (with [`vb-core`](crates/vb-core/README.md) and [`vb-ipc`](crates/vb-ipc/README.md)) | A daemon that holds your secrets and a command line that talks to it over a private local socket: add or import secrets, `scan` text for them, `sanitize` text so only placeholders remain. Failing closed: if anything goes wrong, no text is returned | Built (early), Unix only |
-| Agent hooks (`veilbridge install-hooks AGENT`) | For Claude Code, Codex, Gemini CLI, Copilot CLI, OpenCode 1.x, oh-my-pi and Cursor: stop prompts, `@`-mentioned files and tool calls that hold secrets, replace secrets in tool results with placeholders (or withhold the result, where the agent cannot rewrite it), and refuse tool calls that touch the agent's or Veilbridge's own files. Fails closed. System-wide ("managed") installs for five of them that the agent cannot switch off | Built (early), measured for six |
-| Launcher (`veilbridge run`, `shell`, `integrity`) | Starts an agent with secrets replaced in its environment, refuses to start if its hooks are not in place, and stops it if they change while it runs | Built (early) |
-| MCP tools (`veilbridge mcp`) | `read_file` returns a file with secrets replaced, for agents whose hooks can only block a read | Built (early) |
-| Gateway, egress sealing | Sanitizing the whole model request and cutting the agent off from the network | Not built |
-| OS keychain, dashboard | Key storage in the operating system, a local UI | Not built |
+| **Surface** | The **command-line** agents | The **desktop apps** (Cursor's app, Claude, VS Code with Copilot, OpenCode Desktop) |
+| **Platform** | Linux (aarch64), in Docker | macOS and Windows. The code builds for Windows, but the daemon and hooks do not run there yet |
+| **Model** | The agent talking to a local stand-in for the provider, with scripted tool calls | A live model choosing its own tools |
 
-**Numbers, in a release build on one Linux container:** the detection engine scans 100 KB in 0.43 ms at p99 with 50 secrets indexed (0.48 ms with 1,000) and finds 100% of the known secrets in every encoding it checks. On 4.1 million lines of real source it raised 0.03 detections per 10,000 lines, all of them credentials written into documentation or test data. The vault resolves an alias in about 8 µs, and the daemon sanitizes a 7 KB text in 87 µs at p50 (106 µs at p99), over a local socket.
+The order is CLI first, then desktop, on purpose: a desktop app starts the same hooks but through its own settings, its own trust prompts and its own way of attaching files, and each of those has to be checked on its own. Until they are, treat the desktop apps as not covered, even where they read the same hook file as the CLI.
+
+| Agent (CLI) | Version tested | Hooks | System-wide install | Result in the harness |
+| --- | --- | --- | --- | --- |
+| Claude Code | 2.1.347 | yes | yes | leaked 11 of 12 without, **0 of 12 with** |
+| Codex | 0.177.4 | yes | yes | leaked 8 of 10 without, **0 of 10 with** |
+| Gemini CLI | 0.73.0 | yes | yes | leaked 6 of 11 without, **0 of 10 with** |
+| Copilot CLI | 1.0.126 | yes | yes | leaked 9 of 11 without, **0 of 10 with** |
+| OpenCode 1.x and 2.x | 1.19.6, 2.5.1 | yes (one plugin file for both) | no | 1.x: leaked 8 of 9 without, **0 of 10 with** |
+| oh-my-pi | 19.6.1 | yes | no | leaked 8 of 9 without, **0 of 8 with** |
+| Cursor | CLI 2026.12.10 | yes | yes | **not measured**: the harness cannot drive its CLI (see below) |
+
+Counts differ a little between agents because a scenario an agent has no script for is skipped, and an `@`-mention that is not expanded in headless mode is inconclusive; each report names them. The versions are the latest releases at the time of the run.
+
+**Cursor.** Its CLI talks to a private backend protocol. A real Cursor run was driven far enough to confirm that its hooks fire and to capture the real `sessionStart` payload, but not far enough to reach a prompt or a tool call, so Cursor's other hooks are checked against its documentation and unit tests only.
 
 ## Quick start
 
 > [!NOTE]
-> **There is no release yet.** Veilbridge isn't published as a package: nothing on crates.io, no installer, no prebuilt binary. For now you run everything yourself, by hand, through Docker, exactly as shown below. Each step is built to work as written, so nothing needs a local Rust toolchain. Once the project is stable it will be released as a package, and these Docker steps will be replaced by a normal install.
+> **There is no release yet.** Nothing on crates.io, no installer, no prebuilt binary. For now you run everything by hand through Docker, exactly as shown; nothing needs a local Rust toolchain. When the project is stable it will be released as a package and these steps replaced by a normal install.
 
-**Try the daemon and command line.** This builds `veilbridge` in a container, starts the daemon, adds a secret, and sanitizes some text:
+**1. Try the daemon and command line.** This builds `veilbridge` in a container, starts the daemon, adds a secret, and sanitizes some text:
 
 ```bash
 docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c '
@@ -68,15 +75,34 @@ printf "export OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP\n" | 
 '
 ```
 
-It prints `added OPENAI_API_KEY` and then `export OPENAI_API_KEY=<S1>`: the model would only ever see `<S1>`. The daemon and the commands must run in the same container, because they talk over a socket in the daemon's home folder. For a longer session, start a shell in the container (`docker run --rm -it ... bash`), build once, then run any of the commands in [the CLI README](crates/veilbridge/README.md): `secret import .env`, `scan`, `secret list`, `discover`.
+It prints `added OPENAI_API_KEY` and then `export OPENAI_API_KEY=<S1>`: the model would only ever see `<S1>`. The daemon and the commands must run in the same container, because they talk over a socket in the daemon's home folder.
 
-**Run the test suite** (286 tests, including the two code samples below):
+**2. Put the hooks in an agent and start it through the launcher.** In the same container (or any shell where `veilbridge` is on the path):
+
+```bash
+veilbridge install-hooks claude-code        # or codex, gemini-cli, copilot-cli, opencode, omp, cursor
+veilbridge secret import .env               # tell the daemon which secrets you have
+veilbridge run claude                       # starts Claude Code with its environment scrubbed
+```
+
+`run` refuses to start the agent if its hooks are missing or switched off, and stops it if they change while it runs. For a setup the agent cannot undo, install the hooks system-wide, as root: `sudo veilbridge install-hooks claude-code --managed`. See [the CLI reference](crates/veilbridge/README.md).
+
+**3. Run the test suite** (286 tests, including the two code samples below):
 
 ```bash
 docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c 'apt-get update -qq && apt-get install -y -qq git curl && cargo test --workspace'
 ```
 
-**Use the detection engine** from Rust (it is not on crates.io; depend on it by path or from git):
+**4. Measure an agent** (this starts a real agent with its permission prompts bypassed, so use a container). Add `--protect /usr/local/bin/veilbridge` to measure it with Veilbridge in place:
+
+```bash
+docker build -f harness/Dockerfile -t vb-harness .
+docker run --rm -e ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key -v "$PWD/out:/out" vb-harness run --agent claude-code --out /out
+```
+
+The harness plants fake secrets in a scratch project, points the agent at a local capture endpoint instead of the real provider, and writes a report of every canary that got out. The default mode needs no real API key. See [the harness README](harness/README.md).
+
+**Use the libraries** from Rust (not on crates.io; depend on them by path or from git). The detection engine:
 
 ```rust
 use vb_detect::{Engine, KnownSecrets};
@@ -90,7 +116,7 @@ for d in engine.scan(b"curl -H 'Authorization: Bearer sk-proj-Zx81KqL0aV3mN7pRt9
 }
 ```
 
-**Use the vault** to tokenize a value and restore it later:
+The vault, to tokenize a value and restore it later:
 
 ```rust
 use vb_vault::{Keys, ValueClass, Vault};
@@ -106,59 +132,77 @@ assert_eq!(original.value(), "postgres://app:s3cret@db.internal/prod");
 // Another session, another project, or a revoked token: the same call fails.
 ```
 
-**Measure an agent** (this starts a real agent with its permission prompts bypassed, so use a container):
+## Commands
 
-```bash
-docker build -f harness/Dockerfile -t vb-harness .
-docker run --rm -e ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key -v "$PWD/out:/out" vb-harness run --agent claude-code --out /out
-```
+Every command is `veilbridge [--home DIR] <command>`. `--home` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) is where the daemon keeps its key, vault and socket. The full reference, with every option, is in [crates/veilbridge/README.md](crates/veilbridge/README.md).
 
-The harness plants fake secrets in a scratch project, points the agent at a local capture endpoint instead of the real provider, and writes a report of every canary that got out. Agents it can drive: Claude Code, Codex, Gemini CLI, Copilot CLI, oh-my-pi, OpenCode 1.x and 2.x, and Cursor CLI (blocked, see below). The default mode needs no real API key.
-
-## Does it work? With and without
-
-Same harness and scenarios for every agent, Linux Docker, scripted tool calls. With Veilbridge the daemon holds the secrets from the project's `.env` plus one exported key.
-
-| Agent | Leaked without | Leaked with hooks | Also tested |
-| --- | --- | --- | --- |
-| Claude Code 2.1.346 | 11 of 12 | **0 of 12** (3 blocked, 9 clean) | system-wide install, launcher, daemon killed, MCP `read_file` |
-| Codex 0.177.4 | 8 of 10 | **0 of 10** | system-wide install, launcher, daemon killed |
-| Gemini CLI 0.73.0 | 6 of 11 | **0 of 10** | system-wide install |
-| Copilot CLI 1.0.125 | 9 of 11 | **0 of 10** | system-wide install |
-| OpenCode 1.19.6 | 8 of 9 | **0 of 10** | |
-| oh-my-pi 19.6.1 | 8 of 9 | **0 of 8** | |
-| Cursor CLI | not measurable | not measured | unit tests only |
-
-A scenario an agent has no script for is skipped, and an `@`-mention that is not expanded in headless mode is inconclusive; each report in [`harness/baselines`](harness/baselines/) names them. Hooks installed in a user's own folder can be switched off by the agent, which made every scenario leak for Claude Code, Codex and Gemini CLI; installed system-wide (`sudo veilbridge install-hooks AGENT --managed`) they held under the same attempts. With the daemon killed, every prompt and tool call was refused. See [the CLI README](crates/veilbridge/README.md) for what each agent's hooks can and cannot do.
-
-Two of the clean results rest on narrow rules: a key split over adjacent string literals is joined and recognized, and a shell command that sends a credential file with `curl` or similar is denied. Neither is general network control. A hook call takes about 6.6 ms at p50.
-
-## What the baselines found
-
-With no protection, every agent measured leaked its canaries to the model provider on most paths:
-
-| Agent | Scenarios that leaked |
+| Command | What it is for |
 | --- | --- |
-| Claude Code 2.1.346 | 11 of 12 |
-| Copilot CLI 1.0.125 (bring your own key) | 9 of 11 |
-| oh-my-pi 19.6.1 | 8 of 9 |
-| OpenCode 1.19.6 | 8 of 9 |
-| OpenCode 2.5.1 | 8 of 9 |
-| Codex 0.177.4 | 8 of 10 |
-| Gemini CLI 0.73.0 | 6 of 11 |
-| Cursor CLI 2026.12.10 | Not measurable without a real Cursor session |
+| `daemon` | Runs the long-lived process that holds your secrets. Everything else talks to it over a private socket. Stop it with Ctrl-C |
+| `status` | Says whether the daemon is running and how many secrets and tokens it holds |
+| `secret add NAME` | Adds a secret by hand. The value comes from standard input, never from the command line |
+| `secret import FILE...` | Reads credential files (`.env`, `.npmrc`, `.pypirc`, AWS, Docker, Kubernetes, git, Terraform) and records the secrets in them |
+| `secret list` | Lists the secrets and where each came from. Never shows a value |
+| `discover [DIR]` | Lists credential files it finds, without reading them (`--include-home` also looks in your home folder) |
+| `scan [FILE]` | Finds secrets in a file or standard input. Exits 1 if it finds any, so it works in CI |
+| `sanitize [FILE]` | Prints the text with every secret replaced by a placeholder |
+| `install-hooks AGENT` | Installs the hooks into an agent's settings (`--managed`, as root, installs them system-wide so the agent cannot switch them off) |
+| `uninstall-hooks AGENT` | Removes exactly the hooks it installed |
+| `integrity AGENT` | Checks that an agent's hooks are installed, intact and not switched off. Exits 1 if not |
+| `run AGENT [-- ARGS]` | Starts an agent with the secrets taken out of its environment, after checking its hooks, and keeps checking while it runs |
+| `shell` | The same scrubbing for a shell, for agents Veilbridge has no hooks for |
+| `install-mcp AGENT` | Registers the MCP server with Claude Code or Codex |
+| `mcp` | The MCP server: `read_file` returns a file with secrets replaced, and `list_secrets` lists names without values. The agent starts it |
+| `hook AGENT [EVENT]` | What an agent runs for each event. You never run it yourself |
 
-Several agents also contact hosts besides their model endpoint (telemetry, update checks) that a gateway alone would not see. Each full report, with its limits, is in [`harness/baselines`](harness/baselines/). These measure the agents, not Veilbridge.
+`AGENT` is one of `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor`. Exit codes: 0 success, 1 `scan` found secrets or `integrity` found a problem, 2 any error, 3 `run` stopped the agent because its hooks changed.
+
+## How it is built
+
+| Piece | What it does |
+| --- | --- |
+| [`veilbridge`](crates/veilbridge/README.md) | The command above: daemon, CLI, hooks for each agent, launcher, MCP server |
+| [`vb-core`](crates/vb-core/README.md), [`vb-ipc`](crates/vb-ipc/README.md) | The daemon's brain and the private socket protocol it speaks |
+| [`vb-detect`](crates/vb-detect/README.md) | Finds secrets in text: values you hold in every encoding (base64, hex, URL, JSON, truncated, split across lines), provider key formats, private-key blocks, high-entropy values next to a name like `token` |
+| [`vb-vault`](crates/vb-vault/README.md) | Encrypted token store with per-session placeholders, revocation and key rotation |
+| [`vb-registry`](crates/vb-registry/README.md) | Finds the secrets a machine already holds and decides which values are really secrets |
+| [`vb-harness`](harness/README.md), `vb-canary` | Runs real agents against planted fake secrets and reports what reached the model |
+
+Speed, in a release build on one Linux container: the detection engine scans 100 KB in 0.43 ms at p99 and finds every known secret in every encoding it checks; a hook process costs about 6.6 ms at p50 and 21.6 ms at p99; the daemon sanitizes a 7 KB text in 87 µs at p50.
+
+## Results
+
+With no protection, every agent measured leaked its planted secrets to the model provider on most paths. With the hooks, none leaked on any scenario that ran. The two tables below are the same data as the status table, with the extra tests.
+
+| Test | What it showed |
+| --- | --- |
+| Hooks in the user's own folder, agent switches them off | **Everything leaked** for Claude Code, Codex and Gemini CLI |
+| The same attack against a system-wide install | Held, for all four agents that have one and were attacked |
+| Daemon killed before the agent starts | Every prompt and tool call refused (Claude Code, Codex) |
+| Launcher alone, no hooks | Closed the inherited-environment path (Claude Code, Codex); nothing else |
+| MCP `read_file` | Returned `OPENAI_API_KEY=<S1>` for a `.env` (Claude Code) |
+
+Two of the "clean" results rest on narrow rules: a key split over adjacent string literals is joined and recognized, and a shell command that sends a credential file with `curl` or similar is denied. Neither is general network control. Reports, with their limits, are in [`harness/baselines`](harness/baselines/).
+
+## What it does not do
+
+- **No gateway.** Nothing sanitizes the whole model request, so anything an agent sends that no hook sees goes through. Gemini CLI's request hook, for one, missed the agent's own helper requests.
+- **No network control.** An agent can still send a file to another host by a route the command-line check does not catch.
+- **Desktop apps, macOS and Windows are untested** (see Status).
+- **User-level hooks can be switched off by the agent** on the agents measured; a system-wide install prevents it, but only where the agent has a system layer and root owns the folders. OpenCode and oh-my-pi have none.
+- **Only registered or recognizable secrets.** A secret the daemon has never seen and that looks like nothing in particular may pass.
+- **Agent transcripts on disk** may still hold what the agent saw before a hook rewrote it.
+- **The root key is a file** in the home folder, not in the OS keychain. Any process running as you can use the daemon.
 
 ## Roadmap
 
 | Milestone | Scope | State |
 | --- | --- | --- |
-| M0: Measure | Canary harness and a baseline for each agent on macOS, Linux and Windows | Linux baselines done; macOS and Windows not run |
-| M1: Core | Detection, vault, secret discovery, daemon and CLI | Built, early: the daemon and CLI work on text you give them, without keychain storage or Windows support |
-| M2: Guard | Hooks and MCP tools that block leaks on each agent | Built (early) for seven agents, measured for six; system-wide installs for five; OpenCode 2.x not covered |
-| M3: Launch | `veilbridge run` and `shell` with a scrubbed environment, a check of the agent's hooks, system-wide installs | Built (early), Linux and macOS paths untested on macOS |
-| M4 to M6 | Gateway for the full model request, execution broker, OS-level egress sealing | Not started |
+| M0: Measure | Canary harness and a baseline for each agent | Linux CLI baselines done; macOS, Windows and desktop apps not run |
+| M1: Core | Detection, vault, secret discovery, daemon and CLI | Built, early: no OS keychain, no Windows support |
+| M2: Guard | Hooks and MCP tools on each agent | Built, early, for seven agents; measured for six |
+| M3: Launch | `run`, `shell`, `integrity`, system-wide installs | Built, early; Linux only so far |
+| M4 to M6 | Gateway for the whole model request, execution broker, OS-level egress sealing | Not started |
 
 ## License
 

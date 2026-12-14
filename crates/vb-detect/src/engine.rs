@@ -32,6 +32,9 @@ pub struct Detection {
     pub confidence: f32,
 }
 
+/// Payloads at least this large are scanned by both detectors in parallel.
+const PARALLEL_MIN_BYTES: usize = 32 * 1024;
+
 #[derive(Default)]
 pub struct Engine {
     pub known: KnownSecrets,
@@ -47,8 +50,19 @@ impl Engine {
     /// contained in another of equal or higher precedence. A partial overlap is
     /// kept, so a caller that redacts both ranges covers the union.
     pub fn scan(&self, data: &[u8]) -> Vec<Detection> {
+        // The two detectors share nothing, so a large payload scans them side by side.
+        // Below the threshold a thread costs more than it saves.
+        let (known_hits, pattern_hits) = if data.len() >= PARALLEL_MIN_BYTES {
+            std::thread::scope(|s| {
+                let patterns = s.spawn(|| self.patterns.scan(data));
+                let known = self.known.scan(data);
+                (known, patterns.join().expect("pattern scan does not panic"))
+            })
+        } else {
+            (self.known.scan(data), self.patterns.scan(data))
+        };
         let mut all: Vec<Detection> = Vec::new();
-        for h in self.known.scan(data) {
+        for h in known_hits {
             let confidence = if h.encoding.is_partial() { 0.8 } else { 1.0 };
             all.push(Detection {
                 start: h.start,
@@ -57,7 +71,7 @@ impl Engine {
                 confidence,
             });
         }
-        for h in self.patterns.scan(data) {
+        for h in pattern_hits {
             let kind = if h.id == "high-entropy-near-keyword" {
                 DetectionKind::HighEntropy
             } else {

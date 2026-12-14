@@ -8,8 +8,9 @@
 //! Plaintext secrets are not held in a searchable form. For each variant the index
 //! keeps only:
 //!
-//! - a keyed polynomial hash of its first [`WINDOW`] bytes (a cheap prefilter that
-//!   slides over the input in O(1) per byte), and
+//! - a keyed bit-table of its first four bytes (a prefilter that rejects almost
+//!   every input position with one memory read), a keyed hash of its first
+//!   [`WINDOW`] bytes (to find the candidates at a position that passes), and
 //! - an HMAC-SHA-256 of the whole variant, computed with a key that stays in memory
 //!   only, which confirms a candidate.
 //!
@@ -27,7 +28,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// Bytes covered by the rolling-hash prefilter, and the minimum partial match.
+/// Bytes covered by the window hash that confirms a candidate, and the minimum partial match.
 pub const WINDOW: usize = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -80,18 +81,29 @@ struct Variant {
     secret: usize,
     encoding: Encoding,
     len: usize,
+    /// The variant's first four bytes, kept so the filter can be rebuilt.
+    first4: u32,
     mac: [u8; 32],
 }
 
+/// The filter starts at 2^16 bits and grows 4x whenever there are more than one
+/// entry per 16 bits, which keeps the share of bytes that reach the hash map small.
+const MIN_FILTER_LOG2: u32 = 16;
+
 pub struct KnownSecrets {
     key: Zeroizing<[u8; 32]>,
-    /// Odd multiplier of the rolling hash, derived from `key`.
+    /// Odd multiplier of the window hash, derived from `key`.
     base: u64,
-    /// `base^(WINDOW - 1)`, for removing the oldest byte.
-    top: u64,
+    /// Odd multiplier that places first-four-byte values in the filter, derived from `key`.
+    spread: u64,
     metas: Vec<SecretMeta>,
     variants: Vec<Variant>,
     by_window: HashMap<u64, Vec<usize>>,
+    /// One bit per bucket of first-four-byte values: a clear bit proves no variant starts
+    /// with those bytes, so almost every input position is rejected with one memory read
+    /// and no hashing or map lookup.
+    filter: Vec<u64>,
+    filter_log2: u32,
 }
 
 impl Default for KnownSecrets {
@@ -114,14 +126,46 @@ impl KnownSecrets {
         mac.update(b"veilbridge rolling-hash base");
         let digest = mac.finalize().into_bytes();
         let base = u64::from_le_bytes(digest[..8].try_into().unwrap()) | 1;
-        let top = (0..WINDOW - 1).fold(1u64, |p, _| p.wrapping_mul(base));
+        let spread = u64::from_le_bytes(digest[8..16].try_into().unwrap()) | 1;
         KnownSecrets {
             key: Zeroizing::new(key),
             base,
-            top,
+            spread,
             metas: Vec::new(),
             variants: Vec::new(),
             by_window: HashMap::new(),
+            filter: vec![0; 1 << (MIN_FILTER_LOG2 - 6)],
+            filter_log2: MIN_FILTER_LOG2,
+        }
+    }
+
+    /// Filter bucket for a variant's first four bytes. The multiplier is keyed, so the
+    /// table does not reveal those bytes to anyone without the key.
+    #[inline(always)]
+    fn filter_slot(&self, first4: u32) -> usize {
+        (u64::from(first4).wrapping_mul(self.spread) >> (64 - self.filter_log2)) as usize
+    }
+
+    fn filter_insert(&mut self, first4: u32) {
+        let i = self.filter_slot(first4);
+        self.filter[i >> 6] |= 1 << (i & 63);
+    }
+
+    #[inline(always)]
+    fn filter_may_contain(&self, first4: u32) -> bool {
+        let i = self.filter_slot(first4);
+        (self.filter[i >> 6] >> (i & 63)) & 1 == 1
+    }
+
+    /// Rebuild the filter 4x larger once it holds too many entries.
+    fn grow_filter(&mut self) {
+        while self.variants.len() * 16 > 1usize << self.filter_log2 {
+            self.filter_log2 += 2;
+        }
+        self.filter = vec![0; 1usize << (self.filter_log2 - 6)];
+        let starts: Vec<u32> = self.variants.iter().map(|v| v.first4).collect();
+        for s in starts {
+            self.filter_insert(s);
         }
     }
 
@@ -151,9 +195,14 @@ impl KnownSecrets {
             }
             let mac = self.mac(&bytes);
             let window = self.window_hash(&bytes[..WINDOW]);
+            let first4 = u32::from_le_bytes(bytes[..4].try_into().expect("variants have 12 or more bytes"));
             let id = self.variants.len();
-            self.variants.push(Variant { secret, encoding, len: bytes.len(), mac });
+            self.variants.push(Variant { secret, encoding, len: bytes.len(), first4, mac });
             self.by_window.entry(window).or_default().push(id);
+            self.filter_insert(first4);
+        }
+        if self.variants.len() * 16 > 1usize << self.filter_log2 {
+            self.grow_filter();
         }
         Ok(secret)
     }
@@ -188,8 +237,8 @@ impl KnownSecrets {
                 if h.encoding != Encoding::Raw {
                     continue;
                 }
-                let start = map[h.start];
-                let end = map[h.end - 1] + 1;
+                let start = map[h.start] as usize;
+                let end = map[h.end - 1] as usize + 1;
                 let already = hits
                     .iter()
                     .any(|e| e.secret == h.secret && !e.encoding.is_partial() && e.start <= start && end <= e.end);
@@ -207,33 +256,37 @@ impl KnownSecrets {
         if n < WINDOW || self.variants.is_empty() {
             return hits;
         }
-        let mut h = self.window_hash(&data[..WINDOW]);
-        let mut i = 0;
-        loop {
-            if let Some(candidates) = self.by_window.get(&h) {
-                for &vi in candidates {
-                    let v = &self.variants[vi];
-                    let end = i + v.len;
-                    if end <= n && self.mac_matches(&data[i..end], &v.mac) {
-                        hits.push(KnownHit { secret: v.secret, encoding: v.encoding, start: i, end });
-                    }
-                }
+        // Every position is checked on its own, so there is no dependency from one byte to
+        // the next and the CPU can overlap many positions. Only the rare position whose
+        // first four bytes start some variant pays for the full window hash.
+        for (i, w) in data.windows(WINDOW).enumerate() {
+            let first4 = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+            if self.filter_may_contain(first4) {
+                self.confirm(data, i, &mut hits);
             }
-            if i + WINDOW >= n {
-                break;
-            }
-            let out = u64::from(data[i]) + 1;
-            let inn = u64::from(data[i + WINDOW]) + 1;
-            h = h.wrapping_sub(out.wrapping_mul(self.top)).wrapping_mul(self.base).wrapping_add(inn);
-            i += 1;
         }
         hits
+    }
+
+    /// The filter said a variant may start at `at`: look it up and confirm with the HMAC.
+    #[cold]
+    #[inline(never)]
+    fn confirm(&self, data: &[u8], at: usize, hits: &mut Vec<KnownHit>) {
+        let window = self.window_hash(&data[at..at + WINDOW]);
+        let Some(candidates) = self.by_window.get(&window) else { return };
+        for &vi in candidates {
+            let v = &self.variants[vi];
+            let end = at + v.len;
+            if end <= data.len() && self.mac_matches(&data[at..end], &v.mac) {
+                hits.push(KnownHit { secret: v.secret, encoding: v.encoding, start: at, end });
+            }
+        }
     }
 }
 
 /// Remove whitespace, quotes, backticks and `+`, and the escapes `\n \r \t \" \' \\`.
 /// Returns the result and, for each output byte, its index in the input.
-pub fn normalize(data: &[u8]) -> (Vec<u8>, Vec<usize>) {
+pub fn normalize(data: &[u8]) -> (Vec<u8>, Vec<u32>) {
     let mut out = Vec::with_capacity(data.len());
     let mut map = Vec::with_capacity(data.len());
     let mut i = 0;
@@ -245,7 +298,7 @@ pub fn normalize(data: &[u8]) -> (Vec<u8>, Vec<usize>) {
         }
         if !(b.is_ascii_whitespace() || matches!(b, b'"' | b'\'' | b'`' | b'+')) {
             out.push(b);
-            map.push(i);
+            map.push(i as u32);
         }
         i += 1;
     }
@@ -439,6 +492,35 @@ mod tests {
         let mut k = KnownSecrets::new();
         assert_eq!(k.add("PIN", "env", "1234567"), Err(AddError::TooShort));
         assert!(k.is_empty());
+    }
+
+    #[test]
+    fn growing_the_filter_loses_no_secret() {
+        let mut k = KnownSecrets::with_key([9u8; 32]);
+        let secrets: Vec<String> = (0..4000).map(|i| format!("tok_{i:05}_Zq7Lm2Xv9Rb4Nc8Wd1Ks6")).collect();
+        for (i, s) in secrets.iter().enumerate() {
+            assert_eq!(k.add("T", "bulk", s).unwrap(), i);
+        }
+        assert!(k.filter_log2 > MIN_FILTER_LOG2, "the filter should have grown");
+        // Every secret is found raw, and a sample also in base64 and hex.
+        for (i, s) in secrets.iter().enumerate() {
+            let hits = k.scan(format!("x={s};").as_bytes());
+            assert!(hits.iter().any(|h| h.secret == i && h.encoding == Encoding::Raw), "secret {i} lost");
+        }
+        for i in (0..secrets.len()).step_by(401) {
+            let b64 = STANDARD.encode(format!("k={}", secrets[i]));
+            assert!(k.scan(b64.as_bytes()).iter().any(|h| h.secret == i && h.encoding == Encoding::Base64), "b64 {i}");
+            let hexed = hex::encode(&secrets[i]);
+            assert!(k.scan(hexed.as_bytes()).iter().any(|h| h.secret == i && h.encoding == Encoding::Hex), "hex {i}");
+        }
+    }
+
+    #[test]
+    fn filter_rejects_most_positions_of_ordinary_text() {
+        let k = matcher();
+        let text = "fn main() { let v: Vec<u32> = (0..10).collect(); println!(\"{v:?}\"); }".repeat(500);
+        let passed = text.as_bytes().windows(WINDOW).filter(|w| k.filter_may_contain(u32::from_le_bytes([w[0], w[1], w[2], w[3]]))).count();
+        assert!(passed * 100 < text.len(), "{passed} of {} positions passed the filter", text.len());
     }
 
     #[test]

@@ -16,7 +16,6 @@ use std::time::Instant;
 use vb_detect::{DetectionKind, Engine, KnownSecrets};
 
 const EXTENSIONS: [&str; 8] = ["rs", "ts", "js", "py", "go", "java", "c", "h"];
-const KNOWN_SECRETS: usize = 50;
 const PAYLOAD: usize = 100 * 1024;
 
 fn main() {
@@ -24,9 +23,13 @@ fn main() {
     let dir = PathBuf::from(args.next().expect("usage: bench <dir> [--show N]"));
     // Examples printed per detector kind.
     let mut show = 12usize;
+    // Known secrets indexed. Each becomes about 15 encoded variants.
+    let mut secrets = 50usize;
     while let Some(a) = args.next() {
-        if a == "--show" {
-            show = args.next().and_then(|v| v.parse().ok()).unwrap_or(show);
+        match a.as_str() {
+            "--show" => show = args.next().and_then(|v| v.parse().ok()).unwrap_or(show),
+            "--secrets" => secrets = args.next().and_then(|v| v.parse().ok()).unwrap_or(secrets),
+            _ => {}
         }
     }
 
@@ -37,7 +40,7 @@ fn main() {
 
     // Fifty random known secrets, each indexed in every encoding.
     let mut known = KnownSecrets::new();
-    for i in 0..KNOWN_SECRETS {
+    for i in 0..secrets {
         known.add(&format!("SECRET_{i}"), "bench", &random_secret(i)).expect("long enough");
     }
     let engine = Engine::new(known);
@@ -79,6 +82,28 @@ fn main() {
         println!("  {k:<36} {n}");
     }
 
+    // Where the time goes: known-value matching versus patterns, on the same slices.
+    let (mut known_ms, mut pattern_ms, mut slices) = (0.0, 0.0, 0usize);
+    let mut off = 0;
+    while off + PAYLOAD <= payload_source.len() && slices < 200 {
+        let slice = &payload_source[off..off + PAYLOAD];
+        let t = Instant::now();
+        std::hint::black_box(engine.known.scan(slice).len());
+        known_ms += t.elapsed().as_secs_f64() * 1000.0;
+        let t = Instant::now();
+        std::hint::black_box(engine.patterns.scan(slice).len());
+        pattern_ms += t.elapsed().as_secs_f64() * 1000.0;
+        slices += 1;
+        off += PAYLOAD / 2;
+    }
+    if slices > 0 {
+        println!(
+            "breakdown per 100 KB: known values {:.2} ms, patterns and entropy {:.2} ms",
+            known_ms / slices as f64,
+            pattern_ms / slices as f64
+        );
+    }
+
     // Latency: scan many different 100 KB slices of the corpus.
     let mut times = Vec::new();
     let mut offset = 0;
@@ -98,7 +123,7 @@ fn main() {
     let pct = |p: f64| times[((times.len() - 1) as f64 * p).round() as usize];
     println!(
         "latency, 100 KB payload, {} known secrets, {} samples: p50 {:.2} ms, p99 {:.2} ms, max {:.2} ms",
-        KNOWN_SECRETS,
+        secrets,
         times.len(),
         pct(0.5),
         pct(0.99),

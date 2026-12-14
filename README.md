@@ -11,7 +11,7 @@ Swap secrets for placeholders before they reach the model.
 
 > [!WARNING]
 > **Early development. Do not rely on it with real secrets yet.**
-> **Shown:** on the command-line versions of seven coding agents, on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran ([evidence matrix](harness/README.md#evidence-matrix)).
+> **Shown:** on the command-line versions of six coding agents (Cursor is not measured), on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran ([evidence matrix](harness/README.md#evidence-matrix)).
 > **Not shown:** other agents; the desktop apps; macOS and Windows; a live model choosing its own tools; secrets in places or forms the tests did not plant; and an agent sending a file to another host, which only a check of the shell command line stands in the way of. There is no gateway between the agent and its model.
 
 ---

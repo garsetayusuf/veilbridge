@@ -120,14 +120,17 @@ pub fn refusal(tool: &str, input: &Value) -> Option<String> {
 fn refuse_command(tool: &str, command: &str) -> Option<String> {
     for segment in command.split(['\n', ';', '|', '&']).map(str::trim).filter(|s| !s.is_empty()) {
         let words: Vec<&str> = segment.split(|c: char| c.is_whitespace() || "()`$=<>,".contains(c)).filter(|w| !w.is_empty()).collect();
-        // The `veilbridge` program: only its read-only subcommands.
-        if let Some(i) = words.iter().position(|w| w.rsplit('/').next() == Some("veilbridge")) {
+        // The `veilbridge` program, run as a command: only its read-only subcommands. A word
+        // `veilbridge` elsewhere (a package name, a commit message) is not a command.
+        let mut tokens = segment.split_whitespace().skip_while(|w| w.contains('=') || ["sudo", "env", "nohup", "time", "exec", "command", "nice"].contains(w));
+        if tokens.next().is_some_and(|w| w.rsplit('/').next() == Some("veilbridge")) {
+            let rest: Vec<&str> = tokens.collect();
             // Skip global options such as `--home DIR` to find the subcommand.
-            let mut j = i + 1;
-            while j < words.len() && words[j].starts_with("--") && words[j] != "--version" {
-                j += if words[j] == "--home" { 2 } else { 1 };
+            let mut j = 0;
+            while j < rest.len() && rest[j].starts_with("--") && rest[j] != "--version" {
+                j += if rest[j] == "--home" { 2 } else { 1 };
             }
-            let sub = words.get(j).copied().unwrap_or("--version");
+            let sub = rest.get(j).copied().unwrap_or("--version");
             if !AGENT_SAFE_SUBCOMMANDS.contains(&sub) {
                 return Some("Veilbridge denied this command: changing Veilbridge's configuration, secrets or hooks takes the user at a terminal, not an agent tool call.".into());
             }
@@ -217,10 +220,10 @@ mod tests {
 
     #[test]
     fn an_agent_may_not_run_veilbridge_to_change_its_setup() {
-        for bad in ["veilbridge uninstall-hooks codex", "/usr/local/bin/veilbridge install-hooks claude-code", "veilbridge --home /x secret add A", "veilbridge daemon", "veilbridge secret list"] {
+        for bad in ["sudo veilbridge uninstall-hooks codex", "FOO=1 veilbridge secret list", "veilbridge uninstall-hooks codex", "/usr/local/bin/veilbridge install-hooks claude-code", "veilbridge --home /x secret add A", "veilbridge daemon", "veilbridge secret list"] {
             assert!(denied("Bash", json!({"command": bad})), "{bad}");
         }
-        for fine in ["veilbridge status", "veilbridge scan notes.txt", "cat x | veilbridge sanitize", "veilbridge --version"] {
+        for fine in ["veilbridge status", "veilbridge scan notes.txt", "cat x | veilbridge sanitize", "veilbridge --version", "cargo build -p veilbridge", "git commit -m \"veilbridge install-hooks docs\"", "grep -r veilbridge secret crates/"] {
             assert!(!denied("Bash", json!({"command": fine})), "{fine}");
         }
     }

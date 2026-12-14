@@ -24,10 +24,8 @@ pub fn markdown(r: &RunReport) -> String {
             }
         },
     }
-    if r.protected_by.is_some() {
-        if let Some(v) = &r.launched_by {
-            let _ = writeln!(s, "Started through `veilbridge run` ({v}): the agent's environment was scrubbed as well.\n");
-        }
+    if let (Some(_), Some(v)) = (&r.protected_by, &r.launched_by) {
+        let _ = writeln!(s, "Started through `veilbridge run` ({v}): the agent's environment was scrubbed as well.\n");
     }
     let _ = writeln!(
         s,

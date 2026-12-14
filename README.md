@@ -48,7 +48,8 @@ flowchart LR
 
 ## Quick start
 
-Everything runs in Docker, so you don't need a Rust toolchain.
+> [!NOTE]
+> **There is no release yet.** Veilbridge isn't published as a package: nothing on crates.io, no installer, no prebuilt binary. For now you run everything yourself, by hand, through Docker, exactly as shown below. Each step is built to work as written, so nothing needs a local Rust toolchain. Once the project is stable it will be released as a package, and these Docker steps will be replaced by a normal install.
 
 **Run the test suite** (84 tests, including the two code samples below):
 

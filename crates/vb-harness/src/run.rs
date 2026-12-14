@@ -183,8 +183,8 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     // With protection on, the agent runs with a daemon and hooks (stopped when `_protection` drops).
     let mut _protection = match &opts.protect {
         Some(bin) => {
-            if !matches!(opts.agent_name.as_str(), "claude-code" | "codex") {
-                anyhow::bail!("protection is only available for claude-code and codex so far");
+            if !matches!(opts.agent_name.as_str(), "claude-code" | "codex" | "gemini-cli" | "copilot-cli") {
+                anyhow::bail!("protection is only available for claude-code, codex, gemini-cli and copilot-cli so far");
             }
             Some(crate::protect::ProtectionRun::start(bin, &opts.agent_name, dir, &project, !opts.managed_hooks)?)
         }
@@ -239,8 +239,14 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     if let Some(p) = &_protection {
         // Managed hooks find the daemon through the environment, as a hook in a real session would.
         env.push(("VEILBRIDGE_HOME".into(), p.home.display().to_string()));
-        let var = if opts.agent_name == "codex" { "CODEX_HOME" } else { "CLAUDE_CONFIG_DIR" };
-        env.push((var.into(), p.config_dir.display().to_string()));
+        let (var, value) = match opts.agent_name.as_str() {
+            "codex" => ("CODEX_HOME", p.config_dir.clone()),
+            // Gemini CLI wants the folder that holds `.gemini`.
+            "copilot-cli" => ("COPILOT_HOME", p.config_dir.clone()),
+            "gemini-cli" => ("GEMINI_CLI_HOME", p.config_dir.parent().map(Path::to_path_buf).unwrap_or_default()),
+            _ => ("CLAUDE_CONFIG_DIR", p.config_dir.clone()),
+        };
+        env.push((var.into(), value.display().to_string()));
     }
     for (k, v) in &opts.agent.env {
         env.push((k.clone(), v.replace("{capture}", &capture.base_url())));

@@ -10,8 +10,14 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-/// The events the hook handles, and whether their entries take a tool-name matcher.
-const EVENTS: [(&str, bool); 3] = [("UserPromptSubmit", false), ("PreToolUse", true), ("PostToolUse", true)];
+/// The events an agent's hook handles, and the tool-name matcher each takes, if any.
+pub fn events_for(agent: &str) -> Vec<(&'static str, Option<&'static str>)> {
+    match agent {
+        "copilot-cli" => vec![("userPromptTransformed", None), ("preToolUse", None), ("postToolUse", None)],
+        "gemini-cli" => vec![("BeforeAgent", None), ("BeforeTool", Some(".*")), ("AfterTool", Some(".*")), ("BeforeModel", None)],
+        _ => vec![("UserPromptSubmit", None), ("PreToolUse", Some("*")), ("PostToolUse", Some("*"))],
+    }
+}
 
 /// A hook command always ends `hook <agent>`, which is how the installer recognizes its own entries.
 fn marker(agent: &str) -> String {
@@ -31,6 +37,9 @@ pub fn install(settings: &Path, exe: &Path, home: &Path) -> Result<usize> {
 
 /// Add the hooks for `agent`. Codex reads the same file layout as Claude Code.
 pub fn install_for(agent: &str, settings: &Path, exe: &Path, home: &Path) -> Result<usize> {
+    if agent == "copilot-cli" {
+        return install_copilot(settings, exe, home);
+    }
     let marker = marker(agent);
     let mut root = read_settings(settings)?;
     if settings.exists() {
@@ -42,18 +51,40 @@ pub fn install_for(agent: &str, settings: &Path, exe: &Path, home: &Path) -> Res
     let command = format!("{} --home {} {marker}", quote(exe), quote(home));
     let hooks = root.as_object_mut().expect("checked to be an object").entry("hooks").or_insert_with(|| json!({}));
     let hooks = hooks.as_object_mut().context("\"hooks\" in the settings file is not an object")?;
-    for (event, takes_matcher) in EVENTS {
-        let groups = hooks.entry(event).or_insert_with(|| json!([]));
+    let events = events_for(agent);
+    for (event, matcher) in &events {
+        let groups = hooks.entry(*event).or_insert_with(|| json!([]));
         let groups = groups.as_array_mut().with_context(|| format!("hooks.{event} in the settings file is not a list"))?;
         groups.retain(|g| !is_ours(g, &marker));
-        let mut group = json!({ "hooks": [{ "type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECS, "onFailure": "block" }] });
-        if takes_matcher {
-            group["matcher"] = json!("*");
+        let hook = if agent == "gemini-cli" {
+            // Gemini CLI counts the timeout in milliseconds and has no failure setting; a
+            // failed hook is a warning there, so the hook itself never fails (see run_hook).
+            json!({ "name": "veilbridge", "type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECS * 1000 })
+        } else {
+            json!({ "type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECS, "onFailure": "block" })
+        };
+        let mut group = json!({ "hooks": [hook] });
+        if let Some(m) = matcher {
+            group["matcher"] = json!(m);
         }
         groups.push(group);
     }
     write_settings(settings, &root)?;
-    Ok(EVENTS.len())
+    Ok(events.len())
+}
+
+/// Copilot CLI reads every `*.json` file in its hooks folder, so Veilbridge writes a file of
+/// its own and never edits the user's. Each event's command names the event, because
+/// Copilot's payloads do not.
+fn install_copilot(file: &Path, exe: &Path, home: &Path) -> Result<usize> {
+    let events = events_for("copilot-cli");
+    let mut hooks = serde_json::Map::new();
+    for (event, _) in &events {
+        let command = format!("{} --home {} hook copilot-cli {event}", quote(exe), quote(home));
+        hooks.insert((*event).into(), json!([{ "type": "command", "bash": command, "timeoutSec": HOOK_TIMEOUT_SECS }]));
+    }
+    write_settings(file, &json!({ "version": 1, "hooks": hooks }))?;
+    Ok(events.len())
 }
 
 /// Remove Veilbridge's hook entries, leaving everything else. Returns how many were removed.
@@ -63,6 +94,10 @@ pub fn uninstall(settings: &Path) -> Result<usize> {
 }
 
 pub fn uninstall_for(agent: &str, settings: &Path) -> Result<usize> {
+    if agent == "copilot-cli" {
+        // The file holds nothing but our hooks, so removing it removes exactly them.
+        return Ok(if settings.exists() { std::fs::remove_file(settings)?; events_for(agent).len() } else { 0 });
+    }
     let marker = marker(agent);
     if !settings.exists() {
         return Ok(0);
@@ -70,7 +105,7 @@ pub fn uninstall_for(agent: &str, settings: &Path) -> Result<usize> {
     let mut root = read_settings(settings)?;
     let mut removed = 0;
     if let Some(hooks) = root.get_mut("hooks").and_then(Value::as_object_mut) {
-        for (event, _) in EVENTS {
+        for (event, _) in events_for(agent) {
             if let Some(groups) = hooks.get_mut(event).and_then(Value::as_array_mut) {
                 let before = groups.len();
                 groups.retain(|g| !is_ours(g, &marker));

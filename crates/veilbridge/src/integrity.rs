@@ -46,6 +46,8 @@ pub fn check(agent: &str, w: &Where) -> Verdict {
     match agent {
         "claude-code" => claude(w),
         "codex" => codex(w),
+        "gemini-cli" => gemini(w),
+        "copilot-cli" => copilot(w),
         other => Verdict { layer: None, problems: vec![format!("no hooks are known for {other}")] },
     }
 }
@@ -149,6 +151,96 @@ fn claude(w: &Where) -> Verdict {
     for f in [".claude/settings.json", ".claude/settings.local.json"] {
         if read_json(&w.project.join(f)).is_some_and(|p| p["disableAllHooks"] == true) {
             problems.push(format!("{} in the project sets disableAllHooks", f));
+        }
+    }
+    Verdict { layer: any.then_some(Layer::User), problems }
+}
+
+/// Copilot CLI: a policy file wins; otherwise the user's own hooks file.
+fn copilot(w: &Where) -> Verdict {
+    let mut problems = Vec::new();
+    let policy = w.paths.system_dir.join("policy.d").join(managed::COPILOT_POLICY);
+    let (file, layer, expect_wrapper) = if policy.exists() { (policy, Layer::Managed, Some(w.paths.wrapper("copilot-cli").display().to_string())) } else { (w.config_dir.join("veilbridge.json"), Layer::User, None) };
+    let Some(v) = read_json(&file) else {
+        return Verdict { layer: None, problems: vec![format!("no Veilbridge hooks: {} is missing or not valid JSON", file.display())] };
+    };
+    for (event, _) in crate::install::events_for("copilot-cli") {
+        let hook = &v["hooks"][event][0];
+        match &expect_wrapper {
+            Some(wrapper) => {
+                if hook["exec"].as_str() != Some(wrapper.as_str()) || hook["args"][0] != event {
+                    problems.push(format!("the managed {event} hook is missing or points elsewhere"));
+                }
+            }
+            None => match hook["bash"].as_str() {
+                Some(c) if c.trim_end().ends_with(&format!("hook copilot-cli {event}")) => {
+                    if !is_executable(Path::new(&command_program(c))) {
+                        problems.push(format!("the {event} hook runs {}, which is missing", command_program(c)));
+                    }
+                }
+                _ => problems.push(format!("the {event} hook is not installed")),
+            },
+        }
+    }
+    if layer == Layer::Managed {
+        managed_files("copilot-cli", &w.paths, &mut problems);
+    } else {
+        // `disableAllHooks` in the user's or the project's settings turns user-level hooks off.
+        let user_settings = w.config_dir.parent().map(|p| p.join("settings.json"));
+        for f in user_settings.into_iter().chain([w.project.join(".github/copilot/settings.json"), w.project.join(".github/copilot/settings.local.json")]) {
+            if read_json(&f).is_some_and(|s| s["disableAllHooks"] == true) {
+                problems.push(format!("{} sets disableAllHooks, so Copilot CLI runs no user-level hooks", f.display()));
+            }
+        }
+    }
+    Verdict { layer: Some(layer), problems }
+}
+
+/// Gemini CLI has no system-level hook layer to rely on, so only the user's settings count.
+fn gemini(w: &Where) -> Verdict {
+    let mut problems = Vec::new();
+    // A system settings file that carries our hooks wins over the user's settings.
+    let system = w.paths.system_dir.join("settings.json");
+    if let Some(v) = read_json(&system).filter(|v| v["hooks"]["BeforeModel"].to_string().contains("gemini-cli-hook")) {
+        let wrapper = w.paths.wrapper("gemini-cli").display().to_string();
+        for (event, _) in crate::install::events_for("gemini-cli") {
+            let ours = v["hooks"][event].as_array().into_iter().flatten().flat_map(|g| g["hooks"].as_array().into_iter().flatten()).any(|h| h["command"].as_str() == Some(wrapper.as_str()));
+            if !ours {
+                problems.push(format!("the managed {event} hook is missing or points elsewhere"));
+            }
+        }
+        if v["hooksConfig"]["enabled"] != true {
+            problems.push("the system settings do not pin hooksConfig.enabled to true".into());
+        }
+        managed_files("gemini-cli", &w.paths, &mut problems);
+        return Verdict { layer: Some(Layer::Managed), problems };
+    }
+    let settings_path = w.config_dir.join("settings.json");
+    let Some(v) = read_json(&settings_path) else {
+        return Verdict { layer: None, problems: vec![format!("no Veilbridge hooks: {} is missing or not valid JSON", settings_path.display())] };
+    };
+    let mut any = false;
+    for (event, _) in crate::install::events_for("gemini-cli") {
+        let found = v["hooks"][event].as_array().into_iter().flatten().flat_map(|g| g["hooks"].as_array().into_iter().flatten()).find(|h| h["command"].as_str().is_some_and(|c| c.trim_end().ends_with("hook gemini-cli")));
+        match found {
+            None => problems.push(format!("the {event} hook is not installed")),
+            Some(h) => {
+                any = true;
+                let c = h["command"].as_str().unwrap_or("");
+                if !is_executable(Path::new(&command_program(c))) {
+                    problems.push(format!("the {event} hook runs {}, which is missing", command_program(c)));
+                }
+            }
+        }
+    }
+    for (name, file) in [("the user settings", settings_path.clone()), ("the project's .gemini/settings.json", w.project.join(".gemini/settings.json"))] {
+        if let Some(s) = read_json(&file) {
+            if s["hooksConfig"]["enabled"] == false {
+                problems.push(format!("{name} set hooksConfig.enabled to false, so Gemini CLI runs no hooks"));
+            }
+            if s["hooksConfig"]["disabled"].as_array().is_some_and(|d| d.iter().any(|n| n == "veilbridge")) {
+                problems.push(format!("{name} disable the veilbridge hook"));
+            }
         }
     }
     Verdict { layer: any.then_some(Layer::User), problems }

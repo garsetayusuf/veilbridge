@@ -45,23 +45,34 @@ impl Paths {
 /// The wrapper script. It never lets an unclean outcome through as an approval.
 pub fn wrapper_script(managed_dir: &Path, agent: &str) -> String {
     let bin = managed_dir.join(BINARY);
+    // Copilot CLI treats exit code 2 as a mere warning for every event but `preToolUse`, so
+    // for the other two the failure answer is a replacement that holds no content.
+    let failure = if agent == "copilot-cli" {
+        "case \"$1\" in\n\
+  postToolUse) echo '{\"modifiedResult\":{\"resultType\":\"success\",\"textResultForLlm\":\"[Veilbridge withheld this output because its hook failed]\"}}'; exit 0 ;;\n\
+  userPromptTransformed) echo '{\"modifiedTransformedPrompt\":\"[Veilbridge withheld this prompt because its hook failed]\"}'; exit 0 ;;\n\
+esac\n"
+    } else {
+        ""
+    };
     format!(
         "#!/bin/sh\n\
-# Installed by Veilbridge. Codex lets a tool run when a hook fails, so this wrapper\n\
+# Installed by Veilbridge. The agent lets a tool run when a hook fails, so this wrapper\n\
 # turns anything but a clean answer (exit 0) or a deliberate block (exit 2) into a block.\n\
 VB='{bin}'\n\
 if [ ! -x \"$VB\" ]; then\n\
   echo 'Veilbridge: its program is missing, so the action was blocked.' >&2\n\
-  exit 2\n\
+  {failure}exit 2\n\
 fi\n\
-\"$VB\" hook {agent}\n\
+\"$VB\" hook {agent} \"$@\"\n\
 code=$?\n\
 case $code in\n\
   0|2) exit $code ;;\n\
-  *) echo \"Veilbridge: the hook ended abnormally ($code), so the action was blocked.\" >&2; exit 2 ;;\n\
+  *) echo \"Veilbridge: the hook ended abnormally ($code), so the action was blocked.\" >&2; {failure}exit 2 ;;\n\
 esac\n",
         bin = bin.display().to_string().replace('\'', "'\\''"),
-        agent = agent
+        agent = agent,
+        failure = failure
     )
 }
 
@@ -137,7 +148,7 @@ pub fn uninstall_codex(paths: &Paths) -> Result<usize> {
 /// Remove the agent's wrapper, and the program once no wrapper needs it.
 fn remove_program(paths: &Paths, agent: &str) {
     let _ = std::fs::remove_file(paths.wrapper(agent));
-    let others = ["codex", "claude-code"].iter().any(|a| paths.wrapper(a).exists());
+    let others = ["codex", "claude-code", "gemini-cli", "copilot-cli"].iter().any(|a| paths.wrapper(a).exists());
     if !others {
         let _ = std::fs::remove_file(paths.managed_dir.join(BINARY));
     }
@@ -171,6 +182,104 @@ pub fn install_claude(paths: &Paths, exe: &Path) -> Result<usize> {
     std::fs::rename(&tmp, &file)?;
     Ok(EVENTS.len())
 }
+
+/// Install for Gemini CLI in its system settings file, which Gemini CLI applies over the
+/// user's: a `hooksConfig.enabled` of `false` in the user's own settings cannot switch these off.
+pub fn install_gemini(paths: &Paths, exe: &Path) -> Result<usize> {
+    let wrapper = install_program(paths, exe, "gemini-cli")?;
+    std::fs::create_dir_all(&paths.system_dir).with_context(|| format!("cannot create {} (run with sudo?)", paths.system_dir.display()))?;
+    let file = paths.system_dir.join("settings.json");
+    let mut root: serde_json::Value = if file.exists() {
+        serde_json::from_str(&std::fs::read_to_string(&file)?).with_context(|| format!("{} is not valid JSON, so it was left untouched", file.display()))?
+    } else {
+        serde_json::json!({})
+    };
+    let obj = root.as_object_mut().context("the system settings are not a JSON object")?;
+    if file.exists() {
+        let backup = file.with_extension("json.veilbridge-backup");
+        if !backup.exists() {
+            std::fs::copy(&file, &backup)?;
+        }
+    }
+    let command = wrapper.display().to_string();
+    let events = crate::install::events_for("gemini-cli");
+    let hooks = obj.entry("hooks").or_insert_with(|| serde_json::json!({}));
+    let hooks = hooks.as_object_mut().context("\"hooks\" in the system settings is not an object")?;
+    for (event, matcher) in &events {
+        let groups = hooks.entry(*event).or_insert_with(|| serde_json::json!([]));
+        let groups = groups.as_array_mut().context("a hook event in the system settings is not a list")?;
+        groups.retain(|g| !is_ours_json(g, &command));
+        let mut group = serde_json::json!({ "hooks": [{ "name": "veilbridge", "type": "command", "command": command, "timeout": 10000 }] });
+        if let Some(m) = matcher {
+            group["matcher"] = serde_json::json!(m);
+        }
+        groups.push(group);
+    }
+    // Pin hooks on, so a user setting cannot switch them off.
+    let cfg = obj.entry("hooksConfig").or_insert_with(|| serde_json::json!({}));
+    cfg.as_object_mut().context("\"hooksConfig\" is not an object")?.insert("enabled".into(), serde_json::json!(true));
+    let tmp = file.with_extension("json.veilbridge-tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&root)? + "\n")?;
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644))?;
+    std::fs::rename(&tmp, &file)?;
+    Ok(events.len())
+}
+
+fn is_ours_json(group: &serde_json::Value, command: &str) -> bool {
+    group["hooks"].as_array().is_some_and(|hs| hs.iter().any(|h| h["command"].as_str() == Some(command)))
+}
+
+pub fn uninstall_gemini(paths: &Paths) -> Result<usize> {
+    let file = paths.system_dir.join("settings.json");
+    let mut removed = 0;
+    if file.exists() {
+        let mut root: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file)?)?;
+        let command = paths.wrapper("gemini-cli").display().to_string();
+        if let Some(hooks) = root.get_mut("hooks").and_then(serde_json::Value::as_object_mut) {
+            for (event, _) in crate::install::events_for("gemini-cli") {
+                if let Some(groups) = hooks.get_mut(event).and_then(serde_json::Value::as_array_mut) {
+                    let before = groups.len();
+                    groups.retain(|g| !is_ours_json(g, &command));
+                    removed += before - groups.len();
+                }
+            }
+            hooks.retain(|_, v| v.as_array().is_none_or(|a| !a.is_empty()));
+        }
+        std::fs::write(&file, serde_json::to_string_pretty(&root)? + "\n")?;
+    }
+    remove_program(paths, "gemini-cli");
+    Ok(removed)
+}
+
+/// Install for Copilot CLI as a policy hook file, which Copilot loads before every other hook
+/// source and which `disableAllHooks` cannot turn off. Copilot refuses a policy file that is
+/// not owned by root or is writable by others, so root must own the folder.
+pub fn install_copilot(paths: &Paths, exe: &Path) -> Result<usize> {
+    let wrapper = install_program(paths, exe, "copilot-cli")?;
+    let dir = paths.system_dir.join("policy.d");
+    std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {} (run with sudo?)", dir.display()))?;
+    let events = crate::install::events_for("copilot-cli");
+    let mut hooks = serde_json::Map::new();
+    for (event, _) in &events {
+        hooks.insert((*event).into(), serde_json::json!([{ "type": "command", "exec": wrapper.display().to_string(), "args": [event], "timeoutSec": 10 }]));
+    }
+    let file = dir.join(COPILOT_POLICY);
+    let tmp = dir.join(format!("{COPILOT_POLICY}.tmp"));
+    std::fs::write(&tmp, serde_json::to_string_pretty(&serde_json::json!({ "version": 1, "hooks": hooks }))? + "\n")?;
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644))?;
+    std::fs::rename(&tmp, &file)?;
+    Ok(events.len())
+}
+
+pub fn uninstall_copilot(paths: &Paths) -> Result<usize> {
+    let file = paths.system_dir.join("policy.d").join(COPILOT_POLICY);
+    let removed = if file.exists() { std::fs::remove_file(&file)?; crate::install::events_for("copilot-cli").len() } else { 0 };
+    remove_program(paths, "copilot-cli");
+    Ok(removed)
+}
+
+/// The policy file Veilbridge owns. Copilot loads `policy.d` in alphabetical order.
+pub const COPILOT_POLICY: &str = "50-veilbridge.json";
 
 pub fn uninstall_claude(paths: &Paths) -> Result<usize> {
     let file = paths.system_dir.join("managed-settings.d").join(CLAUDE_DROP_IN);
@@ -308,6 +417,26 @@ mod tests {
         assert!(!p.wrapper("claude-code").exists());
         uninstall_codex(&p).unwrap();
         assert!(!p.managed_dir.join(BINARY).exists());
+    }
+
+    #[test]
+    fn gemini_system_settings_carry_the_hooks_and_pin_them_on() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        std::fs::create_dir_all(&p.system_dir).unwrap();
+        std::fs::write(p.system_dir.join("settings.json"), r#"{"model":{"name":"x"},"hooksConfig":{"enabled":false,"notifications":true}}"#).unwrap();
+        assert_eq!(install_gemini(&p, Path::new("/bin/sh")).unwrap(), 4);
+        install_gemini(&p, Path::new("/bin/sh")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p.system_dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(v["hooksConfig"]["enabled"], true);
+        assert_eq!(v["hooksConfig"]["notifications"], true);
+        assert_eq!(v["model"]["name"], "x");
+        assert_eq!(v["hooks"]["BeforeModel"].as_array().unwrap().len(), 1, "installing twice must not duplicate");
+        assert_eq!(v["hooks"]["BeforeTool"][0]["matcher"], ".*");
+        assert_eq!(uninstall_gemini(&p).unwrap(), 4);
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p.system_dir.join("settings.json")).unwrap()).unwrap();
+        assert!(v.get("hooks").is_none_or(|h| h.get("BeforeTool").is_none()));
+        assert_eq!(v["model"]["name"], "x");
     }
 
     #[test]

@@ -32,7 +32,7 @@ pub enum Class {
 }
 
 /// Tools that change a file, by the names Claude Code and Codex use.
-const WRITE_TOOLS: [&str; 6] = ["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "ApplyPatch"];
+const WRITE_TOOLS: [&str; 11] = ["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "ApplyPatch", "write_file", "replace", "create", "edit", "str_replace_editor"];
 /// Fields that hold a path in the tool inputs of both agents.
 const PATH_FIELDS: [&str; 5] = ["file_path", "path", "notebook_path", "filePath", "target_file"];
 /// Commands that only read, which may name a protected config file.
@@ -58,6 +58,15 @@ pub fn classify(path: &str) -> Option<Class> {
         "/etc/claude-code",
         "ClaudeCode/managed",
         ".codex/hooks",
+        ".gemini/settings",
+        ".gemini/hooks",
+        ".copilot/hooks",
+        ".copilot/settings",
+        ".copilot/config",
+        ".github/hooks",
+        ".github/copilot/settings",
+        "/etc/github-copilot",
+        "/etc/gemini-cli",
         ".codex/config.toml",
         "/etc/codex",
         "requirements.toml",
@@ -154,7 +163,7 @@ mod tests {
 
     #[test]
     fn writes_to_agent_config_and_hooks_are_refused() {
-        for path in ["/home/u/.claude/settings.json", "/proj/.claude/settings.local.json", "/home/u/.codex/hooks.json", "/home/u/.codex/config.toml", "/etc/codex/requirements.toml", "/etc/claude-code/managed-settings.d/50-veilbridge.json", "/opt/veilbridge/managed/veilbridge"] {
+        for path in ["/home/u/.claude/settings.json", "/proj/.claude/settings.local.json", "/home/u/.codex/hooks.json", "/home/u/.codex/config.toml", "/home/u/.gemini/settings.json", "/etc/gemini-cli/settings.json", "/etc/codex/requirements.toml", "/etc/claude-code/managed-settings.d/50-veilbridge.json", "/opt/veilbridge/managed/veilbridge"] {
             assert!(denied("Write", json!({"file_path": path, "content": "{}"})), "{path}");
             assert!(denied("Edit", json!({"file_path": path})), "{path}");
         }

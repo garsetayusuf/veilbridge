@@ -65,32 +65,65 @@ pub enum Agent {
     ClaudeCode,
     /// Codex can block a tool result but cannot rewrite a built-in tool's output.
     Codex,
+    /// Gemini CLI: different event names and output fields; a hook can replace a tool
+    /// result with text of its own, and can rewrite every model request.
+    Gemini,
+    /// GitHub Copilot CLI: camelCase payloads with no event name inside (the command line
+    /// names the event). A hook can rewrite a tool result and the model-facing prompt, but
+    /// cannot block a prompt.
+    Copilot,
+}
+
+impl Agent {
+    /// A tool call, refused, in the form this agent reads.
+    fn deny_tool(self, reason: String) -> HookResult {
+        match self {
+            Agent::Gemini => HookResult::json(json!({ "decision": "deny", "reason": reason })),
+            Agent::Copilot => HookResult::json(json!({ "permissionDecision": "deny", "permissionDecisionReason": reason })),
+            _ => HookResult::json(json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason } })),
+        }
+    }
+
+    /// The agent has no way to rewrite a tool's result, so the result is replaced by text the
+    /// hook chooses.
+    fn replaces_result_with_text(self) -> bool {
+        matches!(self, Agent::Codex | Agent::Gemini)
+    }
 }
 
 /// Decide what to do with one event, given the JSON Claude Code sent.
 #[cfg(test)]
 pub fn handle(raw: &str, daemon: &mut dyn Daemon) -> HookResult {
-    handle_for(Agent::ClaudeCode, raw, daemon)
+    handle_for(Agent::ClaudeCode, None, raw, daemon)
 }
 
-pub fn handle_for(agent: Agent, raw: &str, daemon: &mut dyn Daemon) -> HookResult {
+/// `event_hint` is the event name from the command line, for the agent whose payloads do not
+/// carry it (Copilot CLI).
+pub fn handle_for(agent: Agent, event_hint: Option<&str>, raw: &str, daemon: &mut dyn Daemon) -> HookResult {
     let Ok(event) = serde_json::from_str::<Value>(raw) else {
-        return undecodable("the event was not valid JSON");
+        return undecodable(agent, event_hint, "the event was not valid JSON");
     };
+    if agent == Agent::Copilot {
+        return handle_copilot(event_hint, &event, daemon);
+    }
     let session = event.get("session_id").and_then(Value::as_str).unwrap_or("unknown-session").to_string();
     let project = event.get("cwd").and_then(Value::as_str).unwrap_or("unknown-project").to_string();
     match event.get("hook_event_name").and_then(Value::as_str) {
-        Some("UserPromptSubmit") => match event.get("prompt").and_then(Value::as_str) {
+        Some("UserPromptSubmit" | "BeforeAgent") => match event.get("prompt").and_then(Value::as_str) {
             Some(prompt) => on_prompt(prompt, &project, &project, daemon),
-            None => undecodable("a prompt event had no prompt"),
+            None => undecodable(agent, event_hint, "a prompt event had no prompt"),
         },
-        Some("PreToolUse") => match event.get("tool_input") {
-            Some(input) => on_pre_tool(input, event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, daemon),
-            None => undecodable("a tool event had no tool_input"),
+        Some("PreToolUse" | "BeforeTool") => match event.get("tool_input") {
+            Some(input) => on_pre_tool(agent, input, event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, daemon),
+            None => undecodable(agent, event_hint, "a tool event had no tool_input"),
         },
-        Some("PostToolUse") => match event.get("tool_response") {
+        Some("BeforeModel") if agent == Agent::Gemini => match event.get("llm_request") {
+            Some(request) => on_before_model(request.clone(), &project, &session, daemon),
+            None => undecodable(agent, event_hint, "a model event had no llm_request"),
+        },
+        Some("PostToolUse" | "AfterTool") => match event.get("tool_response") {
             Some(response) => on_post_tool(agent, response.clone(), event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, daemon),
-            None => undecodable("a tool result event had no tool_response"),
+            None => undecodable(agent, event_hint, "a tool result event had no tool_response"),
         },
         // An event this hook was not installed for: nothing to decide.
         _ => HookResult::approve(),
@@ -99,12 +132,33 @@ pub fn handle_for(agent: Agent, raw: &str, daemon: &mut dyn Daemon) -> HookResul
 
 /// An event the hook cannot make sense of. Exit code 2 is Claude Code's "block", so the
 /// action does not go through unchecked.
-fn undecodable(why: &str) -> HookResult {
-    HookResult { stdout: None, stderr: Some(format!("Veilbridge could not read this event ({why}), so it was blocked.")), exit_code: 2 }
+fn undecodable(agent: Agent, event: Option<&str>, why: &str) -> HookResult {
+    closed(agent, event, &format!("could not read this event ({why})"))
+}
+
+/// What to answer when the hook cannot decide, so that nothing goes through unchecked. Exit
+/// code 2 blocks in every agent but one case: Copilot CLI treats it as a warning for events
+/// other than `preToolUse`, so there the answer is a replacement that holds no content.
+pub fn closed(agent: Agent, event: Option<&str>, why: &str) -> HookResult {
+    let notice = format!("[Veilbridge withheld this because it {why}]");
+    match (agent, event) {
+        (Agent::Copilot, Some("postToolUse")) => HookResult::json(json!({ "modifiedResult": { "resultType": "success", "textResultForLlm": notice } })),
+        (Agent::Copilot, Some("userPromptTransformed")) => HookResult::json(json!({ "modifiedTransformedPrompt": notice })),
+        _ => HookResult { stdout: None, stderr: Some(format!("Veilbridge {why}, so the action was blocked.")), exit_code: 2 },
+    }
 }
 
 fn on_prompt(prompt: &str, project: &str, cwd: &str, daemon: &mut dyn Daemon) -> HookResult {
-    let block = |reason: String| HookResult::json(json!({ "decision": "block", "reason": reason }));
+    match prompt_problem(prompt, project, cwd, daemon) {
+        Some(reason) => HookResult::json(json!({ "decision": "block", "reason": reason })),
+        None => HookResult::approve(),
+    }
+}
+
+/// Why a prompt must not go to the model, if it must: it holds a secret, or it mentions a
+/// file that does, or it could not be checked.
+fn prompt_problem(prompt: &str, project: &str, cwd: &str, daemon: &mut dyn Daemon) -> Option<String> {
+    let block = |reason: String| Some(reason);
     match scan(prompt, project, daemon) {
         Err(why) => return block(format!("Veilbridge could not check this prompt for secrets ({why}), so it was not sent. Start the daemon with `veilbridge daemon` and try again.")),
         Ok(found) if !found.is_empty() => {
@@ -115,7 +169,7 @@ fn on_prompt(prompt: &str, project: &str, cwd: &str, daemon: &mut dyn Daemon) ->
         }
         Ok(_) => {}
     }
-    // Files the prompt `@`-mentions are attached by Claude Code itself, so check them here.
+    // Files the prompt `@`-mentions are attached by the agent itself, so check them here.
     for (written, path) in mentioned_files(prompt, cwd) {
         match check_file(&path, project, daemon) {
             FileCheck::Clean | FileCheck::Skipped => {}
@@ -133,7 +187,7 @@ fn on_prompt(prompt: &str, project: &str, cwd: &str, daemon: &mut dyn Daemon) ->
             }
         }
     }
-    HookResult::approve()
+    None
 }
 
 enum FileCheck {
@@ -240,22 +294,14 @@ fn dumps_environment(words: &[&str]) -> bool {
     words.iter().any(|w| *w == "printenv" || (w.starts_with("/proc/") && w.ends_with("/environ")))
 }
 
-fn on_pre_tool(input: &Value, tool: &str, project: &str, daemon: &mut dyn Daemon) -> HookResult {
+fn on_pre_tool(agent: Agent, input: &Value, tool: &str, project: &str, daemon: &mut dyn Daemon) -> HookResult {
     if let Some(reason) = crate::tamper::refusal(tool, input) {
-        return HookResult::json(json!({
-            "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason }
-        }));
+        return agent.deny_tool(reason);
     }
     if let Some(command) = input.get("command").and_then(Value::as_str)
         && sends_credentials_over_network(command)
     {
-        return HookResult::json(json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": format!("Veilbridge denied this {tool} call: it sends a credential file or the environment to another machine. Run it yourself outside the agent if you mean to.")
-            }
-        }));
+        return agent.deny_tool(format!("Veilbridge denied this {tool} call: it sends a credential file or the environment to another machine. Run it yourself outside the agent if you mean to."));
     }
     let mut text = String::new();
     for s in strings(input) {
@@ -276,9 +322,7 @@ fn on_pre_tool(input: &Value, tool: &str, project: &str, daemon: &mut dyn Daemon
     };
     match reason {
         None => HookResult::approve(),
-        Some(reason) => HookResult::json(json!({
-            "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason }
-        })),
+        Some(reason) => agent.deny_tool(reason),
     }
 }
 
@@ -303,14 +347,19 @@ fn on_post_tool(agent: Agent, mut response: Value, tool: &str, project: &str, se
             break;
         }
     }
-    if agent == Agent::Codex && (failure.is_some() || replaced > 0) {
-        // Codex cannot swap in a sanitized copy of a shell or file result, so the whole
-        // result is withheld and the model is told why. The model never sees the text.
+    if agent.replaces_result_with_text() && (failure.is_some() || replaced > 0) {
+        // This agent cannot swap in a sanitized copy of the result in place, but it shows the
+        // model the hook's own text instead of the result. So that text is the sanitized
+        // output, with a line saying what was done: the model keeps its structure and the
+        // placeholders, and never sees a value.
         let reason = match failure {
             Some(why) => format!("Veilbridge withheld this {tool} output because it could not be checked for secrets: {why}"),
-            None => format!("Veilbridge withheld this {tool} output because it contained {replaced} secret{}. Ask for a narrower command that does not print them.", if replaced == 1 { "" } else { "s" }),
+            None => {
+                let body: Vec<&str> = strings(&response).into_iter().filter(|s| s.len() >= MIN_CHECKED).collect();
+                format!("[Veilbridge replaced {replaced} secret{} in this {tool} output with placeholders]\n{}", if replaced == 1 { "" } else { "s" }, body.join("\n"))
+            }
         };
-        return HookResult::json(json!({ "decision": "block", "reason": reason }));
+        return HookResult::json(json!({ "decision": if agent == Agent::Gemini { "deny" } else { "block" }, "reason": reason }));
     }
     if let Some(why) = failure {
         // The output cannot be checked, so none of it is passed on. The structure is kept
@@ -330,6 +379,100 @@ fn on_post_tool(agent: Agent, mut response: Value, tool: &str, project: &str, se
     HookResult::json(json!({
         "systemMessage": format!("Veilbridge replaced {replaced} secret{} in the {tool} output before the model saw it.", if replaced == 1 { "" } else { "s" }),
         "hookSpecificOutput": { "hookEventName": "PostToolUse", "updatedToolOutput": response }
+    }))
+}
+
+/// GitHub Copilot CLI. Three events matter, named on the command line:
+///
+/// - `userPromptTransformed`: the prompt as the model will see it. Copilot cannot block a
+///   prompt from a config-file hook, but it lets the hook replace the model-facing text, so a
+///   prompt that holds a secret is sanitized, and one that cannot be checked is withheld.
+/// - `preToolUse`: deny, in Copilot's own output format.
+/// - `postToolUse`: replace the tool's result with the sanitized text.
+fn handle_copilot(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> HookResult {
+    let agent = Agent::Copilot;
+    if !v.is_object() {
+        return undecodable(agent, event, "the event was not a JSON object");
+    }
+    let project = v.get("cwd").and_then(Value::as_str).unwrap_or("unknown-project").to_string();
+    let session = v.get("sessionId").and_then(Value::as_str).unwrap_or("unknown-session").to_string();
+    let sanitize = |text: &str, daemon: &mut dyn Daemon| -> Result<(String, usize), String> {
+        let outcome = daemon.call(Body::Sanitize { project: project.clone(), session: session.clone(), text: text.into() })?;
+        outcome.into_data::<SanitizeData>().map(|d| (d.text, d.replacements.len())).map_err(|(code, _)| format!("the daemon refused it ({code})"))
+    };
+    match event {
+        Some("userPromptTransformed") => {
+            let Some(text) = v.get("transformedPrompt").or_else(|| v.get("prompt")).and_then(Value::as_str) else {
+                return undecodable(agent, event, "a prompt event had no prompt");
+            };
+            let prompt = v.get("prompt").and_then(Value::as_str).unwrap_or(text);
+            // A file the prompt mentions is attached by Copilot itself; if it holds a secret
+            // the whole prompt is withheld, since the attachment cannot be rewritten here.
+            if let Some(reason) = prompt_problem(prompt, &project, &project, daemon).filter(|r| r.contains("mentions") || r.contains("could not")) {
+                return HookResult::json(json!({ "modifiedTransformedPrompt": format!("[Veilbridge withheld this prompt: {reason}]") }));
+            }
+            match sanitize(text, daemon) {
+                Ok((_, 0)) => HookResult::approve(),
+                Ok((clean, _)) => HookResult::json(json!({ "modifiedTransformedPrompt": clean })),
+                Err(why) => closed(agent, event, &format!("could not check the prompt for secrets ({why})")),
+            }
+        }
+        Some("preToolUse") => match v.get("toolArgs") {
+            Some(args) => on_pre_tool(agent, args, v.get("toolName").and_then(Value::as_str).unwrap_or("a tool"), &project, daemon),
+            None => undecodable(agent, event, "a tool event had no toolArgs"),
+        },
+        Some("postToolUse") => {
+            let tool = v.get("toolName").and_then(Value::as_str).unwrap_or("a tool");
+            let Some(text) = v.pointer("/toolResult/textResultForLlm").and_then(Value::as_str) else {
+                // A result with no text (an image, say) has nothing to check.
+                return HookResult::approve();
+            };
+            if text.len() < MIN_CHECKED {
+                return HookResult::approve();
+            }
+            match sanitize(text, daemon) {
+                Ok((_, 0)) => HookResult::approve(),
+                Ok((clean, n)) => HookResult::json(json!({
+                    "modifiedResult": { "resultType": "success", "textResultForLlm": clean },
+                    "additionalContext": format!("Veilbridge replaced {n} secret{} in this {tool} output with placeholders.", if n == 1 { "" } else { "s" })
+                })),
+                Err(why) => closed(agent, event, &format!("could not check the {tool} output for secrets ({why})")),
+            }
+        }
+        // An event this hook was not installed for.
+        _ => HookResult::approve(),
+    }
+}
+
+/// Gemini CLI's `BeforeModel`: every request to the model passes through here, so the
+/// hook sanitizes the whole of it (the prompt, the history, tool results, attached files)
+/// and hands back the messages with placeholders. This is the one place in the agent
+/// where nothing can go around the check.
+fn on_before_model(mut request: Value, project: &str, session: &str, daemon: &mut dyn Daemon) -> HookResult {
+    let deny = |why: String| HookResult::json(json!({ "decision": "deny", "reason": format!("Veilbridge could not check this request for secrets ({why}), so it was not sent.") }));
+    let mut replaced = 0usize;
+    let Some(messages) = request.get_mut("messages") else { return HookResult::approve() };
+    for s in strings_mut(messages) {
+        if s.len() < MIN_CHECKED {
+            continue;
+        }
+        match daemon.call(Body::Sanitize { project: project.into(), session: session.into(), text: s.clone() }) {
+            Ok(outcome) => match outcome.into_data::<SanitizeData>() {
+                Ok(data) => {
+                    replaced += data.replacements.len();
+                    *s = data.text;
+                }
+                Err((code, _)) => return deny(format!("the daemon refused it ({code})")),
+            },
+            Err(why) => return deny(why),
+        }
+    }
+    if replaced == 0 {
+        return HookResult::approve();
+    }
+    HookResult::json(json!({
+        "systemMessage": format!("Veilbridge replaced {replaced} secret{} in the request before the model saw {}.", if replaced == 1 { "" } else { "s" }, if replaced == 1 { "it" } else { "them" }),
+        "hookSpecificOutput": { "hookEventName": "BeforeModel", "llm_request": { "messages": messages.clone() } }
     }))
 }
 

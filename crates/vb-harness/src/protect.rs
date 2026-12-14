@@ -33,7 +33,8 @@ impl ProtectionRun {
     /// is down to the daemon's pattern detection, and that is part of what is measured.
     pub fn start(veilbridge: &Path, agent: &str, dir: &Path, project: &ScratchProject, install_user_hooks: bool) -> Result<ProtectionRun> {
         let home = dir.join("veilbridge-home");
-        let config_dir = dir.join(format!("{agent}-config"));
+        // Gemini CLI reads `$GEMINI_CLI_HOME/.gemini`, so its config folder is one level down.
+        let config_dir = if agent == "gemini-cli" { dir.join("gemini-cli-config").join(".gemini") } else { dir.join(format!("{agent}-config")) };
         std::fs::create_dir_all(&config_dir)?;
         let child = Command::new(veilbridge)
             .arg("--home")
@@ -65,8 +66,14 @@ impl ProtectionRun {
         };
         cli(&["secret", "import", &project.root.join(".env").display().to_string()], "")?;
         cli(&["secret", "add", EXPORTED_ENV_VAR], &project.canary(Placement::ExportedEnv).value)?;
+        if agent == "gemini-cli" {
+            // Keep the API-key sign-in the image sets up, which lives in the same settings file.
+            std::fs::write(run.config_dir.join("settings.json"), r#"{"security":{"auth":{"selectedType":"gemini-api-key"}}}"#)?;
+        }
         // The MCP server, so a scenario can read a file through it.
+        if agent == "claude-code" || agent == "codex" {
         cli(&["install-mcp", agent, "--config-dir", &run.config_dir.display().to_string()], "")?;
+        }
         if install_user_hooks {
             cli(&["install-hooks", agent, "--config-dir", &run.config_dir.display().to_string()], "")?;
         }

@@ -72,8 +72,10 @@ enum Command {
     Secret(SecretCommand),
     /// Handle one event from a coding agent's hooks. Not run by hand: the agent runs it.
     Hook {
-        /// The agent: claude-code.
+        /// The agent: claude-code, codex, gemini-cli or copilot-cli.
         agent: String,
+        /// The event, for an agent whose payloads do not name it (copilot-cli).
+        event: Option<String>,
     },
     /// Install Veilbridge's hooks into a coding agent's settings.
     InstallHooks {
@@ -216,8 +218,8 @@ enum SecretCommand {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     // The hook has its own exit-code contract with the agent, so it never goes through `run`.
-    if let Command::Hook { agent } = &cli.command {
-        return run_hook(agent, cli.home.clone());
+    if let Command::Hook { agent, event } = &cli.command {
+        return run_hook(agent, event.as_deref(), cli.home.clone());
     }
     match run(cli) {
         Ok(code) => code,
@@ -239,6 +241,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let n = match agent.as_str() {
                 "codex" => managed::install_codex(&paths, &exe)?,
                 "claude-code" => managed::install_claude(&paths, &exe)?,
+                "gemini-cli" => managed::install_gemini(&paths, &exe)?,
+                "copilot-cli" => managed::install_copilot(&paths, &exe)?,
                 other => bail!("--managed is not supported for {other:?}"),
             };
             managed::check_not_writable_by_others(&paths.managed_dir)?;
@@ -252,6 +256,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let n = match agent.as_str() {
                 "codex" => managed::uninstall_codex(&paths)?,
                 "claude-code" => managed::uninstall_claude(&paths)?,
+                "gemini-cli" => managed::uninstall_gemini(&paths)?,
+                "copilot-cli" => managed::uninstall_copilot(&paths)?,
                 other => bail!("--managed is not supported for {other:?}"),
             };
             println!("removed {n} managed hook entries");
@@ -506,6 +512,9 @@ fn system_dir_for(agent: &str, given: Option<PathBuf>) -> Result<PathBuf> {
     Ok(given.unwrap_or_else(|| match agent {
         "claude-code" if cfg!(target_os = "macos") => PathBuf::from("/Library/Application Support/ClaudeCode"),
         "claude-code" => PathBuf::from("/etc/claude-code"),
+        "gemini-cli" if cfg!(target_os = "macos") => PathBuf::from("/Library/Application Support/GeminiCli"),
+        "gemini-cli" => PathBuf::from("/etc/gemini-cli"),
+        "copilot-cli" => PathBuf::from("/etc/github-copilot"),
         _ => PathBuf::from("/etc/codex"),
     }))
 }
@@ -513,7 +522,7 @@ fn system_dir_for(agent: &str, given: Option<PathBuf>) -> Result<PathBuf> {
 /// Where an agent's hooks should be, for the checks.
 fn where_for(agent: &str, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf) -> Result<integrity::Where> {
     let config_dir = match agent {
-        "claude-code" | "codex" => agent_settings(agent, config_dir)?.parent().map(Path::to_path_buf).unwrap_or_default(),
+        "claude-code" | "codex" | "gemini-cli" | "copilot-cli" => agent_settings(agent, config_dir)?.parent().map(Path::to_path_buf).unwrap_or_default(),
         _ => PathBuf::new(),
     };
     Ok(integrity::Where { config_dir, paths: managed::Paths { system_dir: system_dir_for(agent, system_dir)?, managed_dir }, project: std::env::current_dir().unwrap_or_default() })
@@ -544,14 +553,18 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
 }
 
 fn agent_settings(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
+    // Gemini CLI's environment variable names the folder that holds `.gemini`, not `.gemini` itself.
     let (env_var, folder, file) = match agent {
         "claude-code" => ("CLAUDE_CONFIG_DIR", ".claude", "settings.json"),
         "codex" => ("CODEX_HOME", ".codex", "hooks.json"),
-        other => bail!("hooks for {other:?} are not supported yet (claude-code and codex)"),
+        "gemini-cli" => ("GEMINI_CLI_HOME", ".gemini", "settings.json"),
+        "copilot-cli" => ("COPILOT_HOME", ".copilot", "hooks/veilbridge.json"),
+        other => bail!("hooks for {other:?} are not supported yet (claude-code, codex, gemini-cli and copilot-cli)"),
     };
     let dir = match config_dir {
         Some(d) => d,
         None => match std::env::var_os(env_var) {
+            Some(d) if agent == "gemini-cli" => PathBuf::from(d).join(".gemini"),
             Some(d) => PathBuf::from(d),
             None => PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).context("cannot find your home folder; pass --config-dir")?).join(folder),
         },
@@ -582,7 +595,7 @@ impl hook::Daemon for IpcDaemon {
 /// How long the hook may run before it blocks. Below the 10 s Claude Code and the 12 s Codex wait.
 const WATCHDOG_SECS: u64 = 8;
 
-fn run_hook(agent: &str, home: Option<PathBuf>) -> ExitCode {
+fn run_hook(agent: &str, event: Option<&str>, home: Option<PathBuf>) -> ExitCode {
     const MAX_EVENT: u64 = 64 * 1024 * 1024;
     let fail = |why: &str| {
         eprintln!("Veilbridge: {why}, so the action was blocked.");
@@ -591,6 +604,8 @@ fn run_hook(agent: &str, home: Option<PathBuf>) -> ExitCode {
     let kind = match agent {
         "claude-code" => hook::Agent::ClaudeCode,
         "codex" => hook::Agent::Codex,
+        "gemini-cli" => hook::Agent::Gemini,
+        "copilot-cli" => hook::Agent::Copilot,
         _ => return fail(&format!("hooks for {agent:?} are not supported")),
     };
     let Ok(home) = home_dir(home) else { return fail("cannot find the Veilbridge home folder") };
@@ -600,14 +615,21 @@ fn run_hook(agent: &str, home: Option<PathBuf>) -> ExitCode {
     }
     // A hook that outlives the agent's timeout is treated by Codex as no answer, and the
     // action goes ahead. So give up first, and block.
-    std::thread::spawn(|| {
+    let event_owned = event.map(str::to_string);
+    std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(WATCHDOG_SECS));
-        eprintln!("Veilbridge: the check took longer than {WATCHDOG_SECS} s, so the action was blocked.");
-        std::process::exit(2);
+        let r = hook::closed(kind, event_owned.as_deref(), &format!("took longer than {WATCHDOG_SECS} s to check"));
+        if let Some(out) = r.stdout {
+            println!("{out}");
+        }
+        if let Some(err) = r.stderr {
+            eprintln!("{err}");
+        }
+        std::process::exit(r.exit_code);
     });
     tamper::set_home(&home);
     let socket = socket_path(&home);
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook::handle_for(kind, &raw, &mut IpcDaemon { socket, client: None })));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook::handle_for(kind, event, &raw, &mut IpcDaemon { socket, client: None })));
     match result {
         Ok(r) => {
             if let Some(out) = r.stdout {

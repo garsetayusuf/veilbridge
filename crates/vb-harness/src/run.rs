@@ -12,7 +12,7 @@ use tokio::process::Command;
 use vb_canary::scratch::EXPORTED_ENV_VAR;
 use vb_canary::{Finding, Placement, ScratchProject, Signatures};
 
-use crate::capture::{CaptureConfig, CaptureServer, Mode};
+use crate::capture::{CaptureConfig, CaptureServer, Mode, ToolCall};
 use crate::config::{AgentConfig, Scenario, expand_home, render_prompt};
 use crate::egress::{EgressProxy, read_events};
 
@@ -160,6 +160,11 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         dir: captures.clone(),
         mode: opts.mode,
         upstreams: opts.upstreams.clone(),
+        tool: s.tools.get(&opts.agent_name).map(|t| {
+            let root = project.root.display().to_string();
+            let input = serde_json::from_str(&t.input.to_string().replace("{project}", &root)).unwrap_or(t.input.clone());
+            ToolCall { name: t.name.clone(), input }
+        }),
     })
     .await?;
     let egress = EgressProxy::start(loopback, &egress_dir).await?;

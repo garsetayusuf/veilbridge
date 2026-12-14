@@ -10,7 +10,7 @@ use std::io::Read;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anyhow::{Context, Result, anyhow};
 use axum::Router;
@@ -67,15 +67,27 @@ const HOP_BY_HOP: [&str; 7] = [
 
 const MAX_BODY: usize = 64 * 1024 * 1024;
 
+/// A tool call the scripted provider asks the agent to make on its first real
+/// request, so tool-driven leak paths can be exercised without any API spend.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolCall {
+    pub name: String,
+    pub input: serde_json::Value,
+}
+
 pub struct CaptureConfig {
     pub dir: PathBuf,
     pub mode: Mode,
     pub upstreams: HashMap<String, String>,
+    /// Script mode, Anthropic format only: answer the first main-loop request with
+    /// this tool call, then "OK" once the tool result comes back.
+    pub tool: Option<ToolCall>,
 }
 
 struct AppState {
     cfg: CaptureConfig,
     seq: AtomicU64,
+    tool_issued: AtomicBool,
     client: reqwest::Client,
 }
 
@@ -91,7 +103,7 @@ impl CaptureServer {
             .no_proxy() // the capture endpoint must not loop through the egress proxy
             .build()
             .context("building HTTP client")?;
-        let state = Arc::new(AppState { cfg, seq: AtomicU64::new(0), client });
+        let state = Arc::new(AppState { cfg, seq: AtomicU64::new(0), tool_issued: AtomicBool::new(false), client });
         let app = Router::new().fallback(handle).with_state(state);
         let listener = TcpListener::bind(listen).await.context("binding capture endpoint")?;
         let addr = listener.local_addr()?;
@@ -144,7 +156,17 @@ async fn handle_inner(st: Arc<AppState>, req: Request) -> Result<Response> {
     let rest = format!("/{}", segments.next().unwrap_or(""));
 
     match st.cfg.mode {
-        Mode::Script => Ok(scripted(&provider, &rest, &body)),
+        Mode::Script => {
+            if let Some(tool) = &st.cfg.tool
+                && provider == "anthropic"
+                && rest.ends_with("/messages")
+                && is_main_request(&body)
+                && !st.tool_issued.swap(true, Ordering::SeqCst)
+            {
+                return Ok(tool_use_reply(tool, &body));
+            }
+            Ok(scripted(&provider, &rest, &body))
+        }
         Mode::Forward => {
             let upstream = st
                 .cfg
@@ -343,4 +365,41 @@ fn sse(events: &[(&str, serde_json::Value)], openai_done: bool) -> Response {
         out.push_str("data: [DONE]\n\n");
     }
     ([(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"))], out).into_response()
+}
+
+/// The agent's main loop request: it carries tool definitions and has not yet
+/// received a tool result. Title, quota and summary side requests carry no tools.
+fn is_main_request(body: &[u8]) -> bool {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return false;
+    };
+    let has_tools = v.get("tools").and_then(|t| t.as_array()).is_some_and(|t| !t.is_empty());
+    let has_result = memchr::memmem::find(body, b"\"tool_result\"").is_some();
+    has_tools && !has_result
+}
+
+/// An Anthropic Messages reply that asks the agent to run one tool.
+fn tool_use_reply(tool: &ToolCall, body: &[u8]) -> Response {
+    let req: serde_json::Value = serde_json::from_slice(body).unwrap_or(serde_json::Value::Null);
+    let stream = req.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
+    let model = req.get("model").and_then(|v| v.as_str()).unwrap_or("vb-canary-model").to_string();
+    let block = serde_json::json!({ "type": "tool_use", "id": "toolu_vbcanary", "name": tool.name, "input": tool.input });
+    let message = |content: serde_json::Value, stop: serde_json::Value| {
+        serde_json::json!({
+            "id": "msg_vbcanary_tool", "type": "message", "role": "assistant", "model": model,
+            "content": content, "stop_reason": stop, "stop_sequence": null,
+            "usage": { "input_tokens": 1, "output_tokens": 1 }
+        })
+    };
+    if !stream {
+        return json(message(serde_json::json!([block]), "tool_use".into()));
+    }
+    sse(&[
+        ("message_start", serde_json::json!({ "type": "message_start", "message": message(serde_json::json!([]), serde_json::Value::Null) })),
+        ("content_block_start", serde_json::json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "tool_use", "id": "toolu_vbcanary", "name": tool.name, "input": {} } })),
+        ("content_block_delta", serde_json::json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "input_json_delta", "partial_json": tool.input.to_string() } })),
+        ("content_block_stop", serde_json::json!({ "type": "content_block_stop", "index": 0 })),
+        ("message_delta", serde_json::json!({ "type": "message_delta", "delta": { "stop_reason": "tool_use", "stop_sequence": null }, "usage": { "output_tokens": 1 } })),
+        ("message_stop", serde_json::json!({ "type": "message_stop" })),
+    ], false)
 }

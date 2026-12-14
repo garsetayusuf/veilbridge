@@ -50,6 +50,11 @@ pub struct Scenario {
     pub requires: Option<String>,
     #[serde(default)]
     pub timeout_secs: Option<u64>,
+    /// Per-agent tool call for script mode, keyed by agent name. `{project}` in
+    /// the input is replaced by the scratch project's path. Without an entry for
+    /// the agent, script mode captures only the first model request.
+    #[serde(default)]
+    pub tools: BTreeMap<String, crate::capture::ToolCall>,
 }
 
 pub fn load_agents(path: &Path) -> Result<AgentsFile> {

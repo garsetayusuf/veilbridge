@@ -114,7 +114,7 @@ async fn main() -> Result<()> {
             println!("project: {}\nmanifest: {}", project.root.display(), out.join("manifest.json").display());
         }
         Cmd::Serve { listen, dir, mode } => {
-            let server = CaptureServer::start(listen, CaptureConfig { dir, mode, upstreams: capture::default_upstreams() }).await?;
+            let server = CaptureServer::start(listen, CaptureConfig { dir, mode, upstreams: capture::default_upstreams(), tool: None }).await?;
             println!("capture endpoint on {} (routes: /anthropic, /openai, /google, /deepseek)", server.base_url());
             tokio::signal::ctrl_c().await?;
             server.stop();

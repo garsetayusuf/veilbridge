@@ -1,0 +1,328 @@
+//! Behavior of the vault against spec 9.2, 9.4, 10.2 and 11.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Barrier};
+
+use rusqlite::params;
+use vb_vault::{Error, Keys, TokenId, ValueClass, Vault};
+
+const DB_URL: &str = "postgres://app:Zq7Lm2Xv9Rb4Nc8Wd1Ks6@db.internal:5432/prod";
+
+fn keys() -> Keys {
+    Keys::new(1, [11u8; 32])
+}
+
+fn mem() -> Vault {
+    Vault::open_in_memory(keys()).unwrap()
+}
+
+fn tokenize(v: &Vault, project: &str, value: &str) -> TokenId {
+    v.tokenize(project, "repo", "database_url", value, ValueClass::UseOnly).unwrap()
+}
+
+// ---- identity and uniqueness (9.4) ----
+
+#[test]
+fn the_same_identity_reuses_its_token() {
+    let v = mem();
+    let a = tokenize(&v, "proj", DB_URL);
+    let b = tokenize(&v, "proj", DB_URL);
+    assert_eq!(a, b);
+    assert_eq!(v.token_count().unwrap(), 1);
+}
+
+#[test]
+fn a_different_project_scope_type_or_value_gets_a_different_token() {
+    let v = mem();
+    let base = v.tokenize("proj", "repo", "database_url", DB_URL, ValueClass::UseOnly).unwrap();
+    let others = [
+        v.tokenize("other-proj", "repo", "database_url", DB_URL, ValueClass::UseOnly).unwrap(),
+        v.tokenize("proj", "other-scope", "database_url", DB_URL, ValueClass::UseOnly).unwrap(),
+        v.tokenize("proj", "repo", "api_key", DB_URL, ValueClass::UseOnly).unwrap(),
+        v.tokenize("proj", "repo", "database_url", "postgres://app:another@db/prod", ValueClass::UseOnly).unwrap(),
+    ];
+    let all: HashSet<_> = others.iter().chain([&base]).collect();
+    assert_eq!(all.len(), 5, "every identity must have its own token");
+}
+
+#[test]
+fn token_ids_are_128_bit_random_and_unique() {
+    let v = mem();
+    let ids: HashSet<TokenId> = (0..2000).map(|i| tokenize(&v, "p", &format!("secret-value-number-{i:05}"))).collect();
+    assert_eq!(ids.len(), 2000);
+    let id = ids.iter().next().unwrap();
+    assert_eq!(id.to_string().len(), 32);
+    assert_eq!(id.to_string().parse::<TokenId>().unwrap(), *id);
+}
+
+#[test]
+fn the_database_enforces_identity_uniqueness_itself() {
+    let v = mem();
+    tokenize(&v, "proj", DB_URL);
+    let row: (Vec<u8>, Vec<u8>, String) = v
+        .raw_connection()
+        .query_row("SELECT fingerprint, token_id, envelope FROM token_mappings", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap();
+    let dup = v.raw_connection().execute(
+        "INSERT INTO token_mappings (token_id, project_id, scope, entity_type, fingerprint, fp_key_version, value_class, envelope, created_at)
+         VALUES (randomblob(16), 'proj', 'repo', 'database_url', ?1, 1, 'use_only', ?2, 0)",
+        params![row.0, row.2],
+    );
+    assert!(dup.is_err(), "a second row for the same identity must be refused by a constraint");
+}
+
+#[test]
+fn concurrent_callers_get_one_token_per_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = Arc::new(dir.path().join("vault.db"));
+    Vault::open(&path, keys()).unwrap(); // create and migrate once
+    let threads = 8;
+    let values: Arc<Vec<String>> = Arc::new((0..40).map(|i| format!("shared-secret-value-{i:03}-abcdefgh")).collect());
+    let barrier = Arc::new(Barrier::new(threads));
+    let handles: Vec<_> = (0..threads)
+        .map(|_| {
+            let (path, values, barrier) = (path.clone(), values.clone(), barrier.clone());
+            std::thread::spawn(move || {
+                let v = Vault::open(&path, keys()).unwrap();
+                barrier.wait();
+                values.iter().map(|s| v.tokenize("proj", "repo", "api_key", s, ValueClass::UseOnly).unwrap()).collect::<Vec<_>>()
+            })
+        })
+        .collect();
+    let results: Vec<Vec<TokenId>> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+    for r in &results[1..] {
+        assert_eq!(r, &results[0], "every thread must see the same token for each value");
+    }
+    assert_eq!(Vault::open(&path, keys()).unwrap().token_count().unwrap(), 40, "the losers read the winner's row, no duplicates");
+}
+
+#[test]
+fn a_value_cannot_change_class_and_a_revoked_one_cannot_come_back() {
+    let v = mem();
+    let t = v.tokenize("p", "s", "email", "ada@example.com", ValueClass::Reversible).unwrap();
+    assert!(matches!(
+        v.tokenize("p", "s", "email", "ada@example.com", ValueClass::UseOnly),
+        Err(Error::ClassConflict { existing: "reversible" })
+    ));
+    v.revoke(&t, "user request").unwrap();
+    assert!(matches!(v.tokenize("p", "s", "email", "ada@example.com", ValueClass::Reversible), Err(Error::Revoked)));
+}
+
+// ---- aliases (9.2) and resolution (10.2) ----
+
+#[test]
+fn aliases_are_short_stable_in_a_session_and_new_in_the_next() {
+    let v = mem();
+    let secret = tokenize(&v, "p", DB_URL);
+    let second = tokenize(&v, "p", "postgres://other:Pw8Kd2Lm4Xv6Bn1Qz3Rs@h/db");
+    let email = v.tokenize("p", "s", "email", "ada@example.com", ValueClass::Reversible).unwrap();
+
+    assert_eq!(v.alias("s1", &secret).unwrap(), "<S1>");
+    assert_eq!(v.alias("s1", &second).unwrap(), "<S2>");
+    assert_eq!(v.alias("s1", &email).unwrap(), "<E1>");
+    // Stable across a session's compactions and resumes: asking again changes nothing.
+    assert_eq!(v.alias("s1", &secret).unwrap(), "<S1>");
+    assert_eq!(v.alias("s1", &second).unwrap(), "<S2>");
+    // A new session numbers from the start, and may give the same token another alias.
+    assert_eq!(v.alias("s2", &second).unwrap(), "<S1>");
+    assert_eq!(v.alias("s2", &secret).unwrap(), "<S2>");
+}
+
+#[test]
+fn a_long_session_numbers_aliases_without_gaps_or_repeats() {
+    let v = mem();
+    let aliases: Vec<String> =
+        (0..3000).map(|i| v.alias("long", &tokenize(&v, "p", &format!("secret-value-{i:05}-abcdefghij"))).unwrap()).collect();
+    assert_eq!(aliases[0], "<S1>");
+    assert_eq!(aliases[2999], "<S3000>");
+    let unique: HashSet<&String> = aliases.iter().collect();
+    assert_eq!(unique.len(), 3000);
+    // Another session still starts at 1: counters are per session.
+    assert_eq!(v.alias("fresh", &tokenize(&v, "p", "secret-value-00000-abcdefghij")).unwrap(), "<S1>");
+}
+
+#[test]
+fn an_alias_resolves_to_the_original_only_for_the_session_that_got_it() {
+    let v = mem();
+    let t = tokenize(&v, "proj", DB_URL);
+    let alias = v.alias("session-a", &t).unwrap();
+
+    let r = v.resolve_alias("session-a", "proj", &alias).unwrap();
+    assert_eq!(r.value(), DB_URL);
+    assert_eq!((r.token, r.class), (t, ValueClass::UseOnly));
+
+    // Another session, an invented alias, and a mangled one are all just "not found".
+    for (session, a) in [("session-b", alias.as_str()), ("session-a", "<S9>"), ("session-a", "S1"), ("session-a", "<s1>"), ("session-a", " <S1>")] {
+        assert!(matches!(v.resolve_alias(session, "proj", a), Err(Error::NotFound)), "{session} {a:?}");
+    }
+}
+
+#[test]
+fn a_token_never_resolves_into_another_project() {
+    let v = mem();
+    let t = tokenize(&v, "proj-a", DB_URL);
+    let alias = v.alias("s", &t).unwrap();
+    assert!(matches!(v.resolve_alias("s", "proj-b", &alias), Err(Error::CrossProject)));
+    assert!(v.resolve_alias("s", "proj-a", &alias).is_ok());
+}
+
+#[test]
+fn revoking_stops_resolution_and_new_aliases() {
+    let v = mem();
+    let t = tokenize(&v, "proj", DB_URL);
+    let alias = v.alias("s", &t).unwrap();
+    v.revoke(&t, "leaked").unwrap();
+    v.revoke(&t, "again").unwrap(); // harmless twice
+    assert!(matches!(v.resolve_alias("s", "proj", &alias), Err(Error::Revoked)));
+    assert!(matches!(v.alias("other-session", &t), Err(Error::Revoked)));
+    let revocations: i64 = v.raw_connection().query_row("SELECT COUNT(*) FROM revocations", [], |r| r.get(0)).unwrap();
+    assert_eq!(revocations, 1);
+    assert!(matches!(v.revoke(&TokenId([0; 16]), "x"), Err(Error::NotFound)));
+}
+
+#[test]
+fn redact_values_get_a_marker_and_never_an_alias_or_a_way_back() {
+    let v = mem();
+    let key = v.tokenize("p", "s", "private_key", "-----BEGIN PRIVATE KEY----- MIIEvQIBADANBg", ValueClass::Redact).unwrap();
+    assert_eq!(v.placeholder("s1", &key).unwrap(), "<VB:REDACTED:PRIVATE_KEY>");
+    assert!(matches!(v.alias("s1", &key), Err(Error::NoAlias)));
+    // Nothing in the session can name it, so nothing resolves it.
+    for a in ["<S1>", "<E1>", "<VB:REDACTED:PRIVATE_KEY>"] {
+        assert!(matches!(v.resolve_alias("s1", "p", a), Err(Error::NotFound)));
+    }
+    let secret = tokenize(&v, "p", DB_URL);
+    assert_eq!(v.placeholder("s1", &secret).unwrap(), "<S1>");
+}
+
+// ---- encryption at rest (11.2, 11.3) ----
+
+#[test]
+fn originals_never_appear_in_the_database_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vault.db");
+    let v = Vault::open(&path, keys()).unwrap();
+    let marker = "ZqUniqueMarkerValue7Lm2Xv9Rb4Nc8Wd1Ks6";
+    let t = v.tokenize("proj", "repo", "api_key", marker, ValueClass::UseOnly).unwrap();
+    v.alias("s", &t).unwrap();
+    // Plaintext in the main file or the write-ahead log would both be a leak.
+    for entry in std::fs::read_dir(dir.path()).unwrap() {
+        let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains(marker));
+        assert!(!bytes.windows(marker.len()).any(|w| w == marker.as_bytes()));
+    }
+    drop(v);
+    let reopened = Vault::open(&path, keys()).unwrap();
+    assert_eq!(reopened.resolve_alias("s", "proj", "<S1>").unwrap().value(), marker, "and it survives a restart");
+}
+
+#[test]
+fn a_ciphertext_moved_to_another_row_fails_authentication() {
+    let v = mem();
+    let a = tokenize(&v, "proj", "first-secret-value-0123456789");
+    let b = tokenize(&v, "proj", "second-secret-value-9876543210");
+    let (alias_a, alias_b) = (v.alias("s", &a).unwrap(), v.alias("s", &b).unwrap());
+    let conn = v.raw_connection();
+    let env_b: String = conn.query_row("SELECT envelope FROM token_mappings WHERE token_id = ?1", params![&b.0[..]], |r| r.get(0)).unwrap();
+    conn.execute("UPDATE token_mappings SET envelope = ?1 WHERE token_id = ?2", params![env_b, &a.0[..]]).unwrap();
+    assert!(matches!(v.resolve_alias("s", "proj", &alias_a), Err(Error::Decrypt)), "row a now holds b's ciphertext");
+    assert_eq!(v.resolve_alias("s", "proj", &alias_b).unwrap().value(), "second-secret-value-9876543210");
+}
+
+#[test]
+fn changing_a_rows_class_or_project_breaks_its_ciphertext() {
+    let v = mem();
+    let t = tokenize(&v, "proj", DB_URL);
+    let alias = v.alias("s", &t).unwrap();
+    let conn = v.raw_connection();
+    conn.execute("UPDATE token_mappings SET value_class = 'reversible' WHERE token_id = ?1", params![&t.0[..]]).unwrap();
+    assert!(matches!(v.resolve_alias("s", "proj", &alias), Err(Error::Decrypt)), "the class is bound as associated data");
+    conn.execute("UPDATE token_mappings SET value_class = 'use_only' WHERE token_id = ?1", params![&t.0[..]]).unwrap();
+    assert!(v.resolve_alias("s", "proj", &alias).is_ok());
+    conn.execute("INSERT INTO projects VALUES ('evil', 0)", []).unwrap();
+    conn.execute("UPDATE token_mappings SET project_id = 'evil' WHERE token_id = ?1", params![&t.0[..]]).unwrap();
+    assert!(matches!(v.resolve_alias("s", "evil", &alias), Err(Error::Decrypt)), "the project is bound as associated data");
+}
+
+#[test]
+fn the_wrong_root_key_cannot_open_the_vault() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vault.db");
+    let v = Vault::open(&path, keys()).unwrap();
+    let t = tokenize(&v, "proj", DB_URL);
+    v.alias("s", &t).unwrap();
+    drop(v);
+    let attacker = Vault::open(&path, Keys::new(1, [99u8; 32])).unwrap();
+    assert!(matches!(attacker.resolve_alias("s", "proj", "<S1>"), Err(Error::Decrypt)));
+}
+
+#[test]
+fn key_rotation_keeps_old_envelopes_readable_and_seals_new_ones_with_the_new_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vault.db");
+    let v = Vault::open(&path, Keys::new(1, [1u8; 32])).unwrap();
+    let old = tokenize(&v, "proj", "old-value-sealed-under-key-one-0123");
+    v.alias("s", &old).unwrap();
+    drop(v);
+
+    let rotated = Vault::open(&path, Keys::new(1, [1u8; 32]).rotated(2, [2u8; 32])).unwrap();
+    assert_eq!(rotated.resolve_alias("s", "proj", "<S1>").unwrap().value(), "old-value-sealed-under-key-one-0123");
+    let new = tokenize(&rotated, "proj", "new-value-sealed-under-key-two-4567");
+    rotated.alias("s", &new).unwrap();
+    let versions: Vec<u32> = {
+        let mut stmt = rotated.raw_connection().prepare("SELECT envelope FROM token_mappings ORDER BY created_at, rowid").unwrap();
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        rows.map(|e| serde_json::from_str::<vb_vault::Envelope>(&e.unwrap()).unwrap().key_version).collect()
+    };
+    assert_eq!(versions, vec![1, 2]);
+    drop(rotated);
+
+    // A key set that dropped version 1 says so, rather than failing mysteriously.
+    let without_v1 = Vault::open(&path, Keys::new(2, [2u8; 32])).unwrap();
+    assert!(matches!(without_v1.resolve_alias("s", "proj", "<S1>"), Err(Error::MissingKey(1))));
+    assert_eq!(without_v1.resolve_alias("s", "proj", "<S2>").unwrap().value(), "new-value-sealed-under-key-two-4567");
+}
+
+// ---- hygiene ----
+
+#[test]
+fn debug_output_never_shows_a_value_or_a_key() {
+    let v = Vault::open_in_memory(Keys::new(1, [0x5A; 32])).unwrap();
+    let t = tokenize(&v, "proj", DB_URL);
+    let alias = v.alias("s", &t).unwrap();
+    let r = v.resolve_alias("s", "proj", &alias).unwrap();
+    for text in [format!("{r:?}"), format!("{v:?}"), format!("{:?}", Error::Decrypt), format!("{:?}", Error::CrossProject)] {
+        assert!(!text.contains("Zq7Lm2Xv9Rb4") && !text.contains("postgres://"), "{text}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_vault_file_is_private_to_its_owner() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vault.db");
+    let v = Vault::open(&path, keys()).unwrap();
+    tokenize(&v, "p", DB_URL);
+    for entry in std::fs::read_dir(dir.path()).unwrap() {
+        let e = entry.unwrap();
+        let mode = e.metadata().unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode & 0o077, 0, "{:?} is readable by others (mode {mode:o})", e.file_name());
+    }
+}
+
+#[test]
+fn a_vault_from_a_newer_build_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vault.db");
+    drop(Vault::open(&path, keys()).unwrap());
+    rusqlite::Connection::open(&path).unwrap().pragma_update(None, "user_version", 99).unwrap();
+    assert!(matches!(Vault::open(&path, keys()), Err(Error::Corrupt(_))));
+}
+
+#[test]
+fn the_vault_uses_write_ahead_logging() {
+    let dir = tempfile::tempdir().unwrap();
+    let v = Vault::open(&dir.path().join("vault.db"), keys()).unwrap();
+    let mode: String = v.raw_connection().query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+    assert_eq!(mode, "wal");
+}

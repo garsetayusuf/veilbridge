@@ -1,0 +1,362 @@
+use std::fmt;
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use hmac::{Hmac, KeyInit, Mac};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior, params};
+use sha2::Sha256;
+use zeroize::Zeroizing;
+
+use crate::envelope;
+use crate::error::Error;
+use crate::keys::Keys;
+use crate::types::{TokenId, ValueClass};
+
+type HmacSha256 = Hmac<Sha256>;
+
+const SCHEMA_VERSION: i32 = 1;
+
+/// A random token-ID collision is astronomically unlikely, but the unique constraint
+/// rejects it and a new ID is drawn; this bounds the retries.
+const ID_ATTEMPTS: usize = 8;
+
+/// One vault, on one connection. A `Vault` is not shared between threads: open one per
+/// thread or process, and SQLite's write lock serializes them.
+pub struct Vault {
+    conn: Connection,
+    keys: Keys,
+}
+
+/// A value restored from an alias, after the checks of spec 10.2 (the alias belongs to
+/// the session, resolves to a live token, and the token's project is the caller's).
+/// The value is wiped when this is dropped, and `Debug` never prints it.
+pub struct Resolved {
+    pub token: TokenId,
+    pub class: ValueClass,
+    pub entity_type: String,
+    value: Zeroizing<String>,
+}
+
+impl Resolved {
+    pub fn value(&self) -> &str {
+        &self.value
+    }
+}
+
+impl fmt::Debug for Resolved {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Resolved {{ token: {}, class: {}, entity_type: {:?}, value: [hidden] }}", self.token, self.class.as_str(), self.entity_type)
+    }
+}
+
+impl fmt::Debug for Vault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Vault {{ keys: {:?} }}", self.keys)
+    }
+}
+
+impl Vault {
+    /// Open or create the vault file at `path`. On Unix a new file is created readable
+    /// and writable by its owner only; SQLite gives its `-wal` and `-shm` files the same
+    /// mode.
+    pub fn open(path: &Path, keys: Keys) -> Result<Vault, Error> {
+        create_private_file(path)?;
+        Vault::init(Connection::open(path)?, keys)
+    }
+
+    /// A vault that lives only in memory. For tests.
+    pub fn open_in_memory(keys: Keys) -> Result<Vault, Error> {
+        Vault::init(Connection::open_in_memory()?, keys)
+    }
+
+    fn init(conn: Connection, keys: Keys) -> Result<Vault, Error> {
+        conn.busy_timeout(std::time::Duration::from_secs(10))?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        // WAL for concurrent readers beside one writer; a no-op for an in-memory database.
+        conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0))?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        let vault = Vault { conn, keys };
+        vault.migrate()?;
+        Ok(vault)
+    }
+
+    /// Transactional migration, keyed on `PRAGMA user_version`.
+    fn migrate(&self) -> Result<(), Error> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let version: i32 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version > SCHEMA_VERSION {
+            return Err(Error::Corrupt(format!("vault schema {version} is newer than this build ({SCHEMA_VERSION})")));
+        }
+        if version < 1 {
+            tx.execute_batch(
+                "CREATE TABLE projects (
+                     project_id TEXT PRIMARY KEY,
+                     created_at INTEGER NOT NULL
+                 );
+                 CREATE TABLE token_mappings (
+                     token_id        BLOB PRIMARY KEY CHECK (length(token_id) = 16),
+                     project_id      TEXT NOT NULL REFERENCES projects(project_id),
+                     scope           TEXT NOT NULL,
+                     entity_type     TEXT NOT NULL,
+                     fingerprint     BLOB NOT NULL,
+                     fp_key_version  INTEGER NOT NULL,
+                     value_class     TEXT NOT NULL,
+                     envelope        TEXT NOT NULL,
+                     created_at      INTEGER NOT NULL,
+                     revoked_at      INTEGER,
+                     UNIQUE (project_id, scope, entity_type, fp_key_version, fingerprint)
+                 );
+                 CREATE TABLE aliases (
+                     session_id  TEXT NOT NULL,
+                     alias       TEXT NOT NULL,
+                     token_id    BLOB NOT NULL REFERENCES token_mappings(token_id),
+                     created_at  INTEGER NOT NULL,
+                     PRIMARY KEY (session_id, alias),
+                     UNIQUE (session_id, token_id)
+                 );
+                 -- The last number handed out per session and alias letter, so a new alias
+                 -- is O(1) however long the session has run.
+                 CREATE TABLE alias_counters (
+                     session_id  TEXT NOT NULL,
+                     letter      TEXT NOT NULL,
+                     last        INTEGER NOT NULL,
+                     PRIMARY KEY (session_id, letter)
+                 );
+                 CREATE TABLE revocations (
+                     token_id    BLOB NOT NULL REFERENCES token_mappings(token_id),
+                     revoked_at  INTEGER NOT NULL,
+                     reason      TEXT
+                 );",
+            )?;
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// HMAC-SHA-256 of the value under the current fingerprint key.
+    fn fingerprint(&self, value: &str) -> [u8; 32] {
+        let key = self.keys.fingerprint_key();
+        let mut mac = HmacSha256::new_from_slice(&key[..]).expect("HMAC takes any key length");
+        mac.update(value.as_bytes());
+        mac.finalize().into_bytes().into()
+    }
+
+    fn immediate(&self) -> Result<Transaction<'_>, Error> {
+        Ok(Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?)
+    }
+
+    /// Give `value` a token, or return the one it already has.
+    ///
+    /// The identity is (project, scope, entity type, keyed fingerprint of the value):
+    /// the same identity always returns the same token, and a different project, scope
+    /// or entity type returns a different one. The transaction takes SQLite's write lock
+    /// first, so two callers racing on a new value are serialized and the loser reads the
+    /// winner's row.
+    ///
+    /// A value that was already tokenized under another class returns
+    /// [`Error::ClassConflict`]; one whose token was revoked returns [`Error::Revoked`].
+    pub fn tokenize(
+        &self,
+        project: &str,
+        scope: &str,
+        entity_type: &str,
+        value: &str,
+        class: ValueClass,
+    ) -> Result<TokenId, Error> {
+        let fp = self.fingerprint(value);
+        let fp_version = self.keys.fingerprint_version();
+        let tx = self.immediate()?;
+        tx.execute("INSERT OR IGNORE INTO projects (project_id, created_at) VALUES (?1, ?2)", params![project, now()])?;
+
+        let existing: Option<(Vec<u8>, String, Option<i64>)> = tx
+            .query_row(
+                "SELECT token_id, value_class, revoked_at FROM token_mappings
+                 WHERE project_id = ?1 AND scope = ?2 AND entity_type = ?3 AND fp_key_version = ?4 AND fingerprint = ?5",
+                params![project, scope, entity_type, fp_version, &fp[..]],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        if let Some((id, existing_class, revoked_at)) = existing {
+            let existing_class: ValueClass = existing_class.parse()?;
+            if existing_class != class {
+                return Err(Error::ClassConflict { existing: existing_class.as_str() });
+            }
+            if revoked_at.is_some() {
+                return Err(Error::Revoked);
+            }
+            return token_from(&id);
+        }
+
+        for _ in 0..ID_ATTEMPTS {
+            let id = TokenId::random();
+            let aad = aad(&id, project, class);
+            let sealed = envelope::seal(&self.keys, &aad, value.as_bytes())?;
+            let inserted = tx.execute(
+                "INSERT INTO token_mappings
+                    (token_id, project_id, scope, entity_type, fingerprint, fp_key_version, value_class, envelope, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![&id.0[..], project, scope, entity_type, &fp[..], fp_version, class.as_str(), sealed, now()],
+            );
+            match inserted {
+                Ok(_) => {
+                    tx.commit()?;
+                    return Ok(id);
+                }
+                // A random collision on the token ID: draw another.
+                Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == ErrorCode::ConstraintViolation => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Err(Error::Corrupt("could not draw an unused token ID".into()))
+    }
+
+    /// The session alias for a token (`<S1>`, `<E2>`), stable for the whole session and
+    /// different in every other session. Redact tokens have no alias.
+    pub fn alias(&self, session: &str, token: &TokenId) -> Result<String, Error> {
+        let tx = self.immediate()?;
+        let row: Option<(String, Option<i64>)> = tx
+            .query_row("SELECT value_class, revoked_at FROM token_mappings WHERE token_id = ?1", params![&token.0[..]], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let (class, revoked_at) = row.ok_or(Error::NotFound)?;
+        if revoked_at.is_some() {
+            return Err(Error::Revoked);
+        }
+        let letter = class.parse::<ValueClass>()?.alias_letter().ok_or(Error::NoAlias)?;
+
+        let existing: Option<String> = tx
+            .query_row("SELECT alias FROM aliases WHERE session_id = ?1 AND token_id = ?2", params![session, &token.0[..]], |r| r.get(0))
+            .optional()?;
+        if let Some(alias) = existing {
+            return Ok(alias);
+        }
+        let number: i64 = tx.query_row(
+            "INSERT INTO alias_counters (session_id, letter, last) VALUES (?1, ?2, 1)
+             ON CONFLICT (session_id, letter) DO UPDATE SET last = last + 1
+             RETURNING last",
+            params![session, letter.to_string()],
+            |r| r.get(0),
+        )?;
+        let alias = format!("<{letter}{number}>");
+        tx.execute("INSERT INTO aliases (session_id, alias, token_id, created_at) VALUES (?1, ?2, ?3, ?4)", params![session, alias, &token.0[..], now()])?;
+        tx.commit()?;
+        Ok(alias)
+    }
+
+    /// What the model sees for a token in this session: its alias, or for a redact token
+    /// the marker `<VB:REDACTED:ENTITY_TYPE>`.
+    pub fn placeholder(&self, session: &str, token: &TokenId) -> Result<String, Error> {
+        let (class, entity): (String, String) = self
+            .conn
+            .query_row("SELECT value_class, entity_type FROM token_mappings WHERE token_id = ?1", params![&token.0[..]], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?
+            .ok_or(Error::NotFound)?;
+        match class.parse::<ValueClass>()? {
+            ValueClass::Redact => Ok(format!("<VB:REDACTED:{}>", entity.to_ascii_uppercase())),
+            _ => self.alias(session, token),
+        }
+    }
+
+    /// Restore the original behind an alias, for the session that was given the alias.
+    ///
+    /// Checks (spec 10.2, first three): the alias belongs to this session, its token is
+    /// live, and its project is `project`. An invented alias, a mangled one, and another
+    /// session's all return the same [`Error::NotFound`]. Checking that the value's class
+    /// allows the sink is the broker's job, using [`Resolved::class`].
+    pub fn resolve_alias(&self, session: &str, project: &str, alias: &str) -> Result<Resolved, Error> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT t.token_id, t.project_id, t.entity_type, t.value_class, t.envelope, t.revoked_at
+                 FROM aliases a JOIN token_mappings t ON t.token_id = a.token_id
+                 WHERE a.session_id = ?1 AND a.alias = ?2",
+                params![session, alias],
+                |r| {
+                    Ok(AliasRow {
+                        id: r.get(0)?,
+                        project: r.get(1)?,
+                        entity_type: r.get(2)?,
+                        class: r.get(3)?,
+                        sealed: r.get(4)?,
+                        revoked_at: r.get(5)?,
+                    })
+                },
+            )
+            .optional()?;
+        let AliasRow { id, project: token_project, entity_type, class, sealed, revoked_at } = row.ok_or(Error::NotFound)?;
+        if token_project != project {
+            return Err(Error::CrossProject);
+        }
+        if revoked_at.is_some() {
+            return Err(Error::Revoked);
+        }
+        let token = token_from(&id)?;
+        let class: ValueClass = class.parse()?;
+        let plain = envelope::open(&self.keys, &aad(&token, &token_project, class), &sealed)?;
+        let value = String::from_utf8(plain.to_vec()).map_err(|_| Error::Corrupt("value is not UTF-8".into()))?;
+        Ok(Resolved { token, class, entity_type, value: Zeroizing::new(value) })
+    }
+
+    /// Revoke a token: its aliases stop resolving and it can no longer be re-tokenized or
+    /// given new aliases. Revoking twice is harmless.
+    pub fn revoke(&self, token: &TokenId, reason: &str) -> Result<(), Error> {
+        let tx = self.immediate()?;
+        let changed = tx.execute("UPDATE token_mappings SET revoked_at = ?2 WHERE token_id = ?1 AND revoked_at IS NULL", params![&token.0[..], now()])?;
+        if changed == 0 {
+            let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM token_mappings WHERE token_id = ?1)", params![&token.0[..]], |r| r.get(0))?;
+            return if exists { Ok(()) } else { Err(Error::NotFound) };
+        }
+        tx.execute("INSERT INTO revocations (token_id, revoked_at, reason) VALUES (?1, ?2, ?3)", params![&token.0[..], now(), reason])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Number of tokens in the vault, revoked ones included.
+    pub fn token_count(&self) -> Result<u64, Error> {
+        Ok(self.conn.query_row("SELECT COUNT(*) FROM token_mappings", [], |r| r.get::<_, i64>(0))? as u64)
+    }
+
+    /// The connection, for tests that inspect or tamper with raw rows.
+    #[doc(hidden)]
+    pub fn raw_connection(&self) -> &Connection {
+        &self.conn
+    }
+}
+
+/// The columns `resolve_alias` reads for one alias.
+struct AliasRow {
+    id: Vec<u8>,
+    project: String,
+    entity_type: String,
+    class: String,
+    sealed: String,
+    revoked_at: Option<i64>,
+}
+
+fn aad(token: &TokenId, project: &str, class: ValueClass) -> String {
+    format!("{token}|{project}|{}", class.as_str())
+}
+
+fn token_from(bytes: &[u8]) -> Result<TokenId, Error> {
+    Ok(TokenId(bytes.try_into().map_err(|_| Error::Corrupt("token ID is not 16 bytes".into()))?))
+}
+
+fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// Create the database file, if it is new, readable and writable by its owner only.
+fn create_private_file(path: &Path) -> Result<(), Error> {
+    if path.exists() {
+        return Ok(());
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    opts.open(path)?;
+    Ok(())
+}

@@ -64,6 +64,11 @@ impl Core {
         self.load_failed
     }
 
+    /// Turn on personal-data detection for every scan and sanitize.
+    pub fn enable_pii(&mut self) {
+        self.engine.enable_pii();
+    }
+
     pub fn secret_count(&self) -> usize {
         self.registry.items().len()
     }
@@ -159,6 +164,7 @@ impl Core {
                     DetectionKind::Known { secret, .. } => ("known", self.engine.known.meta(*secret).name.clone()),
                     DetectionKind::Pattern { id } => ("pattern", (*id).to_string()),
                     DetectionKind::HighEntropy => ("high_entropy", "high_entropy_near_keyword".to_string()),
+                    DetectionKind::Pii { kind, region } => ("pii", format!("{kind} ({region})")),
                 };
                 DetectionView { start: d.start, end: d.end, kind: kind.to_string(), detail, confidence: d.confidence }
             })

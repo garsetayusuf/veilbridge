@@ -48,7 +48,12 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Run the daemon in the foreground. Stop it with Ctrl-C.
-    Daemon,
+    Daemon {
+        /// Also find personal data (emails, card numbers, IBANs, phone numbers and national
+        /// identity numbers from about 20 countries) and replace it like a secret. Off by default.
+        #[arg(long)]
+        pii: bool,
+    },
     /// Show whether the daemon is running and what it holds.
     Status,
     /// Find secrets in a file or standard input. Exits 1 if any are found.
@@ -267,7 +272,7 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<ExitCode> {
     let home = home_dir(cli.home)?;
     match cli.command {
-        Command::Daemon => daemon(&home).map(|_| ExitCode::SUCCESS),
+        Command::Daemon { pii } => daemon(&home, pii).map(|_| ExitCode::SUCCESS),
         Command::Hook { .. } => unreachable!("handled in main"),
         #[cfg(unix)]
         Command::InstallHooks { agent, managed: true, system_dir, managed_dir, .. } => {
@@ -563,8 +568,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
 }
 
-fn daemon(home: &Path) -> Result<()> {
-    let core = Core::open(home).with_context(|| format!("cannot open {}", home.display()))?;
+fn daemon(home: &Path, pii: bool) -> Result<()> {
+    let mut core = Core::open(home).with_context(|| format!("cannot open {}", home.display()))?;
+    if pii {
+        core.enable_pii();
+    }
     if core.load_failed() > 0 {
         eprintln!(
             "veilbridge: warning: {} stored secret(s) could not be opened. The root key in {} is not the one they were sealed with.",

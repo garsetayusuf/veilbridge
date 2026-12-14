@@ -58,6 +58,7 @@ fn main() {
             let label = match &d.kind {
                 DetectionKind::Known { encoding, .. } => format!("known/{encoding:?}"),
                 DetectionKind::Pattern { id } => format!("pattern/{id}"),
+                DetectionKind::Pii { kind, .. } => format!("pii/{kind}"),
                 DetectionKind::HighEntropy => "high-entropy-near-keyword".to_string(),
             };
             *by_kind.entry(label.clone()).or_default() += 1;

@@ -11,6 +11,8 @@ pub enum DetectionKind {
     Pattern { id: &'static str },
     /// A high-entropy value assigned to a name like `token` or `password`.
     HighEntropy,
+    /// Personal data (an email, a card number, a national identity number). Only when enabled.
+    Pii { kind: &'static str, region: &'static str },
 }
 
 impl DetectionKind {
@@ -20,6 +22,7 @@ impl DetectionKind {
             DetectionKind::Known { .. } => 3,
             DetectionKind::Pattern { .. } => 2,
             DetectionKind::HighEntropy => 1,
+            DetectionKind::Pii { .. } => 0,
         }
     }
 }
@@ -39,11 +42,18 @@ const PARALLEL_MIN_BYTES: usize = 32 * 1024;
 pub struct Engine {
     pub known: KnownSecrets,
     pub patterns: PatternSet,
+    /// Personal-data detectors, off unless asked for: they are heavier and noisier than secrets.
+    pub pii: Option<crate::pii::PiiSet>,
 }
 
 impl Engine {
     pub fn new(known: KnownSecrets) -> Self {
-        Engine { known, patterns: PatternSet::new() }
+        Engine { known, patterns: PatternSet::new(), pii: None }
+    }
+
+    /// Also look for personal data.
+    pub fn enable_pii(&mut self) {
+        self.pii.get_or_insert_with(crate::pii::PiiSet::new);
     }
 
     /// Detect secrets in `data`. Detections are sorted by start offset and none is
@@ -78,6 +88,11 @@ impl Engine {
                 DetectionKind::Pattern { id: h.id }
             };
             all.push(Detection { start: h.start, end: h.end, kind, confidence: h.confidence });
+        }
+        if let Some(pii) = &self.pii {
+            for h in pii.scan(data) {
+                all.push(Detection { start: h.start, end: h.end, kind: DetectionKind::Pii { kind: h.kind, region: h.region }, confidence: h.confidence });
+            }
         }
         resolve(all)
     }

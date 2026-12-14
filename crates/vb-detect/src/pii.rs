@@ -1,0 +1,900 @@
+//! Personal data that has a checksum or a fixed shape: card numbers, IBANs, phone numbers,
+//! email addresses, public IP addresses and national identity numbers from many countries.
+//!
+//! Each detector is a candidate pattern plus a validation. The validation is the standard's own
+//! check (Luhn for cards, ISO 7064 mod 97 for IBANs, each country's check digit for its identity
+//! number), so a random run of digits is rejected 9 times in 10 or better and the false-positive
+//! rate stays low without a language model. Names, postal addresses and free-text details need
+//! entity recognition and are not covered here.
+//!
+//! Every hit carries the kind (`email`, `iban`, `cpf`, ...), the ISO 3166-1 alpha-2 region it
+//! belongs to (or `--` when it is not national), and the standard it was validated against.
+
+// The checksums read as the standards write them, with `%`.
+#![allow(clippy::manual_is_multiple_of)]
+
+use regex::bytes::Regex;
+
+/// One match.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PiiHit {
+    pub kind: &'static str,
+    /// ISO 3166-1 alpha-2, or `--` for a kind that is not national (email, card, IBAN).
+    pub region: &'static str,
+    pub start: usize,
+    pub end: usize,
+    pub confidence: f32,
+}
+
+/// What each kind is checked against, for documentation and the report of a scan.
+pub const KINDS: &[(&str, &str, &str)] = &[
+    ("email", "--", "RFC 5322 address shape; RFC 2606 reserved domains are skipped"),
+    ("card", "--", "ISO/IEC 7812 issuer ranges and the Luhn check"),
+    ("iban", "--", "ISO 13616: country length table and ISO 7064 mod 97-10"),
+    ("phone", "--", "ITU-T E.164: a '+', an assigned country calling code, 8 to 15 digits"),
+    ("ipv4", "--", "a public IPv4 address (private, loopback and documentation ranges are skipped)"),
+    ("ipv6", "--", "a global unicast IPv6 address (2000::/3)"),
+    ("ssn", "US", "SSA rules: area not 000, 666 or 9xx; group not 00; serial not 0000"),
+    ("nino", "GB", "HMRC prefix rules and suffix letter"),
+    ("sin", "CA", "nine digits, Luhn"),
+    ("aadhaar", "IN", "twelve digits, Verhoeff"),
+    ("pan", "IN", "Income Tax Department shape with a valid holder-type letter"),
+    ("cpf", "BR", "two mod 11 check digits"),
+    ("cnpj", "BR", "two mod 11 check digits"),
+    ("dni", "ES", "mod 23 check letter"),
+    ("nie", "ES", "mod 23 check letter"),
+    ("nir", "FR", "key = 97 - (first 13 digits mod 97)"),
+    ("codice_fiscale", "IT", "odd/even table check letter"),
+    ("bsn", "NL", "the 11-proof"),
+    ("personnummer", "SE", "ten digits, Luhn, valid date"),
+    ("resident_id", "CN", "GB 11643-1999: ISO 7064 mod 11-2 and a valid birth date"),
+    ("steuer_id", "DE", "ISO 7064 mod 11,10"),
+    ("pesel", "PL", "weighted mod 10"),
+    ("tfn", "AU", "weighted mod 11"),
+    ("my_number", "JP", "weighted mod 11"),
+    ("rrn", "KR", "weighted mod 11 and a valid birth date"),
+    ("nric", "SG", "check letter"),
+    ("fnr", "NO", "two mod 11 check digits"),
+    ("hetu", "FI", "mod 31 check character"),
+    ("tc_kimlik", "TR", "two check digits"),
+    ("rut", "CL", "mod 11 with K"),
+    ("curp", "MX", "shape and mod 10 check digit"),
+    ("sa_id", "ZA", "thirteen digits, Luhn, valid date"),
+];
+
+fn digits(s: &[u8]) -> Vec<u32> {
+    s.iter().filter(|b| b.is_ascii_digit()).map(|b| u32::from(b - b'0')).collect()
+}
+
+fn luhn(d: &[u32]) -> bool {
+    if d.is_empty() {
+        return false;
+    }
+    let mut sum = 0;
+    for (i, &x) in d.iter().rev().enumerate() {
+        let mut v = x;
+        if i % 2 == 1 {
+            v *= 2;
+            if v > 9 {
+                v -= 9;
+            }
+        }
+        sum += v;
+    }
+    sum % 10 == 0
+}
+
+fn verhoeff(d: &[u32]) -> bool {
+    const D: [[u8; 10]; 10] = [
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5], [2, 3, 4, 0, 1, 7, 8, 9, 5, 6], [3, 4, 0, 1, 2, 8, 9, 5, 6, 7], [4, 0, 1, 2, 3, 9, 5, 6, 7, 8],
+        [5, 9, 8, 7, 6, 0, 4, 3, 2, 1], [6, 5, 9, 8, 7, 1, 0, 4, 3, 2], [7, 6, 5, 9, 8, 2, 1, 0, 4, 3], [8, 7, 6, 5, 9, 3, 2, 1, 0, 4], [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+    ];
+    const P: [[u8; 10]; 8] = [
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 5, 7, 6, 2, 8, 3, 0, 9, 4], [5, 8, 0, 3, 7, 9, 6, 1, 4, 2], [8, 9, 1, 6, 0, 4, 3, 5, 2, 7],
+        [9, 4, 5, 3, 1, 2, 6, 8, 7, 0], [4, 2, 8, 6, 5, 7, 3, 9, 0, 1], [2, 7, 9, 3, 8, 0, 6, 4, 1, 5], [7, 0, 4, 6, 9, 1, 3, 2, 5, 8],
+    ];
+    let mut c = 0u8;
+    for (i, &x) in d.iter().rev().enumerate() {
+        c = D[c as usize][P[i % 8][x as usize] as usize];
+    }
+    c == 0
+}
+
+fn valid_date(y: u32, m: u32, d: u32) -> bool {
+    if !(1..=12).contains(&m) || d == 0 {
+        return false;
+    }
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let max = match m {
+        2 => 28 + u32::from(leap),
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    d <= max
+}
+
+fn weighted(d: &[u32], w: &[u32]) -> u32 {
+    d.iter().zip(w).map(|(a, b)| a * b).sum()
+}
+
+// ---- card ----
+
+fn card_ok(d: &[u32]) -> bool {
+    if !(13..=19).contains(&d.len()) || !luhn(d) {
+        return false;
+    }
+    let p2 = d[0] * 10 + d[1];
+    let p3 = p2 * 10 + d[2];
+    let p4 = p3 * 10 + d[3];
+    let p6 = p4 * 100 + d[4] * 10 + d[5];
+    let len = d.len();
+    let visa = d[0] == 4 && matches!(len, 13 | 16 | 19);
+    let mc = ((51..=55).contains(&p2) || (2221..=2720).contains(&p4)) && len == 16;
+    let amex = matches!(p2, 34 | 37) && len == 15;
+    let discover = (p4 == 6011 || p2 == 65 || (644..=649).contains(&p3) || (622126..=622925).contains(&p6)) && matches!(len, 16..=19);
+    let jcb = (3528..=3589).contains(&p4) && matches!(len, 16..=19);
+    let diners = (matches!(p2, 36 | 38 | 39) || (300..=305).contains(&p3)) && matches!(len, 14..=19);
+    let unionpay = p2 == 62 && matches!(len, 16..=19);
+    let maestro = matches!(p2, 50 | 56..=58 | 63 | 67) && matches!(len, 12..=19);
+    visa || mc || amex || discover || jcb || diners || unionpay || maestro
+}
+
+// ---- IBAN ----
+
+const IBAN_LEN: &[(&str, usize)] = &[
+    ("AD", 24), ("AE", 23), ("AL", 28), ("AT", 20), ("AZ", 28), ("BA", 20), ("BE", 16), ("BG", 22), ("BH", 22), ("BI", 27), ("BR", 29), ("BY", 28), ("CH", 21), ("CR", 22), ("CY", 28), ("CZ", 24),
+    ("DE", 22), ("DJ", 27), ("DK", 18), ("DO", 28), ("EE", 20), ("EG", 29), ("ES", 24), ("FI", 18), ("FK", 18), ("FO", 18), ("FR", 27), ("GB", 22), ("GE", 22), ("GI", 23), ("GL", 18), ("GR", 27),
+    ("GT", 28), ("HR", 21), ("HU", 28), ("IE", 22), ("IL", 23), ("IQ", 23), ("IS", 26), ("IT", 27), ("JO", 30), ("KW", 30), ("KZ", 20), ("LB", 28), ("LC", 32), ("LI", 21), ("LT", 20), ("LU", 20),
+    ("LV", 21), ("LY", 25), ("MC", 27), ("MD", 24), ("ME", 22), ("MK", 19), ("MN", 20), ("MR", 27), ("MT", 31), ("MU", 30), ("NI", 28), ("NL", 18), ("NO", 15), ("OM", 23), ("PK", 24), ("PL", 28),
+    ("PS", 29), ("PT", 25), ("QA", 29), ("RO", 24), ("RS", 22), ("RU", 33), ("SA", 24), ("SC", 31), ("SD", 18), ("SE", 24), ("SI", 19), ("SK", 24), ("SM", 27), ("SO", 23), ("ST", 25), ("SV", 28),
+    ("TL", 23), ("TN", 24), ("TR", 26), ("UA", 29), ("VA", 22), ("VG", 24), ("XK", 20), ("YE", 30),
+];
+
+fn iban_ok(s: &[u8]) -> bool {
+    let up: Vec<u8> = s.iter().map(u8::to_ascii_uppercase).collect();
+    if up.len() < 15 || !up[..2].iter().all(u8::is_ascii_uppercase) || !up[2..4].iter().all(u8::is_ascii_digit) {
+        return false;
+    }
+    let cc = std::str::from_utf8(&up[..2]).unwrap_or("");
+    match IBAN_LEN.iter().find(|(c, _)| *c == cc) {
+        Some((_, n)) if *n == up.len() => {}
+        _ => return false,
+    }
+    let mut rem: u32 = 0;
+    for &b in up[4..].iter().chain(&up[..4]) {
+        let v = if b.is_ascii_digit() { u32::from(b - b'0') } else { u32::from(b - b'A') + 10 };
+        rem = if v >= 10 { (rem * 100 + v) % 97 } else { (rem * 10 + v) % 97 };
+    }
+    rem == 1
+}
+
+// ---- phone ----
+
+fn calling_code_ok(d: &[u32]) -> bool {
+    let n = |k: usize| d.iter().take(k).fold(0u32, |a, &x| a * 10 + x);
+    let c1 = n(1);
+    let c2 = n(2);
+    let c3 = n(3);
+    if matches!(c1, 1 | 7) {
+        return true;
+    }
+    const TWO: &[u32] = &[20, 27, 30, 31, 32, 33, 34, 36, 39, 40, 41, 43, 44, 45, 46, 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 58, 60, 61, 62, 63, 64, 65, 66, 81, 82, 84, 86, 90, 91, 92, 93, 94, 95, 98];
+    if TWO.contains(&c2) {
+        return true;
+    }
+    matches!(c3, 211 | 212 | 213 | 216 | 218 | 220..=258 | 260..=269 | 290 | 291 | 297..=299 | 350..=359 | 370..=389 | 420 | 421 | 423 | 500..=509 | 590..=599 | 670 | 672..=683 | 685..=692 | 850 | 852 | 853 | 855 | 856 | 870 | 880 | 886 | 960..=968 | 970..=977 | 992..=996 | 998)
+}
+
+// ---- IP ----
+
+fn ipv4_public(s: &str) -> bool {
+    let parts: Vec<u32> = s.split('.').filter_map(|p| if p.len() <= 3 && !(p.len() > 1 && p.starts_with('0')) { p.parse().ok() } else { None }).collect();
+    if parts.len() != 4 || parts.iter().any(|&p| p > 255) {
+        return false;
+    }
+    let (a, b, c) = (parts[0], parts[1], parts[2]);
+    let private = a == 0 || a == 10 || a == 127 || a >= 224 || (a == 100 && (64..=127).contains(&b)) || (a == 169 && b == 254) || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168) || (a == 192 && b == 0 && c <= 2) || (a == 198 && (b == 18 || b == 19)) || (a == 198 && b == 51 && c == 100) || (a == 203 && b == 0 && c == 113);
+    // A dotted quad that is really a version number: all parts small.
+    // Dotted numbers that start with 0, 1 or 2 are overwhelmingly OIDs and versions, not hosts.
+    let looks_like_version = a <= 2 || (a < 8 && parts.iter().all(|&p| p < 30));
+    !private && !looks_like_version
+}
+
+fn ipv6_global(s: &str) -> bool {
+    let Ok(ip) = s.parse::<std::net::Ipv6Addr>() else { return false };
+    let first = ip.segments()[0];
+    (0x2000..=0x3fff).contains(&first) && first != 0x2001 || (first == 0x2001 && ip.segments()[1] != 0x0db8)
+}
+
+// ---- national identity numbers ----
+
+fn ssn_ok(d: &[u32]) -> bool {
+    let area = d[0] * 100 + d[1] * 10 + d[2];
+    let group = d[3] * 10 + d[4];
+    let serial = d[5] * 1000 + d[6] * 100 + d[7] * 10 + d[8];
+    area != 0 && area != 666 && area < 900 && group != 0 && serial != 0 && !(area == 78 && group == 5 && serial == 1120) && !(area == 219 && group == 9 && serial == 9999)
+}
+
+fn nino_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 9 {
+        return false;
+    }
+    let bad_first = |c: u8| matches!(c, b'D' | b'F' | b'I' | b'Q' | b'U' | b'V');
+    if bad_first(b[0]) || bad_first(b[1]) || b[1] == b'O' || !b[2..8].iter().all(u8::is_ascii_digit) || !matches!(b[8], b'A'..=b'D') {
+        return false;
+    }
+    !matches!(&s[..2], "BG" | "GB" | "NK" | "KN" | "TN" | "NT" | "ZZ")
+}
+
+fn cpf_ok(d: &[u32]) -> bool {
+    if d.len() != 11 || d.iter().all(|&x| x == d[0]) {
+        return false;
+    }
+    let c1 = (weighted(&d[..9], &[10, 9, 8, 7, 6, 5, 4, 3, 2]) * 10 % 11) % 10;
+    let c2 = (weighted(&d[..10], &[11, 10, 9, 8, 7, 6, 5, 4, 3, 2]) * 10 % 11) % 10;
+    d[9] == c1 && d[10] == c2
+}
+
+fn cnpj_ok(d: &[u32]) -> bool {
+    if d.len() != 14 || d.iter().all(|&x| x == d[0]) {
+        return false;
+    }
+    let f = |n: u32| if n % 11 < 2 { 0 } else { 11 - n % 11 };
+    let c1 = f(weighted(&d[..12], &[5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]));
+    let c2 = f(weighted(&d[..13], &[6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]));
+    d[12] == c1 && d[13] == c2
+}
+
+const DNI_LETTERS: &[u8] = b"TRWAGMYFPDXBNJZSQVHLCKE";
+
+fn dni_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 9 && b[..8].iter().all(u8::is_ascii_digit) && s[..8].parse::<u32>().is_ok_and(|n| DNI_LETTERS[(n % 23) as usize] == b[8])
+}
+
+fn nie_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 9 || !matches!(b[0], b'X' | b'Y' | b'Z') || !b[1..8].iter().all(u8::is_ascii_digit) {
+        return false;
+    }
+    let lead = u32::from(b[0] - b'X');
+    format!("{lead}{}", &s[1..8]).parse::<u32>().is_ok_and(|n| DNI_LETTERS[(n % 23) as usize] == b[8])
+}
+
+fn nir_ok(s: &str) -> bool {
+    // Corsica writes 2A and 2B where a department number would have digits.
+    let mut body = s[..13].to_string();
+    let mut corsica = 0u64;
+    if let Some(i) = body.find(['A', 'B']) {
+        if i != 5 {
+            return false;
+        }
+        corsica = if &body[i..=i] == "A" { 1_000_000 } else { 2_000_000 };
+        body.replace_range(i..=i, "0");
+    }
+    let Ok(n) = body.parse::<u64>() else { return false };
+    let Ok(key) = s[13..].parse::<u64>() else { return false };
+    let b = s.as_bytes();
+    let month = u32::from((b[3] - b'0') * 10 + (b[4] - b'0'));
+    // The month is 01 to 12, or 20 and up for a person whose month is not known.
+    matches!(b[0], b'1' | b'2') && ((1..=12).contains(&month) || month >= 20) && key == 97 - (n - corsica) % 97
+}
+
+fn codice_fiscale_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 16 {
+        return false;
+    }
+    const ODD_LETTER: [u32; 26] = [1, 0, 5, 7, 9, 13, 15, 17, 19, 21, 2, 4, 18, 20, 11, 3, 6, 8, 12, 14, 16, 10, 22, 25, 24, 23];
+    const ODD_DIGIT: [u32; 10] = [1, 0, 5, 7, 9, 13, 15, 17, 19, 21];
+    let mut sum = 0;
+    for (i, &c) in b[..15].iter().enumerate() {
+        let v = if i % 2 == 0 {
+            if c.is_ascii_digit() { ODD_DIGIT[(c - b'0') as usize] } else if c.is_ascii_uppercase() { ODD_LETTER[(c - b'A') as usize] } else { return false }
+        } else if c.is_ascii_digit() {
+            u32::from(c - b'0')
+        } else if c.is_ascii_uppercase() {
+            u32::from(c - b'A')
+        } else {
+            return false;
+        };
+        sum += v;
+    }
+    b[15] == b'A' + (sum % 26) as u8
+}
+
+fn bsn_ok(d: &[u32]) -> bool {
+    if d.len() != 9 || d.iter().all(|&x| x == 0) {
+        return false;
+    }
+    let s: i64 = d.iter().enumerate().map(|(i, &x)| if i == 8 { -(x as i64) } else { (9 - i as i64) * x as i64 }).sum();
+    s % 11 == 0 && s != 0
+}
+
+fn personnummer_ok(d: &[u32]) -> bool {
+    // Ten digits: yymmddnnnc, with day + 60 for a coordination number.
+    if d.len() != 10 || !luhn(d) {
+        return false;
+    }
+    let (m, day) = (d[2] * 10 + d[3], d[4] * 10 + d[5]);
+    let day = if day > 60 { day - 60 } else { day };
+    (1..=12).contains(&m) && (1..=31).contains(&day)
+}
+
+fn resident_id_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 18 || !b[..17].iter().all(u8::is_ascii_digit) || b[0] == b'0' {
+        return false;
+    }
+    let d = digits(&b[..17]);
+    let w = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
+    let code = b"10X98765432"[(weighted(&d, &w) % 11) as usize];
+    let y = d[6] * 1000 + d[7] * 100 + d[8] * 10 + d[9];
+    code == b[17].to_ascii_uppercase() && (1900..=2100).contains(&y) && valid_date(y, d[10] * 10 + d[11], d[12] * 10 + d[13])
+}
+
+fn steuer_id_ok(d: &[u32]) -> bool {
+    if d.len() != 11 || d[0] == 0 {
+        return false;
+    }
+    let mut counts = [0u32; 10];
+    for &x in &d[..10] {
+        counts[x as usize] += 1;
+    }
+    let repeated = counts.iter().filter(|&&c| c >= 2).count();
+    if repeated != 1 || counts.iter().any(|&c| c > 3) {
+        return false;
+    }
+    let mut product = 10;
+    for &x in &d[..10] {
+        let mut sum = (x + product) % 10;
+        if sum == 0 {
+            sum = 10;
+        }
+        product = (2 * sum) % 11;
+    }
+    let check = if 11 - product == 10 { 0 } else { 11 - product };
+    d[10] == check
+}
+
+fn pesel_ok(d: &[u32]) -> bool {
+    d.len() == 11 && d[10] == (10 - weighted(&d[..10], &[1, 3, 7, 9, 1, 3, 7, 9, 1, 3]) % 10) % 10
+}
+
+fn tfn_ok(d: &[u32]) -> bool {
+    match d.len() {
+        9 => weighted(d, &[1, 4, 3, 7, 5, 8, 6, 9, 10]) % 11 == 0,
+        8 => weighted(d, &[10, 7, 8, 4, 6, 3, 5, 1]) % 11 == 0,
+        _ => false,
+    }
+}
+
+fn my_number_ok(d: &[u32]) -> bool {
+    if d.len() != 12 {
+        return false;
+    }
+    let mut sum = 0;
+    for n in 1..=11usize {
+        let p = d[11 - n];
+        let q = if n <= 6 { n as u32 + 1 } else { n as u32 - 5 };
+        sum += p * q;
+    }
+    let r = sum % 11;
+    d[11] == if r <= 1 { 0 } else { 11 - r }
+}
+
+fn rrn_ok(d: &[u32]) -> bool {
+    if d.len() != 13 || !(1..=8).contains(&d[6]) {
+        return false;
+    }
+    let (m, day) = (d[2] * 10 + d[3], d[4] * 10 + d[5]);
+    let century = match d[6] {
+        1 | 2 | 5 | 6 => 1900,
+        3 | 4 | 7 | 8 => 2000,
+        _ => 1800,
+    };
+    valid_date(century + d[0] * 10 + d[1], m, day) && d[12] == (11 - weighted(&d[..12], &[2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5]) % 11) % 10
+}
+
+fn nric_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 9 || !matches!(b[0], b'S' | b'T' | b'F' | b'G' | b'M') || !b[1..8].iter().all(u8::is_ascii_digit) {
+        return false;
+    }
+    let d = digits(&b[1..8]);
+    let mut sum = weighted(&d, &[2, 7, 6, 5, 4, 3, 2]);
+    if matches!(b[0], b'T' | b'G') {
+        sum += 4;
+    } else if b[0] == b'M' {
+        sum += 3;
+    }
+    let table: &[u8] = match b[0] {
+        b'S' | b'T' => b"JZIHGFEDCBA",
+        b'F' | b'G' => b"XWUTRQPNMLK",
+        _ => b"KLJNPQRTUWX",
+    };
+    let idx = (sum % 11) as usize;
+    // M numbers count from the other end of the table.
+    let letter = if b[0] == b'M' { table[10 - idx] } else { table[idx] };
+    letter == b[8]
+}
+
+fn fnr_ok(d: &[u32]) -> bool {
+    if d.len() != 11 {
+        return false;
+    }
+    let k = |sum: u32| match 11 - sum % 11 {
+        11 => Some(0),
+        10 => None,
+        v => Some(v),
+    };
+    let k1 = k(weighted(&d[..9], &[3, 7, 6, 1, 8, 9, 4, 5, 2]));
+    let mut with = d[..10].to_vec();
+    if let Some(v) = k1 {
+        with[9] = v;
+    }
+    let k2 = k(weighted(&with, &[5, 4, 3, 2, 7, 6, 5, 4, 3, 2]));
+    let (day, month) = (d[0] * 10 + d[1], d[2] * 10 + d[3]);
+    // A D-number adds 4 to the first digit, an H-number adds 4 to the month's.
+    k1 == Some(d[9]) && k2 == Some(d[10]) && (1..=71).contains(&day) && ((1..=12).contains(&month) || (41..=52).contains(&month))
+}
+
+fn hetu_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 11 || !matches!(b[6], b'+' | b'-' | b'A'..=b'F' | b'U'..=b'Y') || !b[..6].iter().all(u8::is_ascii_digit) || !b[7..10].iter().all(u8::is_ascii_digit) {
+        return false;
+    }
+    let n: u64 = format!("{}{}", &s[..6], &s[7..10]).parse().unwrap_or(0);
+    let (day, month) = (digits(&b[..2]), digits(&b[2..4]));
+    let (day, month) = (day[0] * 10 + day[1], month[0] * 10 + month[1]);
+    b"0123456789ABCDEFHJKLMNPRSTUVWXY"[(n % 31) as usize] == b[10].to_ascii_uppercase() && (1..=31).contains(&day) && (1..=12).contains(&month)
+}
+
+fn tc_kimlik_ok(d: &[u32]) -> bool {
+    if d.len() != 11 || d[0] == 0 {
+        return false;
+    }
+    let odd: u32 = d[0] + d[2] + d[4] + d[6] + d[8];
+    let even: u32 = d[1] + d[3] + d[5] + d[7];
+    let c10 = (odd * 7 + 10 * 100 - even) % 10;
+    let c11 = d[..10].iter().sum::<u32>() % 10;
+    d[9] == c10 && d[10] == c11
+}
+
+fn rut_ok(s: &str) -> bool {
+    let clean: Vec<u8> = s.bytes().filter(|b| *b != b'.' && *b != b'-').collect();
+    if clean.len() < 8 || clean.len() > 9 {
+        return false;
+    }
+    let (body, check) = clean.split_at(clean.len() - 1);
+    if !body.iter().all(u8::is_ascii_digit) {
+        return false;
+    }
+    let mut sum = 0u32;
+    for (i, &c) in body.iter().rev().enumerate() {
+        sum += u32::from(c - b'0') * (2 + (i as u32 % 6));
+    }
+    let r = 11 - sum % 11;
+    let want = match r {
+        11 => b'0',
+        10 => b'K',
+        v => b'0' + v as u8,
+    };
+    check[0].to_ascii_uppercase() == want
+}
+
+fn curp_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 18 {
+        return false;
+    }
+    const DICT: &[u8] = "0123456789ABCDEFGHIJKLMN-OPQRSTUVWXYZ".as_bytes();
+    let mut sum = 0u32;
+    for (i, &c) in b[..17].iter().enumerate() {
+        let Some(v) = DICT.iter().position(|&d| d == c) else { return false };
+        sum += v as u32 * (18 - i as u32);
+    }
+    let d = digits(&b[4..10]);
+    b[17] - b'0' == ((10 - sum % 10) % 10) as u8 && valid_date(2000, d[2] * 10 + d[3], d[4] * 10 + d[5])
+}
+
+fn sa_id_ok(d: &[u32]) -> bool {
+    d.len() == 13 && luhn(d) && valid_date(2000, d[2] * 10 + d[3], d[4] * 10 + d[5])
+}
+
+/// All the detectors, compiled once.
+pub struct PiiSet {
+    /// Words that mark a run of digits as an identity or card number.
+    context: Regex,
+    email: Regex,
+    card: Regex,
+    iban: Regex,
+    phone: Regex,
+    ipv4: Regex,
+    ipv6: Regex,
+    ssn: Regex,
+    nino: Regex,
+    sin_spaced: Regex,
+    digits9: Regex,
+    digits10: Regex,
+    digits11: Regex,
+    digits12: Regex,
+    digits13: Regex,
+    digits14: Regex,
+    digits15: Regex,
+    digits18: Regex,
+    aadhaar: Regex,
+    pan: Regex,
+    cpf: Regex,
+    cnpj: Regex,
+    dni: Regex,
+    nie: Regex,
+    nir: Regex,
+    cf: Regex,
+    resident: Regex,
+    nric: Regex,
+    hetu: Regex,
+    rut: Regex,
+    curp: Regex,
+    rrn: Regex,
+    personnummer: Regex,
+}
+
+impl Default for PiiSet {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn re(p: &str) -> Regex {
+    Regex::new(p).unwrap_or_else(|e| panic!("bad pii pattern {p}: {e}"))
+}
+
+impl PiiSet {
+    pub fn new() -> Self {
+        let n = |k: usize| re(&format!(r"(?-u:\b)(\d{{{k}}})(?-u:\b)"));
+        PiiSet {
+            context: re(r"(?i)(?:ssn|\bsin\b|social|insurance|national|\btax|\btin\b|citizen|identity|identification|passport|aadhaar|\bcpf|cnpj|\bbsn|\btfn|pesel|\brrn|nric|hetu|curp|\brut\b|kimlik|personnummer|steuer|fiscal|codice|resident|my.?number|\bnir\b|\bfnr\b|id[_ -]?(?:number|no|num)|card|credit|debit|visa|mastercard|amex|payment|\bpan\b|\bcc\b)"),
+            email: re(r"(?-u:\b)[A-Za-z0-9._%+\-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}(?-u:\b)"),
+            card: re(r"(?-u:\b)\d(?:[ \-]?\d){12,18}(?-u:\b)"),
+            iban: re(r"(?-u:\b)[A-Za-z]{2}\d{2}[ A-Za-z0-9]{8,}"),
+            phone: re(r"\+[1-9](?:[ .\-()]{0,2}\d){7,14}"),
+            ipv4: re(r"(?-u:\b)(?:\d{1,3}\.){3}\d{1,3}(?-u:\b)"),
+            ipv6: re(r"(?i)(?-u:\b)(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{1,4}(?-u:\b)|(?i)(?-u:\b)(?:[0-9a-f]{1,4}:){1,7}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?"),
+            ssn: re(r"(?-u:\b)\d{3}-\d{2}-\d{4}(?-u:\b)"),
+            nino: re(r"(?-u:\b)[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D](?-u:\b)"),
+            sin_spaced: re(r"(?-u:\b)\d{3}[ \-]\d{3}[ \-]\d{3}(?-u:\b)"),
+            digits9: n(9),
+            digits10: n(10),
+            digits11: n(11),
+            digits12: n(12),
+            digits13: n(13),
+            digits14: n(14),
+            digits15: n(15),
+            digits18: re(r"(?-u:\b)\d{17}[\dXx](?-u:\b)"),
+            aadhaar: re(r"(?-u:\b)[2-9]\d{3}[ \-]?\d{4}[ \-]?\d{4}(?-u:\b)"),
+            pan: re(r"(?-u:\b)[A-Z]{3}[ABCFGHLJPT][A-Z]\d{4}[A-Z](?-u:\b)"),
+            cpf: re(r"(?-u:\b)\d{3}\.\d{3}\.\d{3}-\d{2}(?-u:\b)"),
+            cnpj: re(r"(?-u:\b)\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}(?-u:\b)"),
+            dni: re(r"(?-u:\b)\d{8}[A-Z](?-u:\b)"),
+            nie: re(r"(?-u:\b)[XYZ]\d{7}[A-Z](?-u:\b)"),
+            nir: re(r"(?-u:\b)[12] ?\d{2} ?\d{2} ?(?:\d{2}|2[AB]) ?\d{3} ?\d{3} ?\d{2}(?-u:\b)"),
+            cf: re(r"(?-u:\b)[A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z](?-u:\b)"),
+            resident: re(r"(?-u:\b)\d{17}[\dXx](?-u:\b)"),
+            nric: re(r"(?-u:\b)[STFGM]\d{7}[A-Z](?-u:\b)"),
+            hetu: re(r"(?-u:\b)\d{6}[+\-A-FU-Y]\d{3}[0-9A-Y](?-u:\b)"),
+            rut: re(r"(?-u:\b)\d{1,2}\.?\d{3}\.?\d{3}-[\dKk](?-u:\b)"),
+            curp: re(r"(?-u:\b)[A-Z]{4}\d{6}[HM][A-Z]{2}[B-DF-HJ-NP-TV-Z]{3}[A-Z0-9]\d(?-u:\b)"),
+            rrn: re(r"(?-u:\b)\d{6}-?[1-8]\d{6}(?-u:\b)"),
+            personnummer: re(r"(?-u:\b)\d{6}[-+]?\d{4}(?-u:\b)"),
+        }
+    }
+
+    /// Does one of the identity words come just before `start`? A bare run of digits is a number in
+    /// a table or a constant far more often than an identity, so these kinds need the label.
+    fn labelled(&self, data: &[u8], start: usize) -> bool {
+        let from = start.saturating_sub(48);
+        self.context.is_match(&data[from..start])
+    }
+
+    /// Every hit in `data`, sorted by start, overlaps resolved in favour of the more specific kind.
+    pub fn scan(&self, data: &[u8]) -> Vec<PiiHit> {
+        let mut hits = Vec::new();
+        let mut extra = Vec::new();
+        let mut push = |kind: &'static str, region: &'static str, m: regex::bytes::Match<'_>, confidence: f32| {
+            hits.push(PiiHit { kind, region, start: m.start(), end: m.end(), confidence });
+        };
+        let text = |m: &regex::bytes::Match<'_>| std::str::from_utf8(m.as_bytes()).unwrap_or("").to_string();
+
+        for m in self.email.find_iter(data) {
+            let s = text(&m).to_ascii_lowercase();
+            let domain = s.rsplit('@').next().unwrap_or("");
+            let reserved = domain == "example.com" || domain == "example.org" || domain == "example.net" || domain.ends_with(".example") || domain.ends_with(".test") || domain.ends_with(".invalid") || domain.ends_with(".localhost") || domain.ends_with(".example.com") || domain.ends_with(".example.org");
+            if !reserved {
+                push("email", "--", m, 0.9);
+            }
+        }
+        for m in self.card.find_iter(data) {
+            let separated = m.as_bytes().iter().any(|b| matches!(b, b' ' | b'-'));
+            if card_ok(&digits(m.as_bytes())) && (separated || self.labelled(data, m.start())) {
+                push("card", "--", m, 0.95);
+            }
+        }
+        // An IBAN is written in groups of four with single spaces, so it is read from its country
+        // code for exactly the length that country uses.
+        for m in self.iban.find_iter(data) {
+            let b = m.as_bytes();
+            let cc = std::str::from_utf8(&b[..2]).unwrap_or("").to_ascii_uppercase();
+            let Some((_, want)) = IBAN_LEN.iter().find(|(c, _)| *c == cc) else { continue };
+            let (mut compact, mut end) = (Vec::new(), 0);
+            for (i, &c) in b.iter().enumerate() {
+                if c.is_ascii_alphanumeric() {
+                    compact.push(c);
+                    if compact.len() == *want {
+                        end = i + 1;
+                        break;
+                    }
+                } else if c != b' ' || (i > 0 && b[i - 1] == b' ') {
+                    break;
+                }
+            }
+            let after_ok = data.get(m.start() + end).is_none_or(|c| !c.is_ascii_alphanumeric());
+            if end > 0 && after_ok && iban_ok(&compact) {
+                extra.push(PiiHit { kind: "iban", region: "--", start: m.start(), end: m.start() + end, confidence: 0.97 });
+            }
+        }
+        for m in self.phone.find_iter(data) {
+            let d = digits(m.as_bytes());
+            if (8..=15).contains(&d.len()) && calling_code_ok(&d) {
+                // The explicit "+" and a real calling code are a stronger sign than a card-shaped run of digits.
+                push("phone", "--", m, 0.97);
+            }
+        }
+        for m in self.ipv4.find_iter(data) {
+            // Part of a longer dotted number (an OID, a version) is not an address.
+            let glued = m.start() > 0 && (data[m.start() - 1] == b'.' || data[m.start() - 1].is_ascii_digit()) || data.get(m.end()).is_some_and(|c| *c == b'.' && data.get(m.end() + 1).is_some_and(u8::is_ascii_digit));
+            if !glued && ipv4_public(&text(&m)) {
+                push("ipv4", "--", m, 0.6);
+            }
+        }
+        for m in self.ipv6.find_iter(data) {
+            if ipv6_global(&text(&m)) {
+                push("ipv6", "--", m, 0.6);
+            }
+        }
+        for m in self.ssn.find_iter(data) {
+            if ssn_ok(&digits(m.as_bytes())) {
+                push("ssn", "US", m, 0.85);
+            }
+        }
+        for m in self.nino.find_iter(data) {
+            let compact: String = text(&m).chars().filter(|c| *c != ' ').collect();
+            if nino_ok(&compact) {
+                push("nino", "GB", m, 0.85);
+            }
+        }
+        for m in self.sin_spaced.find_iter(data) {
+            let d = digits(m.as_bytes());
+            if self.labelled(data, m.start()) && d[0] != 0 && d[0] != 8 && luhn(&d) {
+                push("sin", "CA", m, 0.8);
+            }
+        }
+        // Runs of digits of a fixed length: each length can be several kinds of number.
+        for m in self.digits9.find_iter(data) {
+            if !self.labelled(data, m.start()) {
+                continue;
+            }
+            let d = digits(m.as_bytes());
+            if d[0] != 0 && d[0] != 8 && luhn(&d) {
+                push("sin", "CA", m, 0.6);
+            } else if bsn_ok(&d) {
+                push("bsn", "NL", m, 0.55);
+            } else if tfn_ok(&d) {
+                push("tfn", "AU", m, 0.5);
+            }
+        }
+        for m in self.digits10.find_iter(data) {
+            if !self.labelled(data, m.start()) {
+                continue;
+            }
+            let d = digits(m.as_bytes());
+            if personnummer_ok(&d) {
+                push("personnummer", "SE", m, 0.55);
+            }
+        }
+        for m in self.personnummer.find_iter(data) {
+            let d = digits(m.as_bytes());
+            if d.len() == 10 && personnummer_ok(&d) && m.as_bytes().iter().any(|b| matches!(b, b'-' | b'+')) {
+                push("personnummer", "SE", m, 0.85);
+            }
+        }
+        for m in self.digits11.find_iter(data) {
+            if !self.labelled(data, m.start()) {
+                continue;
+            }
+            let d = digits(m.as_bytes());
+            if pesel_ok(&d) {
+                push("pesel", "PL", m, 0.5);
+            } else if steuer_id_ok(&d) {
+                push("steuer_id", "DE", m, 0.5);
+            } else if fnr_ok(&d) {
+                push("fnr", "NO", m, 0.5);
+            } else if tc_kimlik_ok(&d) {
+                push("tc_kimlik", "TR", m, 0.5);
+            }
+        }
+        for m in self.digits12.find_iter(data) {
+            if !self.labelled(data, m.start()) {
+                continue;
+            }
+            let d = digits(m.as_bytes());
+            if d[0] >= 2 && verhoeff(&d) {
+                push("aadhaar", "IN", m, 0.6);
+            } else if my_number_ok(&d) {
+                push("my_number", "JP", m, 0.5);
+            }
+        }
+        for m in self.aadhaar.find_iter(data) {
+            let d = digits(m.as_bytes());
+            if d.len() == 12 && verhoeff(&d) && m.as_bytes().iter().any(|b| matches!(b, b' ' | b'-')) {
+                push("aadhaar", "IN", m, 0.85);
+            }
+        }
+        for m in self.digits13.find_iter(data) {
+            if !self.labelled(data, m.start()) {
+                continue;
+            }
+            let d = digits(m.as_bytes());
+            if rrn_ok(&d) {
+                push("rrn", "KR", m, 0.6);
+            } else if sa_id_ok(&d) {
+                push("sa_id", "ZA", m, 0.55);
+            }
+        }
+        for m in self.rrn.find_iter(data) {
+            let d = digits(m.as_bytes());
+            if d.len() == 13 && rrn_ok(&d) && m.as_bytes().contains(&b'-') {
+                push("rrn", "KR", m, 0.85);
+            }
+        }
+        for m in self.digits14.find_iter(data) {
+            if self.labelled(data, m.start()) && cnpj_ok(&digits(m.as_bytes())) {
+                push("cnpj", "BR", m, 0.6);
+            }
+        }
+        for m in self.digits15.find_iter(data) {
+            if self.labelled(data, m.start()) && nir_ok(&text(&m)) {
+                push("nir", "FR", m, 0.5);
+            }
+        }
+        for m in self.nir.find_iter(data) {
+            let compact: String = text(&m).chars().filter(|c| *c != ' ').collect();
+            if compact.len() == 15 && nir_ok(&compact) && m.as_bytes().contains(&b' ') {
+                push("nir", "FR", m, 0.8);
+            }
+        }
+        for m in self.digits18.find_iter(data).chain(self.resident.find_iter(data)) {
+            if resident_id_ok(&text(&m).to_ascii_uppercase()) {
+                push("resident_id", "CN", m, 0.9);
+            }
+        }
+        for m in self.pan.find_iter(data) {
+            push("pan", "IN", m, 0.6);
+        }
+        for m in self.cpf.find_iter(data) {
+            if cpf_ok(&digits(m.as_bytes())) {
+                push("cpf", "BR", m, 0.9);
+            }
+        }
+        for m in self.cnpj.find_iter(data) {
+            if cnpj_ok(&digits(m.as_bytes())) {
+                push("cnpj", "BR", m, 0.9);
+            }
+        }
+        for m in self.dni.find_iter(data) {
+            if dni_ok(&text(&m)) {
+                push("dni", "ES", m, 0.6);
+            }
+        }
+        for m in self.nie.find_iter(data) {
+            if nie_ok(&text(&m)) {
+                push("nie", "ES", m, 0.8);
+            }
+        }
+        for m in self.cf.find_iter(data) {
+            if codice_fiscale_ok(&text(&m)) {
+                push("codice_fiscale", "IT", m, 0.9);
+            }
+        }
+        for m in self.nric.find_iter(data) {
+            if nric_ok(&text(&m)) {
+                push("nric", "SG", m, 0.7);
+            }
+        }
+        for m in self.hetu.find_iter(data) {
+            if hetu_ok(&text(&m)) {
+                push("hetu", "FI", m, 0.9);
+            }
+        }
+        for m in self.rut.find_iter(data) {
+            if rut_ok(&text(&m)) {
+                push("rut", "CL", m, 0.7);
+            }
+        }
+        for m in self.curp.find_iter(data) {
+            if curp_ok(&text(&m)) {
+                push("curp", "MX", m, 0.9);
+            }
+        }
+        hits.extend(extra);
+        resolve(hits)
+    }
+}
+
+/// Where two hits overlap, keep the one with the higher confidence (then the longer).
+fn resolve(mut hits: Vec<PiiHit>) -> Vec<PiiHit> {
+    hits.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap_or(std::cmp::Ordering::Equal).then((b.end - b.start).cmp(&(a.end - a.start))).then(a.start.cmp(&b.start)));
+    let mut kept: Vec<PiiHit> = Vec::new();
+    for h in hits {
+        if !kept.iter().any(|k| h.start < k.end && k.start < h.end) {
+            kept.push(h);
+        }
+    }
+    kept.sort_by_key(|h| (h.start, h.end));
+    kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kinds(text: &str) -> Vec<&'static str> {
+        PiiSet::new().scan(text.as_bytes()).into_iter().map(|h| h.kind).collect()
+    }
+
+    // Published example numbers: the standard's own test vectors, not generated here.
+    #[test]
+    fn published_test_vectors_are_recognized() {
+        for (text, kind) in [
+            ("card 4111 1111 1111 1111 ok", "card"),
+            ("card 5555555555554444", "card"),
+            ("amex 378282246310005", "card"),
+            ("iban GB82 WEST 1234 5698 7654 32", "iban"),
+            ("iban DE89370400440532013000", "iban"),
+            ("iban FR1420041010050500013M02606", "iban"),
+            ("cpf 529.982.247-25", "cpf"),
+            ("cnpj 11.222.333/0001-81", "cnpj"),
+            ("dni 12345678Z", "dni"),
+            ("nie X1234567L", "nie"),
+            ("cn 11010519491231002X", "resident_id"),
+            ("ssn 536-90-4399", "ssn"),
+            ("nino AB123456C", "nino"),
+            ("mail jane.doe@acme-corp.io", "email"),
+            ("call +44 20 7946 0958", "phone"),
+            ("call +1 (415) 555-2671", "phone"),
+            ("from 8.8.8.8 to", "ipv4"),
+            ("pesel 44051401359", "pesel"),
+            ("bsn 111222333", "bsn"),
+        ] {
+            assert!(kinds(text).contains(&kind), "{text} -> {:?}", kinds(text));
+        }
+    }
+
+    #[test]
+    fn numbers_with_a_wrong_check_digit_or_reserved_shape_are_rejected() {
+        for text in ["card 4111 1111 1111 1112", "iban GB82 WEST 1234 5698 7654 33", "cpf 529.982.247-26", "ssn 666-12-3456", "ssn 000-12-3456", "ssn 123-00-4567", "nino QQ123456C", "dni 12345678A", "mail someone@example.com", "10.0.0.1 and 192.168.1.1 and 127.0.0.1", "version 1.2.3.4", "call +999 1234567"] {
+            let k = kinds(text);
+            assert!(k.is_empty(), "{text} -> {k:?}");
+        }
+    }
+
+    #[test]
+    fn every_kind_is_documented() {
+        let mut seen: Vec<&str> = KINDS.iter().map(|k| k.0).collect();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), KINDS.len(), "a kind is listed twice");
+        assert!(KINDS.iter().all(|k| k.1.len() == 2 && !k.2.is_empty()));
+    }
+}

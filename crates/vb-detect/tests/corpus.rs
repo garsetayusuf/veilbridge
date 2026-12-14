@@ -191,11 +191,11 @@ fn provider_corpus(per_shape: usize, floor: f64) {
 
 #[test]
 fn unknown_provider_keys_in_many_shapes_are_all_found() {
-    provider_corpus(40, 0.99);
+    provider_corpus(40, 1.0);
 }
 
 #[test]
 #[ignore = "ten thousand keys: run in release mode"]
 fn ten_thousand_unknown_provider_keys_are_all_found() {
-    provider_corpus(360, 0.99);
+    provider_corpus(360, 1.0);
 }

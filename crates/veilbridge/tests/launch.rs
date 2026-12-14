@@ -380,3 +380,45 @@ fn the_mcp_server_and_the_instructions_install_and_remove_for_every_agent() {
         assert!(!t.contains("read_file") && !t.contains("veilbridge:begin"), "{} still holds Veilbridge's entry", f.display());
     }
 }
+
+#[test]
+fn personal_data_is_found_and_replaced_only_when_the_daemon_is_started_with_pii() {
+    let d = tempfile::tempdir().unwrap();
+    let text = "Contact jane.doe@acme-corp.io, IBAN DE89 3704 0044 0532 0130 00, CPF 529.982.247-25, phone +44 20 7946 0958.\n";
+    for (pii, home) in [(false, d.path().join("off")), (true, d.path().join("on"))] {
+        let mut cmd = vb(&home);
+        cmd.arg("daemon");
+        if pii {
+            cmd.arg("--pii");
+        }
+        let mut daemon = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        while !home.join("daemon.sock").exists() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let run = |args: &[&str]| {
+            use std::io::Write;
+            let mut c = vb(&home).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+            c.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+            c.wait_with_output().unwrap()
+        };
+        let scan = run(&["scan"]);
+        let sanitized = run(&["sanitize"]);
+        let out = String::from_utf8_lossy(&sanitized.stdout).to_string();
+        let _ = daemon.kill();
+        let _ = daemon.wait();
+        if pii {
+            assert_eq!(scan.status.code(), Some(1), "{}", text_of(&scan));
+            for original in ["jane.doe@acme-corp.io", "DE89 3704 0044 0532 0130 00", "529.982.247-25", "+44 20 7946 0958"] {
+                assert!(!out.contains(original), "{original} was not replaced: {out}");
+            }
+            assert!(out.contains("REDACTED") && out.contains("Contact"), "{out}");
+        } else {
+            assert_eq!(scan.status.code(), Some(0));
+            assert!(out.contains("jane.doe@acme-corp.io"), "personal data must be left alone unless asked for");
+        }
+    }
+}
+
+fn text_of(o: &Output) -> String {
+    text(o)
+}

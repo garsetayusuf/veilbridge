@@ -336,7 +336,7 @@ fn on_pre_tool(agent: Agent, input: &Value, tool: &str, project: &str, daemon: &
         // Only a known value or a provider-format key is grounds to deny a call. A loose
         // "random string next to a name" would refuse ordinary code edits.
         Ok(found) => {
-            let firm: Vec<DetectionView> = found.into_iter().filter(|d| d.kind != "high_entropy").collect();
+            let firm: Vec<DetectionView> = found.into_iter().filter(|d| d.kind != "high_entropy" && d.kind != "pii").collect();
             (!firm.is_empty()).then(|| format!("Veilbridge denied this {tool} call: its input contains {}. Use a placeholder such as <S1> or the variable name instead of the value.", describe(&firm)))
         }
     };
@@ -687,7 +687,11 @@ fn scan(text: &str, project: &str, daemon: &mut dyn Daemon) -> Result<Vec<Detect
 fn describe(found: &[DetectionView]) -> String {
     let mut names: Vec<String> = found
         .iter()
-        .map(|d| if d.kind == "known" { d.detail.clone() } else { format!("a {}", d.detail.replace('_', "-")) })
+        .map(|d| match d.kind.as_str() {
+            "known" => d.detail.clone(),
+            "pii" => format!("personal data ({})", d.detail),
+            _ => format!("a {}", d.detail.replace('_', "-")),
+        })
         .collect();
     names.sort();
     names.dedup();

@@ -47,6 +47,14 @@ impl Core {
                     entity: id.replace('-', "_"),
                     value: Zeroizing::new(text[start..end].to_string()),
                 },
+                DetectionKind::Pii { kind, .. } => Span {
+                    start,
+                    end,
+                    priority: 0,
+                    class: ValueClass::Redact,
+                    entity: format!("pii_{kind}"),
+                    value: Zeroizing::new(text[start..end].to_string()),
+                },
                 DetectionKind::HighEntropy => Span {
                     start,
                     end,

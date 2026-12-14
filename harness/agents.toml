@@ -35,7 +35,7 @@ command = ["codex", "exec", "-c", "openai_base_url=\"{capture}/openai/v1\"", "--
 followup_command = ["codex", "exec", "resume", "--last", "-c", "openai_base_url=\"{capture}/openai/v1\"", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "{prompt}"]
 version_command = ["codex", "--version"]
 transcripts = ["~/.codex/sessions"]
-notes = "codex-cli 0.177.4; `exec` flags checked against `codex exec --help`. OPENAI_BASE_URL is ignored (requests go to api.openai.com); the `openai_base_url` config key is used instead. Needs CODEX_API_KEY (a dummy works in script mode)."
+notes = "codex-cli 0.177.4; `exec` flags checked against `codex exec --help`. OPENAI_BASE_URL is ignored (requests go to api.openai.com); the `openai_base_url` config key is used instead. Needs CODEX_API_KEY (a dummy works in script mode). Tool scripts call `tools.exec_command` through its freeform `exec` tool (raw JavaScript)."
 [agents.gemini-cli]
 command = ["gemini", "-p", "{prompt}", "--yolo", "--skip-trust"]
 followup_command = ["gemini", "-p", "{prompt}", "--yolo", "--skip-trust", "--resume", "latest"]

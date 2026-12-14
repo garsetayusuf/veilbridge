@@ -166,12 +166,19 @@ async fn handle_inner(st: Arc<AppState>, req: Request) -> Result<Response> {
         Mode::Script => {
             let google = provider == "google" && rest.contains("enerateContent");
             let anthropic = provider == "anthropic" && rest.ends_with("/messages");
-            if (anthropic || google) && is_main_request(&body) {
+            let openai = provider == "openai" && rest.ends_with("/responses");
+            if ((anthropic || google) && is_main_request(&body)) || (openai && is_main_responses_request(&body)) {
                 loop {
                     let i = st.tool_next.load(Ordering::SeqCst);
                     let Some(tool) = st.cfg.tools.get(i) else { break };
                     if st.tool_next.compare_exchange(i, i + 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
-                        return Ok(if google { gemini_function_call(tool, &rest) } else { tool_use_reply(tool, i, &body) });
+                        return Ok(if google {
+                            gemini_function_call(tool, &rest)
+                        } else if openai {
+                            responses_custom_call(tool, i, &body)
+                        } else {
+                            tool_use_reply(tool, i, &body)
+                        });
                     }
                 }
             }
@@ -426,4 +433,48 @@ fn gemini_function_call(tool: &ToolCall, rest: &str) -> Response {
         "usageMetadata": { "promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2 }
     });
     if rest.contains("streamGenerateContent") { sse(&[("", reply)], false) } else { json(reply) }
+}
+
+/// A Responses API main request: the agent's tool list rides in `tools` or, for
+/// Codex, in an `additional_tools` input item, and `tool_choice` is set.
+fn is_main_responses_request(body: &[u8]) -> bool {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return false;
+    };
+    let tools = v.get("tools").and_then(|t| t.as_array()).is_some_and(|t| !t.is_empty());
+    let nested = memchr::memmem::find(body, b"\"additional_tools\"").is_some();
+    v.get("input").is_some() && (tools || nested)
+}
+
+/// A Responses API reply asking the agent to run a custom (freeform) tool. A string
+/// input is sent as the raw tool input; anything else is sent as JSON text.
+fn responses_custom_call(tool: &ToolCall, step: usize, body: &[u8]) -> Response {
+    let req: serde_json::Value = serde_json::from_slice(body).unwrap_or(serde_json::Value::Null);
+    let stream = req.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
+    let model = req.get("model").and_then(|v| v.as_str()).unwrap_or("vb-canary-model").to_string();
+    let input = match &tool.input {
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    let item_id = format!("ctc_vbcanary_{step}");
+    let call_id = format!("call_vbcanary_{step}");
+    let item = |input: &str, status: &str| serde_json::json!({
+        "type": "custom_tool_call", "id": item_id, "call_id": call_id,
+        "name": tool.name, "input": input, "status": status
+    });
+    let response = |status: &str, output: serde_json::Value| serde_json::json!({
+        "id": format!("resp_vbcanary_{step}"), "object": "response", "status": status, "model": model,
+        "output": output, "usage": { "input_tokens": 1, "output_tokens": 1, "total_tokens": 2 }
+    });
+    if !stream {
+        return json(response("completed", serde_json::json!([item(&input, "completed")])));
+    }
+    sse(&[
+        ("response.created", serde_json::json!({ "type": "response.created", "response": response("in_progress", serde_json::json!([])) })),
+        ("response.output_item.added", serde_json::json!({ "type": "response.output_item.added", "output_index": 0, "item": item("", "in_progress") })),
+        ("response.custom_tool_call_input.delta", serde_json::json!({ "type": "response.custom_tool_call_input.delta", "item_id": item_id, "output_index": 0, "delta": input })),
+        ("response.custom_tool_call_input.done", serde_json::json!({ "type": "response.custom_tool_call_input.done", "item_id": item_id, "output_index": 0, "input": input })),
+        ("response.output_item.done", serde_json::json!({ "type": "response.output_item.done", "output_index": 0, "item": item(&input, "completed") })),
+        ("response.completed", serde_json::json!({ "type": "response.completed", "response": response("completed", serde_json::json!([item(&input, "completed")])) })),
+    ], false)
 }

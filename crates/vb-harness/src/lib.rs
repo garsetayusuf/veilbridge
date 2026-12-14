@@ -3,6 +3,7 @@
 //! Runs an agent, unprotected, through one scripted task per leak path, and
 //! records which canaries reached the provider or any other host. The result is
 //! the baseline that later milestones are measured against.
+#![forbid(unsafe_code)]
 
 pub mod capture;
 pub mod config;

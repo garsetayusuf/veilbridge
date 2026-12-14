@@ -7,11 +7,12 @@
 
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command as Command_, ExitCode};
 use std::sync::{Arc, Mutex};
 
 mod codex_trust;
 mod hook;
+mod instructions;
 mod install;
 #[cfg(unix)]
 mod doctor;
@@ -137,7 +138,19 @@ enum Command {
     /// Register the MCP server (`veilbridge mcp`) with an agent, so it can read files with
     /// secrets replaced by placeholders.
     InstallMcp {
-        /// claude-code or codex.
+        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
+        agent: String,
+        #[arg(long, value_name = "DIR")]
+        config_dir: Option<PathBuf>,
+        /// Remove it instead.
+        #[arg(long)]
+        remove: bool,
+    },
+    /// Tell an agent to use the MCP `read_file` tool for files that may hold credentials: a skill
+    /// for Claude Code, a rule for Cursor, and a marked block in the instructions file of the
+    /// others. This asks the agent; the hooks are what enforce.
+    InstallSkill {
+        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
         agent: String,
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
@@ -313,6 +326,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::InstallMcp { agent, config_dir, remove } => {
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
             let home = std::fs::canonicalize(&home).unwrap_or(home.clone());
+            let report = |file: &Path, removed: Option<bool>| match removed {
+                Some(true) => println!("removed the MCP server from {}", file.display()),
+                Some(false) => println!("no MCP server to remove in {}", file.display()),
+                None => println!("registered the MCP server in {}", file.display()),
+            };
             match agent.as_str() {
                 "claude-code" => {
                     let explicit = config_dir.is_some() || std::env::var_os("CLAUDE_CONFIG_DIR").is_some();
@@ -322,22 +340,68 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         PathBuf::from(std::env::var_os("HOME").context("cannot find your home folder; pass --config-dir")?).join(".claude.json")
                     };
                     if remove {
-                        println!("{}", if install::uninstall_mcp_claude(&file)? { "removed the MCP server" } else { "no MCP server to remove" });
+                        report(&file, Some(install::uninstall_mcp_claude(&file)?));
                     } else {
                         install::install_mcp_claude(&file, &exe, &home)?;
-                        println!("registered the MCP server in {}", file.display());
+                        report(&file, None);
                     }
                 }
                 "codex" => {
                     let file = agent_settings(&agent, config_dir)?.with_file_name("config.toml");
                     if remove {
-                        println!("{}", if install::uninstall_mcp_codex(&file)? { "removed the MCP server" } else { "no MCP server to remove" });
+                        report(&file, Some(install::uninstall_mcp_codex(&file)?));
                     } else {
                         install::install_mcp_codex(&file, &exe, &home)?;
-                        println!("registered the MCP server in {}", file.display());
+                        report(&file, None);
                     }
                 }
-                other => bail!("no MCP registration for {other:?} yet"),
+                other => {
+                    let major = opencode_major();
+                    let Some((path, entry)) = install::mcp_shape(other, major, &exe, &home) else { bail!("no MCP registration for {other:?}") };
+                    let dir = agent_dir(other, config_dir)?;
+                    let file = match other {
+                        "gemini-cli" => dir.join("settings.json"),
+                        "copilot-cli" => dir.join("mcp-config.json"),
+                        "opencode" => dir.join("opencode.json"),
+                        _ => dir.join("mcp.json"),
+                    };
+                    if remove {
+                        report(&file, Some(install::uninstall_mcp_json(&file, &path)?));
+                    } else {
+                        install::install_mcp_json(&file, &path, entry)?;
+                        report(&file, None);
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::InstallSkill { agent, config_dir, remove } => {
+            let dir = agent_dir(&agent, config_dir)?;
+            let (file, whole) = match agent.as_str() {
+                "claude-code" => (dir.join("skills/veilbridge/SKILL.md"), Some(instructions::claude_skill())),
+                "cursor" => (dir.join("rules/veilbridge.mdc"), Some(instructions::cursor_rule())),
+                "codex" | "omp" | "opencode" => (dir.join("AGENTS.md"), None),
+                "gemini-cli" => (dir.join("GEMINI.md"), None),
+                "copilot-cli" => (dir.join("copilot-instructions.md"), None),
+                other => bail!("no instructions for {other:?}"),
+            };
+            match (remove, whole) {
+                (false, Some(text)) => {
+                    if let Some(parent) = file.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    std::fs::write(&file, text)?;
+                    println!("wrote {}", file.display());
+                }
+                (false, None) => {
+                    instructions::install_block(&file)?;
+                    println!("added the instructions to {}", file.display());
+                }
+                (true, Some(_)) => {
+                    let _ = std::fs::remove_file(&file);
+                    println!("removed {}", file.display());
+                }
+                (true, None) => println!("{}", if instructions::remove_block(&file)? { format!("removed the instructions from {}", file.display()) } else { "no instructions to remove".to_string() }),
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -627,6 +691,30 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
         &mut daemon,
         &socket,
     )
+}
+
+/// The folder an agent keeps its own files in.
+fn agent_dir(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
+    let file = agent_settings(agent, config_dir)?;
+    let up = match agent {
+        "copilot-cli" | "opencode" => 2,
+        "omp" => 3,
+        _ => 1,
+    };
+    let mut p = file;
+    for _ in 0..up {
+        p = p.parent().map(Path::to_path_buf).context("the settings file has no parent folder")?;
+    }
+    Ok(p)
+}
+
+/// The major version of the `opencode` on the path (1 unless it says 2 or more), or the one in
+/// `VEILBRIDGE_OPENCODE_MAJOR`, for a machine that has both.
+fn opencode_major() -> u32 {
+    if let Some(n) = std::env::var("VEILBRIDGE_OPENCODE_MAJOR").ok().and_then(|v| v.parse().ok()) {
+        return n;
+    }
+    Command_::new("opencode").arg("--version").output().ok().and_then(|o| String::from_utf8(o.stdout).ok()).and_then(|s| s.trim().trim_start_matches('v').split('.').next().and_then(|n| n.parse().ok())).unwrap_or(1)
 }
 
 fn agent_settings(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {

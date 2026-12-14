@@ -242,6 +242,48 @@ fn quote(p: &Path) -> String {
     format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
 }
 
+/// Add a server under `path` (for example `["mcpServers"]`) in a JSON file, keeping everything
+/// else. Gemini CLI, Cursor, oh-my-pi, Copilot CLI and OpenCode all keep a map of servers in one.
+pub fn install_mcp_json(file: &Path, path: &[&str], entry: Value) -> Result<()> {
+    let mut root = read_settings(file)?;
+    let mut node = root.as_object_mut().expect("checked to be an object");
+    for key in path {
+        node = node.entry(*key).or_insert_with(|| json!({})).as_object_mut().with_context(|| format!("\"{key}\" in {} is not an object", file.display()))?;
+    }
+    node.insert(MCP_NAME.into(), entry);
+    write_settings(file, &root)
+}
+
+pub fn uninstall_mcp_json(file: &Path, path: &[&str]) -> Result<bool> {
+    if !file.exists() {
+        return Ok(false);
+    }
+    let mut root = read_settings(file)?;
+    let mut node = Some(&mut root);
+    for key in path {
+        node = node.and_then(|n| n.get_mut(*key));
+    }
+    let removed = node.and_then(Value::as_object_mut).is_some_and(|m| m.remove(MCP_NAME).is_some());
+    if removed {
+        write_settings(file, &root)?;
+    }
+    Ok(removed)
+}
+
+/// What each agent wants for a local server, and where in its file the map is.
+pub fn mcp_shape(agent: &str, opencode_major: u32, exe: &Path, home: &Path) -> Option<(Vec<&'static str>, Value)> {
+    let args = json!(["--home", home.display().to_string(), "mcp"]);
+    let command = exe.display().to_string();
+    Some(match agent {
+        "gemini-cli" | "cursor" | "omp" => (vec!["mcpServers"], json!({ "command": command, "args": args })),
+        "copilot-cli" => (vec!["mcpServers"], json!({ "type": "local", "command": command, "args": args, "tools": ["*"] })),
+        // OpenCode 1.x keeps servers directly under `mcp`; 2.x under `mcp.servers`.
+        "opencode" if opencode_major >= 2 => (vec!["mcp", "servers"], json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "mcp"] })),
+        "opencode" => (vec!["mcp"], json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "mcp"], "enabled": true })),
+        _ => return None,
+    })
+}
+
 /// The name the MCP server is registered under.
 const MCP_NAME: &str = "veilbridge";
 

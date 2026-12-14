@@ -333,3 +333,50 @@ fn doctor_fails_without_a_daemon_and_passes_with_one_and_names_the_fix() {
     assert!(t.contains("ok   daemon") && t.contains("veilbridge secret import .env") && t.contains("claude-code"), "{t}");
     assert!(!t.contains("FAIL"));
 }
+
+#[test]
+fn the_mcp_server_and_the_instructions_install_and_remove_for_every_agent() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("h");
+    for agent in ["claude-code", "codex", "gemini-cli", "copilot-cli", "opencode", "omp", "cursor"] {
+        let cfg = d.path().join(format!("cfg-{agent}"));
+        let run = |sub: &str, extra: &[&str]| vb(&home).arg(sub).arg(agent).arg("--config-dir").arg(&cfg).args(extra).output().unwrap();
+        for sub in ["install-mcp", "install-skill"] {
+            let o = run(sub, &[]);
+            assert!(o.status.success(), "{sub} {agent}: {}", text(&o));
+            let again = run(sub, &[]);
+            assert!(again.status.success(), "{sub} {agent} twice");
+        }
+        // Something was written under the agent's folder, and it names the tool or the placeholder.
+        let mut found = String::new();
+        fn walk(p: &Path, out: &mut String) {
+            if let Ok(rd) = std::fs::read_dir(p) {
+                for e in rd.flatten() {
+                    let path = e.path();
+                    if path.is_dir() { walk(&path, out) } else if let Ok(t) = std::fs::read_to_string(&path) { out.push_str(&t); }
+                }
+            }
+        }
+        walk(d.path(), &mut found);
+        assert!(found.contains("read_file") && (found.contains(BIN) || found.contains("veilbridge")), "{agent}");
+        for sub in ["install-mcp", "install-skill"] {
+            let o = run(sub, &["--remove"]);
+            assert!(o.status.success(), "{sub} --remove {agent}: {}", text(&o));
+        }
+    }
+    // Everything it wrote is gone again.
+    let mut left = Vec::new();
+    fn files(p: &Path, out: &mut Vec<PathBuf>) {
+        if let Ok(rd) = std::fs::read_dir(p) {
+            for e in rd.flatten() {
+                let path = e.path();
+                if path.is_dir() { files(&path, out) } else { out.push(path) }
+            }
+        }
+    }
+    files(d.path(), &mut left);
+    for f in left {
+        let t = std::fs::read_to_string(&f).unwrap_or_default();
+        assert!(!t.contains("read_file") && !t.contains("veilbridge:begin"), "{} still holds Veilbridge's entry", f.display());
+    }
+}

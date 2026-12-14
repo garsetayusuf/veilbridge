@@ -13,3 +13,11 @@ publish = false
 # workspace's own crates still build quickly and keep their debug assertions.
 [profile.dev.package."*"]
 opt-level = 3
+
+# The hook starts once per agent action and the daemon answers in microseconds, so the
+# release build trades a longer compile for a smaller, faster program.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

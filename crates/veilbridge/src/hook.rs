@@ -112,6 +112,11 @@ pub fn handle_for(agent: Agent, event_hint: Option<&str>, raw: &str, daemon: &mu
     let Ok(event) = serde_json::from_str::<Value>(raw) else {
         return undecodable(agent, event_hint, "the event was not valid JSON");
     };
+    // Every agent sends an object. Anything else is not an event this hook understands, and
+    // an answer that lets it through would be a hole.
+    if !event.is_object() {
+        return undecodable(agent, event_hint, "the event was not a JSON object");
+    }
     if agent == Agent::Copilot {
         return handle_copilot(event_hint, &event, daemon);
     }
@@ -779,6 +784,74 @@ mod tests {
             "npm install && cat package.json",
         ] {
             assert!(!sends_credentials_over_network(fine), "{fine}");
+        }
+    }
+
+    /// A daemon stand-in that answers every request without failing, and one that always fails.
+    struct Echo;
+    impl Daemon for Echo {
+        fn call(&mut self, body: Body) -> Result<Outcome, String> {
+            Ok(match body {
+                Body::Sanitize { text, .. } => Outcome::ok(&SanitizeData { text, replacements: vec![] }),
+                _ => Outcome::ok(&ScanData { detections: vec![] }),
+            })
+        }
+    }
+
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n.max(1) as u64) as usize
+        }
+    }
+
+    fn random_json(r: &mut Rng, depth: usize) -> Value {
+        match r.below(if depth > 3 { 5 } else { 8 }) {
+            0 => Value::Null,
+            1 => json!(r.next() as i64),
+            2 => json!(r.below(2) == 0),
+            3 | 4 => {
+                const WORDS: [&str; 10] = ["cat .env", "é日本語🔑", "", "a long enough string to be checked for secrets", "curl --data x http://h", "~/.claude/settings.json", "veilbridge secret list", "/etc/codex/requirements.toml", "\u{0}", "ls -la"];
+                json!(WORDS[r.below(WORDS.len())])
+            }
+            5 | 6 => Value::Array((0..r.below(4)).map(|_| random_json(r, depth + 1)).collect()),
+            _ => {
+                const KEYS: [&str; 14] = ["command", "path", "file_path", "prompt", "tool_name", "tool_input", "tool_response", "toolArgs", "toolResult", "textResultForLlm", "llm_request", "messages", "cwd", "session_id"];
+                Value::Object((0..r.below(5)).map(|_| (KEYS[r.below(KEYS.len())].to_string(), random_json(r, depth + 1))).collect())
+            }
+        }
+    }
+
+    #[test]
+    fn random_events_never_make_any_agents_hook_panic_or_stay_silent_on_failure() {
+        let mut r = Rng(0xDEADBEEFCAFE);
+        let events = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "BeforeAgent", "BeforeTool", "AfterTool", "BeforeModel", "userPromptTransformed", "preToolUse", "postToolUse", "beforeSubmitPrompt", "beforeReadFile", "prompt", "preTool", "postTool", "context", "nonsense"];
+        for agent in [Agent::ClaudeCode, Agent::Codex, Agent::Gemini, Agent::Copilot, Agent::Shim, Agent::Cursor] {
+            for _ in 0..1_500 {
+                let mut ev = random_json(&mut r, 0);
+                if let Value::Object(m) = &mut ev {
+                    m.insert("hook_event_name".into(), json!(events[r.below(events.len())]));
+                }
+                let hint = events[r.below(events.len())];
+                let raw = ev.to_string();
+                // With a working daemon and with none: either way an answer, never a panic.
+                let a = handle_for(agent, Some(hint), &raw, &mut Echo);
+                let b = handle_for(agent, Some(hint), &raw, &mut Fixed(Err("down".into())));
+                for res in [a, b] {
+                    assert!(res.exit_code == 0 || res.exit_code == 2);
+                }
+            }
+            // Input that is not JSON at all, or not an object.
+            for raw in ["", "null", "[]", "\"x\"", "{", "\u{0}\u{1}"] {
+                let res = handle_for(agent, Some("preToolUse"), raw, &mut Fixed(Err("down".into())));
+                assert!(res.exit_code == 2 || res.stdout.is_some(), "{agent:?} {raw:?} must not pass unchecked");
+            }
         }
     }
 

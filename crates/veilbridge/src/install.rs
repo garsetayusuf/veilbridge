@@ -46,7 +46,7 @@ pub fn install_for(agent: &str, settings: &Path, exe: &Path, home: &Path) -> Res
         let groups = hooks.entry(event).or_insert_with(|| json!([]));
         let groups = groups.as_array_mut().with_context(|| format!("hooks.{event} in the settings file is not a list"))?;
         groups.retain(|g| !is_ours(g, &marker));
-        let mut group = json!({ "hooks": [{ "type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECS }] });
+        let mut group = json!({ "hooks": [{ "type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECS, "onFailure": "block" }] });
         if takes_matcher {
             group["matcher"] = json!("*");
         }

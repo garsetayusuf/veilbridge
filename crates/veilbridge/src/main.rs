@@ -78,13 +78,15 @@ enum Command {
         /// The agent's config folder (default: $CLAUDE_CONFIG_DIR, else ~/.claude).
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
-        /// Codex only: install as managed hooks in the system `requirements.toml`, which an
-        /// agent cannot switch off or edit. Needs root. This is the setting to rely on.
+        /// Install as managed hooks, set by the system and not by the user: Codex's system
+        /// `requirements.toml`, or Claude Code's managed settings. An agent running as you
+        /// cannot switch them off or edit them. Needs root. This is the setting to rely on.
         #[arg(long)]
         managed: bool,
-        /// With --managed: where `requirements.toml` lives (default /etc/codex).
-        #[arg(long, value_name = "DIR", default_value = "/etc/codex")]
-        system_dir: PathBuf,
+        /// With --managed: the system config folder (default /etc/codex for Codex, and
+        /// /etc/claude-code or the macOS equivalent for Claude Code).
+        #[arg(long, value_name = "DIR")]
+        system_dir: Option<PathBuf>,
         /// With --managed: where the hook program and wrapper go (default /opt/veilbridge/managed).
         #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed")]
         managed_dir: PathBuf,
@@ -94,11 +96,11 @@ enum Command {
         agent: String,
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
-        /// Codex only: remove the managed hooks.
+        /// Remove the managed hooks.
         #[arg(long)]
         managed: bool,
-        #[arg(long, value_name = "DIR", default_value = "/etc/codex")]
-        system_dir: PathBuf,
+        #[arg(long, value_name = "DIR")]
+        system_dir: Option<PathBuf>,
         #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed")]
         managed_dir: PathBuf,
     },
@@ -151,23 +153,26 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Daemon => daemon(&home).map(|_| ExitCode::SUCCESS),
         Command::Hook { .. } => unreachable!("handled in main"),
         Command::InstallHooks { agent, managed: true, system_dir, managed_dir, .. } => {
-            if agent != "codex" {
-                bail!("--managed is only for codex");
-            }
+            let paths = managed::Paths { system_dir: system_dir_for(&agent, system_dir)?, managed_dir };
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
-            let paths = managed::Paths { system_dir, managed_dir };
-            let n = managed::install(&paths, &exe)?;
+            let n = match agent.as_str() {
+                "codex" => managed::install_codex(&paths, &exe)?,
+                "claude-code" => managed::install_claude(&paths, &exe)?,
+                other => bail!("--managed is not supported for {other:?}"),
+            };
             managed::check_not_writable_by_others(&paths.managed_dir)?;
-            println!("declared {n} managed hooks in {}", paths.system_dir.join("requirements.toml").display());
-            println!("Codex now runs them for every user of this machine, trusts them by policy, and ignores `features.hooks = false` and `--disable hooks`.");
+            println!("declared {n} managed hooks under {}", paths.system_dir.display());
+            println!("The agent now runs them for every user of this machine and ignores the ways of switching hooks off (`disableAllHooks`, `features.hooks = false`, `--settings`, `--disable hooks`).");
             println!("They look for each user's daemon in ~/.veilbridge. Keep {} and {} owned by root.", paths.system_dir.display(), paths.managed_dir.display());
             Ok(ExitCode::SUCCESS)
         }
         Command::UninstallHooks { agent, managed: true, system_dir, managed_dir, .. } => {
-            if agent != "codex" {
-                bail!("--managed is only for codex");
-            }
-            let n = managed::uninstall(&managed::Paths { system_dir, managed_dir })?;
+            let paths = managed::Paths { system_dir: system_dir_for(&agent, system_dir)?, managed_dir };
+            let n = match agent.as_str() {
+                "codex" => managed::uninstall_codex(&paths)?,
+                "claude-code" => managed::uninstall_claude(&paths)?,
+                other => bail!("--managed is not supported for {other:?}"),
+            };
             println!("removed {n} managed hook entries");
             Ok(ExitCode::SUCCESS)
         }
@@ -358,6 +363,15 @@ fn read_input(input: &str) -> Result<String> {
 }
 
 /// The settings file for an agent's hooks.
+/// Where an agent reads system-wide policy from, unless the caller said.
+fn system_dir_for(agent: &str, given: Option<PathBuf>) -> Result<PathBuf> {
+    Ok(given.unwrap_or_else(|| match agent {
+        "claude-code" if cfg!(target_os = "macos") => PathBuf::from("/Library/Application Support/ClaudeCode"),
+        "claude-code" => PathBuf::from("/etc/claude-code"),
+        _ => PathBuf::from("/etc/codex"),
+    }))
+}
+
 fn agent_settings(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
     let (env_var, folder, file) = match agent {
         "claude-code" => ("CLAUDE_CONFIG_DIR", ".claude", "settings.json"),

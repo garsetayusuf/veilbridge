@@ -61,15 +61,20 @@ Measured with the harness (Claude Code 2.1.346, 12 scenarios, Linux Docker, scri
 
 Same three events and the same checks. The difference is what a hook may do to a result: Claude Code lets it be replaced with a sanitized copy, Codex only lets it be blocked. So when a Codex tool result holds a secret, the whole result is withheld and the model is told why. Measured the same way (Codex 0.177.4, 10 scenarios, Linux Docker, scripted tool calls): **8 of 10 leaked without it, 0 of 10 with it** (3 blocked, 7 clean). The MCP and subagent scenarios are not scripted for Codex and were skipped. Codex keeps its own transcript of a session under `CODEX_HOME`, and that copy still holds raw tool output on your disk.
 
-### Making sure Codex cannot skip it
+### Making sure the agent cannot skip it
 
-`veilbridge install-hooks codex` puts the hooks in the user's own `~/.codex`. That is enough to try it, but a coding agent runs as you, so it can turn them off: in the harness, `codex exec --disable hooks -c features.hooks=false`, or `features.hooks = false` in `config.toml`, made every scenario leak. For real use, install them as managed hooks, as root:
+`veilbridge install-hooks claude-code` and `install-hooks codex` put the hooks in the user's own settings folder. That is enough to try it, but a coding agent runs as you, so it can turn them off. In the harness, every scenario leaked when the agent did any of these: Claude Code with `--settings '{"disableAllHooks": true}'`, or `disableAllHooks` written into `settings.json`; Codex with `codex exec --disable hooks -c features.hooks=false`, or `features.hooks = false` in `config.toml`.
+
+For real use, install the hooks as **managed** hooks, as root:
 
 ```
+sudo veilbridge install-hooks claude-code --managed
 sudo veilbridge install-hooks codex --managed
 ```
 
-That copies the program and a small wrapper into `/opt/veilbridge/managed` and declares the hooks in `/etc/codex/requirements.toml` (other keys in the file are kept). Codex then trusts them by policy, runs them for every user, and ignores both ways of turning them off, as long as those two folders are owned by root. Codex lets a tool run when a hook fails, so the wrapper turns anything but a clean answer (the program missing, a crash, a hang, an odd exit code) into a block; the hook itself also blocks after 8 seconds. `sudo veilbridge uninstall-hooks codex --managed` undoes it. The daemon is still per user (`~/.veilbridge`): with it stopped, everything is blocked.
+That copies the program and a small wrapper into `/opt/veilbridge/managed` and declares the hooks where the agent reads system policy: for Claude Code a drop-in file `managed-settings.d/50-veilbridge.json` under `/etc/claude-code` (`/Library/Application Support/ClaudeCode` on macOS), which leaves any managed settings you already have alone; for Codex `/etc/codex/requirements.toml`, merged key by key. Both agents treat these as policy: no user, project or local setting and no command-line flag overrides them, and `disableAllHooks` or `features.hooks = false` from a user cannot switch them off. That holds only while `/etc/claude-code`, `/etc/codex` and `/opt/veilbridge/managed` are owned by root; the installer refuses a managed folder that other users can write. `uninstall-hooks AGENT --managed` undoes it. The daemon is still per user (`~/.veilbridge`): with it stopped, everything is blocked.
+
+Both agents let a tool run when a hook fails, whether it hangs, crashes, prints garbage, exits with 1, or is missing. Each hook entry therefore sets `onFailure = "block"`, the wrapper turns every outcome except a clean answer into exit 2, and the hook itself blocks after 8 seconds.
 
 Codex's own documentation calls hooks "a useful guardrail, not a complete enforcement boundary". Hosted tools such as web search do not go through them, and a hook cannot change what a model request contains. Closing that gap takes a gateway, which is not built.
 

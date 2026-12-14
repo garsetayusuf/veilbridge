@@ -21,7 +21,6 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
 /// The three events the hook handles, and whether their entry takes a tool matcher.
 const EVENTS: [(&str, bool); 3] = [("UserPromptSubmit", false), ("PreToolUse", true), ("PostToolUse", true)];
-const WRAPPER: &str = "codex-hook";
 const BINARY: &str = "veilbridge";
 /// Seconds Codex waits for the hook. The hook gives up sooner (see `WATCHDOG_SECS`).
 const HOOK_TIMEOUT_SECS: i64 = 12;
@@ -37,13 +36,13 @@ impl Paths {
     fn requirements(&self) -> PathBuf {
         self.system_dir.join("requirements.toml")
     }
-    fn wrapper(&self) -> PathBuf {
-        self.managed_dir.join(WRAPPER)
+    fn wrapper(&self, agent: &str) -> PathBuf {
+        self.managed_dir.join(format!("{agent}-hook"))
     }
 }
 
 /// The wrapper script. It never lets an unclean outcome through as an approval.
-fn wrapper_script(managed_dir: &Path) -> String {
+fn wrapper_script(managed_dir: &Path, agent: &str) -> String {
     let bin = managed_dir.join(BINARY);
     format!(
         "#!/bin/sh\n\
@@ -54,31 +53,38 @@ if [ ! -x \"$VB\" ]; then\n\
   echo 'Veilbridge: its program is missing, so the action was blocked.' >&2\n\
   exit 2\n\
 fi\n\
-\"$VB\" hook codex\n\
+\"$VB\" hook {agent}\n\
 code=$?\n\
 case $code in\n\
   0|2) exit $code ;;\n\
   *) echo \"Veilbridge: the hook ended abnormally ($code), so the action was blocked.\" >&2; exit 2 ;;\n\
 esac\n",
-        bin = bin.display().to_string().replace('\'', "'\\''")
+        bin = bin.display().to_string().replace('\'', "'\\''"),
+        agent = agent
     )
 }
 
-/// Install: copy the program and the wrapper into `managed_dir`, and declare the hooks in
-/// `requirements.toml`. Needs write access to both folders (normally root).
-pub fn install(paths: &Paths, exe: &Path) -> Result<usize> {
+/// Copy the program and the agent's wrapper into the managed folder. Returns the wrapper's path.
+fn install_program(paths: &Paths, exe: &Path, agent: &str) -> Result<PathBuf> {
     std::fs::create_dir_all(&paths.managed_dir).with_context(|| format!("cannot create {} (run with sudo?)", paths.managed_dir.display()))?;
-    std::fs::create_dir_all(&paths.system_dir).with_context(|| format!("cannot create {} (run with sudo?)", paths.system_dir.display()))?;
     // Copy to a temporary name and rename, so a running hook never sees half a file.
     let bin = paths.managed_dir.join(BINARY);
     let tmp = paths.managed_dir.join(format!("{BINARY}.tmp"));
     std::fs::copy(exe, &tmp).with_context(|| format!("cannot copy the program to {}", tmp.display()))?;
     std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
     std::fs::rename(&tmp, &bin)?;
-    let wrapper = paths.wrapper();
-    std::fs::write(&wrapper, wrapper_script(&paths.managed_dir))?;
+    let wrapper = paths.wrapper(agent);
+    std::fs::write(&wrapper, wrapper_script(&paths.managed_dir, agent))?;
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))?;
     std::fs::set_permissions(&paths.managed_dir, std::fs::Permissions::from_mode(0o755))?;
+    Ok(wrapper)
+}
+
+/// Install for Codex: copy the program and the wrapper into `managed_dir`, and declare the hooks in
+/// `requirements.toml`. Needs write access to both folders (normally root).
+pub fn install_codex(paths: &Paths, exe: &Path) -> Result<usize> {
+    std::fs::create_dir_all(&paths.system_dir).with_context(|| format!("cannot create {} (run with sudo?)", paths.system_dir.display()))?;
+    let wrapper = install_program(paths, exe, "codex")?;
 
     let req = paths.requirements();
     let mut doc = read_requirements(&req)?;
@@ -102,6 +108,8 @@ pub fn install(paths: &Paths, exe: &Path) -> Result<usize> {
         inner["type"] = value("command");
         inner["command"] = value(wrapper.display().to_string());
         inner["timeout"] = value(HOOK_TIMEOUT_SECS);
+        // Codex runs the tool when a hook fails, unless told to block.
+        inner["onFailure"] = value("block");
         inner["statusMessage"] = value("Veilbridge is checking for secrets");
         let mut list = ArrayOfTables::new();
         list.push(inner);
@@ -113,17 +121,60 @@ pub fn install(paths: &Paths, exe: &Path) -> Result<usize> {
 }
 
 /// Remove the hooks, the program and the wrapper. Everything else in `requirements.toml` stays.
-pub fn uninstall(paths: &Paths) -> Result<usize> {
+pub fn uninstall_codex(paths: &Paths) -> Result<usize> {
     let req = paths.requirements();
     let mut removed = 0;
     if req.exists() {
         let mut doc = read_requirements(&req)?;
-        removed = remove_ours(&mut doc, &paths.wrapper());
+        removed = remove_ours(&mut doc, &paths.wrapper("codex"));
         write_atomic(&req, &doc.to_string())?;
     }
-    for f in [WRAPPER, BINARY] {
-        let _ = std::fs::remove_file(paths.managed_dir.join(f));
+    remove_program(paths, "codex");
+    Ok(removed)
+}
+
+/// Remove the agent's wrapper, and the program once no wrapper needs it.
+fn remove_program(paths: &Paths, agent: &str) {
+    let _ = std::fs::remove_file(paths.wrapper(agent));
+    let others = ["codex", "claude-code"].iter().any(|a| paths.wrapper(a).exists());
+    if !others {
+        let _ = std::fs::remove_file(paths.managed_dir.join(BINARY));
     }
+}
+
+/// The file Veilbridge owns in Claude Code's managed-settings drop-in folder. Claude Code
+/// merges every file there, so this never edits an administrator's own policy file.
+const CLAUDE_DROP_IN: &str = "50-veilbridge.json";
+
+/// Install for Claude Code as managed settings. Claude Code lets no user, project or local
+/// setting, and no `--settings` flag, override a key set here, and `disableAllHooks` from
+/// those sources cannot switch managed hooks off.
+pub fn install_claude(paths: &Paths, exe: &Path) -> Result<usize> {
+    let wrapper = install_program(paths, exe, "claude-code")?;
+    let dropin = paths.system_dir.join("managed-settings.d");
+    std::fs::create_dir_all(&dropin).with_context(|| format!("cannot create {} (run with sudo?)", dropin.display()))?;
+    let command = wrapper.display().to_string();
+    let entry = serde_json::json!({ "type": "command", "command": command, "timeout": 10, "onFailure": "block" });
+    let mut hooks = serde_json::Map::new();
+    for (event, takes_matcher) in EVENTS {
+        let mut group = serde_json::json!({ "hooks": [entry.clone()] });
+        if takes_matcher {
+            group["matcher"] = serde_json::json!("*");
+        }
+        hooks.insert(event.into(), serde_json::json!([group]));
+    }
+    let file = dropin.join(CLAUDE_DROP_IN);
+    let tmp = dropin.join(format!("{CLAUDE_DROP_IN}.tmp"));
+    std::fs::write(&tmp, serde_json::to_string_pretty(&serde_json::json!({ "hooks": hooks }))? + "\n")?;
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644))?;
+    std::fs::rename(&tmp, &file)?;
+    Ok(EVENTS.len())
+}
+
+pub fn uninstall_claude(paths: &Paths) -> Result<usize> {
+    let file = paths.system_dir.join("managed-settings.d").join(CLAUDE_DROP_IN);
+    let removed = if file.exists() { std::fs::remove_file(&file)?; EVENTS.len() } else { 0 };
+    remove_program(paths, "claude-code");
     Ok(removed)
 }
 
@@ -189,31 +240,32 @@ mod tests {
         let p = paths(d.path());
         std::fs::create_dir_all(&p.system_dir).unwrap();
         std::fs::write(p.requirements(), "allowed_sandbox_modes = [\"workspace-write\"]\n\n[features]\nfast_mode = false\n").unwrap();
-        assert_eq!(install(&p, Path::new("/bin/sh")).unwrap(), 3);
+        assert_eq!(install_codex(&p, Path::new("/bin/sh")).unwrap(), 3);
         let doc: DocumentMut = std::fs::read_to_string(p.requirements()).unwrap().parse().unwrap();
         assert_eq!(doc["features"]["hooks"].as_bool(), Some(true));
         assert_eq!(doc["features"]["fast_mode"].as_bool(), Some(false));
         assert!(doc["allowed_sandbox_modes"].is_array());
         assert_eq!(doc["hooks"]["managed_dir"].as_str(), Some(p.managed_dir.to_str().unwrap()));
         let cmd = doc["hooks"]["PostToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
-        assert_eq!(cmd, p.wrapper().to_str().unwrap());
+        assert_eq!(cmd, p.wrapper("codex").to_str().unwrap());
         assert_eq!(doc["hooks"]["PreToolUse"][0]["matcher"].as_str(), Some("*"));
+        assert_eq!(doc["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"].as_str(), Some("block"));
         assert!(doc["hooks"]["UserPromptSubmit"][0].get("matcher").is_none());
-        assert!(p.wrapper().exists() && p.managed_dir.join(BINARY).exists());
+        assert!(p.wrapper("codex").exists() && p.managed_dir.join(BINARY).exists());
     }
 
     #[test]
     fn installing_twice_changes_nothing_and_uninstall_leaves_the_rest() {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
-        install(&p, Path::new("/bin/sh")).unwrap();
+        install_codex(&p, Path::new("/bin/sh")).unwrap();
         let once = std::fs::read_to_string(p.requirements()).unwrap();
-        install(&p, Path::new("/bin/sh")).unwrap();
+        install_codex(&p, Path::new("/bin/sh")).unwrap();
         assert_eq!(std::fs::read_to_string(p.requirements()).unwrap(), once);
-        assert_eq!(uninstall(&p).unwrap(), 3);
+        assert_eq!(uninstall_codex(&p).unwrap(), 3);
         let doc: DocumentMut = std::fs::read_to_string(p.requirements()).unwrap().parse().unwrap();
         assert!(doc.get("hooks").and_then(|h| h.get("PreToolUse")).is_none());
-        assert!(!p.wrapper().exists());
+        assert!(!p.wrapper("codex").exists());
     }
 
     #[test]
@@ -222,8 +274,8 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let managed = d.path().join("m");
         std::fs::create_dir_all(&managed).unwrap();
-        let wrapper = managed.join(WRAPPER);
-        std::fs::write(&wrapper, wrapper_script(&managed)).unwrap();
+        let wrapper = managed.join("codex-hook");
+        std::fs::write(&wrapper, wrapper_script(&managed, "codex")).unwrap();
         std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
         let run = || Command::new(&wrapper).stdin(Stdio::null()).output().unwrap().status.code();
         // The program is missing.
@@ -233,6 +285,28 @@ mod tests {
             std::fs::set_permissions(managed.join(BINARY), std::fs::Permissions::from_mode(0o755)).unwrap();
             assert_eq!(run(), expected, "{script}");
         }
+    }
+
+    #[test]
+    fn claude_gets_its_own_drop_in_file_and_leaves_the_rest_of_the_policy() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        std::fs::create_dir_all(&p.system_dir).unwrap();
+        std::fs::write(p.system_dir.join("managed-settings.json"), "{\"model\":\"x\"}").unwrap();
+        assert_eq!(install_claude(&p, Path::new("/bin/sh")).unwrap(), 3);
+        assert_eq!(std::fs::read_to_string(p.system_dir.join("managed-settings.json")).unwrap(), "{\"model\":\"x\"}");
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p.system_dir.join("managed-settings.d").join(CLAUDE_DROP_IN)).unwrap()).unwrap();
+        let hook = &v["hooks"]["PreToolUse"][0]["hooks"][0];
+        assert_eq!(hook["onFailure"], "block");
+        assert_eq!(hook["command"].as_str().unwrap(), p.wrapper("claude-code").to_str().unwrap());
+        assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "*");
+        // Both agents share one program; removing one keeps it for the other.
+        install_codex(&p, Path::new("/bin/sh")).unwrap();
+        assert_eq!(uninstall_claude(&p).unwrap(), 3);
+        assert!(p.managed_dir.join(BINARY).exists() && p.wrapper("codex").exists());
+        assert!(!p.wrapper("claude-code").exists());
+        uninstall_codex(&p).unwrap();
+        assert!(!p.managed_dir.join(BINARY).exists());
     }
 
     #[test]

@@ -68,7 +68,7 @@ printf "export OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP\n" | 
 
 It prints `added OPENAI_API_KEY` and then `export OPENAI_API_KEY=<S1>`: the model would only ever see `<S1>`. The daemon and the commands must run in the same container, because they talk over a socket in the daemon's home folder. For a longer session, start a shell in the container (`docker run --rm -it ... bash`), build once, then run any of the commands in [the CLI README](crates/veilbridge/README.md): `secret import .env`, `scan`, `secret list`, `discover`.
 
-**Run the test suite** (237 tests, including the two code samples below):
+**Run the test suite** (238 tests, including the two code samples below):
 
 ```bash
 docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c 'apt-get update -qq && apt-get install -y -qq git curl && cargo test --workspace'
@@ -124,7 +124,7 @@ Same harness and scenarios, Linux Docker, scripted tool calls. With Veilbridge t
 | Codex, no protection | 8 of 10 | 0 | 1 |
 | Codex, with Veilbridge hooks | **0 of 10** | 3 | 7 |
 
-Codex runs 10 of 12 scenarios (the MCP and subagent paths have no tool script yet). Codex cannot rewrite a tool result, so a result holding a secret is withheld whole. Hooks in a user's own Codex folder can be switched off by the agent, which made every scenario leak; installed as managed hooks (`sudo veilbridge install-hooks codex --managed`) they held under the same attempts. See [the CLI README](crates/veilbridge/README.md#making-sure-codex-cannot-skip-it).
+Codex runs 10 of 12 scenarios (the MCP and subagent paths have no tool script yet). Codex cannot rewrite a tool result, so a result holding a secret is withheld whole. Hooks installed in a user's own folder can be switched off by the agent, which made every scenario leak for both agents; installed as managed hooks (`sudo veilbridge install-hooks claude-code --managed`, or `codex`) they held under the same attempts. See [the CLI README](crates/veilbridge/README.md#making-sure-the-agent-cannot-skip-it).
 
 Two of the clean results rest on narrow rules: a key split over adjacent string literals is joined and recognized, and a shell command that sends a credential file with `curl` or similar is denied. Neither is general network control. A hook call takes about 6.6 ms at p50. Details and caveats: [harness README](harness/README.md#with-veilbridge-in-place-claude-code).
 

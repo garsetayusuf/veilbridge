@@ -14,10 +14,13 @@ mod codex_trust;
 mod hook;
 mod install;
 #[cfg(unix)]
+mod doctor;
+#[cfg(unix)]
 mod integrity;
 #[cfg(unix)]
 mod launch;
 mod mcp;
+mod service;
 mod tamper;
 #[cfg(unix)]
 mod managed;
@@ -145,6 +148,20 @@ enum Command {
     /// Run the MCP server: tools that return files with secrets replaced by placeholders.
     /// An agent starts this itself; see `install-mcp`.
     Mcp,
+    /// Check the whole setup (home folder, daemon, boot service, every agent) and say how to fix
+    /// what is wrong. Exits 1 if something is.
+    Doctor,
+    /// Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS.
+    Service {
+        /// install, uninstall or status.
+        action: String,
+        /// Write the service file here instead of the usual folder (for tests and packaging).
+        #[arg(long, value_name = "DIR")]
+        dir: Option<PathBuf>,
+        /// Write the file but do not tell systemd or launchd about it.
+        #[arg(long)]
+        no_activate: bool,
+    },
     /// Check that an agent's hooks are installed, intact and not switched off.
     Integrity {
         /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
@@ -352,8 +369,49 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(if v.ok() { ExitCode::SUCCESS } else { ExitCode::from(1) })
         }
         #[cfg(not(unix))]
+        Command::Doctor => bail!("this command is only available on macOS and Linux for now"),
+        #[cfg(not(unix))]
         Command::InstallHooks { managed: true, .. } | Command::UninstallHooks { managed: true, .. } | Command::Run { .. } | Command::Shell { .. } | Command::Integrity { .. } => {
             bail!("this command is only available on macOS and Linux for now")
+        }
+        Command::Service { action, dir, no_activate } => {
+            service::require_supported()?;
+            let exe = std::env::current_exe().context("cannot find this program's own path")?;
+            let home = std::fs::canonicalize(&home).unwrap_or(home.clone());
+            match action.as_str() {
+                "install" => {
+                    for l in service::install(&exe, &home, dir.as_deref(), !no_activate)? {
+                        println!("{l}");
+                    }
+                }
+                "uninstall" => {
+                    for l in service::uninstall(dir.as_deref(), !no_activate)? {
+                        println!("{l}");
+                    }
+                }
+                "status" => {
+                    let (file, state) = service::status(&exe, &home, dir.as_deref())?;
+                    match state {
+                        None => println!("not installed ({} would be created)", file.display()),
+                        Some(true) => println!("installed: {}", file.display()),
+                        Some(false) => println!("installed, but for a different program or home: {}", file.display()),
+                    }
+                }
+                other => bail!("unknown action {other:?}; use install, uninstall or status"),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        #[cfg(unix)]
+        Command::Doctor => {
+            let exe = std::env::current_exe().context("cannot find this program's own path")?;
+            let socket = socket_path(&home);
+            let up = Client::connect(&socket).ok().and_then(|mut c| c.call(Body::Status).ok().and_then(|o| o.into_data::<StatusData>().ok())).map(|s| s.secrets);
+            let svc = if service::require_supported().is_ok() { service::status(&exe, &std::fs::canonicalize(&home).unwrap_or(home.clone()), None).ok().map(|(_, s)| s) } else { None };
+            let managed_dir = PathBuf::from("/opt/veilbridge/managed");
+            let lines = doctor::run(&home, up, &|agent| where_for(agent, None, None, managed_dir.clone()).unwrap_or_else(|_| integrity::Where { config_dir: PathBuf::new(), paths: managed::Paths { system_dir: PathBuf::new(), managed_dir: managed_dir.clone() }, project: PathBuf::new() }), svc);
+            let (text, bad) = doctor::render(&lines);
+            print!("{text}");
+            Ok(if bad { ExitCode::from(1) } else { ExitCode::SUCCESS })
         }
         Command::Status => {
             let s: StatusData = call(&home, Body::Status)?;

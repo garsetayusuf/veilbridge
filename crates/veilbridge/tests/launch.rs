@@ -297,3 +297,39 @@ fn a_secret_in_the_agents_arguments_stops_the_launch() {
     let o = vb(&home).args(["run", "sh", "--", "-c", "echo STARTED fine"]).output().unwrap();
     assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).contains("STARTED"), "{}", text(&o));
 }
+
+#[test]
+fn the_boot_service_can_be_written_inspected_and_removed() {
+    let d = tempfile::tempdir().unwrap();
+    let (home, dir) = (d.path().join("h"), d.path().join("svc"));
+    let run = |args: &[&str]| vb(&home).arg("service").args(args).args(["--dir"]).arg(&dir).output().unwrap();
+    assert!(text(&run(&["status"])).contains("not installed"));
+    let o = run(&["install", "--no-activate"]);
+    assert!(o.status.success(), "{}", text(&o));
+    let unit = std::fs::read_to_string(dir.join(if cfg!(target_os = "macos") { "dev.veilbridge.daemon.plist" } else { "veilbridge.service" })).unwrap();
+    assert!(unit.contains(BIN) && unit.contains("daemon"), "{unit}");
+    assert!(text(&run(&["status"])).contains("installed:"));
+    assert!(run(&["uninstall", "--no-activate"]).status.success());
+    assert!(text(&run(&["status"])).contains("not installed"));
+    assert_eq!(run(&["bogus"]).status.code(), Some(2));
+}
+
+#[test]
+fn doctor_fails_without_a_daemon_and_passes_with_one_and_names_the_fix() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("h");
+    let o = vb(&home).arg("doctor").env("PATH", "/usr/bin:/bin").output().unwrap();
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(text(&o).contains("FAIL") && text(&o).contains("veilbridge daemon"), "{}", text(&o));
+    let mut daemon = vb(&home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    while !home.join("daemon.sock").exists() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let o = vb(&home).arg("doctor").env("PATH", "/usr/bin:/bin").output().unwrap();
+    let _ = daemon.kill();
+    let _ = daemon.wait();
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    let t = text(&o);
+    assert!(t.contains("ok   daemon") && t.contains("veilbridge secret import .env") && t.contains("claude-code"), "{t}");
+    assert!(!t.contains("FAIL"));
+}

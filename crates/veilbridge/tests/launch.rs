@@ -266,3 +266,20 @@ fn read_file_with_no_daemon_returns_an_error_and_no_text() {
     assert_eq!(replies[0]["result"]["isError"], true);
     assert!(!replies[0].to_string().contains(GH));
 }
+
+#[test]
+fn integrity_checks_every_agents_user_level_install() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("h");
+    for agent in ["claude-code", "codex", "gemini-cli", "copilot-cli", "opencode", "omp", "cursor"] {
+        let cfg = d.path().join(format!("cfg-{agent}"));
+        let check = || vb(&home).args(["integrity", agent, "--system-dir"]).arg(d.path().join("nosys")).arg("--config-dir").arg(&cfg).current_dir(d.path()).output().unwrap();
+        assert_eq!(check().status.code(), Some(1), "{agent}: nothing installed yet");
+        assert!(vb(&home).args(["install-hooks", agent, "--config-dir"]).arg(&cfg).output().unwrap().status.success(), "{agent}");
+        let o = check();
+        // Codex also asks the codex program whether it trusts the hooks, which a test machine lacks.
+        if agent != "codex" {
+            assert_eq!(o.status.code(), Some(0), "{agent}: {}", text(&o));
+        }
+    }
+}

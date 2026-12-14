@@ -1,5 +1,6 @@
-// Installed by Veilbridge: asks `veilbridge hook shim` to check what OpenCode reads, runs
-// and sends. Anything unexpected (no answer, a crash, unreadable output) blocks the action.
+// Installed by Veilbridge: asks `veilbridge hook shim` to check what OpenCode reads, runs and
+// sends. Anything unexpected (no answer, a crash, unreadable output) blocks the action.
+// One file serves both plugin APIs: OpenCode 1.x calls `server()`, 2.x calls `setup()`.
 import { spawnSync } from "node:child_process";
 
 const VEILBRIDGE = __VEILBRIDGE__;
@@ -49,27 +50,62 @@ function scrub(node, cwd, session, tool) {
   }
 }
 
-export default async (ctx) => {
-  const cwd = (ctx && ctx.directory) || process.cwd();
-  return {
-    "chat.message": async (input, output) => {
-      for (const part of (output && output.parts) || []) {
-        if (part && part.type === "text" && typeof part.text === "string") {
-          deny(ask("prompt", { cwd, session: input && input.sessionID, text: part.text }));
+// The whole request a model is about to get, checked in one call: the system prompt and every message.
+function checkRequest(cwd, session, event) {
+  const payload = { system: event.system || [], messages: event.messages || [] };
+  const a = ask("context", { cwd, session: session || "context", messages: payload });
+  deny(a);
+  if (a.messages && typeof a.messages === "object") {
+    event.system = a.messages.system;
+    event.messages = a.messages.messages;
+  }
+}
+
+export default {
+  id: "veilbridge",
+
+  // OpenCode 2.x
+  async setup(ctx) {
+    const cwd = (ctx && ctx.location && ctx.location.directory) || process.cwd();
+    await ctx.tool.hook("execute.before", (e) => {
+      deny(ask("preTool", { cwd, session: e.sessionID, tool: e.tool, args: e.input || {} }));
+    });
+    await ctx.tool.hook("execute.after", (e) => {
+      scrub(e.result, cwd, e.sessionID, e.tool);
+    });
+    await ctx.session.hook("prompt", (e) => {
+      const text = e.prompt && typeof e.prompt.text === "string" ? e.prompt.text : "";
+      if (text) deny(ask("prompt", { cwd, session: e.sessionID, text }));
+    });
+    // Every kind of request the agent makes for itself: the main turn, the title, a summary.
+    for (const name of ["context", "generate", "title", "compaction"]) {
+      await ctx.session.hook(name, (e) => checkRequest(cwd, e.sessionID, e));
+    }
+  },
+
+  // OpenCode 1.x
+  async server(ctx) {
+    const cwd = (ctx && ctx.directory) || process.cwd();
+    return {
+      "chat.message": async (input, output) => {
+        for (const part of (output && output.parts) || []) {
+          if (part && part.type === "text" && typeof part.text === "string") {
+            deny(ask("prompt", { cwd, session: input && input.sessionID, text: part.text }));
+          }
         }
-      }
-    },
-    "tool.execute.before": async (input, output) => {
-      deny(ask("preTool", { cwd, session: input.sessionID, tool: input.tool, args: (output && output.args) || {} }));
-    },
-    "tool.execute.after": async (input, output) => {
-      scrub(output, cwd, input.sessionID, input.tool);
-    },
-    "experimental.chat.messages.transform": async (input, output) => {
-      const messages = (output && output.messages) || [];
-      const a = ask("context", { cwd, session: "context", messages });
-      deny(a);
-      if (Array.isArray(a.messages)) messages.splice(0, messages.length, ...a.messages);
-    },
-  };
+      },
+      "tool.execute.before": async (input, output) => {
+        deny(ask("preTool", { cwd, session: input.sessionID, tool: input.tool, args: (output && output.args) || {} }));
+      },
+      "tool.execute.after": async (input, output) => {
+        scrub(output, cwd, input.sessionID, input.tool);
+      },
+      "experimental.chat.messages.transform": async (input, output) => {
+        const messages = (output && output.messages) || [];
+        const a = ask("context", { cwd, session: "context", messages });
+        deny(a);
+        if (Array.isArray(a.messages)) messages.splice(0, messages.length, ...a.messages);
+      },
+    };
+  },
 };

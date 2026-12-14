@@ -148,7 +148,19 @@ fn install_shim(agent: &str, file: &Path, exe: &Path, home: &Path) -> Result<usi
     let tmp = file.with_extension("js.veilbridge-tmp");
     std::fs::write(&tmp, render_shim(agent, exe, home))?;
     std::fs::rename(&tmp, file)?;
+    // OpenCode 1.x reads `plugin/`, 2.x reads `plugins/`; the one file serves both.
+    if let Some(v2) = opencode_v2_path(agent, file) {
+        if let Some(dir) = v2.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::copy(file, &v2)?;
+    }
     Ok(1)
+}
+
+/// Where OpenCode 2.x looks for the plugin that 1.x finds at `file`.
+pub fn opencode_v2_path(agent: &str, file: &Path) -> Option<std::path::PathBuf> {
+    (agent == "opencode").then(|| file.parent().and_then(Path::parent).map(|p| p.join("plugins").join("veilbridge.js"))).flatten()
 }
 
 /// Remove Veilbridge's hook entries, leaving everything else. Returns how many were removed.
@@ -160,6 +172,9 @@ pub fn uninstall(settings: &Path) -> Result<usize> {
 pub fn uninstall_for(agent: &str, settings: &Path) -> Result<usize> {
     if agent == "cursor" {
         return remove_cursor_hooks(settings, "hook cursor ");
+    }
+    if let Some(v2) = opencode_v2_path(agent, settings) {
+        let _ = std::fs::remove_file(v2);
     }
     if agent == "copilot-cli" || agent == "opencode" || agent == "omp" {
         // The file holds nothing but our hooks, so removing it removes exactly them.

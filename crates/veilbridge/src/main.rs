@@ -74,25 +74,25 @@ enum Command {
     Secret(SecretCommand),
     /// Handle one event from a coding agent's hooks. Not run by hand: the agent runs it.
     Hook {
-        /// The agent: claude-code, codex, gemini-cli or copilot-cli.
+        /// The agent: claude-code, codex, gemini-cli, copilot-cli, cursor, or `shim` (the OpenCode and oh-my-pi plugins).
         agent: String,
-        /// The event, for an agent whose payloads do not name it (copilot-cli).
+        /// The event, for an agent whose payloads do not name it (copilot-cli, cursor, shim).
         event: Option<String>,
     },
     /// Install Veilbridge's hooks into a coding agent's settings.
     InstallHooks {
-        /// The agent: claude-code.
+        /// The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
         agent: String,
-        /// The agent's config folder (default: $CLAUDE_CONFIG_DIR, else ~/.claude).
+        /// The agent's config folder (default: its own variable, such as $CLAUDE_CONFIG_DIR or $CODEX_HOME, else its folder under your home).
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
-        /// Install as managed hooks, set by the system and not by the user: Codex's system
-        /// `requirements.toml`, or Claude Code's managed settings. An agent running as you
-        /// cannot switch them off or edit them. Needs root. This is the setting to rely on.
+        /// Install as managed hooks, set by the system and not by the user (Claude Code, Codex,
+        /// Gemini CLI, Copilot CLI and Cursor). An agent running as you cannot switch them off
+        /// or edit them. Needs root. This is the setting to rely on.
         #[arg(long)]
         managed: bool,
-        /// With --managed: the system config folder (default /etc/codex for Codex, and
-        /// /etc/claude-code or the macOS equivalent for Claude Code).
+        /// With --managed: the system config folder (default /etc/claude-code, /etc/codex,
+        /// /etc/gemini-cli, /etc/github-copilot or /etc/cursor, or the macOS equivalent).
         #[arg(long, value_name = "DIR")]
         system_dir: Option<PathBuf>,
         /// With --managed: where the hook program and wrapper go (default /opt/veilbridge/managed).
@@ -101,6 +101,7 @@ enum Command {
     },
     /// Remove Veilbridge's hooks from a coding agent's settings, leaving everything else.
     UninstallHooks {
+        /// The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
         agent: String,
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
@@ -115,7 +116,8 @@ enum Command {
     /// Start a coding agent with the secrets taken out of its environment, after checking
     /// that its hooks are in place, and keep checking while it runs.
     Run {
-        /// claude, codex, or any program to start with only its environment scrubbed.
+        /// claude, codex, gemini, copilot, opencode, omp or cursor (hooks are checked), or any
+        /// other program (only its environment is scrubbed).
         target: String,
         /// Arguments for the agent, after `--`.
         #[arg(last = true)]
@@ -145,7 +147,7 @@ enum Command {
     Mcp,
     /// Check that an agent's hooks are installed, intact and not switched off.
     Integrity {
-        /// claude-code or codex.
+        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
         agent: String,
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,

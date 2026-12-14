@@ -160,11 +160,18 @@ fn claude(w: &Where) -> Verdict {
 
 /// The OpenCode and oh-my-pi plugin must be there, unchanged, and pointing at a program that exists.
 fn shim(agent: &str, w: &Where) -> Verdict {
-    let file = w.config_dir.join(if agent == "omp" { "hooks/pre/veilbridge.js" } else { "plugin/veilbridge.js" });
+    // `config_dir` is the folder the plugin sits in (`plugin` or `hooks/pre`).
+    let file = w.config_dir.join("veilbridge.js");
     let Ok(text) = std::fs::read_to_string(&file) else {
         return Verdict { layer: None, problems: vec![format!("no Veilbridge plugin: {} is missing", file.display())] };
     };
     let mut problems = Vec::new();
+    // OpenCode 2.x reads its own folder; the same file must be there too.
+    if let Some(v2) = crate::install::opencode_v2_path(agent, &file)
+        && std::fs::read_to_string(&v2).ok().as_deref() != Some(text.as_str())
+    {
+        problems.push(format!("{} is missing or differs from the plugin OpenCode 1.x reads", v2.display()));
+    }
     // The plugin is a template with two paths filled in; compare everything around them.
     let template = if agent == "omp" { include_str!("shims/omp.js") } else { include_str!("shims/opencode.js") };
     let shape = |s: &str| s.lines().filter(|l| !l.contains("const VEILBRIDGE =") && !l.contains("const HOME =")).collect::<Vec<_>>().join("\n");

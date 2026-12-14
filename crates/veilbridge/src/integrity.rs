@@ -1,0 +1,214 @@
+//! Checking that an agent's Veilbridge hooks are installed, intact and not switched off.
+//!
+//! This is stateless: it works out what a correct installation looks like and compares the
+//! files on disk with it, so it needs no manifest that could itself go stale or be edited.
+//! It runs before a launch, and again every few seconds while the agent runs.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use crate::managed::{self, Paths};
+
+/// Where an agent's hooks are installed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Layer {
+    /// System policy that the user and the agent cannot edit or turn off (when root owns it).
+    Managed,
+    /// The user's own settings folder: the agent can edit it.
+    User,
+}
+
+#[derive(Debug)]
+pub struct Verdict {
+    pub layer: Option<Layer>,
+    pub problems: Vec<String>,
+}
+
+impl Verdict {
+    pub fn ok(&self) -> bool {
+        self.layer.is_some() && self.problems.is_empty()
+    }
+}
+
+/// The folders to look in.
+#[derive(Clone)]
+pub struct Where {
+    /// Claude Code's `CLAUDE_CONFIG_DIR`, or Codex's `CODEX_HOME`.
+    pub config_dir: PathBuf,
+    pub paths: Paths,
+    /// The project folder the agent starts in.
+    pub project: PathBuf,
+}
+
+pub fn check(agent: &str, w: &Where) -> Verdict {
+    match agent {
+        "claude-code" => claude(w),
+        "codex" => codex(w),
+        other => Verdict { layer: None, problems: vec![format!("no hooks are known for {other}")] },
+    }
+}
+
+fn is_executable(p: &Path) -> bool {
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// The wrapper, the program and their folders: shared by both agents' managed installs.
+fn managed_files(agent: &str, paths: &Paths, problems: &mut Vec<String>) {
+    let wrapper = paths.wrapper(agent);
+    match std::fs::read_to_string(&wrapper) {
+        Ok(text) if text == managed::wrapper_script(&paths.managed_dir, agent) => {}
+        Ok(_) => problems.push(format!("{} was changed", wrapper.display())),
+        Err(_) => problems.push(format!("{} is missing", wrapper.display())),
+    }
+    if !is_executable(&wrapper) {
+        problems.push(format!("{} is not executable", wrapper.display()));
+    }
+    let bin = paths.managed_dir.join(managed::BINARY);
+    if !is_executable(&bin) {
+        problems.push(format!("{} is missing or not executable", bin.display()));
+    }
+    for dir in [&paths.managed_dir, &paths.system_dir] {
+        if managed::check_not_writable_by_others(dir).is_err() {
+            problems.push(format!("{} can be written by other users, so the agent could change the hooks", dir.display()));
+        }
+    }
+}
+
+/// An entry of ours in a JSON settings document, event by event. Returns the command it runs.
+fn our_json_commands(settings: &Value, suffix: &str) -> Vec<(String, Option<String>, bool)> {
+    let mut out = Vec::new();
+    for (event, _) in managed::EVENTS {
+        let found = settings["hooks"][event].as_array().into_iter().flatten().flat_map(|g| g["hooks"].as_array().into_iter().flatten()).find(|h| h["command"].as_str().is_some_and(|c| c.trim_end().ends_with(suffix)));
+        match found {
+            Some(h) => out.push((event.to_string(), h["command"].as_str().map(String::from), h["onFailure"] == "block")),
+            None => out.push((event.to_string(), None, false)),
+        }
+    }
+    out
+}
+
+/// The program a user-level hook command starts: its first token, with the quotes removed.
+fn command_program(command: &str) -> String {
+    let c = command.trim();
+    if let Some(rest) = c.strip_prefix('\'') {
+        rest.split('\'').next().unwrap_or("").to_string()
+    } else {
+        c.split_whitespace().next().unwrap_or("").to_string()
+    }
+}
+
+fn read_json(p: &Path) -> Option<Value> {
+    serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
+}
+
+fn claude(w: &Where) -> Verdict {
+    let mut problems = Vec::new();
+    let dropin = w.paths.system_dir.join("managed-settings.d").join(managed::CLAUDE_DROP_IN);
+    if dropin.exists() {
+        match read_json(&dropin) {
+            None => problems.push(format!("{} is not valid JSON", dropin.display())),
+            Some(v) => {
+                let wrapper = w.paths.wrapper("claude-code").display().to_string();
+                for (event, command, blocks) in our_json_commands(&v, "claude-code-hook") {
+                    if command.as_deref() != Some(wrapper.as_str()) {
+                        problems.push(format!("the managed {event} hook is missing or points elsewhere"));
+                    } else if !blocks {
+                        problems.push(format!("the managed {event} hook does not block when it fails"));
+                    }
+                }
+            }
+        }
+        managed_files("claude-code", &w.paths, &mut problems);
+        return Verdict { layer: Some(Layer::Managed), problems };
+    }
+    // User-level.
+    let settings_path = w.config_dir.join("settings.json");
+    let Some(v) = read_json(&settings_path) else {
+        return Verdict { layer: None, problems: vec![format!("no Veilbridge hooks: {} is missing or not valid JSON", settings_path.display())] };
+    };
+    let mut any = false;
+    for (event, command, blocks) in our_json_commands(&v, "hook claude-code") {
+        match command {
+            None => problems.push(format!("the {event} hook is not installed")),
+            Some(c) => {
+                any = true;
+                if !is_executable(Path::new(&command_program(&c))) {
+                    problems.push(format!("the {event} hook runs {}, which is missing", command_program(&c)));
+                }
+                if !blocks {
+                    problems.push(format!("the {event} hook does not block when it fails"));
+                }
+            }
+        }
+    }
+    if v["disableAllHooks"] == true {
+        problems.push(format!("{} sets disableAllHooks, so Claude Code runs no hooks", settings_path.display()));
+    }
+    for f in [".claude/settings.json", ".claude/settings.local.json"] {
+        if read_json(&w.project.join(f)).is_some_and(|p| p["disableAllHooks"] == true) {
+            problems.push(format!("{} in the project sets disableAllHooks", f));
+        }
+    }
+    Verdict { layer: any.then_some(Layer::User), problems }
+}
+
+fn codex(w: &Where) -> Verdict {
+    let mut problems = Vec::new();
+    let req = w.paths.requirements();
+    let managed_doc = std::fs::read_to_string(&req).ok().and_then(|t| t.parse::<toml_edit::DocumentMut>().ok());
+    let wrapper = w.paths.wrapper("codex").display().to_string();
+    let has_managed = managed_doc.as_ref().is_some_and(|d| {
+        d.get("hooks").and_then(|h| h.get("PreToolUse")).and_then(|g| g.as_array_of_tables()).is_some_and(|gs| gs.iter().any(|g| g.get("hooks").and_then(|h| h.as_array_of_tables()).is_some_and(|hs| hs.iter().any(|h| h.get("command").and_then(|c| c.as_str()) == Some(wrapper.as_str())))))
+    });
+    if has_managed {
+        let doc = managed_doc.expect("checked");
+        for (event, _) in managed::EVENTS {
+            let ours = doc["hooks"].get(event).and_then(|g| g.as_array_of_tables()).is_some_and(|gs| gs.iter().any(|g| g.get("hooks").and_then(|h| h.as_array_of_tables()).is_some_and(|hs| hs.iter().any(|h| h.get("command").and_then(|c| c.as_str()) == Some(wrapper.as_str()) && h.get("onFailure").and_then(|c| c.as_str()) == Some("block")))));
+            if !ours {
+                problems.push(format!("the managed {event} hook is missing or does not block when it fails"));
+            }
+        }
+        if doc.get("features").and_then(|f| f.get("hooks")).and_then(|h| h.as_bool()) != Some(true) {
+            problems.push("requirements.toml does not pin features.hooks = true".into());
+        }
+        managed_files("codex", &w.paths, &mut problems);
+        return Verdict { layer: Some(Layer::Managed), problems };
+    }
+    let hooks_path = w.config_dir.join("hooks.json");
+    let Some(v) = read_json(&hooks_path) else {
+        return Verdict { layer: None, problems: vec![format!("no Veilbridge hooks: {} is missing or not valid JSON", hooks_path.display())] };
+    };
+    let mut any = false;
+    for (event, command, blocks) in our_json_commands(&Value::Object([("hooks".to_string(), v["hooks"].clone())].into_iter().collect()), "hook codex") {
+        match command {
+            None => problems.push(format!("the {event} hook is not installed")),
+            Some(c) => {
+                any = true;
+                if !is_executable(Path::new(&command_program(&c))) {
+                    problems.push(format!("the {event} hook runs {}, which is missing", command_program(&c)));
+                }
+                if !blocks {
+                    problems.push(format!("the {event} hook does not block when it fails"));
+                }
+            }
+        }
+    }
+    let config = std::fs::read_to_string(w.config_dir.join("config.toml")).ok().and_then(|t| t.parse::<toml_edit::DocumentMut>().ok());
+    if config.as_ref().and_then(|d| d.get("features")).and_then(|f| f.get("hooks")).and_then(|h| h.as_bool()) == Some(false) {
+        problems.push("config.toml sets features.hooks = false, so Codex runs no hooks".into());
+    }
+    if any && problems.is_empty() {
+        match crate::codex_trust::list_our_hooks(&w.config_dir) {
+            Ok(list) if list.is_empty() => problems.push("Codex does not list the Veilbridge hooks".into()),
+            Ok(list) => {
+                for h in list.iter().filter(|h| h.status != "trusted" && h.status != "managed") {
+                    problems.push(format!("Codex has not trusted the hook {} (it is {})", h.key, h.status));
+                }
+            }
+            Err(e) => problems.push(format!("could not ask Codex whether it trusts the hooks: {e:#}")),
+        }
+    }
+    Verdict { layer: any.then_some(Layer::User), problems }
+}

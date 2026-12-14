@@ -1,0 +1,212 @@
+#![cfg(unix)]
+//! `veilbridge run`, `shell` and `integrity`, as the real command with a real daemon.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+const BIN: &str = env!("CARGO_BIN_EXE_veilbridge");
+const PASSWORD: &str = "Zq7Lm2Xv9Rb4Nc8Wd1Ks6";
+const GH: &str = "ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6";
+
+fn vb(home: &Path) -> Command {
+    let mut c = Command::new(BIN);
+    c.arg("--home").arg(home);
+    c
+}
+
+fn text(o: &Output) -> String {
+    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+}
+
+fn fake_agent(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let p = bin.join(name);
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    bin
+}
+
+fn path_with(bin: &Path) -> String {
+    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default())
+}
+
+#[test]
+fn secrets_in_the_environment_are_replaced_and_the_rest_is_left_alone() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    let o = vb(&home)
+        .args(["run", "sh", "--", "-c", "echo pw=$DB_PASSWORD gh=$INNOCENT_NAME plain=$APP_MODE sess=$VEILBRIDGE_SESSION"])
+        .env("DB_PASSWORD", PASSWORD)
+        .env("INNOCENT_NAME", GH)
+        .env("APP_MODE", "production")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(!out.contains(PASSWORD) && !out.contains(GH), "a secret reached the agent: {out}");
+    assert!(out.contains("pw=<S") && out.contains("gh=<S"), "{out}");
+    assert!(out.contains("plain=production"), "{out}");
+    let sess = out.split("sess=").nth(1).unwrap().trim();
+    assert_eq!(sess.len(), 16);
+    // The banner names the variables, never their values.
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("DB_PASSWORD") && err.contains("INNOCENT_NAME") && !err.contains(PASSWORD) && !err.contains(GH), "{err}");
+}
+
+#[test]
+fn remove_mode_drops_the_variable() {
+    let d = tempfile::tempdir().unwrap();
+    let o = vb(&d.path().join("h")).args(["run", "--remove", "sh", "--", "-c", "echo [${DB_PASSWORD-unset}]"]).env("DB_PASSWORD", PASSWORD).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "[unset]");
+}
+
+#[test]
+fn the_agents_own_credentials_and_listed_variables_are_kept() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = fake_agent(d.path(), "claude", "echo anthropic=$ANTHROPIC_API_KEY other=$MY_SERVICE_TOKEN kept=$KEEP_ME_TOKEN");
+    let cfg = d.path().join("cfg");
+    let home = d.path().join("home");
+    assert!(vb(&home).args(["install-hooks", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
+    let o = vb(&home)
+        .args(["run", "--keep", "KEEP_ME_*", "--config-dir"])
+        .arg(&cfg)
+        .arg("claude")
+        .env("PATH", path_with(&bin))
+        .env("ANTHROPIC_API_KEY", "sk-ant-api03-keep-this-one-for-the-agent")
+        .env("MY_SERVICE_TOKEN", "service-token-1234567890")
+        .env("KEEP_ME_TOKEN", "keep-me-token-1234567890")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(out.contains("anthropic=sk-ant-api03-keep-this-one-for-the-agent"), "{out}");
+    assert!(out.contains("kept=keep-me-token-1234567890"), "{out}");
+    assert!(!out.contains("service-token-1234567890"), "{out}");
+}
+
+#[test]
+fn an_agent_whose_hooks_are_not_installed_is_not_started() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = fake_agent(d.path(), "claude", "echo started");
+    let o = vb(&d.path().join("h")).args(["run", "--config-dir"]).arg(d.path().join("empty")).arg("claude").env("PATH", path_with(&bin)).output().unwrap();
+    assert_eq!(o.status.code(), Some(2));
+    assert!(!String::from_utf8_lossy(&o.stdout).contains("started"));
+    assert!(text(&o).contains("not starting claude"), "{}", text(&o));
+    // With the override it starts, and says so.
+    let o = vb(&d.path().join("h")).args(["run", "--allow-unprotected", "--config-dir"]).arg(d.path().join("empty")).arg("claude").env("PATH", path_with(&bin)).output().unwrap();
+    assert!(String::from_utf8_lossy(&o.stdout).contains("started"));
+    assert!(text(&o).contains("without protection"));
+}
+
+#[test]
+fn require_managed_refuses_user_level_hooks() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = fake_agent(d.path(), "claude", "echo started");
+    let (home, cfg) = (d.path().join("h"), d.path().join("cfg"));
+    assert!(vb(&home).args(["install-hooks", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
+    let o = vb(&home).args(["run", "--require-managed", "--config-dir"]).arg(&cfg).arg("claude").env("PATH", path_with(&bin)).output().unwrap();
+    assert_eq!(o.status.code(), Some(2));
+    assert!(text(&o).contains("managed hooks"), "{}", text(&o));
+}
+
+#[test]
+fn integrity_reports_a_healthy_install_and_every_way_it_breaks() {
+    let d = tempfile::tempdir().unwrap();
+    let (home, cfg) = (d.path().join("h"), d.path().join("cfg"));
+    let check = |cfg: &Path| vb(&home).args(["integrity", "claude-code", "--config-dir"]).arg(cfg).current_dir(d.path()).output().unwrap();
+    assert_eq!(check(&cfg).status.code(), Some(1), "nothing installed yet");
+    assert!(vb(&home).args(["install-hooks", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
+    let ok = check(&cfg);
+    assert_eq!(ok.status.code(), Some(0), "{}", text(&ok));
+    assert!(text(&ok).contains("user-level hooks"));
+
+    let file = cfg.join("settings.json");
+    let original = std::fs::read_to_string(&file).unwrap();
+    // The agent turns hooks off.
+    let mut v: serde_json::Value = serde_json::from_str(&original).unwrap();
+    v["disableAllHooks"] = serde_json::json!(true);
+    std::fs::write(&file, v.to_string()).unwrap();
+    let o = check(&cfg);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(text(&o).contains("disableAllHooks"), "{}", text(&o));
+    // It removes one event's hook.
+    let mut v: serde_json::Value = serde_json::from_str(&original).unwrap();
+    v["hooks"].as_object_mut().unwrap().remove("PostToolUse");
+    std::fs::write(&file, v.to_string()).unwrap();
+    assert!(text(&check(&cfg)).contains("PostToolUse hook is not installed"));
+    // Its failure mode is relaxed.
+    let relaxed = original.replace("\"onFailure\": \"block\"", "\"onFailure\": \"continue\"");
+    std::fs::write(&file, relaxed).unwrap();
+    assert!(text(&check(&cfg)).contains("does not block when it fails"));
+    // A project setting switches hooks off for that project.
+    std::fs::write(&file, &original).unwrap();
+    std::fs::create_dir_all(d.path().join(".claude")).unwrap();
+    std::fs::write(d.path().join(".claude/settings.local.json"), "{\"disableAllHooks\": true}").unwrap();
+    assert!(text(&check(&cfg)).contains("project sets disableAllHooks"));
+}
+
+#[test]
+fn the_agent_is_stopped_when_its_hooks_are_changed_while_it_runs() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = fake_agent(d.path(), "claude", "sleep 30");
+    let (home, cfg) = (d.path().join("h"), d.path().join("cfg"));
+    assert!(vb(&home).args(["install-hooks", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
+    let child = vb(&home).args(["run", "--check-secs", "1", "--config-dir"]).arg(&cfg).arg("claude").current_dir(d.path()).env("PATH", path_with(&bin)).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    let file = cfg.join("settings.json");
+    let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    v["disableAllHooks"] = serde_json::json!(true);
+    std::fs::write(&file, v.to_string()).unwrap();
+    let started = Instant::now();
+    let o = child.wait_with_output().unwrap();
+    assert_eq!(o.status.code(), Some(3), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(started.elapsed() < Duration::from_secs(10), "it took {:?}", started.elapsed());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("hooks changed while the agent was running"));
+}
+
+#[test]
+fn a_daemon_the_launcher_started_is_stopped_and_one_that_was_running_is_not() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("h");
+    let o = vb(&home).args(["run", "sh", "--", "-c", "true"]).output().unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while home.join("daemon.sock").exists() {
+        assert!(Instant::now() < deadline, "the launcher's daemon was left running");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // A daemon someone else started is left alone.
+    let mut daemon = vb(&home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    while !home.join("daemon.sock").exists() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(vb(&home).args(["run", "sh", "--", "-c", "true"]).output().unwrap().status.success());
+    assert!(vb(&home).arg("status").output().unwrap().status.success(), "the running daemon was stopped");
+    let _ = daemon.kill();
+    let _ = daemon.wait();
+}
+
+#[test]
+fn dry_run_lists_names_and_starts_nothing() {
+    let d = tempfile::tempdir().unwrap();
+    let o = vb(&d.path().join("h")).args(["run", "--dry-run", "sh", "--", "-c", "echo SHOULD-NOT-RUN"]).env("DB_PASSWORD", PASSWORD).output().unwrap();
+    assert!(o.status.success());
+    assert!(!String::from_utf8_lossy(&o.stdout).contains("SHOULD-NOT-RUN"));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("DB_PASSWORD") && !err.contains(PASSWORD), "{err}");
+}
+
+#[test]
+fn the_shell_command_scrubs_too() {
+    let d = tempfile::tempdir().unwrap();
+    let o = vb(&d.path().join("h")).arg("shell").env("SHELL", "/bin/sh").env("DB_PASSWORD", PASSWORD).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    use std::io::Write;
+    let mut o = o;
+    o.stdin.take().unwrap().write_all(b"echo [$DB_PASSWORD]\nexit\n").unwrap();
+    let out = o.wait_with_output().unwrap();
+    let s = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(!s.contains(PASSWORD) && s.contains("[<S"), "{s}");
+}

@@ -1,0 +1,359 @@
+//! `veilbridge run` and `veilbridge shell`: start an agent (or a shell) with the secrets
+//! taken out of its environment, after checking that its hooks are in place, and keep
+//! checking while it runs.
+//!
+//! What this does and does not seal. The agent's environment no longer holds the user's
+//! secrets: each is replaced with a placeholder, or removed. The agent's own provider
+//! credential stays, because the agent cannot reach its model without it; there is no
+//! gateway yet to hold it instead. The agent can still reach the network, and nothing here
+//! stops that.
+
+use std::collections::BTreeSet;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use vb_ipc::{Body, SanitizeData, ScanData, SecretAddData};
+
+use crate::hook::Daemon;
+use crate::integrity::{self, Where};
+
+/// What a launcher decided about one environment variable. Never holds a value.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Scrubbed {
+    pub name: String,
+    pub why: &'static str,
+    /// The placeholder the agent sees instead, if there is one.
+    pub placeholder: Option<String>,
+}
+
+/// An agent the launcher knows: the program to start, the hooks to check, and the
+/// environment variables that agent needs to talk to its own provider.
+pub struct Target {
+    pub agent: Option<&'static str>,
+    pub program: String,
+    pub keep: &'static [&'static str],
+}
+
+pub fn target(name: &str) -> Target {
+    match name {
+        "claude" | "claude-code" => Target { agent: Some("claude-code"), program: "claude".into(), keep: &["ANTHROPIC_", "CLAUDE_"] },
+        "codex" => Target { agent: Some("codex"), program: "codex".into(), keep: &["OPENAI_", "CODEX_"] },
+        other => Target { agent: None, program: other.into(), keep: &[] },
+    }
+}
+
+/// Names that look like secrets but are not: sockets, key ids, and the like.
+const NOT_SECRETS: [&str; 8] = ["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "DBUS_SESSION_BUS_ADDRESS", "TERM_SESSION_ID", "LESSKEY", "KEYTIMEOUT", "XAUTHORITY"];
+const SECRET_WORDS: [&str; 7] = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH"];
+
+/// Does the variable's name say "secret", and its value look like one?
+pub fn secret_by_name(name: &str, value: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    if NOT_SECRETS.contains(&upper.as_str()) || upper.ends_with("KEY_ID") || upper.ends_with("_PUBLIC_KEY") || upper.starts_with("VEILBRIDGE_") {
+        return false;
+    }
+    if !SECRET_WORDS.iter().any(|w| upper.contains(w)) {
+        return false;
+    }
+    // A short word, a flag, a number or a path is configuration, not a credential.
+    value.len() >= 8 && !value.starts_with('/') && !value.starts_with('~') && !matches!(value.to_ascii_lowercase().as_str(), "true" | "false") && !value.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Is `name` one the agent needs, because of `keep` (prefixes) or the user's own list?
+fn kept(name: &str, keep: &[&str], extra: &[String]) -> bool {
+    keep.iter().any(|p| name.starts_with(p)) || extra.iter().any(|e| e == name || e.strip_suffix('*').is_some_and(|p| name.starts_with(p)))
+}
+
+pub struct Plan {
+    /// Variables to set (name, value) in place of the originals, and those to remove.
+    pub set: Vec<(String, String)>,
+    pub remove: Vec<String>,
+    pub report: Vec<Scrubbed>,
+}
+
+/// Decide what to do with every variable in `env`. Secrets are registered with the daemon
+/// and replaced by their placeholder; with `remove_only` they are just dropped.
+pub fn plan_env(env: &[(String, String)], keep: &[&str], extra_keep: &[String], remove_only: bool, project: &str, session: &str, daemon: &mut dyn Daemon) -> Result<Plan> {
+    let mut plan = Plan { set: Vec::new(), remove: Vec::new(), report: Vec::new() };
+    for (name, value) in env {
+        if name.starts_with("VEILBRIDGE_") || kept(name, keep, extra_keep) {
+            continue;
+        }
+        let why = if secret_by_name(name, value) {
+            Some("its name and value look like a credential")
+        } else if value.len() >= 12 {
+            let found = daemon
+                .call(Body::Scan { project: project.into(), text: value.clone() })
+                .map_err(|e| anyhow::anyhow!("cannot check {name} for secrets: {e}"))?
+                .into_data::<ScanData>()
+                .map_err(|(c, m)| anyhow::anyhow!("the daemon refused to check {name}: {c} {m}"))?;
+            found.detections.iter().any(|d| d.kind != "high_entropy").then_some("its value is a known or recognizable secret")
+        } else {
+            None
+        };
+        let Some(why) = why else { continue };
+        if remove_only {
+            plan.remove.push(name.clone());
+            plan.report.push(Scrubbed { name: name.clone(), why, placeholder: None });
+            continue;
+        }
+        // Make the daemon know the value, then ask for its placeholder. Any hiccup removes
+        // the variable instead: a secret is never passed through because a step failed.
+        let placeholder = daemon
+            .call(Body::SecretAdd { name: name.clone(), value: value.clone(), class: "use_only".into() })
+            .ok()
+            .and_then(|o| o.into_data::<SecretAddData>().ok())
+            .filter(|a| a.indexed)
+            .and_then(|_| daemon.call(Body::Sanitize { project: project.into(), session: session.into(), text: value.clone() }).ok())
+            .and_then(|o| o.into_data::<SanitizeData>().ok())
+            .map(|d| d.text)
+            .filter(|t| t != value && !t.contains(value.as_str()));
+        match placeholder {
+            Some(p) => {
+                plan.set.push((name.clone(), p.clone()));
+                plan.report.push(Scrubbed { name: name.clone(), why, placeholder: Some(p) });
+            }
+            None => {
+                plan.remove.push(name.clone());
+                plan.report.push(Scrubbed { name: name.clone(), why, placeholder: None });
+            }
+        }
+    }
+    Ok(plan)
+}
+
+/// A random session id.
+pub fn session_id() -> String {
+    use std::io::Read;
+    let mut b = [0u8; 8];
+    let ok = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_ok();
+    if !ok {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        b = (t as u64 ^ u64::from(std::process::id())).to_le_bytes();
+    }
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Start the daemon in the background if it is not answering. Returns its pid when we started it.
+pub fn ensure_daemon(home: &Path, socket: &Path) -> Result<Option<u32>> {
+    if vb_ipc::Client::connect(socket).is_ok() {
+        return Ok(None);
+    }
+    let exe = std::env::current_exe().context("cannot find this program's own path")?;
+    let child = Command::new(exe).arg("--home").arg(home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().context("cannot start the daemon")?;
+    for _ in 0..100 {
+        if vb_ipc::Client::connect(socket).is_ok() {
+            return Ok(Some(child.id()));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    bail!("the daemon did not start; run `veilbridge daemon` to see why")
+}
+
+pub struct RunOptions {
+    pub target: String,
+    pub args: Vec<String>,
+    pub home: PathBuf,
+    pub where_: Where,
+    pub keep: Vec<String>,
+    pub remove_only: bool,
+    pub allow_unprotected: bool,
+    pub require_managed: bool,
+    pub dry_run: bool,
+    pub keep_daemon: bool,
+    pub check_every: Duration,
+}
+
+/// What we will run: the program, its arguments, and the environment changes.
+fn banner(session: &str, layer: Option<integrity::Layer>, plan: &Plan) -> String {
+    let hooks = match layer {
+        Some(integrity::Layer::Managed) => "managed hooks",
+        Some(integrity::Layer::User) => "user-level hooks (the agent can edit these)",
+        None => "no hooks",
+    };
+    let names: Vec<&str> = plan.report.iter().map(|s| s.name.as_str()).collect();
+    format!("veilbridge: session {session}, {hooks}, {} environment variable{} scrubbed{}", names.len(), if names.len() == 1 { "" } else { "s" }, if names.is_empty() { String::new() } else { format!(" ({})", names.join(", ")) })
+}
+
+pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<ExitCode> {
+    let t = target(&opts.target);
+    let project = opts.where_.project.display().to_string();
+    let session = session_id();
+
+    // 1. The hooks must be in place, unless the user said to go on without them.
+    let mut layer = None;
+    if let Some(agent) = t.agent {
+        let v = integrity::check(agent, &opts.where_);
+        layer = v.layer;
+        let managed_missing = opts.require_managed && v.layer != Some(integrity::Layer::Managed);
+        if !v.ok() || managed_missing {
+            for p in &v.problems {
+                eprintln!("veilbridge: {p}");
+            }
+            if managed_missing && v.problems.is_empty() {
+                eprintln!("veilbridge: the hooks are not installed as managed hooks (sudo veilbridge install-hooks {agent} --managed)");
+            }
+            if !opts.allow_unprotected {
+                eprintln!("veilbridge: not starting {}: its hooks are not in place. Fix that with `veilbridge install-hooks {agent}` (or add --managed, as root), or pass --allow-unprotected.", opts.target);
+                return Ok(ExitCode::from(2));
+            }
+            eprintln!("veilbridge: going on without protection, as asked");
+            layer = None;
+        }
+    } else if !opts.allow_unprotected && opts.target != "shell" {
+        eprintln!("veilbridge: {} has no hooks Veilbridge knows, so only its environment is scrubbed", opts.target);
+    }
+
+    // 2. The daemon, then the environment.
+    let started = ensure_daemon(&opts.home, socket)?;
+    let env: Vec<(String, String)> = std::env::vars().collect();
+    let plan = plan_env(&env, t.keep, &opts.keep, opts.remove_only, &project, &session, daemon)?;
+    eprintln!("{}", banner(&session, layer, &plan));
+    if opts.dry_run {
+        for s in &plan.report {
+            eprintln!("  {} ({}){}", s.name, s.why, s.placeholder.as_ref().map(|p| format!(" -> {p}")).unwrap_or_else(|| " -> removed".into()));
+        }
+        stop_daemon(started, opts.keep_daemon);
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    // 3. Start the agent, and watch the hooks while it runs.
+    let mut cmd = Command::new(&t.program);
+    cmd.args(&opts.args);
+    for n in &plan.remove {
+        cmd.env_remove(n);
+    }
+    for (n, v) in &plan.set {
+        cmd.env(n, v);
+    }
+    cmd.env("VEILBRIDGE_SESSION", &session).env("VEILBRIDGE_HOME", &opts.home);
+    // The agent leads its own process group, so that stopping it stops everything it started,
+    // and a terminal's Ctrl-C reaches it because the group is handed the terminal.
+    cmd.process_group(0);
+    let mut child = cmd.spawn().with_context(|| format!("cannot start {}", t.program))?;
+    let pgid = child.id() as i32;
+    let terminal = give_terminal(pgid);
+    // If this process is asked to stop, the agent's whole group is too.
+    let _ = ctrlc::set_handler(move || {
+        // SAFETY: kill(2) with a negative pid signals a process group; it has no memory effects.
+        unsafe { libc::kill(-pgid, libc::SIGTERM) };
+    });
+
+    let tripped = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+    if let (Some(agent), Some(_)) = (t.agent, layer) {
+        let (tripped, stop, where_, every) = (tripped.clone(), stop.clone(), opts.where_.clone(), opts.check_every);
+        let seen = Arc::new(Mutex::new(BTreeSet::<String>::new()));
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(every);
+                let v = integrity::check(agent, &where_);
+                if !v.ok() {
+                    let key = v.problems.join("|");
+                    if seen.lock().map(|mut s| s.insert(key)).unwrap_or(true) {
+                        for p in &v.problems {
+                            eprintln!("\nveilbridge: the hooks changed while the agent was running: {p}");
+                        }
+                    }
+                    tripped.store(true, Ordering::Relaxed);
+                    return;
+                }
+            }
+        });
+    }
+    let code = loop {
+        if tripped.load(Ordering::Relaxed) {
+            // SAFETY: as above.
+            unsafe { libc::kill(-pgid, libc::SIGKILL) };
+            let _ = child.wait();
+            eprintln!("veilbridge: stopped the agent because its hooks are no longer intact.");
+            break ExitCode::from(3);
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8),
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(e) => bail!("lost track of {}: {e}", t.program),
+        }
+    };
+    stop.store(true, Ordering::Relaxed);
+    if let Some(old) = terminal {
+        take_back_terminal(old);
+    }
+    // Anything the agent left running goes with it.
+    // SAFETY: as above.
+    unsafe { libc::kill(-pgid, libc::SIGKILL) };
+    stop_daemon(started, opts.keep_daemon);
+    Ok(code)
+}
+
+/// Make the agent's process group the terminal's foreground group, so it can read the
+/// keyboard and gets Ctrl-C. Returns this process's own group, to give the terminal back.
+fn give_terminal(pgid: i32) -> Option<i32> {
+    // SAFETY: these are plain system calls on file descriptor 0 and on this process's own signal
+    // disposition; none of them touches memory the program owns. SIGTTOU is ignored first
+    // because a background process that changes the foreground group would otherwise be stopped.
+    unsafe {
+        if libc::isatty(0) != 1 {
+            return None;
+        }
+        let own = libc::getpgrp();
+        libc::signal(libc::SIGTTOU, libc::SIG_IGN);
+        (libc::tcsetpgrp(0, pgid) == 0).then_some(own)
+    }
+}
+
+fn take_back_terminal(own: i32) {
+    // SAFETY: see `give_terminal`.
+    unsafe {
+        libc::tcsetpgrp(0, own);
+    }
+}
+
+/// Stop a daemon this launcher started, unless told to leave it.
+fn stop_daemon(started: Option<u32>, keep: bool) {
+    if let (Some(pid), false) = (started, keep) {
+        // SIGTERM lets the daemon remove its socket. `kill` is the portable way without a libc dependency.
+        let _ = Command::new("kill").arg(pid.to_string()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_and_values_decide_what_is_a_secret() {
+        assert!(secret_by_name("DATABASE_PASSWORD", "hunter2hunter2"));
+        assert!(secret_by_name("STRIPE_API_KEY", "abcdEFGH12345678"));
+        assert!(secret_by_name("MY_SERVICE_TOKEN", "t0ken-value-here"));
+        // Sockets, key ids, public keys, short flags and paths are not.
+        for (n, v) in [("SSH_AUTH_SOCK", "/tmp/ssh-XXXX/agent.123"), ("AWS_ACCESS_KEY_ID", "AKIAIOSFODNN7EXAMPLE"), ("GIT_SSH_KEY_PATH", "/home/u/.ssh/id"), ("DEPLOY_KEY_PUBLIC_KEY", "ssh-ed25519 AAAA"), ("API_KEY", "short"), ("AUTH_ENABLED", "true"), ("TOKEN_COUNT", "1234567890"), ("PATH", "/usr/bin:/bin"), ("HOME", "/home/u")] {
+            assert!(!secret_by_name(n, v), "{n}");
+        }
+    }
+
+    #[test]
+    fn the_agents_own_credentials_are_kept() {
+        let t = target("claude");
+        assert!(kept("ANTHROPIC_API_KEY", t.keep, &[]));
+        assert!(!kept("OPENAI_API_KEY", t.keep, &[]));
+        assert!(kept("OPENAI_API_KEY", target("codex").keep, &[]));
+        assert!(kept("MY_TOKEN", &[], &["MY_TOKEN".to_string()]));
+        assert!(kept("MY_TOKEN_2", &[], &["MY_*".to_string()]));
+        assert_eq!(target("claude-code").agent, Some("claude-code"));
+        assert_eq!(target("fish").agent, None);
+    }
+
+    #[test]
+    fn session_ids_are_random_hex() {
+        let (a, b) = (session_id(), session_id());
+        assert_eq!(a.len(), 16);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+}

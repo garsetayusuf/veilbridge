@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex};
 mod codex_trust;
 mod hook;
 mod install;
+mod integrity;
+mod launch;
 mod tamper;
 #[cfg(unix)]
 mod managed;
@@ -105,6 +107,34 @@ enum Command {
         #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed")]
         managed_dir: PathBuf,
     },
+    /// Start a coding agent with the secrets taken out of its environment, after checking
+    /// that its hooks are in place, and keep checking while it runs.
+    Run {
+        /// claude, codex, or any program to start with only its environment scrubbed.
+        target: String,
+        /// Arguments for the agent, after `--`.
+        #[arg(last = true)]
+        args: Vec<String>,
+        #[command(flatten)]
+        launch: LaunchArgs,
+    },
+    /// Start a shell with the secrets taken out of its environment, for agents Veilbridge
+    /// has no hooks for.
+    Shell {
+        #[command(flatten)]
+        launch: LaunchArgs,
+    },
+    /// Check that an agent's hooks are installed, intact and not switched off.
+    Integrity {
+        /// claude-code or codex.
+        agent: String,
+        #[arg(long, value_name = "DIR")]
+        config_dir: Option<PathBuf>,
+        #[arg(long, value_name = "DIR")]
+        system_dir: Option<PathBuf>,
+        #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed")]
+        managed_dir: PathBuf,
+    },
     /// List credential files (.env, .npmrc, ...) without reading them.
     Discover {
         /// The folder to look in (default: the current directory).
@@ -113,6 +143,41 @@ enum Command {
         #[arg(long)]
         include_home: bool,
     },
+}
+
+/// Options shared by `run` and `shell`.
+#[derive(clap::Args)]
+struct LaunchArgs {
+    /// The agent's config folder (default: $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex).
+    #[arg(long, value_name = "DIR")]
+    config_dir: Option<PathBuf>,
+    /// Where system-wide hooks are installed (default as for `install-hooks --managed`).
+    #[arg(long, value_name = "DIR")]
+    system_dir: Option<PathBuf>,
+    #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed")]
+    managed_dir: PathBuf,
+    /// A variable to leave alone, or a prefix ending in `*`. The agent's own provider
+    /// credentials are always left alone. Repeatable.
+    #[arg(long = "keep", value_name = "NAME")]
+    keep: Vec<String>,
+    /// Remove scrubbed variables instead of replacing them with placeholders.
+    #[arg(long)]
+    remove: bool,
+    /// Start the agent even if its hooks are not in place.
+    #[arg(long)]
+    allow_unprotected: bool,
+    /// Refuse unless the hooks are installed as managed hooks.
+    #[arg(long)]
+    require_managed: bool,
+    /// Show what would be scrubbed, then stop. Prints names, never values.
+    #[arg(long)]
+    dry_run: bool,
+    /// Leave a daemon that this command started running when the agent exits.
+    #[arg(long)]
+    keep_daemon: bool,
+    /// Seconds between checks of the hooks while the agent runs.
+    #[arg(long, default_value_t = 5)]
+    check_secs: u64,
 }
 
 #[derive(Subcommand)]
@@ -196,6 +261,23 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let settings = agent_settings(&agent, config_dir)?;
             println!("removed {} hook entries from {}", install::uninstall_for(&agent, &settings)?, settings.display());
             Ok(ExitCode::SUCCESS)
+        }
+        Command::Run { target, args, launch } => run_launcher(&home, target, args, launch),
+        Command::Shell { launch } => {
+            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+            run_launcher(&home, shell, Vec::new(), launch)
+        }
+        Command::Integrity { agent, config_dir, system_dir, managed_dir } => {
+            let w = where_for(&agent, config_dir, system_dir, managed_dir)?;
+            let v = integrity::check(&agent, &w);
+            match v.layer {
+                Some(l) => println!("{agent}: hooks installed as {}", if l == integrity::Layer::Managed { "managed hooks" } else { "user-level hooks" }),
+                None => println!("{agent}: no Veilbridge hooks found"),
+            }
+            for p in &v.problems {
+                println!("  problem: {p}");
+            }
+            Ok(if v.ok() { ExitCode::SUCCESS } else { ExitCode::from(1) })
         }
         Command::Status => {
             let s: StatusData = call(&home, Body::Status)?;
@@ -371,6 +453,39 @@ fn system_dir_for(agent: &str, given: Option<PathBuf>) -> Result<PathBuf> {
         "claude-code" => PathBuf::from("/etc/claude-code"),
         _ => PathBuf::from("/etc/codex"),
     }))
+}
+
+/// Where an agent's hooks should be, for the checks.
+fn where_for(agent: &str, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf) -> Result<integrity::Where> {
+    let config_dir = match agent {
+        "claude-code" | "codex" => agent_settings(agent, config_dir)?.parent().map(Path::to_path_buf).unwrap_or_default(),
+        _ => PathBuf::new(),
+    };
+    Ok(integrity::Where { config_dir, paths: managed::Paths { system_dir: system_dir_for(agent, system_dir)?, managed_dir }, project: std::env::current_dir().unwrap_or_default() })
+}
+
+fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -> Result<ExitCode> {
+    let agent = launch::target(&target).agent.unwrap_or("none");
+    let where_ = where_for(agent, l.config_dir, l.system_dir, l.managed_dir)?;
+    let socket = socket_path(home);
+    let mut daemon = IpcDaemon { socket: socket.clone(), client: None };
+    launch::run(
+        launch::RunOptions {
+            target,
+            args,
+            home: std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf()),
+            where_,
+            keep: l.keep,
+            remove_only: l.remove,
+            allow_unprotected: l.allow_unprotected,
+            require_managed: l.require_managed,
+            dry_run: l.dry_run,
+            keep_daemon: l.keep_daemon,
+            check_every: std::time::Duration::from_secs(l.check_secs.max(1)),
+        },
+        &mut daemon,
+        &socket,
+    )
 }
 
 fn agent_settings(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {

@@ -23,6 +23,8 @@ const WAIT: Duration = Duration::from_secs(20);
 pub struct Listed {
     pub key: String,
     pub hash: String,
+    /// Codex's word for it: `trusted`, `untrusted`, `modified` or `managed`.
+    pub status: String,
 }
 
 /// Ask Codex which hooks it sees and trust the ones Veilbridge installed. Returns how many.
@@ -35,7 +37,7 @@ pub fn trust_our_hooks(codex_home: &Path) -> Result<usize> {
     Ok(ours.len())
 }
 
-fn list_our_hooks(codex_home: &Path) -> Result<Vec<Listed>> {
+pub fn list_our_hooks(codex_home: &Path) -> Result<Vec<Listed>> {
     let mut child = Command::new("codex")
         .arg("app-server")
         .env("CODEX_HOME", codex_home)
@@ -96,7 +98,7 @@ pub fn parse_listing(response: &Value) -> Vec<Listed> {
             if let (Some(key), Some(hash)) = (h.get("key").and_then(Value::as_str), h.get("currentHash").and_then(Value::as_str))
                 && !out.iter().any(|l: &Listed| l.key == key)
             {
-                out.push(Listed { key: key.into(), hash: hash.into() });
+                out.push(Listed { key: key.into(), hash: hash.into(), status: h.get("trustStatus").and_then(Value::as_str).unwrap_or("unknown").into() });
             }
         }
     }

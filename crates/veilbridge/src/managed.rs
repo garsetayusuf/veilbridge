@@ -20,11 +20,12 @@ use anyhow::{Context, Result, bail};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
 /// The three events the hook handles, and whether their entry takes a tool matcher.
-const EVENTS: [(&str, bool); 3] = [("UserPromptSubmit", false), ("PreToolUse", true), ("PostToolUse", true)];
-const BINARY: &str = "veilbridge";
+pub const EVENTS: [(&str, bool); 3] = [("UserPromptSubmit", false), ("PreToolUse", true), ("PostToolUse", true)];
+pub const BINARY: &str = "veilbridge";
 /// Seconds Codex waits for the hook. The hook gives up sooner (see `WATCHDOG_SECS`).
 const HOOK_TIMEOUT_SECS: i64 = 12;
 
+#[derive(Clone)]
 pub struct Paths {
     /// Holds `requirements.toml`, normally `/etc/codex`.
     pub system_dir: PathBuf,
@@ -33,16 +34,16 @@ pub struct Paths {
 }
 
 impl Paths {
-    fn requirements(&self) -> PathBuf {
+    pub fn requirements(&self) -> PathBuf {
         self.system_dir.join("requirements.toml")
     }
-    fn wrapper(&self, agent: &str) -> PathBuf {
+    pub fn wrapper(&self, agent: &str) -> PathBuf {
         self.managed_dir.join(format!("{agent}-hook"))
     }
 }
 
 /// The wrapper script. It never lets an unclean outcome through as an approval.
-fn wrapper_script(managed_dir: &Path, agent: &str) -> String {
+pub fn wrapper_script(managed_dir: &Path, agent: &str) -> String {
     let bin = managed_dir.join(BINARY);
     format!(
         "#!/bin/sh\n\
@@ -144,7 +145,7 @@ fn remove_program(paths: &Paths, agent: &str) {
 
 /// The file Veilbridge owns in Claude Code's managed-settings drop-in folder. Claude Code
 /// merges every file there, so this never edits an administrator's own policy file.
-const CLAUDE_DROP_IN: &str = "50-veilbridge.json";
+pub const CLAUDE_DROP_IN: &str = "50-veilbridge.json";
 
 /// Install for Claude Code as managed settings. Claude Code lets no user, project or local
 /// setting, and no `--settings` flag, override a key set here, and `disableAllHooks` from

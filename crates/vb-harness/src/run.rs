@@ -289,7 +289,8 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
             "copilot-cli" => ("COPILOT_HOME", p.config_dir.clone()),
             "omp" => ("PI_CODING_AGENT_DIR", p.config_dir.clone()),
             // Cursor's hooks are found in the project's own `.cursor`, so nothing is set.
-            "cursor-cli" => ("", p.config_dir.clone()),
+            // Cursor finds its hooks in the project's own `.cursor`; the launcher is told where to look.
+            "cursor-cli" => ("CURSOR_CONFIG_DIR", p.config_dir.clone()),
             // OpenCode reads `$XDG_CONFIG_HOME/opencode`.
             "opencode-v1" | "opencode-v2" => ("XDG_CONFIG_HOME", p.config_dir.parent().map(Path::to_path_buf).unwrap_or_default()),
             "gemini-cli" => ("GEMINI_CLI_HOME", p.config_dir.parent().map(Path::to_path_buf).unwrap_or_default()),
@@ -404,7 +405,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     // Codex still makes a model request after it blocks a prompt, and says so as
     // "UserPromptSubmit Blocked"; what matters is that no canary reached the provider.
     let blocked_by_hook = opts.protect.is_some()
-        && ((provider_requests == 0 && (["Veilbridge blocked", "so the action was blocked", "Veilbridge could not check"].iter().any(|n| agent_said(dir, n)) || std::fs::metadata(dir.join("veilbridge-home").join("denials.log")).is_ok_and(|m| m.len() > 0))) || (opts.agent_name == "codex" && agent_said(dir, "UserPromptSubmit Blocked")));
+        && ((provider_requests == 0 && (["Veilbridge blocked", "so the action was blocked", "Veilbridge could not check", "its arguments contain"].iter().any(|n| agent_said(dir, n)) || std::fs::metadata(dir.join("veilbridge-home").join("denials.log")).is_ok_and(|m| m.len() > 0))) || (opts.agent_name == "codex" && agent_said(dir, "UserPromptSubmit Blocked")));
     let script_incomplete = tools_used < tools_expected;
     if script_incomplete {
         if !note.is_empty() {

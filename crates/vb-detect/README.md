@@ -56,3 +56,46 @@ docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR
 - **Unquoted values count only in config style.** `KEY=value` and `key: value` at the start of a line, optionally after a diff marker or line-number gutter (`+KEY=`, `12:KEY=`). A secret assigned unquoted in code is not flagged by the entropy detector.
 - **No personal-data detection.** PII and NER arrive in release 2.0.
 - **Not wired to anything yet.** This is a library: the daemon, vault, aliases and hooks that use it are the rest of M1 and M2.
+
+## Personal data
+
+`PiiSet` finds personal data with a standard check, and `Engine::enable_pii()` (or `veilbridge daemon --pii`) adds it to a scan. A hit carries its kind, its ISO 3166 region and a confidence.
+
+| Kind | Region | Checked against |
+| --- | --- | --- |
+| email | any | RFC 5322 shape; RFC 2606 reserved domains skipped |
+| card | any | ISO/IEC 7812 issuer ranges and Luhn |
+| iban | any | ISO 13616 length table (about 80 countries) and ISO 7064 mod 97-10 |
+| phone | any | ITU-T E.164: `+`, an assigned country code, 8 to 15 digits |
+| ipv4, ipv6 | any | public addresses only; private, loopback, documentation and OID-like numbers skipped |
+| ssn | US | SSA area, group and serial rules |
+| nino | GB | HMRC prefix and suffix rules |
+| sin | CA | Luhn |
+| aadhaar, pan | IN | Verhoeff; Income Tax Department shape |
+| cpf, cnpj | BR | two mod 11 check digits |
+| dni, nie | ES | mod 23 check letter |
+| nir | FR | key = 97 - (first 13 digits mod 97) |
+| codice_fiscale | IT | odd/even table check letter |
+| bsn | NL | the 11-proof |
+| personnummer | SE | Luhn and a valid date |
+| fnr | NO | two mod 11 check digits |
+| hetu | FI | mod 31 check character |
+| steuer_id | DE | ISO 7064 mod 11,10 |
+| pesel | PL | weighted mod 10 |
+| tc_kimlik | TR | two check digits |
+| resident_id | CN | ISO 7064 mod 11-2 and a valid birth date |
+| my_number | JP | weighted mod 11 |
+| rrn | KR | weighted mod 11 and a valid date |
+| tfn | AU | weighted mod 11 |
+| nric | SG | check letter |
+| rut | CL | mod 11 with K |
+| curp | MX | shape and mod 10 digit |
+| sa_id | ZA | Luhn and a valid date |
+
+**Evidence.** `tests/pii_corpus.rs` generates samples of every kind with an independent implementation of each check, puts them in six kinds of surrounding text, and requires that all are found: 1,240 in a normal test run and 10,230 with `cargo test --release -p vb-detect --test pii_corpus -- --include-ignored` (about a second). A copy with one digit changed must not be reported as the same kind; My Number, CURP, CPF, CNPJ and a few others have check digits that map two values to one, so a small, stated share of single-digit changes is invisible to the standard's own check and is tolerated. 9,888 of the 10,230 were reported as the kind that generated them; the rest are digit-only numbers that are also valid under another country's check. Published test vectors (the standards' own examples) are checked in the unit tests. `examples/pii_bench.rs` scans a source tree for false positives: 41 hits in 560,440 lines of Rust (0.73 per 10,000), of which 24 are real maintainer emails and 12 are documentation phone numbers; speed is about 4.3 ms per 100 KB.
+
+**Limits.** No names, postal addresses, free text or passport numbers (no checksum, and names need entity recognition). A run of digits with no separators is only reported when an identity or card word is within the 48 bytes before it, which is what keeps code constants out; a number written with no label in a prompt will pass. Email addresses on reserved example domains are skipped. Regional coverage is the list above, not every country.
+
+## Large corpora
+
+`tests/corpus.rs` checks recall at a size that means something. A thousand registered secrets, each hidden in every encoding the harness knows (8,750 variants), run in a normal test; ten thousand secrets (87,500 variants, all found) run with `cargo test --release -p vb-detect --test corpus -- --ignored`, in about nine seconds. The same file generates 10,080 provider keys in 28 documented shapes (AWS, GitHub, Slack, Stripe, Anthropic, OpenAI, Google, JWT, private-key blocks, connection-string passwords) that the engine has never been told about, and every one is found. `tests/fuzz.rs` throws tens of thousands of random and mangled inputs at the engine and checks that nothing panics, every range lies inside the input, and a secret is found wherever it sits.

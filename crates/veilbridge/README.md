@@ -8,7 +8,7 @@ The daemon and its command line. `veilbridge daemon` runs the long-lived process
 
 | Command | What it does |
 | --- | --- |
-| `veilbridge daemon` | Run the daemon in the foreground. Stop it with Ctrl-C or SIGTERM |
+| `veilbridge daemon [--pii]` | Run the daemon in the foreground. Stop it with Ctrl-C or SIGTERM. `--pii` also finds personal data (see below) |
 | `veilbridge status` | Is the daemon running, and how many secrets it holds |
 | `veilbridge secret add NAME` | Add a secret. The value is read from standard input, never from the command line, so it stays out of your shell history and the process list |
 | `veilbridge secret import FILE...` | Read credential files (`.env`, `.npmrc`, `.pypirc`, AWS, Docker, Kubernetes, git, Terraform) and record their secrets |
@@ -21,11 +21,18 @@ The daemon and its command line. `veilbridge daemon` runs the long-lived process
 | `veilbridge run AGENT [-- ARGS]` | Start the agent with secrets taken out of its environment, after checking its hooks, and keep checking while it runs |
 | `veilbridge shell` | The same for a shell, for agents Veilbridge has no hooks for |
 | `veilbridge integrity AGENT` | Check that an agent's hooks are installed, intact and not switched off. Exits 1 if not |
-| `veilbridge install-mcp AGENT` | Register the MCP server (`claude-code` or `codex`) |
+| `veilbridge install-mcp AGENT` | Register the MCP server with an agent (all seven; `--remove` undoes it) |
+| `veilbridge install-skill AGENT` | Tell an agent to use that tool for files that may hold credentials (a skill for Claude Code, a rule for Cursor, a marked block in the instructions file of the others) |
+| `veilbridge doctor` | Check the whole setup: home folder permissions, daemon, boot service, and every agent's hooks, with the command that fixes each problem. Exits 1 on a failure |
+| `veilbridge service install\|uninstall\|status` | Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS |
 | `veilbridge mcp` | The MCP server itself. The agent starts it |
 | `veilbridge hook AGENT [EVENT]` | What an agent runs for each event. You do not call it yourself. Every refusal is appended to `denials.log` in the home folder (agent, event, reason by kind, never a value), which is where to look when an agent shows only a bare error |
 
-`--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) sets where the daemon keeps its key, vault and socket. Exit codes: 0 success, 1 `scan` or `integrity` found something, 2 any error, 3 `run` stopped the agent.
+`--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) sets where the daemon keeps its key, vault and socket.
+
+`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for `install-hooks`, `uninstall-hooks`, `integrity`, `install-mcp` and `install-skill`; `run` also takes the program name (`claude`, `gemini`, `copilot`, `cursor-agent`) or any other program, whose environment it scrubs but whose hooks it cannot check. `--managed` (system-wide hooks) works for `claude-code`, `codex`, `gemini-cli`, `copilot-cli` and `cursor`.
+
+Exit codes: 0 success; 1 `scan` found secrets, or `integrity` or `doctor` found a problem; 2 any error, including `run` refusing to start (hooks missing, or a secret in the agent's arguments); 3 `run` stopped the agent because its hooks changed.
 
 ## Example
 
@@ -113,11 +120,25 @@ Codex's own documentation calls hooks "a useful guardrail, not a complete enforc
 
 `veilbridge shell` does the scrubbing for a shell, for agents that have no hooks. In the harness, the launcher alone closed the inherited-environment path for Claude Code and Codex, and with hooks as well every scenario was protected.
 
+`run` also reads the arguments it is about to give the agent. A prompt given on the command line (`claude -p "..."`, `codex exec "..."`, `cursor-agent -p "..."`) goes straight to the model's backend before any hook can see it, so one that holds a secret stops the launch (exit 2, nothing sent). That closes the headless pasted-secret path that Cursor's hooks cannot; a prompt typed into a running interactive session is not covered.
+
 What it does not do: there is no gateway to hold the provider key instead of the agent, and nothing here stops the agent from reaching the network.
+
+## Instructions: is the hook enough?
+
+The hooks are what enforce, and they work whether or not the agent cooperates. `install-skill` is optional and cooperative: it tells the agent, in the place that agent reads its standing instructions, to use the `veilbridge` MCP tool `read_file` for files that may hold credentials and not to work around a refusal. What it buys is fewer wasted turns, because an agent that knows to ask for the sanitized file does not first try the raw read and get refused (for Codex, Gemini CLI and Cursor, where a hook can only block, that matters most). It does not add protection: an agent that ignores it is stopped by the hooks all the same. Where the instructions go: `~/.claude/skills/veilbridge/SKILL.md` (Claude Code), a marked block in `AGENTS.md` (Codex, OpenCode, oh-my-pi), `GEMINI.md` (Gemini CLI) and `copilot-instructions.md` (Copilot CLI), and `rules/veilbridge.mdc` (Cursor). Whether each agent loads them was not tested.
+
+## Starting at boot
+
+`veilbridge service install` writes a systemd user unit (`~/.config/systemd/user/veilbridge.service`) on Linux or a launchd agent (`~/Library/LaunchAgents/dev.veilbridge.daemon.plist`) on macOS, and tells the service manager to start it now and at every login. For the daemon to run at boot before anyone logs in, run `loginctl enable-linger` as well. The unit restarts the daemon if it fails and keeps its files private (`UMask=0077`, `NoNewPrivileges`). `--no-activate` writes the file and stops. The files are generated and checked in tests, but they were not loaded into a real systemd or launchd, because the tests run in Docker; do that first on your machine with `service status` and `doctor`.
+
+## Personal data
+
+`veilbridge daemon --pii` also finds personal data and replaces it the way it replaces a secret: email addresses, payment card numbers (ISO/IEC 7812 with the Luhn check), IBANs (ISO 13616, mod 97), phone numbers (ITU-T E.164), public IP addresses, and national identity numbers from about 20 countries, each validated with its own check digit. The full list is in [the detection README](../vb-detect/README.md#personal-data). It is off by default because it is heavier and noisier than secret detection, it does not cover names or addresses (that needs entity recognition, which is not built), and a bare run of digits is only taken for an identity number when a word like "tax id" or "card" comes just before it.
 
 ## MCP tools
 
-`veilbridge install-mcp claude-code` (or `codex`) registers `veilbridge mcp`, a small MCP server. Its `read_file` tool returns a file with every secret replaced by a placeholder, and `list_secrets` lists names and sources without values. Where a hook can only block a read (Codex, Cursor), this is how the agent still gets the content it needs. It fails closed: if the daemon cannot check the text, the agent gets an error and no text. In the harness a Claude Code call to `read_file` on a `.env` returned `OPENAI_API_KEY=<S1>`.
+`veilbridge install-mcp AGENT` registers `veilbridge mcp`, a small MCP server, in the file each agent reads for MCP servers. The registration was checked with each agent's own command (`gemini mcp list`, `copilot mcp list`, `cursor-agent mcp list`, `opencode mcp list`); for OpenCode 2.x it writes the format that version's own `mcp add` writes, but `opencode mcp list` did not show it in the Docker run, and oh-my-pi has no list command, so those two are unconfirmed. Its `read_file` tool returns a file with every secret replaced by a placeholder, and `list_secrets` lists names and sources without values. Where a hook can only block a read (Codex, Cursor), this is how the agent still gets the content it needs. It fails closed: if the daemon cannot check the text, the agent gets an error and no text. In the harness a Claude Code call to `read_file` on a `.env` returned `OPENAI_API_KEY=<S1>`.
 
 ## Running it today
 
@@ -132,6 +153,7 @@ Real-process tests run the binary against a real daemon: the CLI and daemon end 
 - **Unix only for now.** The CLI and daemon build on Windows but cannot talk to each other there yet (no named pipes).
 - **Network control is a command-line check only.** `curl --data "$(cat .env)" ...` is denied; the same upload hidden in a script file or another interpreter is not.
 - **Registered or recognizable secrets only.** A secret that is neither in the vault nor shaped like a known key may pass.
+- **Hardening and speed.** Six of the eight crates forbid `unsafe` code; the two that need it (the socket's peer check and the launcher's process groups) keep it to a few system calls with a comment on each. Detection and every agent's hook were fuzzed with tens of thousands of random and mangled inputs; that found one real fail-open (an event that was valid JSON but not an object was let through) and it is fixed. A hook process costs about 6.0 ms at p50 and 15.0 ms at p99 (release build); scanning 100 KB for secrets takes 0.39 ms at p50 and 0.67 ms at p99, and with `--pii` about 4.3 ms more.
 - **Some requests bypass a model-request hook.** Gemini CLI's `BeforeModel` hook covered the main request but not the agent's internal helper requests (a run with only that hook still leaked), so it is defence in depth next to the prompt and tool hooks, not a replacement.
 - **A secret pasted into a Cursor prompt gets through.** Cursor's CLI sends the prompt to its backend before any hook runs, so a hook cannot stop it; only a gateway could. The other Cursor paths (shell, file read, environment, network) were clean, and the stand-in does not exercise `beforeSubmitPrompt` as a real backend would request it.
 - **Only the command-line agents were tested.** The desktop apps (Cursor's app, Claude, VS Code with Copilot, OpenCode Desktop) are untested, as are macOS and Windows.

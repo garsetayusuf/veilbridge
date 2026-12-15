@@ -11,7 +11,7 @@ Swap secrets for placeholders before they reach the model.
 
 > [!WARNING]
 > **Early development. Do not rely on it with real secrets yet.**
-> **Shown:** on the command-line versions of seven coding agents, on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran, **with one exception: a secret pasted into a prompt in Cursor's CLI does get through** (see below). The per-scenario table is the [evidence matrix](harness/README.md#evidence-matrix).
+> **Shown:** on the command-line versions of seven coding agents, on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran ([evidence matrix](harness/README.md#evidence-matrix)), **with one exception: a secret typed or pasted into an interactive Cursor prompt gets through** (Cursor's hooks run only after its backend has the prompt). A prompt given on the command line through `veilbridge run` is checked first, and that path was clean.
 > **Not shown:** other agents; the desktop apps; macOS and Windows; a live model choosing its own tools; secrets in places or forms the tests did not plant; and an agent sending a file to another host, which only a check of the shell command line stands in the way of. There is no gateway between the agent and its model.
 
 ---
@@ -54,11 +54,11 @@ The order is CLI first, then desktop, on purpose: a desktop app starts the same 
 | OpenCode 1.x | 1.19.6 | yes (one plugin file serves both) | no | leaked 8 of 9 without, **0 of 10 with** |
 | OpenCode 2.x | 2.5.1 | yes | no | leaked 8 of 9 without, **0 of 10 with** |
 | oh-my-pi | 19.6.1 | yes | no | leaked 8 of 9 without, **0 of 8 with** |
-| Cursor | CLI 2026.12.10 | yes | yes | leaked 6 of 7 without, **1 of 7 with** (a secret pasted into the prompt still gets through; see below) |
+| Cursor | CLI 2026.12.10 | yes | yes | leaked 6 of 7 without; with hooks **1 of 7** (a pasted prompt); started through `veilbridge run` **0 of 7** |
 
 The agents were all at their latest release when the run was made (Claude Code 2.1.347, Copilot CLI 1.0.126). Not every scenario could run for every agent (the full per-scenario table is the [evidence matrix](harness/README.md#evidence-matrix)); a scenario that did not run is an untested path, not a pass. Counts differ a little between agents because a scenario an agent has no script for is skipped, and an `@`-mention that is not expanded in headless mode is inconclusive; each report names them. 
 
-**Cursor.** Its CLI talks a private backend protocol, so the harness runs a small stand-in for that backend ([harness/cursor/stand-in.js](harness/cursor/stand-in.js)) that answers the start-up calls and the agent stream, asks the real CLI to run the scripted shell and read calls, and records what the CLI sends back. The real CLI runs its real hooks; only the model is absent. With Veilbridge's hooks, every tool path was clean. The one that is not is a secret pasted into the prompt: the CLI sends the prompt to Cursor's backend in its first message, and no hook runs before that, so Veilbridge cannot stop it in this mode. Closing it needs the gateway (M4). The stand-in does not send the request that asks the client to run `beforeSubmitPrompt`, so what that hook does when a real backend asks for it is not tested.
+**Cursor.** Its CLI talks a private backend protocol, so the harness runs a small stand-in for that backend ([harness/cursor/stand-in.js](harness/cursor/stand-in.js)) that answers the start-up calls and the agent stream, asks the real CLI to run the scripted shell and read calls, and records what the CLI sends back. The real CLI runs its real hooks; only the model is absent. With Veilbridge's hooks, every tool path was clean. The one that is not is a secret pasted into an interactive prompt: the CLI sends the prompt to Cursor's backend in its first message, and no hook runs before that, so a hook cannot stop it. `veilbridge run cursor -- -p "..."` reads the arguments first and refuses to start if they hold a secret (0 of 7 leaked that way); a prompt typed into a running session needs the gateway (M4). The stand-in does not send the request that asks the client to run `beforeSubmitPrompt`, so what that hook does when a real backend asks for it is not tested.
 
 ## Quick start
 
@@ -90,7 +90,7 @@ veilbridge run claude                       # starts Claude Code with its enviro
 
 `run` refuses to start the agent if its hooks are missing or switched off, and stops it if they change while it runs. For a setup the agent cannot undo, install the hooks system-wide, as root: `sudo veilbridge install-hooks claude-code --managed`. See [the CLI reference](crates/veilbridge/README.md).
 
-**3. Run the test suite** (288 tests, including the two code samples below):
+**3. Run the test suite** (311 tests, including the two code samples below):
 
 ```bash
 docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c 'apt-get update -qq && apt-get install -y -qq git curl && cargo test --workspace'
@@ -141,7 +141,7 @@ Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_
 
 | Command | What it is for |
 | --- | --- |
-| `daemon` | Runs the long-lived process that holds your secrets. Everything else talks to it over a private socket. Stop it with Ctrl-C |
+| `daemon [--pii]` | Runs the long-lived process that holds your secrets. Everything else talks to it over a private socket. Stop it with Ctrl-C. `--pii` also finds personal data |
 | `status` | Says whether the daemon is running and how many secrets and tokens it holds |
 | `secret add NAME` | Adds a secret by hand. The value comes from standard input, never from the command line |
 | `secret import FILE...` | Reads credential files (`.env`, `.npmrc`, `.pypirc`, AWS, Docker, Kubernetes, git, Terraform) and records the secrets in them |
@@ -154,11 +154,18 @@ Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_
 | `integrity AGENT` | Checks that an agent's hooks are installed, intact and not switched off. Exits 1 if not |
 | `run AGENT [-- ARGS]` | Starts an agent with the secrets taken out of its environment, after checking its hooks, and keeps checking while it runs |
 | `shell` | The same scrubbing for a shell, for agents Veilbridge has no hooks for |
-| `install-mcp AGENT` | Registers the MCP server with Claude Code or Codex |
+| `install-mcp AGENT` | Registers the MCP server with an agent (all seven) |
+| `install-skill AGENT` | Tells an agent, in its own instructions file, to use that tool for files that may hold credentials. Optional: the hooks enforce, this only saves wasted turns |
+| `doctor` | Checks the whole setup (home folder, daemon, boot service, every agent's hooks) and prints the command that fixes each problem |
+| `service install\|uninstall\|status` | Starts the daemon at login or boot (systemd user service on Linux, launchd agent on macOS) |
 | `mcp` | The MCP server: `read_file` returns a file with secrets replaced, and `list_secrets` lists names without values. The agent starts it |
 | `hook AGENT [EVENT]` | What an agent runs for each event. You never run it yourself |
 
-`AGENT` is one of `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor`. Exit codes: 0 success, 1 `scan` found secrets or `integrity` found a problem, 2 any error, 3 `run` stopped the agent because its hooks changed.
+`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for the hook, MCP, instruction and integrity commands (`--managed` works for the first four and `cursor`); `run` also takes any other program, whose environment it scrubs. Exit codes: 0 success; 1 `scan` found secrets or `integrity`/`doctor` found a problem; 2 any error, including `run` refusing to start because hooks are missing or a secret is in the agent's arguments; 3 `run` stopped the agent because its hooks changed.
+
+## Personal data
+
+Secrets are the main job. Opt-in, `veilbridge daemon --pii` also finds personal data that has a checksum or a fixed shape: emails, payment cards, IBANs, phone numbers, public IP addresses and national identity numbers from about 20 countries (US, UK, Canada, India, Brazil, Spain, France, Italy, Netherlands, Sweden, Norway, Finland, Germany, Poland, Turkey, China, Japan, South Korea, Singapore, Australia, Chile, Mexico, South Africa), each against the standard it follows (ISO/IEC 7812, ISO 13616, ITU-T E.164, ISO 7064, and each country's own check). Tested on 10,230 generated samples, one set of independent generators per kind: all found, and a copy with one digit changed was rejected in every case the check can catch. On 560,000 lines of Rust source it raised 0.7 hits per 10,000 lines. **Names, postal addresses, free-text details and passport numbers are not covered** (they need entity recognition, which is not built), it is off by default, and a bare run of digits counts only when a word such as "tax id" or "card" is just before it. Details: [crates/vb-detect/README.md](crates/vb-detect/README.md#personal-data).
 
 ## How it is built
 

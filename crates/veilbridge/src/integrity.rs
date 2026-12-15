@@ -159,9 +159,20 @@ fn claude(w: &Where) -> Verdict {
 }
 
 /// The OpenCode and oh-my-pi plugin must be there, unchanged, and pointing at a program that exists.
+/// A managed (system-wide) install outranks the user's plugin, as the other agents' managed layers do:
+/// OpenCode's plugin sits in the system folder, oh-my-pi's shim with the managed program.
 fn shim(agent: &str, w: &Where) -> Verdict {
-    // `config_dir` is the folder the plugin sits in (`plugin` or `hooks/pre`).
-    let file = w.config_dir.join("veilbridge.js");
+    let managed_file = if agent == "opencode" {
+        w.paths.system_dir.join("plugins").join(managed::OPENCODE_PLUGIN)
+    } else {
+        w.paths.managed_dir.join(managed::OMP_SHIM)
+    };
+    let (file, layer) = if managed_file.exists() {
+        (managed_file, Layer::Managed)
+    } else {
+        // `config_dir` is the folder the plugin sits in (`plugin` or `hooks/pre`).
+        (w.config_dir.join("veilbridge.js"), Layer::User)
+    };
     let Ok(text) = std::fs::read_to_string(&file) else {
         return Verdict { layer: None, problems: vec![format!("no Veilbridge plugin: {} is missing", file.display())] };
     };
@@ -182,7 +193,27 @@ fn shim(agent: &str, w: &Where) -> Verdict {
     if !program.as_deref().is_some_and(|p| is_executable(Path::new(p))) {
         problems.push("the plugin runs a Veilbridge program that is missing".into());
     }
-    Verdict { layer: Some(Layer::User), problems }
+    if layer == Layer::Managed {
+        for dir in [&w.paths.managed_dir, &w.paths.system_dir] {
+            if managed::check_not_writable_by_others(dir).is_err() {
+                problems.push(format!("{} is writable by others, so the managed plugin there can be replaced", dir.display()));
+            }
+        }
+        if agent == "opencode" {
+            let listed = std::fs::read_to_string(w.paths.system_dir.join("opencode.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .and_then(|v| v.get("plugin").and_then(Value::as_array).map(|a| a.iter().any(|e| e.as_str() == Some(&format!("file://{}", file.display()))))).unwrap_or(false);
+            if !listed {
+                problems.push(format!("the system opencode.json does not list {}; OpenCode 1.x will not load it", file.display()));
+            }
+        } else {
+            let wrapper = w.paths.system_dir.join("omp");
+            let ok = std::fs::read_to_string(&wrapper).map(|s| is_executable(&wrapper) && s.contains("--extension") && s.contains(&file.display().to_string()) && s.contains("\"$@\"")).unwrap_or(false);
+            if !ok {
+                problems.push(format!("{} is not a wrapper that starts the real omp with this plugin", wrapper.display()));
+            }
+        }
+    }
+    Verdict { layer: Some(layer), problems }
 }
 
 /// Cursor: enterprise hooks win; otherwise the user's own `hooks.json`.
@@ -365,4 +396,21 @@ fn codex(w: &Where) -> Verdict {
         }
     }
     Verdict { layer: any.then_some(Layer::User), problems }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_managed_opencode_plugin_counts_as_managed_even_without_a_user_one() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = managed::Paths { system_dir: d.path().join("etc"), managed_dir: d.path().join("managed") };
+        std::fs::create_dir_all(&paths.system_dir).unwrap();
+        managed::install_opencode(&paths, Path::new("/bin/sh")).unwrap();
+        let w = Where { config_dir: d.path().join("user"), paths, project: d.path().to_path_buf() };
+        let v = check("opencode", &w);
+        assert_eq!(v.layer, Some(Layer::Managed));
+        assert!(v.problems.is_empty(), "{:?}", v.problems);
+    }
 }

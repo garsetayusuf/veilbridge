@@ -44,7 +44,7 @@ The first version of the matcher took 3.2 ms at p99. Profiling showed known-valu
 Reproduce the last two results, with 50, 1,000 or 10,000 secrets, using:
 
 ```bash
-docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c 'cargo fetch -q; cargo run --release -q -p vb-detect --example detect_bench -- /usr/local/cargo/registry/src --secrets 1000'
+docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c 'cargo fetch -q; cargo bench -q -p vb-detect --bench detect_bench -- /usr/local/cargo/registry/src --secrets 1000'
 ```
 
 ## Limits
@@ -59,7 +59,7 @@ docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR
 
 ## Personal data
 
-`PiiSet` finds personal data with a standard check, and `Engine::enable_pii()` (or `veilbridge daemon --pii`) adds it to a scan. A hit carries its kind, its ISO 3166 region and a confidence.
+`PiiSet` finds personal data with a standard check, and `Engine::enable_pii()` (which `veilbridge daemon` calls unless given `--no-pii`) adds it to a scan. A hit carries its kind, its ISO 3166 region and a confidence.
 
 | Kind | Region | Checked against |
 | --- | --- | --- |
@@ -92,7 +92,7 @@ docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR
 | curp | MX | shape and mod 10 digit |
 | sa_id | ZA | Luhn and a valid date |
 
-**Evidence.** `tests/pii_corpus.rs` generates samples of every kind with an independent implementation of each check, puts them in six kinds of surrounding text, and requires that all are found: 1,240 in a normal test run and 10,230 with `cargo test --release -p vb-detect --test pii_corpus -- --include-ignored` (about a second). A copy with one digit changed must not be reported as the same kind; My Number, CURP, CPF, CNPJ and a few others have check digits that map two values to one, so a small, stated share of single-digit changes is invisible to the standard's own check and is tolerated. 9,888 of the 10,230 were reported as the kind that generated them; the rest are digit-only numbers that are also valid under another country's check. Published test vectors (the standards' own examples) are checked in the unit tests. `examples/pii_bench.rs` scans a source tree for false positives: 41 hits in 560,440 lines of Rust (0.73 per 10,000), of which 24 are real maintainer emails and 12 are documentation phone numbers; speed is about 4.3 ms per 100 KB.
+**Evidence.** `tests/pii_corpus.rs` generates samples of every kind with an independent implementation of each check, puts them in six kinds of surrounding text, and requires that all are found: 1,240 in a normal test run and 10,230 with `cargo test --release -p vb-detect --test pii_corpus -- --include-ignored` (about a second). A copy with one digit changed must not be reported as the same kind; My Number, CURP, CPF, CNPJ and a few others have check digits that map two values to one, so a small, stated share of single-digit changes is invisible to the standard's own check and is tolerated. 9,888 of the 10,230 were reported as the kind that generated them; the rest are digit-only numbers that are also valid under another country's check. Published test vectors (the standards' own examples) are checked in the unit tests. `benches/pii_bench.rs` scans a source tree for false positives: 41 hits in 560,440 lines of Rust (0.73 per 10,000), of which 24 are real maintainer emails and 12 are documentation phone numbers; speed is about 4.3 ms per 100 KB.
 
 **Limits.** No names, postal addresses, free text or passport numbers (no checksum, and names need entity recognition). A run of digits with no separators is only reported when an identity or card word is within the 48 bytes before it, which is what keeps code constants out; a number written with no label in a prompt will pass. Email addresses on reserved example domains are skipped. Regional coverage is the list above, not every country.
 

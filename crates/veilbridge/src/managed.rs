@@ -78,6 +78,14 @@ esac\n",
 
 /// Copy the program and the agent's wrapper into the managed folder. Returns the wrapper's path.
 fn install_program(paths: &Paths, exe: &Path, agent: &str) -> Result<PathBuf> {
+    install_binary(paths, exe)?;
+    let wrapper = paths.wrapper(agent);
+    std::fs::write(&wrapper, wrapper_script(&paths.managed_dir, agent))?;
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))?;
+    Ok(wrapper)
+}
+
+fn install_binary(paths: &Paths, exe: &Path) -> Result<()> {
     std::fs::create_dir_all(&paths.managed_dir).with_context(|| format!("cannot create {} (run with sudo?)", paths.managed_dir.display()))?;
     // Copy to a temporary name and rename, so a running hook never sees half a file.
     let bin = paths.managed_dir.join(BINARY);
@@ -85,11 +93,8 @@ fn install_program(paths: &Paths, exe: &Path, agent: &str) -> Result<PathBuf> {
     std::fs::copy(exe, &tmp).with_context(|| format!("cannot copy the program to {}", tmp.display()))?;
     std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
     std::fs::rename(&tmp, &bin)?;
-    let wrapper = paths.wrapper(agent);
-    std::fs::write(&wrapper, wrapper_script(&paths.managed_dir, agent))?;
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))?;
     std::fs::set_permissions(&paths.managed_dir, std::fs::Permissions::from_mode(0o755))?;
-    Ok(wrapper)
+    Ok(())
 }
 
 /// Install for Codex: copy the program and the wrapper into `managed_dir`, and declare the hooks in
@@ -148,7 +153,9 @@ pub fn uninstall_codex(paths: &Paths) -> Result<usize> {
 /// Remove the agent's wrapper, and the program once no wrapper needs it.
 fn remove_program(paths: &Paths, agent: &str) {
     let _ = std::fs::remove_file(paths.wrapper(agent));
-    let others = ["codex", "claude-code", "gemini-cli", "copilot-cli", "cursor"].iter().any(|a| paths.wrapper(a).exists());
+    let others = ["codex", "claude-code", "gemini-cli", "copilot-cli", "cursor"].iter().any(|a| paths.wrapper(a).exists())
+        || paths.managed_dir.join(OPENCODE_MARKER).exists()
+        || paths.managed_dir.join(OMP_SHIM).exists();
     if !others {
         let _ = std::fs::remove_file(paths.managed_dir.join(BINARY));
     }
@@ -296,6 +303,124 @@ pub fn uninstall_cursor(paths: &Paths) -> Result<usize> {
     Ok(removed)
 }
 
+/// Left in the managed folder while the OpenCode plugin is installed, so the program stays.
+const OPENCODE_MARKER: &str = "opencode-installed";
+/// The plugin file in OpenCode's system folder, which serves 1.x and 2.x alike.
+pub const OPENCODE_PLUGIN: &str = "veilbridge.js";
+
+/// Install for OpenCode 1.x and 2.x in its system config folder (`/etc/opencode`), which
+/// OpenCode ranks above the user's and the project's own config. One root-owned plugin file
+/// does both: 2.x loads `plugins/`, and 1.x loads it through the `plugin` list that
+/// `opencode.json` holds (2.x does not load it twice).
+pub fn install_opencode(paths: &Paths, exe: &Path) -> Result<usize> {
+    install_binary(paths, exe)?;
+    let dir = paths.system_dir.join("plugins");
+    std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {} (run with sudo?)", dir.display()))?;
+    let file = dir.join(OPENCODE_PLUGIN);
+    write_atomic(&file, &crate::install::render_system_shim("opencode", &paths.managed_dir.join(BINARY)))?;
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644))?;
+    let cfg = paths.system_dir.join("opencode.json");
+    let mut root: serde_json::Value = if cfg.exists() {
+        serde_json::from_str(&std::fs::read_to_string(&cfg)?).with_context(|| format!("{} is not valid JSON, so it was left untouched", cfg.display()))?
+    } else {
+        serde_json::json!({})
+    };
+    if cfg.exists() {
+        let backup = cfg.with_extension("json.veilbridge-backup");
+        if !backup.exists() {
+            std::fs::copy(&cfg, &backup)?;
+        }
+    }
+    let url = format!("file://{}", file.display());
+    let list = root.as_object_mut().context("the system opencode.json is not a JSON object")?.entry("plugin").or_insert_with(|| serde_json::json!([]));
+    let list = list.as_array_mut().context("`plugin` in the system opencode.json is not a list")?;
+    if !list.iter().any(|v| v.as_str() == Some(url.as_str())) {
+        list.push(serde_json::json!(url));
+    }
+    write_atomic(&cfg, &(serde_json::to_string_pretty(&root)? + "\n"))?;
+    std::fs::set_permissions(&cfg, std::fs::Permissions::from_mode(0o644))?;
+    std::fs::write(paths.managed_dir.join(OPENCODE_MARKER), "")?;
+    Ok(2)
+}
+
+pub fn uninstall_opencode(paths: &Paths) -> Result<usize> {
+    let file = paths.system_dir.join("plugins").join(OPENCODE_PLUGIN);
+    let mut removed = 0;
+    if file.exists() {
+        std::fs::remove_file(&file)?;
+        removed += 1;
+    }
+    let cfg = paths.system_dir.join("opencode.json");
+    if cfg.exists() {
+        let mut root: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&cfg)?)?;
+        let url = format!("file://{}", file.display());
+        if let Some(list) = root.get_mut("plugin").and_then(serde_json::Value::as_array_mut) {
+            let before = list.len();
+            list.retain(|v| v.as_str() != Some(url.as_str()));
+            removed += before - list.len();
+            if list.is_empty() {
+                root.as_object_mut().map(|o| o.remove("plugin"));
+            }
+        }
+        write_atomic(&cfg, &(serde_json::to_string_pretty(&root)? + "\n"))?;
+    }
+    let _ = std::fs::remove_file(paths.managed_dir.join(OPENCODE_MARKER));
+    remove_program(paths, "opencode");
+    Ok(removed)
+}
+
+/// The oh-my-pi plugin and the wrapper that loads it.
+pub const OMP_SHIM: &str = "omp-veilbridge.js";
+
+/// Install for oh-my-pi. It has no system config folder, so this cannot be a policy it
+/// ranks above the user's: it installs a root-owned plugin and a wrapper named `omp` in
+/// `system_dir` that starts the real program with `--extension` pointing at it. Put that
+/// folder before the real `omp` on everyone's PATH. A user who runs the real binary by its
+/// full path skips it, so `veilbridge run omp` is the way to be sure.
+pub fn install_omp(paths: &Paths, exe: &Path) -> Result<usize> {
+    let real = find_real(&paths.system_dir, "omp").context("cannot find the real `omp` on PATH")?;
+    install_omp_with(paths, exe, &real)
+}
+
+/// `install_omp` with the real program already found, so a test needs no `omp` on PATH.
+fn install_omp_with(paths: &Paths, exe: &Path, real: &Path) -> Result<usize> {
+    install_binary(paths, exe)?;
+    std::fs::create_dir_all(&paths.system_dir).with_context(|| format!("cannot create {} (run with sudo?)", paths.system_dir.display()))?;
+    let shim = paths.managed_dir.join(OMP_SHIM);
+    write_atomic(&shim, &crate::install::render_system_shim("omp", &paths.managed_dir.join(BINARY)))?;
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o644))?;
+    let wrapper = paths.system_dir.join("omp");
+    let script = format!(
+        "#!/bin/sh\n# Installed by Veilbridge: starts oh-my-pi with the Veilbridge plugin loaded.\nexec {} --extension {} \"$@\"\n",
+        sh_quote(real),
+        sh_quote(&shim)
+    );
+    write_atomic(&wrapper, &script)?;
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))?;
+    Ok(2)
+}
+
+pub fn uninstall_omp(paths: &Paths) -> Result<usize> {
+    let mut removed = 0;
+    for f in [paths.system_dir.join("omp"), paths.managed_dir.join(OMP_SHIM)] {
+        if f.exists() {
+            std::fs::remove_file(&f)?;
+            removed += 1;
+        }
+    }
+    remove_program(paths, "omp");
+    Ok(removed)
+}
+
+fn sh_quote(p: &Path) -> String {
+    format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
+}
+
+/// The first `name` on PATH that is not in `skip`.
+fn find_real(skip: &Path, name: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?).filter(|d| d != skip).map(|d| d.join(name)).find(|f| f.is_file())
+}
+
 /// The policy file Veilbridge owns. Copilot loads `policy.d` in alphabetical order.
 pub const COPILOT_POLICY: &str = "50-veilbridge.json";
 
@@ -380,6 +505,53 @@ mod tests {
         assert_eq!(doc["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"].as_str(), Some("block"));
         assert!(doc["hooks"]["UserPromptSubmit"][0].get("matcher").is_none());
         assert!(p.wrapper("codex").exists() && p.managed_dir.join(BINARY).exists());
+    }
+
+    #[test]
+    fn opencode_gets_one_root_owned_plugin_listed_in_the_system_config() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        std::fs::create_dir_all(&p.system_dir).unwrap();
+        std::fs::write(p.system_dir.join("opencode.json"), r#"{"model":"x","plugin":["other"]}"#).unwrap();
+        assert_eq!(install_opencode(&p, Path::new("/bin/sh")).unwrap(), 2);
+        install_opencode(&p, Path::new("/bin/sh")).unwrap();
+        let root: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p.system_dir.join("opencode.json")).unwrap()).unwrap();
+        let list = root["plugin"].as_array().unwrap();
+        assert_eq!(list.len(), 2, "installing twice must not list it twice: {list:?}");
+        assert_eq!(root["model"], "x");
+        let js = std::fs::read_to_string(p.system_dir.join("plugins").join(OPENCODE_PLUGIN)).unwrap();
+        assert!(js.contains(p.managed_dir.join(BINARY).to_str().unwrap()) && js.contains("VEILBRIDGE_HOME") && !js.contains("__HOME__"));
+        assert_eq!(uninstall_opencode(&p).unwrap(), 2);
+        let root: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p.system_dir.join("opencode.json")).unwrap()).unwrap();
+        assert_eq!(root["plugin"], serde_json::json!(["other"]));
+        assert!(!p.managed_dir.join(BINARY).exists());
+    }
+
+    #[test]
+    fn omp_gets_a_wrapper_that_loads_the_plugin() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        let real_omp = d.path().join("real-omp");
+        std::fs::write(&real_omp, "#!/bin/sh\n").unwrap();
+        assert_eq!(install_omp_with(&p, Path::new("/bin/sh"), &real_omp).unwrap(), 2);
+        let w = std::fs::read_to_string(p.system_dir.join("omp")).unwrap();
+        assert!(w.contains("--extension") && w.contains(OMP_SHIM) && w.contains("\"$@\"") && w.contains(&real_omp.display().to_string()), "{w}");
+        assert!(!w.contains(p.system_dir.join("omp").to_str().unwrap()), "the wrapper must not run itself");
+        assert_eq!(uninstall_omp(&p).unwrap(), 2);
+        assert!(!p.system_dir.join("omp").exists());
+    }
+
+    #[test]
+    fn integrity_sees_a_managed_omp_install_as_managed() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        let real_omp = d.path().join("real-omp");
+        std::fs::write(&real_omp, "#!/bin/sh\n").unwrap();
+        install_omp_with(&p, Path::new("/bin/sh"), &real_omp).unwrap();
+        let w = crate::integrity::Where { config_dir: d.path().join("user"), paths: p, project: d.path().to_path_buf() };
+        let v = crate::integrity::check("omp", &w);
+        assert_eq!(v.layer, Some(crate::integrity::Layer::Managed));
+        assert!(v.problems.is_empty(), "{:?}", v.problems);
     }
 
     #[test]

@@ -31,6 +31,7 @@ fn scenario(id: &str, path: &str, prompt: &str) -> Scenario {
         timeout_secs: Some(30),
         followup: None,
         unexpanded_marker: None,
+        expanded_marker: None,
         tools: BTreeMap::new(),
     }
 }

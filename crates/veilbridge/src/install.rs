@@ -139,6 +139,14 @@ pub fn render_shim(agent: &str, exe: &Path, home: &Path) -> String {
     template.replace("__VEILBRIDGE__", &literal(exe)).replace("__HOME__", &literal(home))
 }
 
+/// The plugin for a system-wide install. It is shared by every user, so it finds the daemon
+/// of whoever runs the agent: `$VEILBRIDGE_HOME`, else `~/.veilbridge`.
+pub fn render_system_shim(agent: &str, program: &Path) -> String {
+    let template = if agent == "omp" { include_str!("shims/omp.js") } else { include_str!("shims/opencode.js") };
+    let literal = serde_json::to_string(&program.display().to_string()).expect("a path serializes");
+    template.replace("__VEILBRIDGE__", &literal).replace("__HOME__", r#"(process.env.VEILBRIDGE_HOME || (process.env.HOME || "") + "/.veilbridge")"#)
+}
+
 /// OpenCode and oh-my-pi load every script in a plugins folder, so Veilbridge writes one of
 /// its own and never edits the user's.
 fn install_shim(agent: &str, file: &Path, exe: &Path, home: &Path) -> Result<usize> {

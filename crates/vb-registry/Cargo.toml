@@ -18,3 +18,7 @@ zeroize = "1.9.2"
 hex = "0.4.3"
 tempfile = "3.27.0"
 vb-canary = { path = "../vb-canary" }
+
+[[bench]]
+name = "registry_bench"
+harness = false

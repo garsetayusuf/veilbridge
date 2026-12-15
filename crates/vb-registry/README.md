@@ -72,7 +72,7 @@ Release build, one Linux aarch64 container, 300 `.env` files with 12,000 entries
 | Index 9,000 secrets into the detection engine | 34 ms |
 
 ```bash
-docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm cargo run --release -q -p vb-registry --example registry_bench
+docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm cargo bench -q -p vb-registry --bench registry_bench
 ```
 
 ## Limits

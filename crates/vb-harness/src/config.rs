@@ -69,6 +69,12 @@ pub struct Scenario {
     /// inconclusive.
     #[serde(default)]
     pub unexpanded_marker: Option<String>,
+    /// Benign text that only appears if the `@file` contents were expanded into the
+    /// request. With this present, an unchanged mention marker proves nothing: the
+    /// path was exercised (and sanitized, if nothing leaked), so the run is not
+    /// inconclusive merely because the literal `@file` text is also there.
+    #[serde(default)]
+    pub expanded_marker: Option<String>,
     /// Per-agent tool calls for script mode, keyed by agent name. `{project}` in
     /// the input is replaced by the scratch project's path. Without an entry for
     /// the agent, script mode captures only the first model request.

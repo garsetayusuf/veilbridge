@@ -37,7 +37,7 @@ Release build on one Linux aarch64 container (file-backed vault, 5,000 values).
 The reads that every request does are single-digit microseconds. The first version took 160 µs for a new alias and slowed as a session grew, because it numbered aliases by counting the session's existing ones. A per-session counter made it constant, and a test numbers 3,000 aliases in one session.
 
 ```bash
-docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm cargo run --release -q -p vb-vault --example vault_bench
+docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm cargo bench -q -p vb-vault --bench vault_bench
 ```
 
 ## Limits

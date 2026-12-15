@@ -1,43 +1,13 @@
 #![cfg(unix)]
 //! The shim protocol that the OpenCode and oh-my-pi plugins speak to `veilbridge hook shim`.
 
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
-use std::time::{Duration, Instant};
+mod common;
 
+use std::path::Path;
+use std::process::Command;
+
+use common::*;
 use serde_json::{Value, json};
-
-const BIN: &str = env!("CARGO_BIN_EXE_veilbridge");
-const KEY: &str = "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP";
-
-struct Daemon(Child);
-
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-fn run(home: &Path, args: &[&str], stdin: &str) -> Output {
-    let mut child = Command::new(BIN).arg("--home").arg(home).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
-    child.wait_with_output().unwrap()
-}
-
-fn setup() -> (tempfile::TempDir, PathBuf, Daemon) {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("home");
-    let child = Command::new(BIN).arg("--home").arg(&home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !home.join("daemon.sock").exists() {
-        assert!(Instant::now() < deadline, "the daemon did not start");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(run(&home, &["secret", "add", "OPENAI_API_KEY"], KEY).status.success());
-    (dir, home, Daemon(child))
-}
 
 fn hook(home: &Path, name: &str, event: &Value) -> (Option<Value>, i32) {
     let o = run(home, &["hook", "shim", name], &event.to_string());

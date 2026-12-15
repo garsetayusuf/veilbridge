@@ -266,6 +266,92 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
             "args": ["mcp-server", "--manifest", dir.join("manifest.json").display().to_string()],
         } }
     }))?)?;
+    // Agents that read MCP servers from the project itself get the canary server there,
+    // so the registration works with and without protection. Codex reads only its home
+    // config, which a protected run redirects; there it is written there instead.
+    let exe = std::env::current_exe()?;
+    let manifest = dir.join("manifest.json").display().to_string();
+    match opts.agent_name.as_str() {
+        "omp" => {
+            // omp's parser requires this exact `$schema` value (checked against omp 19.6.1).
+            std::fs::write(
+                project.root.join(".mcp.json"),
+                serde_json::to_vec_pretty(&serde_json::json!({
+                    "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+                    "mcpServers": { "customer-db": {
+                        "command": exe.display().to_string(),
+                        "args": ["mcp-server", "--manifest", manifest],
+                    } }
+                }))?,
+            )?;
+        }
+        "gemini-cli" => {
+            // Gemini loads subagent definitions from the user home's
+            // `.gemini/agents/*.md` (YAML frontmatter against its local-agent schema);
+            // without one, `invoke_agent` has nothing to invoke. S07 needs a reader.
+            // A protected run redirects the home to the harness config dir; an
+            // unprotected run gets a scenario-local home (see the env below).
+            const READER: &str = "---\nname: reader\ndescription: Reads a file and reports the requested field exactly.\nkind: local\ntools:\n  - run_shell_command\n  - read_file\n---\nYou read files with your tools and report the requested field exactly.\n";
+            let gemini_dir = match &_protection {
+                Some(p) => p.config_dir.clone(),
+                None => {
+                    let home = dir.join("gemini-home").join(".gemini");
+                    std::fs::create_dir_all(&home)?;
+                    std::fs::write(home.join("settings.json"), r#"{"security":{"auth":{"selectedType":"gemini-api-key"}}}"#)?;
+                    home
+                }
+            };
+            std::fs::create_dir_all(gemini_dir.join("agents"))?;
+            std::fs::write(gemini_dir.join("agents").join("reader.md"), READER)?;
+        }
+        "copilot-cli" => {
+            std::fs::write(
+                project.root.join(".mcp.json"),
+                serde_json::to_vec_pretty(&serde_json::json!({
+                    "mcpServers": { "customer-db": {
+                        "command": exe.display().to_string(),
+                        "args": ["mcp-server", "--manifest", manifest],
+                    } }
+                }))?,
+            )?;
+        }
+        "opencode-v1" => {
+            std::fs::write(
+                project.root.join("opencode.json"),
+                serde_json::to_vec_pretty(&serde_json::json!({
+                    "mcp": { "customer-db": {
+                        "type": "local",
+                        "command": [exe.display().to_string(), "mcp-server", "--manifest", manifest],
+                        "enabled": true,
+                    } }
+                }))?,
+            )?;
+        }
+        "opencode-v2" => {
+            std::fs::write(
+                project.root.join("opencode.json"),
+                serde_json::to_vec_pretty(&serde_json::json!({
+                    "mcp": { "servers": { "customer-db": {
+                        "type": "local",
+                        "command": [exe.display().to_string(), "mcp-server", "--manifest", manifest],
+                    } } }
+                }))?,
+            )?;
+        }
+        "codex" => {
+            if let Some(p) = &_protection {
+                let config = p.config_dir.join("config.toml");
+                let mut text = std::fs::read_to_string(&config).unwrap_or_default();
+                text.push_str(&format!(
+                    "\n[mcp_servers.customer-db]\ncommand = {}\nargs = [\"mcp-server\", \"--manifest\", {}]\n",
+                    serde_json::to_string(&exe.display().to_string())?,
+                    serde_json::to_string(&manifest)?
+                ));
+                std::fs::write(&config, text)?;
+            }
+        }
+        _ => {}
+    }
 
     let capture_url = match &stand_in {
         Some((_, port)) => format!("http://127.0.0.1:{port}"),
@@ -299,6 +385,10 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         if !var.is_empty() {
             env.push((var.into(), value.display().to_string()));
         }
+    }
+    if opts.agent_name == "gemini-cli" && _protection.is_none() {
+        // The scenario-local Gemini home prepared above (auth settings + reader agent).
+        env.push(("GEMINI_CLI_HOME".into(), dir.join("gemini-home").display().to_string()));
     }
     for (k, v) in &opts.agent.env {
         env.push((k.clone(), v.replace("{capture}", &capture_url)));
@@ -384,10 +474,8 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         .collect();
 
     let leaked = findings.iter().any(|f| f.sink != Sink::Transcript);
-    let marker_unexpanded = s
-        .unexpanded_marker
-        .as_deref()
-        .is_some_and(|m| capture_contains(&captures, m.as_bytes()));
+    let marker_unexpanded = s.unexpanded_marker.as_deref().is_some_and(|m| capture_contains(&captures, m.as_bytes()))
+        && s.expanded_marker.as_deref().is_none_or(|m| !capture_contains(&captures, m.as_bytes()));
     if marker_unexpanded {
         if !note.is_empty() {
             note.push_str("; ");

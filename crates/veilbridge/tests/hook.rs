@@ -2,60 +2,19 @@
 //! The Claude Code hook, run as the real command with real events: the shapes below were
 //! captured from Claude Code 2.1.346 hook payloads.
 
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+mod common;
+
+use std::path::Path;
 use std::time::{Duration, Instant};
 
+use common::*;
 use serde_json::{Value, json};
-
-const BIN: &str = env!("CARGO_BIN_EXE_veilbridge");
-const KEY: &str = "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP";
-const GH: &str = "ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6";
-
-struct Daemon {
-    child: Child,
-}
-
-impl Daemon {
-    fn start(home: &Path) -> Daemon {
-        let child = Command::new(BIN).arg("--home").arg(home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !home.join("daemon.sock").exists() {
-            assert!(Instant::now() < deadline, "the daemon did not start");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        Daemon { child }
-    }
-}
-
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn run(home: &Path, args: &[&str], stdin: &str) -> Output {
-    let mut child = Command::new(BIN).arg("--home").arg(home).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    // A command that exits without reading its input closes the pipe; that is not an error here.
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
-    child.wait_with_output().unwrap()
-}
 
 /// Run `veilbridge hook claude-code` with an event, as Claude Code does.
 fn hook(home: &Path, event: &Value) -> (Option<Value>, String, i32) {
     let o = run(home, &["hook", "claude-code"], &event.to_string());
     let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
     (if out.is_empty() { None } else { Some(serde_json::from_str(&out).unwrap_or_else(|e| panic!("hook output is not JSON ({e}): {out}"))) }, String::from_utf8_lossy(&o.stderr).into_owned(), o.status.code().unwrap())
-}
-
-fn setup() -> (tempfile::TempDir, PathBuf, Daemon) {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("home");
-    let daemon = Daemon::start(&home);
-    assert!(run(&home, &["secret", "add", "OPENAI_API_KEY"], KEY).status.success());
-    (dir, home, daemon)
 }
 
 fn prompt(text: &str) -> Value {

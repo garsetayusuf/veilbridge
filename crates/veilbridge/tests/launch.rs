@@ -1,24 +1,16 @@
 #![cfg(unix)]
 //! `veilbridge run`, `shell` and `integrity`, as the real command with a real daemon.
 
+mod common;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 
-const BIN: &str = env!("CARGO_BIN_EXE_veilbridge");
+use common::{BIN, GH, vb, text};
+
 const PASSWORD: &str = "Zq7Lm2Xv9Rb4Nc8Wd1Ks6";
-const GH: &str = "ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6";
-
-fn vb(home: &Path) -> Command {
-    let mut c = Command::new(BIN);
-    c.arg("--home").arg(home);
-    c
-}
-
-fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
-}
 
 fn fake_agent(dir: &Path, name: &str, body: &str) -> PathBuf {
     let bin = dir.join("bin");
@@ -382,14 +374,14 @@ fn the_mcp_server_and_the_instructions_install_and_remove_for_every_agent() {
 }
 
 #[test]
-fn personal_data_is_found_and_replaced_only_when_the_daemon_is_started_with_pii() {
+fn personal_data_is_found_and_replaced_unless_the_daemon_is_started_with_no_pii() {
     let d = tempfile::tempdir().unwrap();
     let text = "Contact jane.doe@acme-corp.io, IBAN DE89 3704 0044 0532 0130 00, CPF 529.982.247-25, phone +44 20 7946 0958.\n";
     for (pii, home) in [(false, d.path().join("off")), (true, d.path().join("on"))] {
         let mut cmd = vb(&home);
         cmd.arg("daemon");
-        if pii {
-            cmd.arg("--pii");
+        if !pii {
+            cmd.arg("--no-pii");
         }
         let mut daemon = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
         while !home.join("daemon.sock").exists() {
@@ -414,7 +406,7 @@ fn personal_data_is_found_and_replaced_only_when_the_daemon_is_started_with_pii(
             assert!(out.contains("REDACTED") && out.contains("Contact"), "{out}");
         } else {
             assert_eq!(scan.status.code(), Some(0));
-            assert!(out.contains("jane.doe@acme-corp.io"), "personal data must be left alone unless asked for");
+            assert!(out.contains("jane.doe@acme-corp.io"), "personal data must be left alone with --no-pii");
         }
     }
 }

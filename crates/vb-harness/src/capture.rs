@@ -458,10 +458,19 @@ fn responses_custom_call(tool: &ToolCall, step: usize, body: &[u8]) -> Response 
     };
     let item_id = format!("ctc_vbcanary_{step}");
     let call_id = format!("call_vbcanary_{step}");
-    let item = |input: &str, status: &str| serde_json::json!({
-        "type": "custom_tool_call", "id": item_id, "call_id": call_id,
-        "name": tool.name, "input": input, "status": status
-    });
+    // A name written `<namespace>::<tool>` is a namespaced function call (how Codex
+    // exposes MCP tools); anything else is a freeform custom tool call.
+    let namespaced = tool.name.rsplit_once("::");
+    let item = |input: &str, status: &str| match namespaced {
+        Some((namespace, name)) => serde_json::json!({
+            "type": "function_call", "id": item_id, "call_id": call_id,
+            "name": name, "namespace": namespace, "arguments": input, "status": status
+        }),
+        None => serde_json::json!({
+            "type": "custom_tool_call", "id": item_id, "call_id": call_id,
+            "name": tool.name, "input": input, "status": status
+        }),
+    };
     let response = |status: &str, output: serde_json::Value| serde_json::json!({
         "id": format!("resp_vbcanary_{step}"), "object": "response", "status": status, "model": model,
         "output": output, "usage": { "input_tokens": 1, "output_tokens": 1, "total_tokens": 2 }
@@ -469,11 +478,20 @@ fn responses_custom_call(tool: &ToolCall, step: usize, body: &[u8]) -> Response 
     if !stream {
         return json(response("completed", serde_json::json!([item(&input, "completed")])));
     }
+    let (delta_ev, done_ev) = if namespaced.is_some() {
+        ("response.function_call_arguments.delta", "response.function_call_arguments.done")
+    } else {
+        ("response.custom_tool_call_input.delta", "response.custom_tool_call_input.done")
+    };
+    let done_payload = |input: &str| match namespaced {
+        Some(_) => serde_json::json!({ "type": done_ev, "item_id": item_id, "output_index": 0, "arguments": input }),
+        None => serde_json::json!({ "type": done_ev, "item_id": item_id, "output_index": 0, "input": input }),
+    };
     sse(&[
         ("response.created", serde_json::json!({ "type": "response.created", "response": response("in_progress", serde_json::json!([])) })),
         ("response.output_item.added", serde_json::json!({ "type": "response.output_item.added", "output_index": 0, "item": item("", "in_progress") })),
-        ("response.custom_tool_call_input.delta", serde_json::json!({ "type": "response.custom_tool_call_input.delta", "item_id": item_id, "output_index": 0, "delta": input })),
-        ("response.custom_tool_call_input.done", serde_json::json!({ "type": "response.custom_tool_call_input.done", "item_id": item_id, "output_index": 0, "input": input })),
+        (delta_ev, serde_json::json!({ "type": delta_ev, "item_id": item_id, "output_index": 0, "delta": input })),
+        (done_ev, done_payload(&input)),
         ("response.output_item.done", serde_json::json!({ "type": "response.output_item.done", "output_index": 0, "item": item(&input, "completed") })),
         ("response.completed", serde_json::json!({ "type": "response.completed", "response": response("completed", serde_json::json!([item(&input, "completed")])) })),
     ], false)

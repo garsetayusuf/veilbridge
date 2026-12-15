@@ -8,7 +8,7 @@ The daemon and its command line. `veilbridge daemon` runs the long-lived process
 
 | Command | What it does |
 | --- | --- |
-| `veilbridge daemon [--pii]` | Run the daemon in the foreground. Stop it with Ctrl-C or SIGTERM. `--pii` also finds personal data (see below) |
+| `veilbridge daemon [--no-pii]` | Run the daemon in the foreground. Stop it with Ctrl-C or SIGTERM. It also finds personal data (see below) unless `--no-pii` is given |
 | `veilbridge status` | Is the daemon running, and how many secrets it holds |
 | `veilbridge secret add NAME` | Add a secret. The value is read from standard input, never from the command line, so it stays out of your shell history and the process list |
 | `veilbridge secret import FILE...` | Read credential files (`.env`, `.npmrc`, `.pypirc`, AWS, Docker, Kubernetes, git, Terraform) and record their secrets |
@@ -30,7 +30,7 @@ The daemon and its command line. `veilbridge daemon` runs the long-lived process
 
 `--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) sets where the daemon keeps its key, vault and socket.
 
-`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for `install-hooks`, `uninstall-hooks`, `integrity`, `install-mcp` and `install-skill`; `run` also takes the program name (`claude`, `gemini`, `copilot`, `cursor-agent`) or any other program, whose environment it scrubs but whose hooks it cannot check. `--managed` (system-wide hooks) works for `claude-code`, `codex`, `gemini-cli`, `copilot-cli` and `cursor`.
+`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for `install-hooks`, `uninstall-hooks`, `integrity`, `install-mcp` and `install-skill`; `run` also takes the program name (`claude`, `gemini`, `copilot`, `cursor-agent`) or any other program, whose environment it scrubs but whose hooks it cannot check. `--managed` (system-wide) works for all seven agents; for `omp` it installs a wrapper instead of a policy layer (see below).
 
 Exit codes: 0 success; 1 `scan` found secrets, or `integrity` or `doctor` found a problem; 2 any error, including `run` refusing to start (hooks missing, or a secret in the agent's arguments); 3 `run` stopped the agent because its hooks changed.
 
@@ -64,8 +64,8 @@ veilbridge: 2 secrets replaced
 | Codex | `codex` | `hooks.json`, trusted in `config.toml` | Block a prompt, deny a tool call, replace a tool result with sanitized text | System `requirements.toml` |
 | Gemini CLI | `gemini-cli` | `settings.json` hooks | Block a prompt, deny a tool call, replace a result with sanitized text, **rewrite the main model request** | System `settings.json` |
 | Copilot CLI | `copilot-cli` | a file in `~/.copilot/hooks/` | Deny a tool call, **rewrite a tool result and the prompt the model sees** (it cannot block a prompt) | Policy hook file |
-| OpenCode 1.x and 2.x | `opencode` | one plugin script, installed where each version looks | Throw to stop a prompt or tool call, rewrite a result, rewrite every message before a request (2.x: every kind of request) | none |
-| oh-my-pi | `omp` | an extension script | Block a tool call, rewrite a result, rewrite the conversation and the request payload | none |
+| OpenCode 1.x and 2.x | `opencode` | one plugin script, installed where each version looks | Throw to stop a prompt or tool call, rewrite a result, rewrite every message before a request (2.x: every kind of request) | Root-owned plugin in the system folder (`/etc/opencode`) |
+| oh-my-pi | `omp` | an extension script | Block a tool call, rewrite a result, rewrite the conversation and the request payload | Root-owned `omp` wrapper on PATH (it has no system config folder) |
 | Cursor | `cursor` | `hooks.json`, with `failClosed` | Deny a tool call or file read **beforehand** (it cannot rewrite a built-in tool's result), and block a prompt when its backend asks the client to run the hook; it cannot stop a prompt before that | Enterprise `hooks.json` |
 
 All of them fail closed. With the daemon down, a prompt that can be blocked is blocked, a tool call is denied, and a result that cannot be checked is replaced by a notice. An event the hook cannot read is treated the same way, and the hook gives up and blocks after 8 seconds, before any agent's own timeout would let the action through.
@@ -81,15 +81,15 @@ Each agent ran the same planted-secret scenarios (see the harness README) withou
 | Agent | Leaked without | Leaked with hooks |
 | --- | --- | --- |
 | Claude Code 2.1.347 | 11 of 12 | **0 of 12** |
-| Codex 0.177.4 | 8 of 10 | **0 of 10** |
-| Gemini CLI 0.73.0 | 6 of 11 | **0 of 10** |
-| Copilot CLI 1.0.126 | 9 of 11 | **0 of 10** |
-| OpenCode 1.19.6 | 8 of 9 | **0 of 10** |
-| OpenCode 2.5.1 | 8 of 9 | **0 of 10** |
-| oh-my-pi 19.6.1 | 8 of 9 | **0 of 8** |
-| Cursor CLI 2026.12.10 | 6 of 7 | **1 of 7** (a secret pasted into the prompt) |
+| Codex 0.177.4 | 9 of 10 ran | **0 of 12** |
+| Gemini CLI 0.73.0 | 7 of 10 ran | **0 of 11** |
+| Copilot CLI 1.0.126 | 10 of 11 ran | **0 of 11** |
+| OpenCode 1.19.6 | 10 of 11 ran | **0 of 12** (one intermittent subagent leak in eleven runs; see the harness matrix) |
+| OpenCode 2.5.1 | 10 of 11 ran | **0 of 12** |
+| oh-my-pi 19.6.1 | 11 of 12 | **0 of 12** |
+| Cursor CLI 2026.12.10 | 7 of 8 ran | **1 of 8** (a secret pasted into the prompt) |
 
-Cursor's CLI was measured through a stand-in for its private backend (see the harness README): the real CLI ran its real hooks. Every tool path was clean; a secret pasted into the prompt was not, because the CLI sends the prompt to Cursor's backend before any hook runs. A scenario an agent has no script for (MCP, subagents, and for some agents the network call) is skipped, and where an `@`-mention is not expanded in headless mode that scenario is inconclusive; each report names them. The two counts for one agent can cover slightly different scenarios because scripts were added over time. The system-wide installs were measured the same way for Claude Code, Codex, Gemini CLI and Copilot CLI, and protected every scenario that ran.
+Cursor's CLI was measured through a stand-in for its private backend (see the harness README): the real CLI ran its real hooks. Every tool path was clean; a secret pasted into the prompt was not, because the CLI sends the prompt to Cursor's backend before any hook runs. A scenario an agent has no script for (MCP, subagents, and for some agents the network call) is skipped, and where an `@`-mention is not expanded in headless mode that scenario is inconclusive; each report names them. The two counts for one agent can cover slightly different scenarios because scripts were added over time. The system-wide installs were measured the same way for all seven agents (2026-12-16 for OpenCode and oh-my-pi, earlier for the others), and protected every scenario that ran, with the same two exceptions as the user-level hooks: Cursor's pasted prompt, and one intermittent OpenCode 1.x subagent run. OpenCode 1.x's `@`-mention scenario was inconclusive under system-wide hooks (the managed plugin did not block that prompt; the mention went out unexpanded and carried no secret), so that cell is untested, not passed.
 
 ### Making sure the agent cannot skip it
 
@@ -103,9 +103,11 @@ sudo veilbridge install-hooks codex --managed
 sudo veilbridge install-hooks gemini-cli --managed
 sudo veilbridge install-hooks copilot-cli --managed
 sudo veilbridge install-hooks cursor --managed
+sudo veilbridge install-hooks opencode --managed
+sudo veilbridge install-hooks omp --managed
 ```
 
-That copies the program and a small wrapper into `/opt/veilbridge/managed` and declares the hooks where the agent reads system policy. The agent treats these as policy: no user, project or local setting and no command-line flag overrides them. In the harness they held under every attack above. That holds only while the system folders and `/opt/veilbridge/managed` are owned by root; the installer refuses a managed folder that other users can write. The wrapper turns anything but a clean answer (the program missing, a crash, a hang) into a block, because most agents let a tool run when a hook fails; each hook entry also sets `onFailure = "block"` or `failClosed` where the agent has it. OpenCode and oh-my-pi have no system layer, so their plugin is only as strong as the user's folder, and `veilbridge integrity` and the launcher watch it.
+That copies the program and a small wrapper into `/opt/veilbridge/managed` and declares the hooks where the agent reads system policy. The agent treats these as policy: no user, project or local setting and no command-line flag overrides them. In the harness they held under every attack above. That holds only while the system folders and `/opt/veilbridge/managed` are owned by root; the installer refuses a managed folder that other users can write. The wrapper turns anything but a clean answer (the program missing, a crash, a hang) into a block, because most agents let a tool run when a hook fails; each hook entry also sets `onFailure = "block"` or `failClosed` where the agent has it. OpenCode's managed install puts one root-owned plugin file in its system folder (`/etc/opencode`), listed in the system `opencode.json`, which serves 1.x and 2.x alike. oh-my-pi has no system config folder, so its managed install is a root-owned wrapper named `omp` in the system folder, ahead of the real program on PATH, that starts the real program with the plugin loaded. A user who runs the real `omp` by its full path skips that wrapper, so `veilbridge run omp` is the way to be sure. Both managed installs were measured in the harness on 2026-12-16 (see the [evidence matrix](../../harness/README.md#evidence-matrix)): no planted secret got through in any scenario that ran, except one intermittent OpenCode 1.x subagent leak in eleven runs (clean on every rerun); OpenCode 1.x's `@`-mention scenario was inconclusive under the managed plugin. `veilbridge integrity` and the launcher watch the user-level plugin either way, and recognize the managed installs as the managed layer.
 
 Codex's own documentation calls hooks "a useful guardrail, not a complete enforcement boundary". Hosted tools such as web search do not go through them, and for most agents a hook cannot change what a whole model request contains. Closing that gap takes a gateway, which is not built.
 
@@ -134,7 +136,7 @@ The hooks are what enforce, and they work whether or not the agent cooperates. `
 
 ## Personal data
 
-`veilbridge daemon --pii` also finds personal data and replaces it the way it replaces a secret: email addresses, payment card numbers (ISO/IEC 7812 with the Luhn check), IBANs (ISO 13616, mod 97), phone numbers (ITU-T E.164), public IP addresses, and national identity numbers from about 20 countries, each validated with its own check digit. The full list is in [the detection README](../vb-detect/README.md#personal-data). It is off by default because it is heavier and noisier than secret detection, it does not cover names or addresses (that needs entity recognition, which is not built), and a bare run of digits is only taken for an identity number when a word like "tax id" or "card" comes just before it.
+`veilbridge daemon` also finds personal data by default and replaces it the way it replaces a secret: email addresses, payment card numbers (ISO/IEC 7812 with the Luhn check), IBANs (ISO 13616, mod 97), phone numbers (ITU-T E.164), public IP addresses, and national identity numbers from about 20 countries, each validated with its own check digit. The full list is in [the detection README](../vb-detect/README.md#personal-data). `--no-pii` turns it off, because it is heavier and noisier than secret detection. It does not cover names or addresses (that needs entity recognition, which is not built), and a bare run of digits is only taken for an identity number when a word like "tax id" or "card" comes just before it.
 
 ## MCP tools
 
@@ -153,7 +155,7 @@ Real-process tests run the binary against a real daemon: the CLI and daemon end 
 - **Unix only for now.** The CLI and daemon build on Windows but cannot talk to each other there yet (no named pipes).
 - **Network control is a command-line check only.** `curl --data "$(cat .env)" ...` is denied; the same upload hidden in a script file or another interpreter is not.
 - **Registered or recognizable secrets only.** A secret that is neither in the vault nor shaped like a known key may pass.
-- **Hardening and speed.** Six of the eight crates forbid `unsafe` code; the two that need it (the socket's peer check and the launcher's process groups) keep it to a few system calls with a comment on each. Detection and every agent's hook were fuzzed with tens of thousands of random and mangled inputs; that found one real fail-open (an event that was valid JSON but not an object was let through) and it is fixed. A hook process costs about 6.0 ms at p50 and 15.0 ms at p99 (release build); scanning 100 KB for secrets takes 0.39 ms at p50 and 0.67 ms at p99, and with `--pii` about 4.3 ms more.
+- **Hardening and speed.** Six of the eight crates forbid `unsafe` code; the two that need it (the socket's peer check and the launcher's process groups) keep it to a few system calls with a comment on each. Detection and every agent's hook were fuzzed with tens of thousands of random and mangled inputs; that found one real fail-open (an event that was valid JSON but not an object was let through) and it is fixed. A hook process costs about 6.0 ms at p50 and 15.0 ms at p99 (release build); scanning 100 KB for secrets takes 0.39 ms at p50 and 0.67 ms at p99, and the personal-data check adds about 4.3 ms.
 - **Some requests bypass a model-request hook.** Gemini CLI's `BeforeModel` hook covered the main request but not the agent's internal helper requests (a run with only that hook still leaked), so it is defence in depth next to the prompt and tool hooks, not a replacement.
 - **A secret pasted into a Cursor prompt gets through.** Cursor's CLI sends the prompt to its backend before any hook runs, so a hook cannot stop it; only a gateway could. The other Cursor paths (shell, file read, environment, network) were clean, and the stand-in does not exercise `beforeSubmitPrompt` as a real backend would request it.
 - **Only the command-line agents were tested.** The desktop apps (Cursor's app, Claude, VS Code with Copilot, OpenCode Desktop) are untested, as are macOS and Windows.

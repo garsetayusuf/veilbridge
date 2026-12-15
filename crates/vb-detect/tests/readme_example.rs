@@ -1,22 +1,21 @@
-//! The code sample in the root README, run as a test so it cannot rot.
+//! Runs `examples/detect.rs`, which holds the root README sample.
 
-use vb_detect::{DetectionKind, Engine, KnownSecrets};
+use vb_detect::KnownSecrets;
+
+/// `CARGO_BIN_EXE_detect` is set for binaries, not always for examples.
+fn example_bin() -> String {
+    std::env::var("CARGO_BIN_EXE_detect").unwrap_or_else(|_| {
+        let target = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+        format!("{target}/debug/examples/detect")
+    })
+}
 
 #[test]
-fn readme_example() -> Result<(), Box<dyn std::error::Error>> {
-    let mut known = KnownSecrets::new();
-    known.add("OPENAI_API_KEY", ".env", "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP")?;
-    let engine = Engine::new(known);
-
-    let text = b"curl -H 'Authorization: Bearer sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP' ...";
-    let found = engine.scan(text);
-    for d in &found {
-        println!("bytes {}..{}: {:?} (confidence {:.2})", d.start, d.end, d.kind, d.confidence);
-    }
-    assert_eq!(found.len(), 1);
-    assert!(matches!(found[0].kind, DetectionKind::Known { .. }));
-    assert_eq!(found[0].confidence, 1.0);
-    Ok(())
+fn the_readme_example_runs() {
+    let out = std::process::Command::new(example_bin()).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("confidence 1.00"), "{text}");
 }
 
 #[test]

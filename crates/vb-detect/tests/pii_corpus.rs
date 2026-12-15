@@ -1,4 +1,5 @@
-//! Ten thousand personal-data samples from 31 kinds across 24 regions, each generated with
+//! Thirty-one thousand personal-data samples from 31 kinds across 23 regions (plus the
+//! worldwide kinds), each generated with
 //! its own check digit by code written here, independent of the detector. Every sample must
 //! be found inside surrounding text; and a copy of each with one digit changed (so the check
 //! no longer holds) must not be reported as the same kind.
@@ -512,8 +513,8 @@ fn personal_data_samples_from_every_region_are_found_and_broken_ones_are_not() {
 }
 
 #[test]
-#[ignore = "ten thousand samples: run in release mode"]
-fn ten_thousand_personal_data_samples_are_found_and_broken_ones_are_not() {
-    corpus(330);
+#[ignore = "thirty-one thousand samples: run in release mode"]
+fn thirty_one_thousand_personal_data_samples_are_found_and_broken_ones_are_not() {
+    corpus(1000);
 }
 

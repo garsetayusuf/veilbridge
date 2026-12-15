@@ -27,3 +27,6 @@ harness = false
 [[bench]]
 name = "pii_bench"
 harness = false
+
+[lints]
+workspace = true

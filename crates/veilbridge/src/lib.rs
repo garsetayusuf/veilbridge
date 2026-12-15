@@ -439,6 +439,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         #[cfg(unix)]
         Command::Integrity { agent, config_dir, system_dir, managed_dir } => {
+            match agent.as_str() {
+                "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "opencode" | "omp" | "cursor" => {}
+                other => bail!("no hooks are known for {other:?} (claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor)"),
+            }
             let w = where_for(&agent, config_dir, system_dir, managed_dir)?;
             let v = integrity::check(&agent, &w);
             match v.layer {
@@ -462,7 +466,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let home = std::fs::canonicalize(&home).unwrap_or(home.clone());
             match action.as_str() {
                 "install" => {
-                    for l in service::install(&exe, &home, dir.as_deref(), !no_activate)? {
+                    let running = Client::connect(&socket_path(&home)).is_ok();
+                    for l in service::install(&exe, &home, dir.as_deref(), !no_activate, running)? {
                         println!("{l}");
                     }
                 }
@@ -477,6 +482,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         None => println!("not installed ({} would be created)", file.display()),
                         Some(true) => println!("installed: {}", file.display()),
                         Some(false) => println!("installed, but for a different program or home: {}", file.display()),
+                    }
+                    if state.is_some() {
+                        match service::manager_state() {
+                            Some(s) => println!("{s}"),
+                            None => println!("the service manager cannot be asked here (no systemd/launchd)"),
+                        }
                     }
                 }
                 other => bail!("unknown action {other:?}; use install, uninstall or status"),

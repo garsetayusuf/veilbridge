@@ -10,7 +10,6 @@
 //!    to names like `token` or `password`.
 //!
 //! [`Engine`] merges them and resolves overlaps.
-#![forbid(unsafe_code)]
 
 pub mod engine;
 pub mod known;

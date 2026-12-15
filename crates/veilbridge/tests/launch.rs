@@ -307,6 +307,14 @@ fn the_boot_service_can_be_written_inspected_and_removed() {
 }
 
 #[test]
+fn integrity_of_an_unknown_agent_is_a_usage_error_not_a_problem() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("h");
+    let o = vb(&home).arg("integrity").arg("bogus-agent").output().unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+}
+
+#[test]
 fn doctor_fails_without_a_daemon_and_passes_with_one_and_names_the_fix() {
     let d = tempfile::tempdir().unwrap();
     let home = d.path().join("h");

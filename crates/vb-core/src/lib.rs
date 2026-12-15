@@ -6,7 +6,6 @@
 //! each a token and a per-session alias. [`Core::handle`] answers one request, and its most
 //! important operation is `sanitize`: replace every secret in a text with its placeholder,
 //! and fail closed, never returning the raw text, if anything goes wrong.
-#![forbid(unsafe_code)]
 
 mod core;
 mod error;

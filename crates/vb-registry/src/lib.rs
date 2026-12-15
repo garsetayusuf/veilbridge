@@ -5,7 +5,6 @@
 //! The registry reads only the sources it is given. [`discover::candidates`] lists
 //! files that could be sources, but listing is not reading: the caller, on behalf of
 //! the user, decides which to pass to [`Registry::scan_source`].
-#![forbid(unsafe_code)]
 
 pub mod classify;
 pub mod discover;

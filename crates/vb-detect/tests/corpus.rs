@@ -1,17 +1,15 @@
-//! A large corpus, so that a recall number means something: 10,000 secrets that the engine
-//! holds, each hidden in every encoding the harness knows (about 100,000 variants), and 10,000
-//! provider keys in 25 documented shapes that it has never seen. Everything is generated fresh
+//! A large corpus, so that a recall number means something: 25,000 secrets that the engine
+//! holds, each hidden in every encoding the harness knows (about 220,000 variants), and 25,200
+//! provider keys in 28 documented shapes that it has never seen. Everything is generated fresh
 //! on every run from the operating system's random source.
 
 use vb_canary::encode::{Encoding as CanaryEncoding, needles};
 use vb_canary::{Canary, Placement};
 use vb_detect::{DetectionKind, Engine, KnownSecrets};
 
-/// The corpus a normal `cargo test` runs. The full ten thousand takes about two minutes in a debug
-/// build and about ten seconds in a release build: run it with
-/// `cargo test --release -p vb-detect --test corpus -- --ignored`.
+/// Normal `cargo test` runs QUICK; FULL is release-only (`-- --ignored`), tens of seconds.
 const QUICK: usize = 1_000;
-const FULL: usize = 10_000;
+const FULL: usize = 25_000;
 
 #[test]
 fn a_thousand_registered_secrets_are_found_in_every_encoding_and_nothing_else_is() {
@@ -19,8 +17,8 @@ fn a_thousand_registered_secrets_are_found_in_every_encoding_and_nothing_else_is
 }
 
 #[test]
-#[ignore = "ten thousand secrets: run in release mode"]
-fn ten_thousand_registered_secrets_are_found_in_every_encoding_and_nothing_else_is() {
+#[ignore = "twenty-five thousand secrets: run in release mode"]
+fn twenty_five_thousand_registered_secrets_are_found_in_every_encoding_and_nothing_else_is() {
     known_corpus(FULL);
 }
 
@@ -195,7 +193,7 @@ fn unknown_provider_keys_in_many_shapes_are_all_found() {
 }
 
 #[test]
-#[ignore = "ten thousand keys: run in release mode"]
-fn ten_thousand_unknown_provider_keys_are_all_found() {
-    provider_corpus(360, 1.0);
+#[ignore = "twenty-five thousand keys: run in release mode"]
+fn twenty_five_thousand_unknown_provider_keys_are_all_found() {
+    provider_corpus(900, 1.0);
 }

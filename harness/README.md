@@ -176,7 +176,7 @@ Rows re-measured 2026-12-16 (all but Claude Code) after the S06/S07 scripts were
 | oh-my-pi 19.6.1 | C | C | C | C | C | C | C | C | C | C | C | C | **0** | 12 | 0 |
 | Cursor CLI 2026.12.10 (project-level hooks) | **L** | ? | C | C | C | – | – | C | C | – | C | C | **1** | 8 | 4 |
 
-\* OpenCode 1.x S07 is unsettled: on 2026-12-16 it leaked once (raw fixture canary in one provider request) in eleven protected runs, and was clean in every rerun of the scenario and of the full suite since. The saved baseline is a clean full run. Treat that one cell as not yet at the confidence of the others.
+\* OpenCode 1.x S07 leaked once on 2026-12-16 (raw fixture canary in one provider request) in eleven protected runs that morning, and in no run since: the JavaScript shims then stopped checking string-by-string (one process per string, slow enough to time out under load) and stopped throwing on a failed check (which OpenCode 1.x can ignore, failing open); they now batch each output into one check and withhold on failure. The saved baseline is a post-fix full run, clean like every post-fix run since (8 S07 runs including full suites). Confidence in this cell rests on the post-fix runs only.
 
 **With system-wide hooks**
 

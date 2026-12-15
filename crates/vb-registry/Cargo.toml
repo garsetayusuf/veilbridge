@@ -22,3 +22,6 @@ vb-canary = { path = "../vb-canary" }
 [[bench]]
 name = "registry_bench"
 harness = false
+
+[lints]
+workspace = true

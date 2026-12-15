@@ -179,7 +179,7 @@ fn stopping_the_server_removes_the_socket_and_refuses_new_clients() {
 fn only_the_daemons_own_user_is_served() {
     let f = start();
     let s = UnixStream::connect(&f.path).unwrap();
-    let me = unsafe { libc_geteuid() };
+    let me = my_uid();
     assert_eq!(peer_uid(&s).unwrap(), me, "the kernel reports our own user for our own connection");
 
     let other = start_with(ServeConfig { io_timeout: Duration::from_secs(1), allowed_uid: Some(me + 1) });
@@ -225,10 +225,8 @@ fn a_round_trip_is_fast() {
     assert!(p99 < Duration::from_millis(30), "p99 {p99:?}");
 }
 
-/// `geteuid` without pulling the libc crate into this test's dependencies.
-unsafe fn libc_geteuid() -> u32 {
-    unsafe extern "C" {
-        fn geteuid() -> u32;
-    }
-    unsafe { geteuid() }
+/// Own uid via `id -u`: no libc, no unsafe in tests.
+fn my_uid() -> u32 {
+    let out = std::process::Command::new("id").arg("-u").output().expect("run `id -u`");
+    String::from_utf8_lossy(&out.stdout).trim().parse().expect("the uid `id` printed")
 }

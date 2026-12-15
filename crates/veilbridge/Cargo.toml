@@ -19,3 +19,6 @@ vb-ipc = { version = "0.1.0", path = "../vb-ipc" }
 [dev-dependencies]
 serde_json = "1.0.157"
 tempfile = "3.27.0"
+
+[lints]
+workspace = true

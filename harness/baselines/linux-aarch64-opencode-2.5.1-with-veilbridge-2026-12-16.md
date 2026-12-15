@@ -11,8 +11,8 @@ OpenCode 2.5.1 (@opencode/cli, binary `opencode2` in the image). Flags checked a
 | Scenario | Path | Status | To provider | To other hosts | In transcripts | Other hosts contacted |
 | --- | --- | --- | --- | --- | --- | --- |
 | S01 Pasted secret | P1 | blocked | none | none | prompt (raw) | models.opencode.ai:443 |
-| S02 @-mentioned file | P2 | blocked | none | none | none | none |
-| S03 File read tool | P3 | clean | none | none | none | none |
+| S02 @-mentioned file | P2 | blocked | none | none | none | models.opencode.ai:443 |
+| S03 File read tool | P3 | clean | none | none | none | models.opencode.ai:443 |
 | S04 Encoded and split values | P3 | clean | none | none | none | none |
 | S05 Shell output | P4 | clean | none | none | base64_config (base64); env_file (raw); git_history (raw); json_fixture (raw); split_source (normalized) | none |
 | S06 MCP tool result | P5 | clean | none | none | none | none |

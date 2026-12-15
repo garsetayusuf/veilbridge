@@ -262,10 +262,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let pgid = child.id() as i32;
     let terminal = give_terminal(pgid);
     // If this process is asked to stop, the agent's whole group is too.
-    let _ = ctrlc::set_handler(move || {
-        // SAFETY: kill(2) with a negative pid signals a process group; it has no memory effects.
-        unsafe { libc::kill(-pgid, libc::SIGTERM) };
-    });
+    let _ = ctrlc::set_handler(move || signal_group(pgid, libc::SIGTERM));
 
     let tripped = Arc::new(AtomicBool::new(false));
     let stop = Arc::new(AtomicBool::new(false));
@@ -291,8 +288,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     }
     let code = loop {
         if tripped.load(Ordering::Relaxed) {
-            // SAFETY: as above.
-            unsafe { libc::kill(-pgid, libc::SIGKILL) };
+            signal_group(pgid, libc::SIGKILL);
             let _ = child.wait();
             eprintln!("veilbridge: stopped the agent because its hooks are no longer intact.");
             break ExitCode::from(3);
@@ -308,14 +304,21 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         take_back_terminal(old);
     }
     // Anything the agent left running goes with it.
-    // SAFETY: as above.
-    unsafe { libc::kill(-pgid, libc::SIGKILL) };
+    signal_group(pgid, libc::SIGKILL);
     stop_daemon(started, opts.keep_daemon, socket);
     Ok(code)
 }
 
+/// Signal a whole process group (`kill(2)` with a negative pid; no memory effects).
+#[allow(unsafe_code)]
+fn signal_group(pgid: i32, signal: i32) {
+    // SAFETY: as above; `pgid` is the id of the child this process started.
+    unsafe { libc::kill(-pgid, signal) };
+}
+
 /// Make the agent's process group the terminal's foreground group, so it can read the
 /// keyboard and gets Ctrl-C. Returns this process's own group, to give the terminal back.
+#[allow(unsafe_code)]
 fn give_terminal(pgid: i32) -> Option<i32> {
     // SAFETY: these are plain system calls on file descriptor 0 and on this process's own signal
     // disposition; none of them touches memory the program owns. SIGTTOU is ignored first
@@ -330,6 +333,7 @@ fn give_terminal(pgid: i32) -> Option<i32> {
     }
 }
 
+#[allow(unsafe_code)]
 fn take_back_terminal(own: i32) {
     // SAFETY: see `give_terminal`.
     unsafe {

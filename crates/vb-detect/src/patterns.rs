@@ -91,10 +91,14 @@ impl PatternSet {
         for pat in &self.patterns {
             for caps in pat.re.captures_iter(data) {
                 let Some(m) = caps.get(pat.group) else { continue };
-                if let Some(min) = pat.min_entropy
-                    && (shannon_entropy(m.as_bytes()) < min || !m.as_bytes().iter().any(u8::is_ascii_digit))
-                {
-                    continue;
+                if let Some(min) = pat.min_entropy {
+                    let entropy = shannon_entropy(m.as_bytes());
+                    // Real random tails can have no digit; those need entropy ≥ 4.3,
+                    // which kebab-case prose (~3.7) cannot reach but random keys (~4.9) can.
+                    let has_digit = m.as_bytes().iter().any(u8::is_ascii_digit);
+                    if entropy < min || (!has_digit && entropy < 4.3) {
+                        continue;
+                    }
                 }
                 if pat.id == "connection-string-password" && is_placeholder_password(m.as_bytes()) {
                     continue;
@@ -366,6 +370,8 @@ mod tests {
     fn openai_style_keys_need_entropy() {
         assert_eq!(ids("sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP"), vec!["openai-key"]);
         assert!(ids("sk-this-is-a-long-kebab-case-identifier-not-a-key-at-all").is_empty());
+        // A digit-less random tail must still match (corpus-found miss).
+        assert_eq!(ids("sk-proj-MCRIolrGBOmgPafHinJlDZhvfJUB-bZrsKYvZbrcWU-wrZvP"), vec!["openai-key"]);
     }
 
     #[test]

@@ -92,9 +92,29 @@ fn run(program: &str, args: &[&str]) -> Result<bool> {
     }
 }
 
-/// Write the service file and, unless `activate` is false, tell the service manager to start it
-/// now and at every login or boot. Returns what was done, for the user.
-pub fn install(exe: &Path, home: &Path, dir: Option<&Path>, activate: bool) -> Result<Vec<String>> {
+/// What the service manager reports, or `None` when it cannot be asked.
+pub fn manager_state() -> Option<String> {
+    let out = |program: &str, args: &[&str]| match Command::new(program).args(args).output() {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        Err(_) => String::new(),
+    };
+    if cfg!(target_os = "macos") {
+        let uid = String::from_utf8_lossy(&Command::new("id").arg("-u").output().ok()?.stdout).trim().to_string();
+        let loaded = Command::new("launchctl").args(["print", &format!("gui/{uid}/{PLIST_LABEL}")]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().ok()?.success();
+        Some(if loaded { "loaded in launchd".into() } else { "not loaded in launchd".into() })
+    } else {
+        let enabled = out("systemctl", &["--user", "is-enabled", UNIT_NAME]);
+        let active = out("systemctl", &["--user", "is-active", UNIT_NAME]);
+        if enabled.is_empty() && active.is_empty() {
+            return None;
+        }
+        Some(format!("systemd: {enabled}, {active}"))
+    }
+}
+
+/// Write the service file and activate it unless told not to. If a daemon already
+/// answers on this home's socket, only enable for next login instead of starting a second one.
+pub fn install(exe: &Path, home: &Path, dir: Option<&Path>, activate: bool, already_running: bool) -> Result<Vec<String>> {
     let file = service_file(dir)?;
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent)?;
@@ -110,18 +130,36 @@ pub fn install(exe: &Path, home: &Path, dir: Option<&Path>, activate: bool) -> R
     }
     // The daemon creates its home folder with the right permissions; make sure it exists for ReadWritePaths.
     std::fs::create_dir_all(home)?;
+    if already_running {
+        done.push("a daemon is already running from this home; stop it, then the service can start".into());
+    }
     if cfg!(target_os = "macos") {
         let uid = String::from_utf8_lossy(&Command::new("id").arg("-u").output().map(|o| o.stdout).unwrap_or_default()).trim().to_string();
         let target = format!("gui/{uid}");
         let _ = run("launchctl", &["bootout", &format!("{target}/{PLIST_LABEL}")]);
-        if run("launchctl", &["bootstrap", &target, &file.display().to_string()])? {
+        if already_running {
+            done.push(format!("not loaded yet; after stopping the running daemon, run: launchctl bootstrap {target} {}", file.display()));
+        } else if run("launchctl", &["bootstrap", &target, &file.display().to_string()])? {
             done.push("loaded into launchd; it starts at every login".into());
         } else {
             done.push(format!("could not load it; run: launchctl bootstrap {target} {}", file.display()));
         }
-    } else if run("systemctl", &["--user", "daemon-reload"])? && run("systemctl", &["--user", "enable", "--now", UNIT_NAME])? {
-        done.push("enabled and started with systemd; it starts at every login".into());
-        done.push("to start it at boot, before you log in: loginctl enable-linger".into());
+    } else if run("systemctl", &["--user", "daemon-reload"])? {
+        let started = if already_running {
+            run("systemctl", &["--user", "enable", UNIT_NAME])?
+        } else {
+            run("systemctl", &["--user", "enable", "--now", UNIT_NAME])?
+        };
+        if started {
+            done.push(if already_running {
+                "enabled with systemd; it starts at every login once the running daemon stops".into()
+            } else {
+                "enabled and started with systemd; it starts at every login".into()
+            });
+            done.push("to start it at boot, before you log in: loginctl enable-linger".into());
+        } else {
+            done.push(format!("could not enable it; run: systemctl --user enable --now {UNIT_NAME}"));
+        }
     } else {
         done.push(format!("systemd is not available here; start it with: systemctl --user enable --now {UNIT_NAME}"));
     }
@@ -196,7 +234,7 @@ mod tests {
     fn install_writes_the_file_status_sees_it_and_uninstall_removes_it() {
         let d = tempfile::tempdir().unwrap();
         let (exe, home) = (Path::new("/usr/local/bin/veilbridge"), Path::new("/home/u/.veilbridge"));
-        let done = install(exe, home, Some(d.path()), false).unwrap();
+        let done = install(exe, home, Some(d.path()), false, false).unwrap();
         assert!(done[0].starts_with("wrote ") && done[1].contains("not activated"));
         let (file, current) = status(exe, home, Some(d.path())).unwrap();
         assert!(file.exists() && current == Some(true));

@@ -21,6 +21,8 @@ mod imp {
     pub const IO_TIMEOUT: Duration = Duration::from_secs(2);
 
     /// The user ID on the other end of a connected Unix socket, from the kernel.
+    // The crate's only unsafe code: peer-credential calls on initialized buffers.
+    #[allow(unsafe_code)]
     #[cfg(target_os = "linux")]
     pub fn peer_uid(stream: &UnixStream) -> std::io::Result<u32> {
         let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
@@ -30,6 +32,7 @@ mod imp {
         if rc == 0 { Ok(cred.uid) } else { Err(std::io::Error::last_os_error()) }
     }
 
+    #[allow(unsafe_code)]
     #[cfg(not(target_os = "linux"))]
     pub fn peer_uid(stream: &UnixStream) -> std::io::Result<u32> {
         let (mut uid, mut gid) = (0 as libc::uid_t, 0 as libc::gid_t);
@@ -38,6 +41,7 @@ mod imp {
         if rc == 0 { Ok(uid) } else { Err(std::io::Error::last_os_error()) }
     }
 
+    #[allow(unsafe_code)]
     fn my_uid() -> u32 {
         // SAFETY: geteuid has no preconditions and cannot fail.
         unsafe { libc::geteuid() }

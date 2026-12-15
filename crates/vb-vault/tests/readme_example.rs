@@ -1,22 +1,17 @@
-//! The code sample in the root README, run as a test so it cannot rot.
+//! Runs `examples/vault.rs`, which holds the root README sample.
 
-use vb_vault::{Keys, ValueClass, Vault};
+/// `CARGO_BIN_EXE_vault` is set for binaries, not always for examples.
+fn example_bin() -> String {
+    std::env::var("CARGO_BIN_EXE_vault").unwrap_or_else(|_| {
+        let target = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+        format!("{target}/debug/examples/vault")
+    })
+}
 
 #[test]
-fn readme_example() -> Result<(), Box<dyn std::error::Error>> {
-    // A real caller keeps the root key somewhere safe and passes the same one every run.
-    let vault = Vault::open_in_memory(Keys::generate())?;
-
-    let token = vault.tokenize("my-project", "repo", "database_url", "postgres://app:s3cret@db.internal/prod", ValueClass::UseOnly)?;
-    let alias = vault.alias("session-1", &token)?; // "<S1>": what the model sees
-    assert_eq!(alias, "<S1>");
-    let original = vault.resolve_alias("session-1", "my-project", &alias)?;
-    assert_eq!(original.value(), "postgres://app:s3cret@db.internal/prod");
-
-    // Another session, another project, or a revoked token: the same call fails.
-    assert!(vault.resolve_alias("session-2", "my-project", &alias).is_err());
-    assert!(vault.resolve_alias("session-1", "other-project", &alias).is_err());
-    vault.revoke(&token, "done")?;
-    assert!(vault.resolve_alias("session-1", "my-project", &alias).is_err());
-    Ok(())
+fn the_readme_example_runs() {
+    let out = std::process::Command::new(example_bin()).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("alias: <S1>") && text.contains("resolved: postgres://app:s3cret@db.internal/prod"), "{text}");
 }

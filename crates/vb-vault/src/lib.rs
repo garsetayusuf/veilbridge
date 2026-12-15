@@ -7,7 +7,6 @@
 //! fingerprint so the database never holds a hash an attacker could test guesses
 //! against without the key. The model sees short per-session aliases, and an alias
 //! resolves only for the session that was given it.
-#![forbid(unsafe_code)]
 
 mod envelope;
 mod error;

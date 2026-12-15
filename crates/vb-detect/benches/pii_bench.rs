@@ -1,6 +1,6 @@
 //! False positives and speed of the personal-data detectors on a directory of source code.
 //!
-//! Usage: cargo run --release -p vb-detect --example pii_bench -- <dir> [--show N]
+//! Usage: cargo bench -p vb-detect --bench pii_bench -- <dir> [--show N]
 //!
 //! Source code is full of digits, dotted numbers and example addresses, so this is the hard
 //! case for precision. Anything printed here is a hit on a file that holds no real personal

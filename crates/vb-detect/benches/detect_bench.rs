@@ -3,7 +3,7 @@
 //! - false positives per 10,000 lines (target: under 1),
 //! - detection latency for a 100 KB payload (target: under 5 ms at p99).
 //!
-//! Usage: cargo run --release -p vb-detect --example detect_bench -- <dir> [--show N]
+//! Usage: cargo bench -p vb-detect --bench detect_bench -- <dir> [--show N]
 //!
 //! Every detection in the corpus is printed (up to N) so a human can judge it: a
 //! secret that really is in the corpus, such as a documented example key, is not a
@@ -136,10 +136,12 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         let p = e.path();
-        let Ok(t) = e.file_type() else { continue };
-        if t.is_dir() {
+        if p.is_dir() {
+            if p.file_name().is_some_and(|n| n == ".git" || n == "target" || n == "node_modules") {
+                continue;
+            }
             walk(&p, out);
-        } else if t.is_file() && p.extension().and_then(|x| x.to_str()).is_some_and(|x| EXTENSIONS.contains(&x)) {
+        } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| EXTENSIONS.contains(&x)) {
             out.push(p);
         }
     }

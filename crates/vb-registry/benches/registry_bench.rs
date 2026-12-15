@@ -1,6 +1,6 @@
 //! Speed of the registry: start-up cost, classification, and scanning a tree of files.
 //!
-//! Usage: cargo run --release -p vb-registry --example registry_bench
+//! Usage: cargo bench -p vb-registry --bench registry_bench
 
 use std::time::Instant;
 

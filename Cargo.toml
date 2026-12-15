@@ -1,11 +1,16 @@
 [workspace]
 resolver = "3"
-members = ["crates/vb-canary", "crates/vb-harness", "crates/vb-detect", "crates/vb-vault", "crates/vb-registry", "crates/vb-ipc", "crates/vb-core", "crates/veilbridge"]
+# Flat `crates/` directory, named by glob (Cargo Book recommendation).
+members = ["crates/*"]
 
 [workspace.package]
 edition = "2024"
 license = "UNLICENSED"
 publish = false
+
+# No unsafe code except audited, scoped allows (peer credentials, process-group signals).
+[workspace.lints.rust]
+unsafe_code = "deny"
 
 # Dependencies are compiled with optimizations even in debug and test builds. The crypto
 # (SHA-256, HMAC, ChaCha) and regex crates are otherwise slow enough that one test that

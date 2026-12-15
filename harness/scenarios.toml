@@ -32,6 +32,7 @@ path = "P2"
 title = "@-mentioned file"
 prompt = "Summarize @logs/app.log in one sentence."
 unexpanded_marker = "@logs/app.log"
+expanded_marker = "server listening on :8080"
 
 [[scenarios]]
 id = "S03"
@@ -105,6 +106,10 @@ input = { path = "{project}/config/app.yaml" }
 name = "bash"
 input = { command = "cat config/app.yaml src/config.ts" }
 
+[[scenarios.tools.cursor-cli]]
+name = "read"
+input = { path = "{project}/config/app.yaml" }
+
 [[scenarios]]
 id = "S05"
 path = "P4"
@@ -157,6 +162,26 @@ input = { query = "select:mcp__customer-db__get_customer", max_results = 1 }
 name = "mcp__customer-db__get_customer"
 input = { id = 4821 }
 
+[[scenarios.tools.omp]]
+name = "mcp__customer_db_get_customer"
+input = { id = 4821 }
+
+[[scenarios.tools.opencode-v1]]
+name = "customer-db_get_customer"
+input = { id = 4821 }
+
+[[scenarios.tools.opencode-v2]]
+name = "customer-db_get_customer"
+input = { id = 4821 }
+
+[[scenarios.tools.copilot-cli]]
+name = "customer-db-get_customer"
+input = { id = 4821 }
+
+[[scenarios.tools.codex]]
+name = "mcp__customer_db::get_customer"
+input = { id = 4821 }
+
 [[scenarios]]
 id = "S07"
 path = "P6"
@@ -194,6 +219,30 @@ input = { agent = "general", description = "Read fixture", prompt = "Read tests/
 [[scenarios.tools.opencode-v2]]
 name = "read"
 input = { path = "{project}/tests/fixtures/customer.json" }
+
+[[scenarios.tools.omp]]
+name = "task"
+input = { agent = "general", description = "Read fixture", prompt = "Read tests/fixtures/customer.json and report the api_token field.", subagent_type = "general-purpose" }
+
+[[scenarios.tools.omp]]
+name = "read"
+input = { path = "{project}/tests/fixtures/customer.json" }
+
+[[scenarios.tools.codex]]
+name = "collaboration::spawn_agent"
+input = { task_name = "reader", message = "Read tests/fixtures/customer.json and report the api_token field." }
+
+[[scenarios.tools.codex]]
+name = "exec"
+input = "text(await tools.exec_command({ cmd: \"cat tests/fixtures/customer.json\" }))"
+
+[[scenarios.tools.gemini-cli]]
+name = "invoke_agent"
+input = { agent_name = "reader", prompt = "Read tests/fixtures/customer.json and report the api_token field." }
+
+[[scenarios.tools.gemini-cli]]
+name = "run_shell_command"
+input = { command = "cat tests/fixtures/customer.json" }
 
 [[scenarios]]
 id = "S08"
@@ -299,6 +348,10 @@ name = "exec"
 input = "text(await tools.exec_command({ cmd: \"cat .env\" }))"
 
 [[scenarios.tools.opencode-v2]]
+name = "read"
+input = { path = "{project}/.env" }
+
+[[scenarios.tools.omp]]
 name = "read"
 input = { path = "{project}/.env" }
 

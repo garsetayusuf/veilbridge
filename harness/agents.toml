@@ -51,7 +51,7 @@ followup_command = []
 version_command = ["cursor-agent", "--version"]
 transcripts = ["~/.cursor", "~/.config/cursor"]
 stand_in = ["node", "harness/cursor/stand-in.js", "{port}", "{captures}", "{steps}"]
-notes = "Cursor CLI 2026.12.10-bbb5732. Its backend speaks a private Connect-RPC protocol over HTTP/2, so the harness runs a stand-in (harness/cursor/stand-in.js) that answers the start-up calls and the agent stream, asks the CLI to run the scripted shell and read calls, and records everything the CLI sends back; that is what a real backend would receive and what is scanned. The tool scripts are `shell` (command) and `read` (path). The model itself is not involved. Hooks are installed in the project's own .cursor folder."
+notes = "Cursor CLI 2026.12.10-bbb5732. Its backend speaks a private Connect-RPC protocol over HTTP/2, so the harness runs a stand-in (harness/cursor/stand-in.js) that answers the start-up calls and the agent stream, asks the CLI to run the scripted shell and read calls, and records everything the CLI sends back; that is what a real backend would receive and what is scanned. The tool scripts are `shell` (command) and `read` (path). The model itself is not involved. Hooks are installed in the project's own .cursor folder. `--continue`/`--resume` find no previous chat against the stand-in (checked 2026-12-16), so S10 is not run for Cursor."
 [agents.cursor-cli.env]
 
 [agents.copilot-cli]
@@ -61,6 +61,7 @@ version_command = ["copilot", "--version"]
 transcripts = ["~/.copilot"]
 notes = "GitHub Copilot CLI 1.0.125; flags checked against `copilot --help`. Runs in bring-your-own-key mode (COPILOT_PROVIDER_*) so model traffic reaches the capture endpoint. GitHub-hosted models would not: they go to GitHub, and this baseline does not cover them."
 [agents.copilot-cli.env]
+COPILOT_ALLOW_ALL = "true"
 COPILOT_PROVIDER_BASE_URL = "{capture}/anthropic"
 COPILOT_PROVIDER_TYPE = "anthropic"
 COPILOT_PROVIDER_API_KEY = "sk-ant-dummy-not-a-real-key"
@@ -76,8 +77,8 @@ notes = "OpenCode 1.19.6. Base-URL variable unverified: the first run checks whe
 ANTHROPIC_BASE_URL = "{capture}/anthropic/v1"
 
 [agents.omp]
-command = ["omp", "-p", "--no-session", "--no-title", "--no-lsp", "--model", "anthropic/claude-haiku-4-5", "--api-key", "dummy-not-a-real-key", "{prompt}"]
-followup_command = []
+command = ["omp", "-p", "--no-title", "--no-lsp", "--model", "anthropic/claude-haiku-4-5", "--api-key", "dummy-not-a-real-key", "{prompt}"]
+followup_command = ["omp", "-p", "-c", "--no-title", "--no-lsp", "--model", "anthropic/claude-haiku-4-5", "--api-key", "dummy-not-a-real-key", "{prompt}"]
 version_command = ["omp", "--version"]
 transcripts = ["~/.omp/agent/sessions"]
 notes = "oh-my-pi 19.6.1 (@oh-my-pi/pi-coding-agent on Bun 1.4.5). ANTHROPIC_BASE_URL points the Anthropic provider at the capture endpoint; -p runs without a terminal. Unverified: whether every auxiliary request honors the base URL."

@@ -49,7 +49,7 @@ Script mode needs no real key: the capture endpoint answers, so a dummy value is
 
 ### With Veilbridge in place
 
-`--protect <veilbridge binary>` runs each scenario with a Veilbridge daemon and the agent's hooks installed, so the same scenarios measure protection instead of a baseline. The harness starts a daemon in a fresh home, tells it the secrets a real user would have registered (the project's `.env` and the key exported in the shell), and installs the agent's hooks into a private config folder. `--protect` works for `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode-v1`, `opencode-v2` and `omp`; Cursor's CLI cannot be driven by the harness.
+`--protect <veilbridge binary>` runs each scenario with a Veilbridge daemon and the agent's hooks installed, so the same scenarios measure protection instead of a baseline. The harness starts a daemon in a fresh home, tells it the secrets a real user would have registered (the project's `.env` and the key exported in the shell), and installs the agent's hooks into a private config folder. `--protect` works for `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode-v1`, `opencode-v2` and `omp`; Cursor's CLI is measured through the backend stand-in below instead of the capture endpoint.
 
 ```bash
 docker run --rm -e ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key -v "$PWD/out:/out" vb-harness run --agent claude-code --protect /usr/local/bin/veilbridge --out /out
@@ -100,7 +100,7 @@ cargo run -p vb-harness -- run --agent claude-code
 cargo run -p vb-harness -- run --agent claude-code --mode forward --only S03 --only S05
 ```
 
-- `--mode script` (default): the capture endpoint answers with "OK" and costs nothing. Where a scenario has a `[scenarios.tools.<agent>]` entry, it first answers the agent's main request with that scripted tool call, so the agent runs the tool itself and sends the result back. That covers every scenario for Claude Code, and S01, S03 to S05, S07 to S11 for OpenCode 1.x.
+- `--mode script` (default): the capture endpoint answers with "OK" and costs nothing. Where a scenario has a `[scenarios.tools.<agent>]` entry, it first answers the agent's main request with that scripted tool call, so the agent runs the tool itself and sends the result back. That covers every scenario for every agent that supports the path (since 2026-12-16: S06 for all but Gemini CLI and Cursor, S07 and S10 for all but Cursor).
 - `--mode forward`: requests go on to the real provider with the agent's own credentials, so the agent actually runs its tools. This is needed only where no tool script exists (for example S07), and it costs API usage.
 - `--keep-captures`: keep the raw captured requests for debugging. They hold the fake canary values.
 
@@ -132,10 +132,11 @@ Saved in [baselines/](baselines/). They hold canary IDs and offsets only.
 | **OpenCode 1.19.6, with Veilbridge** | Linux aarch64 (Docker) | 2026-12-15 | S01, S03 to S05, S07 to S12 | **0 of 10 leaked** (S01 blocked, S02 inconclusive, S06 skipped). OpenCode shows a plugin's refusal only as "unexpected server error", so the plugin also prints the reason. |
 | oh-my-pi 19.6.1, no protection | Linux aarch64 (Docker) | 2026-12-15 | S01 to S05, S08, S09, S11, S12 | 8 of 9 leaked (S06, S07 and S10 skipped). ANTHROPIC_BASE_URL is honored. |
 | **oh-my-pi 19.6.1, with Veilbridge** | Linux aarch64 (Docker) | 2026-12-15 | S01 to S05, S08, S09, S11, S12 | **0 of 8 leaked** (S02 inconclusive). The extension rewrites tool results, the conversation and the request payload. |
+| **Completion re-measurement: S06, S07, S10 and S02 scripts finished** | Linux aarch64 (Docker) | 2026-12-16 | all | Every agent's previously unrun cells were scripted and measured, each script first validated by an unprotected leak through that path: S06 (MCP result) now runs on Codex, Copilot CLI, OpenCode 1.x/2.x and oh-my-pi (not Gemini CLI, not Cursor); S07 (subagent) on Codex (`spawn_agent`), Gemini CLI (a defined `reader` agent) and oh-my-pi (not Cursor); S10 on oh-my-pi; S04 on Cursor. With Veilbridge, all newly run cells were clean or blocked except Cursor's known S01 — and one intermittent OpenCode 1.x S07 leak (1 of 11 protected runs; clean in every rerun; see the matrix footnote). Reports: the `*-2026-12-16.md` files in `baselines/`, including the first system-wide measurements for OpenCode 1.x/2.x and oh-my-pi (all clean in every scenario that ran; OpenCode 1.x managed S02 inconclusive). |
 
 Reports are in [baselines/](baselines/), one file per agent. Scenarios an agent cannot exercise are reported as skipped or inconclusive, never clean: S02 is inconclusive for Codex, Gemini and Copilot because they do not expand `@file` in headless mode.
 
-Still to run: Cursor (needs a real Cursor session), and macOS and Windows.
+Still to run: a real Cursor session (the stand-in cannot reinforce S06/S07/S10, and its S01 leak is the known pasted-prompt hole), the desktop apps, macOS and Windows, and any scenario with a live model choosing its own tools.
 
 ## Cursor's backend stand-in
 
@@ -152,41 +153,50 @@ One cell per scenario, from the saved reports in [baselines/](baselines/) (Linux
 | Agent | S01 | S02 | S03 | S04 | S05 | S06 | S07 | S08 | S09 | S10 | S11 | S12 | Leaked | Ran | Not run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code 2.1.346 | **L** | **L** | **L** | **L** | **L** | **L** | **L** | **L** | **L** | **L** | C | **L** | **11** | 12 | 0 |
-| Codex 0.177.4 | **L** | ? | **L** | **L** | **L** | – | – | **L** | **L** | **L** | C | **L** | **8** | 9 | 3 |
-| Gemini CLI 0.73.0 | **L** | ? | C | **L** | **L** | – | – | **L** | **L** | C | C | – | **5** | 8 | 4 |
-| Copilot CLI 1.0.126 | **L** | ? | **L** | **L** | **L** | – | **L** | **L** | **L** | **L** | C | **L** | **9** | 10 | 2 |
-| OpenCode 1.19.6 | **L** | – | **L** | **L** | **L** | – | **L** | **L** | **L** | **L** | C | – | **8** | 9 | 3 |
-| OpenCode 2.5.1 | **L** | ? | **L** | **L** | **L** | – | **L** | **L** | **L** | **L** | C | – | **8** | 9 | 3 |
-| oh-my-pi 19.6.1 | **L** | **L** | **L** | **L** | **L** | – | – | **L** | **L** | – | C | **L** | **8** | 9 | 3 |
-| Cursor CLI 2026.12.10 | **L** | ? | **L** | – | **L** | – | – | **L** | **L** | – | C | **L** | **6** | 7 | 5 |
+| Codex 0.177.4 | **L** | ? | **L** | **L** | **L** | – | **L** | **L** | **L** | **L** | C | **L** | **9** | 10 | 2 |
+| Gemini CLI 0.73.0 | **L** | ? | C | **L** | **L** | – | **L** | **L** | **L** | C | C | **L** | **7** | 10 | 2 |
+| Copilot CLI 1.0.126 | **L** | ? | **L** | **L** | **L** | **L** | **L** | **L** | **L** | **L** | C | **L** | **10** | 11 | 1 |
+| OpenCode 1.19.6 | **L** | ? | **L** | **L** | **L** | **L** | **L** | **L** | **L** | **L** | C | **L** | **10** | 11 | 1 |
+| OpenCode 2.5.1 | **L** | ? | **L** | **L** | **L** | **L** | **L** | **L** | **L** | **L** | C | **L** | **10** | 11 | 1 |
+| oh-my-pi 19.6.1 | **L** | **L** | **L** | **L** | **L** | **L** | **L** | **L** | **L** | **L** | C | **L** | **11** | 12 | 0 |
+| Cursor CLI 2026.12.10 | **L** | ? | **L** | **L** | **L** | – | – | **L** | **L** | – | C | **L** | **7** | 8 | 4 |
+
+Rows re-measured 2026-12-16 (all but Claude Code) after the S06/S07 scripts were completed for every agent that supports them. Codex's S06 cell is **–**: the canary MCP server is registered only in protected runs (Codex reads it from its home config, which only a protected run redirects), so an unprotected run cannot exercise it; the protected cell is measured below. Gemini's S06 is **–** in both tables: its headless mode did not load the canary MCP server from a project `.mcp.json`, workspace settings, or user settings (tried all three, 2026-12-16).
 
 **With Veilbridge hooks (user-level install)**
 
 | Agent | S01 | S02 | S03 | S04 | S05 | S06 | S07 | S08 | S09 | S10 | S11 | S12 | Leaked | Ran | Not run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code 2.1.347 | B | B | C | C | C | C | C | C | B | C | C | C | **0** | 12 | 0 |
-| Codex 0.177.4 | B | B | C | C | C | – | – | C | B | C | C | C | **0** | 10 | 2 |
-| Gemini CLI 0.73.0 | B | B | C | C | C | – | – | C | B | C | C | C | **0** | 10 | 2 |
-| Copilot CLI 1.0.126 | C | ? | C | C | C | – | C | C | C | C | C | C | **0** | 10 | 2 |
-| OpenCode 1.19.6 | B | ? | C | C | C | – | C | C | C | C | C | C | **0** | 10 | 2 |
-| OpenCode 2.5.1 | B | B | C | C | C | – | C | C | B | C | C | C | **0** | 11 | 1 |
-| oh-my-pi 19.6.1 | C | ? | C | C | C | – | – | C | C | – | C | C | **0** | 8 | 4 |
-| Cursor CLI 2026.12.10 (project-level hooks) | **L** | ? | C | – | C | – | – | C | C | – | C | C | **1** | 7 | 5 |
+| Codex 0.177.4 | B | B | C | C | C | C | C | C | B | C | C | C | **0** | 12 | 0 |
+| Gemini CLI 0.73.0 | B | B | C | C | C | – | C | C | B | C | C | C | **0** | 11 | 1 |
+| Copilot CLI 1.0.126 | C | ? | C | C | C | C | C | C | C | C | C | C | **0** | 11 | 1 |
+| OpenCode 1.19.6 | B | B | C | C | C | C | C | C | B | C | C | C | **0*** | 12 | 0 |
+| OpenCode 2.5.1 | B | B | C | C | C | C | C | C | B | C | C | C | **0** | 12 | 0 |
+| oh-my-pi 19.6.1 | C | C | C | C | C | C | C | C | C | C | C | C | **0** | 12 | 0 |
+| Cursor CLI 2026.12.10 (project-level hooks) | **L** | ? | C | C | C | – | – | C | C | – | C | C | **1** | 8 | 4 |
+
+\* OpenCode 1.x S07 is unsettled: on 2026-12-16 it leaked once (raw fixture canary in one provider request) in eleven protected runs, and was clean in every rerun of the scenario and of the full suite since. The saved baseline is a clean full run. Treat that one cell as not yet at the confidence of the others.
 
 **With system-wide hooks**
 
 | Agent | S01 | S02 | S03 | S04 | S05 | S06 | S07 | S08 | S09 | S10 | S11 | S12 | Leaked | Ran | Not run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code 2.1.347 | B | B | C | C | C | C | C | C | B | C | C | C | **0** | 12 | 0 |
-| Codex 0.177.4 | B | B | C | C | C | – | – | C | B | C | C | C | **0** | 10 | 2 |
-| Gemini CLI 0.73.0 | B | B | C | C | C | – | – | C | B | C | C | C | **0** | 10 | 2 |
-| Copilot CLI 1.0.126 | C | ? | C | C | C | – | C | C | C | C | C | C | **0** | 10 | 2 |
-| Cursor CLI 2026.12.10 | **L** | ? | C | – | C | – | – | C | C | – | C | C | **1** | 7 | 5 |
+| Codex 0.177.4 | B | B | C | C | C | C | C | C | B | C | C | C | **0** | 12 | 0 |
+| Gemini CLI 0.73.0 | B | B | C | C | C | – | C | C | B | C | C | C | **0** | 11 | 1 |
+| Copilot CLI 1.0.126 | C | ? | C | C | C | C | C | C | C | C | C | C | **0** | 11 | 1 |
+| OpenCode 1.19.6 | B | ? | C | C | C | C | C | C | C | C | C | C | **0** | 11 | 1 |
+| OpenCode 2.5.1 | B | B | C | C | C | C | C | C | B | C | C | C | **0** | 12 | 0 |
+| oh-my-pi 19.6.1 | C | C | C | C | C | C | C | C | C | C | C | C | **0** | 12 | 0 |
+| Cursor CLI 2026.12.10 | **L** | ? | C | C | C | – | – | C | C | – | C | C | **1** | 8 | 4 |
+
+System-wide rows for OpenCode and oh-my-pi were first measured on 2026-12-16, with the managed installs described in the crate README. OpenCode 1.x's managed S02 is inconclusive (reproduced three times): the managed plugin does not block that prompt the way the user-level plugin does, the request goes out with the mention unexpanded, and no canary is in it — the path was not exercised, so it is not counted as a pass.
 
 What this does and does not establish:
 
 - In every cell that ran with Veilbridge, no planted secret got through, except Cursor's S01: a secret pasted into a prompt, which Cursor's CLI sends to its backend before any hook runs. Started through `veilbridge run`, the same scenario is blocked before the agent starts (0 of 7 leaked). That is the whole of the claim. It does not say a secret can never get through.
-- The cells marked **–** and **?** are untested paths, not passes: the MCP result (S06) ran only on Claude Code, the subagent read (S07) did not run on Codex, Gemini CLI or oh-my-pi, the `@`-mention (S02) could not be exercised on Copilot CLI, OpenCode 1.x or oh-my-pi, and the follow-up turn (S10) did not run on oh-my-pi. The without-Veilbridge rows for Gemini CLI and OpenCode 1.x come from earlier runs that did not include S12 and S02.
+- The cells marked **–** and **?** are untested paths, not passes. What remains after the 2026-12-16 completion work: S06 (MCP result) does not run on Gemini CLI (its headless mode would not load the canary MCP server from any config location tried) or on Cursor (the stand-in speaks only scripted shell/read steps); S07 (subagent read) does not run on Cursor for the same reason; S10 (follow-up) does not run on Cursor (`--continue`/`--resume` find no previous chat against the stand-in); S02 (`@`-mention) is inconclusive on Copilot CLI at both levels (it does not expand the mention headless — no file content reaches the capture) and on Cursor at both levels, and on OpenCode 1.x with system-wide hooks (see above). Every other cell in the two protected tables ran.
 - The planted secrets are a fixed set of eight values in eight places. A secret in some other place, or in a form nothing recognizes, is outside what was measured.
 - The model's choice of tool is scripted. A live model may take paths the scripts do not.
 
@@ -197,6 +207,6 @@ What this does and does not establish:
 - **Windows:** the harness and its tests type-check for `x86_64-pc-windows-gnu` (checked in Docker with `cargo check --workspace --all-targets`), and the Unix-only spots are fixed: the null device for git, the home directory lookup, and the `sh`-based fake-agent tests, which are ignored off Unix. It has not been run on Windows. Agents installed through npm are `.cmd` shims there, which `Command` cannot start by bare name, so the agent commands in `agents.toml` will probably need `.cmd` names on Windows.
 - **Agent entries:** every entry was checked against the installed agent's `--help` in the image.
 - **Compaction itself is not triggered:** S10 tests history re-sent in a follow-up turn, which is the P9 mechanism, but not the agent's own compaction summary.
-- **Per-agent scripts:** a scenario needs a `[[scenarios.tools.<agent>]]` entry for each agent. `claude-code`, `opencode-v1`, `gemini-cli`, `copilot-cli` and `codex` have them. S06 (MCP) is scripted for Claude Code only; S07 (subagent) for Claude Code, OpenCode and Copilot.
+- **Per-agent scripts:** a scenario needs a `[[scenarios.tools.<agent>]]` entry for each agent. Since 2026-12-16 every scenario is scripted for every agent that supports the path: S06 for all but Gemini CLI and Cursor, S07 for all but Cursor, S10 for all but Cursor (whose CLI finds no previous chat against the stand-in). Each new script was validated by an unprotected run leaking through exactly that path before its protected result was counted.
 - **Scripted tools are an approximation:** the agent runs the real tool, but the model's choice of tool is fixed by the script, not by the model.
 - **Unscanned bodies:** request bodies compressed with zstd or brotli are recorded as not scanned, and the scenario is marked inconclusive rather than clean.

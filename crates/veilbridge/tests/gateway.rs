@@ -1,0 +1,157 @@
+//! Gateway passthrough and sanitize pipeline, against a real daemon and a stub upstream.
+
+#![cfg(unix)]
+
+mod common;
+
+use common::KEY;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+fn stub_upstream() -> (u16, mpsc::Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        if let Ok((mut s, _)) = listener.accept() {
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 8192];
+            // Read headers, then exactly content-length body bytes.
+            loop {
+                let n = s.read(&mut chunk).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                let text = String::from_utf8_lossy(&buf);
+                if let Some(pos) = text.find("\r\n\r\n") {
+                    let len: usize = text[..pos]
+                        .lines()
+                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0)))
+                        .unwrap_or(0);
+                    if buf.len() >= pos + 4 + len {
+                        break;
+                    }
+                }
+            }
+            let _ = tx.send(String::from_utf8_lossy(&buf).to_string());
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 11\r\n\r\n{\"ok\":true}");
+        }
+    });
+    (port, rx)
+}
+
+fn start_gateway(upstream_port: u16, home: &std::path::Path) -> (Child, u16) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_veilbridge"))
+        .args([
+            "--home",
+            &home.display().to_string(),
+            "gateway",
+            "--port",
+            "0",
+            "--upstream-anthropic",
+            &format!("http://127.0.0.1:{upstream_port}"),
+            "--upstream-openai",
+            &format!("http://127.0.0.1:{upstream_port}"),
+            "--upstream-google",
+            &format!("http://127.0.0.1:{upstream_port}"),
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let port: u16 = line.rsplit(':').next().unwrap().trim().parse().unwrap();
+    (child, port)
+}
+
+fn read_response(s: &mut TcpStream) -> String {
+    s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        match s.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => out.extend_from_slice(&chunk[..n]),
+            Err(_) => break,
+        }
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn post(port: u16, path: &str, body: &str) -> String {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.write_all(format!("POST {path} HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
+    read_response(&mut s)
+}
+
+#[test]
+fn gateway_forwards_body_and_returns_upstream_reply() {
+    let (up_port, rx) = stub_upstream();
+    let (_dir, home, _daemon) = common::setup();
+    let (mut gw, port) = start_gateway(up_port, &home);
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.write_all(b"POST /anthropic/v1/messages HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}").unwrap();
+    let resp = read_response(&mut s);
+    let _ = gw.kill();
+    assert!(resp.contains("\"ok\":true}"), "{resp}");
+    let seen = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(seen.contains("POST /v1/messages"), "{seen}");
+}
+
+#[test]
+fn known_secret_and_pii_are_sanitized_before_forwarding() {
+    let (up_port, rx) = stub_upstream();
+    let (_dir, home, _daemon) = common::setup();
+    let (mut gw, port) = start_gateway(up_port, &home);
+    let body = format!(r#"{{"messages":[{{"role":"user","content":"key {KEY} mail jane.doe@acme-corp.io"}}]}}"#);
+    let resp = post(port, "/anthropic/v1/messages", &body);
+    let _ = gw.kill();
+    assert!(resp.contains("\"ok\":true}"), "{resp}");
+    let seen = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(!seen.contains(KEY), "known secret reached upstream: {seen}");
+    assert!(!seen.contains("jane.doe@acme-corp.io"), "PII reached upstream: {seen}");
+    assert!(seen.contains("<S1>") && seen.contains("REDACTED"), "{seen}");
+}
+
+#[test]
+fn unknown_pattern_key_is_sanitized_before_forwarding() {
+    let (up_port, rx) = stub_upstream();
+    let (_dir, home, _daemon) = common::setup();
+    let (mut gw, port) = start_gateway(up_port, &home);
+    // Digit-less tail: the corpus-found miss from 2026-12-16.
+    let raw = "sk-proj-MCRIolrGBOmgPafHinJlDZhvfJUB-bZrsKYvZbrcWU-wrZvP";
+    let body = format!(r#"{{"input":"{raw}"}}"#);
+    let resp = post(port, "/openai/v1/responses", &body);
+    let _ = gw.kill();
+    assert!(resp.contains("\"ok\":true}"), "{resp}");
+    let seen = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(!seen.contains(raw), "unknown key reached upstream: {seen}");
+}
+
+#[test]
+fn daemon_down_blocks_and_forwards_nothing() {
+    let (up_port, rx) = stub_upstream();
+    let home = tempfile::tempdir().unwrap();
+    let (mut gw, port) = start_gateway(up_port, home.path());
+    let resp = post(port, "/anthropic/v1/messages", r#"{"messages":[{"role":"user","content":"hello there world"}]}"#);
+    let _ = gw.kill();
+    assert!(resp.contains("403") && resp.contains("veilbridge_blocked"), "{resp}");
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "upstream received a request while the daemon was down");
+}
+
+#[test]
+fn raw_text_with_a_known_secret_is_blocked_by_the_residual_scan() {
+    let (up_port, rx) = stub_upstream();
+    let (_dir, home, _daemon) = common::setup();
+    let (mut gw, port) = start_gateway(up_port, &home);
+    let resp = post(port, "/anthropic/v1/messages", &format!("token {KEY}"));
+    let _ = gw.kill();
+    assert!(resp.contains("403") && resp.contains("veilbridge_blocked"), "{resp}");
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "upstream received the raw secret");
+}

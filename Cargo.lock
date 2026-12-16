@@ -2187,12 +2187,15 @@ name = "veilbridge"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
  "clap",
  "ctrlc",
  "libc",
+ "reqwest",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "toml_edit",
  "vb-core",
  "vb-ipc",

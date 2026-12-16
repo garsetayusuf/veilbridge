@@ -12,6 +12,7 @@ use std::process::{Command as Command_, ExitCode};
 use std::sync::{Arc, Mutex};
 
 pub mod codex_trust;
+pub mod gateway;
 pub mod hook;
 pub mod instructions;
 pub mod install;
@@ -51,10 +52,25 @@ enum Command {
     /// Run the daemon in the foreground. Stop it with Ctrl-C.
     Daemon {
         /// Do not look for personal data. By default the daemon also finds emails, card numbers,
-        /// IBANs, phone numbers and national identity numbers from about 20 countries and replaces
+        /// IBANs, phone numbers and national identity numbers from 23 regions and replaces
         /// them like a secret.
         #[arg(long)]
         no_pii: bool,
+    },
+    /// Run the provider gateway: sanitizes model requests, then forwards them upstream.
+    Gateway {
+        /// Port to listen on (0 = ephemeral; the chosen port is printed).
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// Anthropic upstream base URL.
+        #[arg(long)]
+        upstream_anthropic: Option<String>,
+        /// OpenAI upstream base URL.
+        #[arg(long)]
+        upstream_openai: Option<String>,
+        /// Google upstream base URL.
+        #[arg(long)]
+        upstream_google: Option<String>,
     },
     /// Show whether the daemon is running and what it holds.
     Status,
@@ -278,6 +294,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let home = home_dir(cli.home)?;
     match cli.command {
         Command::Daemon { no_pii } => daemon(&home, !no_pii).map(|_| ExitCode::SUCCESS),
+        Command::Gateway { port, upstream_anthropic, upstream_openai, upstream_google } => gateway::run(gateway::GatewayConfig {
+            port,
+            home,
+            upstream_anthropic: upstream_anthropic.unwrap_or_else(|| "https://api.anthropic.com".into()),
+            upstream_openai: upstream_openai.unwrap_or_else(|| "https://api.openai.com/v1".into()),
+            upstream_google: upstream_google.unwrap_or_else(|| "https://generativelanguage.googleapis.com".into()),
+        })
+        .map(|_| ExitCode::SUCCESS),
         Command::Hook { .. } => unreachable!("handled in main"),
         #[cfg(unix)]
         Command::InstallHooks { agent, managed: true, system_dir, managed_dir, .. } => {

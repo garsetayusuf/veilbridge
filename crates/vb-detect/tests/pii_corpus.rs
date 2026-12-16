@@ -447,6 +447,74 @@ fn nik(r: &mut Rng) -> String {
     s(&d)
 }
 
+fn ahv(r: &mut Rng) -> String {
+    let mut d = vec![7, 5, 6];
+    d.extend(r.digits(9));
+    let sum: u32 = d.iter().enumerate().map(|(i, &x)| if i % 2 == 0 { x } else { 3 * x }).sum();
+    d.push((10 - sum % 10) % 10);
+    format!("{}.{}.{}.{}{}", s(&d[..3]), s(&d[3..7]), s(&d[7..11]), d[11], d[12])
+}
+
+fn belgian(r: &mut Rng) -> String {
+    let (yy, mm, dd) = (r.below(100) as u32, 1 + r.below(12) as u32, 1 + r.below(28) as u32);
+    let mut d = vec![yy / 10, yy % 10, mm / 10, mm % 10, dd / 10, dd % 10];
+    d.extend(r.digits(3));
+    let head: u64 = d.iter().fold(0, |n, &x| n * 10 + u64::from(x));
+    let mut check = 97 - (head % 97);
+    if head % 97 == 0 {
+        check = 97;
+    }
+    format!("{}.{}.{}-{}.{check:02}", s(&d[..2]), s(&d[2..4]), s(&d[4..6]), s(&d[6..9]))
+}
+
+fn pt_nif(r: &mut Rng) -> String {
+    let mut d = vec![1 + r.below(3) as u32];
+    d.extend(r.digits(7));
+    let sum: u32 = d.iter().enumerate().map(|(i, &x)| x * (9 - i as u32)).sum();
+    let rem = sum % 11;
+    d.push(if rem < 2 { 0 } else { 11 - rem });
+    s(&d)
+}
+
+fn thai_id(r: &mut Rng) -> String {
+    let mut d = vec![1 + r.below(9) as u32];
+    d.extend(r.digits(11));
+    let sum: u32 = d.iter().enumerate().map(|(i, &x)| x * (13 - i as u32)).sum();
+    d.push((11 - sum % 11) % 10);
+    s(&d)
+}
+
+fn tdc(r: &mut Rng) -> String {
+    const LETTERS: [(u8, u32); 10] = [(b'A', 10), (b'H', 17), (b'I', 34), (b'J', 18), (b'O', 35), (b'P', 23), (b'W', 32), (b'X', 30), (b'Y', 31), (b'Z', 33)];
+    let (letter, v) = LETTERS[r.below(LETTERS.len() as u64) as usize];
+    let d = r.digits(8);
+    let mut sum = (v / 10) + (v % 10) * 9;
+    for (i, &x) in d.iter().enumerate() {
+        sum += x * (8 - i as u32);
+    }
+    let check = (10 - sum % 10) % 10;
+    format!("{}{}{check}", letter as char, s(&d))
+}
+
+fn israel_id(r: &mut Rng) -> String {
+    let mut d = vec![r.below(10) as u32];
+    d.extend(r.digits(7));
+    // The Luhn check digit for nine digits.
+    let mut sum = 0;
+    for (i, &x) in d.iter().rev().enumerate() {
+        let mut v = x;
+        if i % 2 == 0 {
+            v *= 2;
+            if v > 9 {
+                v -= 9;
+            }
+        }
+        sum += v;
+    }
+    d.push((10 - sum % 10) % 10);
+    s(&d)
+}
+
 fn generators() -> Vec<(&'static str, &'static str, Gen)> {
     vec![
         ("card", "--", card), ("iban", "--", iban), ("email", "--", email), ("phone", "--", phone), ("ipv4", "--", ipv4),
@@ -456,6 +524,8 @@ fn generators() -> Vec<(&'static str, &'static str, Gen)> {
         ("steuer_id", "DE", steuer_id), ("pesel", "PL", pesel), ("tfn", "AU", tfn), ("my_number", "JP", my_number), ("rrn", "KR", rrn),
         ("nric", "SG", nric), ("fnr", "NO", fnr), ("hetu", "FI", hetu), ("tc_kimlik", "TR", tc_kimlik), ("rut", "CL", rut), ("curp", "MX", curp), ("sa_id", "ZA", sa_id),
         ("nik", "ID", nik),
+        ("ahv", "CH", ahv), ("national_number", "BE", belgian), ("nif", "PT", pt_nif),
+        ("thai_id", "TH", thai_id), ("tdc", "TW", tdc), ("israel_id", "IL", israel_id),
     ]
 }
 
@@ -513,6 +583,19 @@ fn corpus(per_kind: usize) {
             "my_number" => (per_kind as f64 * 0.06) as usize,
             // NIK has no check digit: only its province, date and zero serial can reject a digit change.
             "nik" => (per_kind as f64 * 0.9) as usize,
+            // Some weights share a factor with the modulus (Thai 11; Luhn and Taiwan 10; the
+            // NIF's two remainders that both give 0), so a share of single changes is invisible.
+            // The bound is the expected share plus 4 standard deviations, so a small sample
+            // cannot flake while a real regression still fails.
+            "thai_id" | "israel_id" | "tdc" | "nif" => {
+                let p = match *kind {
+                    "thai_id" => 1.0 / 12.0,
+                    "nif" => 0.02,
+                    _ => 0.1,
+                };
+                let n = per_kind as f64;
+                (n * p + 4.0 * (n * p * (1.0 - p)).sqrt()) as usize
+            }
             "curp" => (per_kind as f64 * 0.15) as usize,
             // A check digit of 10 is written as 0, so a change that turns a 10 into a 0 (or back) is invisible.
             "cpf" | "cnpj" | "tfn" | "fnr" | "tc_kimlik" | "steuer_id" | "rrn" => (per_kind as f64 * 0.05).max(1.0) as usize,

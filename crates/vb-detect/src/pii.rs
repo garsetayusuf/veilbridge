@@ -55,6 +55,12 @@ pub const KINDS: &[(&str, &str, &str)] = &[
     ("curp", "MX", "shape and mod 10 check digit"),
     ("sa_id", "ZA", "thirteen digits, Luhn, valid date"),
     ("nik", "ID", "sixteen digits: a real province code, a valid birth date (day + 40 for women) and a nonzero serial"),
+    ("ahv", "CH", "756.XXXX.XXXX.XC, the EAN-13 check digit"),
+    ("national_number", "BE", "eleven digits, check = 97 - (first nine mod 97)"),
+    ("nif", "PT", "nine digits, weighted mod 11 check digit"),
+    ("thai_id", "TH", "thirteen digits, weighted mod 11 check digit"),
+    ("tdc", "TW", "one letter and nine digits, letter value mod 10 check"),
+    ("israel_id", "IL", "nine digits, Luhn"),
 ];
 
 fn digits(s: &[u8]) -> Vec<u32> {
@@ -509,6 +515,75 @@ fn nik_ok(d: &[u32]) -> bool {
     (1..=max).contains(&day) && d[12..16].iter().any(|&x| x != 0)
 }
 
+/// Swiss AHV/AVS number: 756 plus 10 digits, the last an EAN-13 check digit.
+fn ahv_ok(d: &[u32]) -> bool {
+    d.len() == 13 && d[0] == 7 && d[1] == 5 && d[2] == 6 && {
+        let sum: u32 = d[..12].iter().enumerate().map(|(i, &x)| if i % 2 == 0 { x } else { 3 * x }).sum();
+        (10 - sum % 10) % 10 == d[12]
+    }
+}
+
+/// Belgian national number: check = 97 - (first nine digits mod 97), 97 written as 97.
+fn belgian_ok(d: &[u32]) -> bool {
+    if d.len() != 11 {
+        return false;
+    }
+    let head: u64 = d[..9].iter().fold(0, |n, &x| n * 10 + u64::from(x));
+    let check = d[9] * 10 + d[10];
+    let expected = 97 - (head % 97);
+    check == expected as u32 || (head % 97 == 0 && check == 97)
+}
+
+/// Portuguese NIF: mod 11 with weights 9 down to 2; 0 for a remainder under 2.
+fn pt_nif_ok(d: &[u32]) -> bool {
+    if d.len() != 9 {
+        return false;
+    }
+    let sum: u32 = d[..8].iter().enumerate().map(|(i, &x)| x * (9 - i as u32)).sum();
+    let r = sum % 11;
+    let check = if r < 2 { 0 } else { 11 - r };
+    check == d[8]
+}
+
+/// Thai national ID: weighted sum with weights 13 down to 2, check = (11 - r) mod 10.
+fn thai_id_ok(d: &[u32]) -> bool {
+    if d.len() != 13 {
+        return false;
+    }
+    let sum: u32 = d[..12].iter().enumerate().map(|(i, &x)| x * (13 - i as u32)).sum();
+    (11 - sum % 11) % 10 == d[12]
+}
+
+/// Taiwan TDC: the letter is two digits (A=10 ... I=34, O=35, ...), weighted 1 and 9,
+/// the following digits 8 down to 1, and the check digit makes the sum divisible by 10.
+fn tw_letter(b: u8) -> Option<u32> {
+    Some(match b {
+        b'A'..=b'H' => 10 + u32::from(b - b'A'),
+        b'I' => 34,
+        b'J'..=b'N' => 18 + u32::from(b - b'J'),
+        b'O' => 35,
+        b'P'..=b'V' => 23 + u32::from(b - b'P'),
+        b'W' => 32,
+        b'X' => 30,
+        b'Y' => 31,
+        b'Z' => 33,
+        _ => return None,
+    })
+}
+
+fn tdc_ok(letter: u8, d: &[u32]) -> bool {
+    let Some(v) = tw_letter(letter) else { return false };
+    if d.len() != 9 {
+        return false;
+    }
+    let mut sum = (v / 10) + (v % 10) * 9;
+    for (i, &x) in d[..8].iter().enumerate() {
+        sum += x * (8 - i as u32);
+    }
+    sum += d[8];
+    sum % 10 == 0
+}
+
 fn sa_id_ok(d: &[u32]) -> bool {
     d.len() == 13 && luhn(d) && valid_date(2000, d[2] * 10 + d[3], d[4] * 10 + d[5])
 }
@@ -535,6 +610,9 @@ pub struct PiiSet {
     digits15: Regex,
     digits18: Regex,
     nik: Regex,
+    ahv: Regex,
+    belgian: Regex,
+    tdc: Regex,
     aadhaar: Regex,
     pan: Regex,
     cpf: Regex,
@@ -566,7 +644,7 @@ impl PiiSet {
     pub fn new() -> Self {
         let n = |k: usize| re(&format!(r"(?-u:\b)(\d{{{k}}})(?-u:\b)"));
         PiiSet {
-            context: re(r"(?i)(?:ssn|\bsin\b|social|insurance|national|\btax|\btin\b|citizen|identity|identification|passport|aadhaar|\bcpf|cnpj|\bbsn|\btfn|pesel|\brrn|nric|hetu|curp|\brut\b|kimlik|personnummer|steuer|fiscal|codice|resident|my.?number|\bnir\b|\bfnr\b|\bnik\b|id[_ -]?(?:number|no|num)|card|credit|debit|visa|mastercard|amex|payment|\bpan\b|\bcc\b)"),
+            context: re(r"(?i)(?:ssn|\bsin\b|social|insurance|national|\btax|\btin\b|citizen|identity|identification|passport|aadhaar|\bcpf|cnpj|\bbsn|\btfn|pesel|\brrn|nric|hetu|curp|\brut\b|kimlik|personnummer|steuer|fiscal|codice|resident|my.?number|\bnir\b|\bfnr\b|\bnik\b|\bnif\b|\bahv\b|\btdc\b|thai|israel|belgian|id[_ -]?(?:number|no|num)|card|credit|debit|visa|mastercard|amex|payment|\bpan\b|\bcc\b)"),
             email: re(r"(?-u:\b)[A-Za-z0-9._%+\-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}(?-u:\b)"),
             card: re(r"(?-u:\b)\d(?:[ \-]?\d){12,18}(?-u:\b)"),
             iban: re(r"(?-u:\b)[A-Za-z]{2}\d{2}[ A-Za-z0-9]{8,}"),
@@ -585,6 +663,9 @@ impl PiiSet {
             digits15: n(15),
             digits18: re(r"(?-u:\b)\d{17}[\dXx](?-u:\b)"),
             nik: n(16),
+            ahv: re(r"(?-u:\b)756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2}(?-u:\b)"),
+            belgian: re(r"(?-u:\b)\d{2}[.\s]\d{2}[.\s]\d{2}[-.\s]\d{3}[-.\s]\d{2}(?-u:\b)"),
+            tdc: re(r"(?-u:\b)[A-Z]\d{9}(?-u:\b)"),
             aadhaar: re(r"(?-u:\b)[2-9]\d{3}[ \-]?\d{4}[ \-]?\d{4}(?-u:\b)"),
             pan: re(r"(?-u:\b)[A-Z]{3}[ABCFGHLJPT][A-Z]\d{4}[A-Z](?-u:\b)"),
             cpf: re(r"(?-u:\b)\d{3}\.\d{3}\.\d{3}-\d{2}(?-u:\b)"),
@@ -704,6 +785,26 @@ impl PiiSet {
                 push("bsn", "NL", m, 0.55);
             } else if tfn_ok(&d) {
                 push("tfn", "AU", m, 0.5);
+            } else if pt_nif_ok(&d) {
+                push("nif", "PT", m, 0.5);
+            } else if luhn(&d) {
+                push("israel_id", "IL", m, 0.5);
+            }
+        }
+        for m in self.ahv.find_iter(data) {
+            if ahv_ok(&digits(m.as_bytes())) {
+                push("ahv", "CH", m, 0.85);
+            }
+        }
+        for m in self.belgian.find_iter(data) {
+            if belgian_ok(&digits(m.as_bytes())) {
+                push("national_number", "BE", m, 0.85);
+            }
+        }
+        for m in self.tdc.find_iter(data) {
+            let b = m.as_bytes();
+            if tdc_ok(b[0], &digits(&b[1..])) {
+                push("tdc", "TW", m, 0.8);
             }
         }
         for m in self.digits10.find_iter(data) {
@@ -762,6 +863,8 @@ impl PiiSet {
                 push("rrn", "KR", m, 0.6);
             } else if sa_id_ok(&d) {
                 push("sa_id", "ZA", m, 0.55);
+            } else if thai_id_ok(&d) {
+                push("thai_id", "TH", m, 0.55);
             }
         }
         for m in self.rrn.find_iter(data) {

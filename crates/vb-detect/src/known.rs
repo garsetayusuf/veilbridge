@@ -83,6 +83,9 @@ struct Variant {
     /// The variant's first four bytes, kept so the filter can be rebuilt.
     first4: u32,
     mac: [u8; 32],
+    /// Keyed hash of the last [`WINDOW`] bytes: a cheap pre-check that separates
+    /// variants sharing a long prefix before paying for an HMAC each.
+    tail: u64,
 }
 
 /// The filter starts at 2^16 bits and grows 4x whenever there are more than one
@@ -147,7 +150,7 @@ impl KnownSecrets {
 
     fn filter_insert(&mut self, first4: u32) {
         let i = self.filter_slot(first4);
-        self.filter[i >> 6] |= 1 << (i & 63);
+        self.filter[i >> 6] |= 1u64 << (i & 63);
     }
 
     #[inline(always)]
@@ -194,10 +197,17 @@ impl KnownSecrets {
             }
             let mac = self.mac(&bytes);
             let window = self.window_hash(&bytes[..WINDOW]);
+            let tail = self.window_hash(&bytes[bytes.len() - WINDOW..]);
             let first4 = u32::from_le_bytes(bytes[..4].try_into().expect("variants have 12 or more bytes"));
             let id = self.variants.len();
-            self.variants.push(Variant { secret, encoding, len: bytes.len(), first4, mac });
-            self.by_window.entry(window).or_default().push(id);
+            self.variants.push(Variant { secret, encoding, len: bytes.len(), first4, mac, tail });
+            // Truncated forms of different secrets are often the same bytes (a shared
+            // provider prefix): index one per distinct MAC, or every match floods
+            // the hit list with duplicates.
+            let bucket = self.by_window.entry(window).or_default();
+            if !bucket.iter().any(|&j| self.variants[j].mac == mac) {
+                bucket.push(id);
+            }
             self.filter_insert(first4);
         }
         if self.variants.len() * 16 > 1usize << self.filter_log2 {
@@ -276,7 +286,15 @@ impl KnownSecrets {
         for &vi in candidates {
             let v = &self.variants[vi];
             let end = at + v.len;
-            if end <= data.len() && self.mac_matches(&data[at..end], &v.mac) {
+            if end > data.len() {
+                continue;
+            }
+            // The tail pre-check is cheap and rejects most candidates when many
+            // variants share a long prefix; only survivors pay for an HMAC.
+            if self.window_hash(&data[end - WINDOW..end]) != v.tail {
+                continue;
+            }
+            if self.mac_matches(&data[at..end], &v.mac) {
                 hits.push(KnownHit { secret: v.secret, encoding: v.encoding, start: at, end });
             }
         }

@@ -91,9 +91,7 @@ impl Canary {
 const BASE62: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 fn random_bytes(n: usize) -> Vec<u8> {
-    let mut buf = vec![0u8; n];
-    getrandom::fill(&mut buf).expect("OS random source unavailable");
-    buf
+    crate::rng::random_bytes(n)
 }
 
 /// Uniform base62 string, using rejection sampling to avoid modulo bias.

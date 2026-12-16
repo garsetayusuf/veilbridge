@@ -22,3 +22,7 @@ vb-canary = { path = "../vb-canary" }
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "core_bench"
+harness = false

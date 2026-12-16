@@ -5,6 +5,7 @@
 //! the captured bytes for each canary in every encoding it checks.
 
 pub mod canary;
+pub mod rng;
 pub mod encode;
 pub mod scan;
 pub mod scratch;

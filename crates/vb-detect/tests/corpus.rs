@@ -23,6 +23,8 @@ fn twenty_five_thousand_registered_secrets_are_found_in_every_encoding_and_nothi
 }
 
 fn known_corpus(n: usize) {
+    // Replay a failing run with VEILBRIDGE_SEED=<the seed printed here>.
+    eprintln!("seed: {}", vb_canary::rng::seed());
     let started = std::time::Instant::now();
     let canaries: Vec<Canary> = (0..n).map(|i| Canary::generate(Placement::ALL[i % Placement::ALL.len()])).collect();
     let mut known = KnownSecrets::new();
@@ -66,9 +68,7 @@ fn known_corpus(n: usize) {
 
 
 fn random_bytes(n: usize) -> Vec<u8> {
-    let mut buf = vec![0u8; n];
-    getrandom::fill(&mut buf).expect("OS random source");
-    buf
+    vb_canary::rng::random_bytes(n)
 }
 
 /// A random string of `len` characters from `alphabet`, without modulo bias.
@@ -158,6 +158,7 @@ fn shapes() -> Vec<Shape> {
 const TEMPLATES: [&str; 6] = ["{}", "token = {}\n", "export API_KEY=\"{}\"", "Authorization: Bearer {}\r\n", "curl -H 'x-api-key: {}' https://example.com", "{\"key\": \"{}\", \"id\": 7}"];
 
 fn provider_corpus(per_shape: usize, floor: f64) {
+    eprintln!("seed: {}", vb_canary::rng::seed());
     let engine = Engine::default();
     let all = shapes();
     let mut misses = Vec::new();

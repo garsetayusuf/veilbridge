@@ -72,6 +72,19 @@ enum Command {
         #[arg(long)]
         upstream_google: Option<String>,
     },
+    /// Run a command in the broker: alias references in its arguments are resolved
+    /// by the daemon for this session, and its output comes back sanitized.
+    Exec {
+        /// Session whose aliases may be resolved (default: $VEILBRIDGE_SESSION).
+        #[arg(long)]
+        session: Option<String>,
+        /// Extra environment for the command, NAME=value (values may reference aliases).
+        #[arg(long = "env", value_name = "NAME=VALUE")]
+        env: Vec<String>,
+        /// The command and its arguments, after `--`.
+        #[arg(last = true, required = true)]
+        argv: Vec<String>,
+    },
     /// Show whether the daemon is running and what it holds.
     Status,
     /// Find secrets in a file or standard input. Exits 1 if any are found.
@@ -533,6 +546,22 @@ fn run(cli: Cli) -> Result<ExitCode> {
             print!("{text}");
             Ok(if bad { ExitCode::from(1) } else { ExitCode::SUCCESS })
         }
+        Command::Exec { session, env, argv } => {
+            let session = session.or_else(|| std::env::var("VEILBRIDGE_SESSION").ok()).context("no session: pass --session or run through `veilbridge run`")?;
+            let mut pairs = Vec::with_capacity(env.len());
+            for e in &env {
+                let (k, v) = e.split_once('=').with_context(|| format!("--env {e:?} is not NAME=value"))?;
+                pairs.push((k.to_string(), v.to_string()));
+            }
+            let cwd = std::env::current_dir().context("cannot find the current folder")?;
+            let mut client = Client::connect(&socket_path(&home))?;
+            client.set_timeouts(std::time::Duration::from_secs(600))?;
+            let outcome = client.call(Body::Exec { project: cwd.display().to_string(), session, cwd: cwd.display().to_string(), argv, env: pairs })?;
+            let data = outcome.into_data::<vb_ipc::ExecData>().map_err(|(code, message)| anyhow::anyhow!("{code} {message}"))?;
+            print!("{}", data.stdout);
+            eprint!("{}", data.stderr);
+            Ok(ExitCode::from(data.exit_code.clamp(0, 255) as u8))
+        }
         Command::Status => {
             let s: StatusData = call(&home, Body::Status)?;
             println!("daemon running, version {}", s.version);
@@ -818,7 +847,10 @@ impl hook::Daemon for IpcDaemon {
                 other => other.to_string(),
             })?);
         }
-        self.client.as_mut().expect("just connected").call(body).map_err(|e| e.to_string())
+        let client = self.client.as_mut().expect("just connected");
+        // Broker commands run real subprocesses; everything else answers in milliseconds.
+        let _ = client.set_timeouts(if matches!(body, Body::Exec { .. }) { std::time::Duration::from_secs(600) } else { std::time::Duration::from_secs(2) });
+        client.call(body).map_err(|e| e.to_string())
     }
 }
 

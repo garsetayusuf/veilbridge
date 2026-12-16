@@ -456,7 +456,7 @@ pub fn uninstall_omp(paths: &Paths) -> Result<usize> {
     Ok(removed)
 }
 
-fn sh_quote(p: &Path) -> String {
+pub(crate) fn sh_quote(p: &Path) -> String {
     format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
 }
 

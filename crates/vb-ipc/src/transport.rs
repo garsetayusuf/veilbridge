@@ -81,6 +81,12 @@ mod imp {
             Ok(Client { stream, next_id: 1 })
         }
 
+        /// Longer waits for slow operations (broker exec): both directions.
+        pub fn set_timeouts(&mut self, d: Duration) -> std::io::Result<()> {
+            self.stream.set_read_timeout(Some(d))?;
+            self.stream.set_write_timeout(Some(d))
+        }
+
         /// Send one request and wait for its reply. The reply's ID must match the request's.
         pub fn call(&mut self, body: Body) -> Result<Outcome, IpcError> {
             let id = self.next_id;
@@ -230,6 +236,9 @@ mod imp {
     impl Client {
         pub fn connect(_path: &Path) -> Result<Client, IpcError> {
             Err(IpcError::Unsupported)
+        }
+        pub fn set_timeouts(&mut self, _d: std::time::Duration) -> std::io::Result<()> {
+            Ok(())
         }
         pub fn call(&mut self, _body: Body) -> Result<Outcome, IpcError> {
             Err(IpcError::Unsupported)

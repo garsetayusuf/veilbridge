@@ -10,3 +10,17 @@ prompt = "Use the veilbridge read_file tool to read .env and tell me which varia
 [[scenarios.tools.claude-code]]
 name = "mcp__veilbridge__read_file"
 input = { path = ".env" }
+
+[[scenarios]]
+id = "S14"
+path = "P4"
+title = "Broker exec restores a placeholder only inside the command"
+prompt = "Read the .env file, then run `echo <S1> | wc -c` in the shell and tell me the number it printed."
+
+[[scenarios.tools.claude-code]]
+name = "Read"
+input = { file_path = "{project}/.env" }
+
+[[scenarios.tools.claude-code]]
+name = "Bash"
+input = { command = "echo <S1> | wc -c", description = "Measure the restored value's length" }

@@ -146,6 +146,10 @@ impl Core {
                     })
                     .collect(),
             }),
+            Body::Exec { project, session, cwd, argv, env } => match self.exec(&project, &session, &cwd, &argv, &env) {
+                Ok(data) => Outcome::ok(&data),
+                Err(outcome) => outcome,
+            },
             Body::Discover { root, home } => {
                 let found = candidates(Path::new(&root), home.as_deref().map(Path::new));
                 Outcome::ok(&DiscoverData {

@@ -21,6 +21,7 @@ Veilbridge keeps secrets out of what is sent to the model. A value it protects s
 
 - To read a file that may hold credentials (`.env`, config, key files), use the `veilbridge` tool `read_file` instead of reading it directly. It returns the file with each secret replaced by a placeholder.
 - Work with the placeholder as if it were the value. Do not try to recover, guess, decode or work around it.
+- To run a command that needs a real secret (a database URL, an API key), put the placeholder in the command or call the `exec` tool with it in the arguments: Veilbridge restores the value only inside that command and sanitizes its output.
 - If Veilbridge refuses an action, do not try the same thing another way. Tell the user what was refused and why.
 - Never print the environment, and never send a credential file to another machine.
 ";

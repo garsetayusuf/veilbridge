@@ -160,6 +160,7 @@ Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_
 | `service install\|uninstall\|status` | Starts the daemon at login or boot (systemd user service on Linux, launchd agent on macOS) |
 | `mcp` | The MCP server: `read_file` returns a file with secrets replaced, and `list_secrets` lists names without values. The agent starts it |
 | `gateway` | The provider gateway: sanitizes whole model requests (pasted text included), then forwards them upstream. `veilbridge run` starts one and points the agent at it; `--upstream-*` overrides where it forwards (for tests) |
+| `exec` | Broker exec: runs a command with placeholder arguments (`<S1>`, `$VB{<S1>}`) resolved to the real secret only inside that child process; output returns sanitized. Shell hooks rewrite placeholder-carrying commands into this form |
 | `hook AGENT [EVENT]` | What an agent runs for each event. You never run it yourself |
 
 `AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for the hook, MCP, instruction and integrity commands (`--managed` works for all seven); `run` also takes any other program, whose environment it scrubs. Exit codes: 0 success; 1 `scan` found secrets or `integrity`/`doctor` found a problem; 2 any error, including `run` refusing to start because hooks are missing or a secret is in the agent's arguments; 3 `run` stopped the agent because its hooks changed. (The `hook` command itself is not in this table: it answers in each agent's own protocol, an allow, or a block by JSON decision or exit 2 depending on the agent.)
@@ -213,7 +214,7 @@ Two of the "clean" results rest on narrow rules: a key split over adjacent strin
 | M1: Core | Detection, vault, secret discovery, daemon and CLI | Built, early: no OS keychain, no Windows support |
 | M2: Guard | Hooks and MCP tools on each agent | Built, early, and measured for seven agents (OpenCode 1.x and 2.x counted once); one known hole: a secret pasted into a Cursor prompt |
 | M3: Launch | `run`, `shell`, `integrity`, system-wide installs | Built, early; Linux only so far |
-| M4: Gateway | Local provider gateway sanitizing whole model requests, for the launcher and standalone | Increment 1 built and measured (gateway-only clean on model-bound paths for six agents); execution broker and stand-ins not built |
+| M4: Gateway + broker | Local provider gateway sanitizing whole model requests; execution broker restoring placeholders only inside commands | Gateway built and measured (gateway-only clean on model-bound paths for six agents); broker built (`veilbridge exec`, MCP `exec`, hook rewriting for Claude Code and OpenCode); look-alike stand-ins not built |
 | M5 to M6 | OS-level egress sealing, desktop surfaces, Windows | Not started |
 
 ## License

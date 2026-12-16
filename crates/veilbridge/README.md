@@ -27,6 +27,7 @@ The daemon and its command line. `veilbridge daemon` runs the long-lived process
 | `veilbridge service install\|uninstall\|status` | Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS |
 | `veilbridge mcp` | The MCP server itself. The agent starts it |
 | `veilbridge gateway [--port N] [--upstream-anthropic URL] [--upstream-openai URL] [--upstream-google URL]` | The provider gateway itself. `veilbridge run` starts one per run; see [The gateway](#the-gateway) |
+| `veilbridge exec [--session S] [--env NAME=VALUE]... -- CMD...` | Broker exec: resolves placeholder arguments/environment for this session inside the child process only; output returns sanitized. Hooks rewrite shell calls carrying placeholders into this form |
 | `veilbridge hook AGENT [EVENT]` | What an agent runs for each event. You do not call it yourself. Every refusal is appended to `denials.log` in the home folder (agent, event, reason by kind, never a value), which is where to look when an agent shows only a bare error |
 
 `--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) sets where the daemon keeps its key, vault and socket.
@@ -147,7 +148,7 @@ The hooks are what enforce, and they work whether or not the agent cooperates. `
 
 ## MCP tools
 
-`veilbridge install-mcp AGENT` registers `veilbridge mcp`, a small MCP server, in the file each agent reads for MCP servers. The registration was checked with each agent's own command (`gemini mcp list`, `copilot mcp list`, `cursor-agent mcp list`, `opencode mcp list`); for OpenCode 2.x it writes the format that version's own `mcp add` writes, but `opencode mcp list` did not show it in the Docker run, and oh-my-pi has no list command, so those two are unconfirmed. Its `read_file` tool returns a file with every secret replaced by a placeholder, and `list_secrets` lists names and sources without values. Where a hook can only block a read (Codex, Cursor), this is how the agent still gets the content it needs. It fails closed: if the daemon cannot check the text, the agent gets an error and no text. In the harness a Claude Code call to `read_file` on a `.env` returned `OPENAI_API_KEY=<S1>`.
+`veilbridge install-mcp AGENT` registers `veilbridge mcp`, a small MCP server, in the file each agent reads for MCP servers. The registration was checked with each agent's own command (`gemini mcp list`, `copilot mcp list`, `cursor-agent mcp list`, `opencode mcp list`); for OpenCode 2.x it writes the format that version's own `mcp add` writes, but `opencode mcp list` did not show it in the Docker run, and oh-my-pi has no list command, so those two are unconfirmed. Its `read_file` tool returns a file with every secret replaced by a placeholder, `list_secrets` lists names and sources without values, and `exec` runs a command with placeholder arguments restored only inside that command (output sanitized on the way back). Where a hook can only block a read (Codex, Cursor), this is how the agent still gets the content it needs. It fails closed: if the daemon cannot check the text, the agent gets an error and no text. In the harness a Claude Code call to `read_file` on a `.env` returned `OPENAI_API_KEY=<S1>`.
 
 ## Running it today
 

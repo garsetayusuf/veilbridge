@@ -11,7 +11,7 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 use serde_json::{Value, json};
-use vb_ipc::{Body, SanitizeData, SecretListData};
+use vb_ipc::{Body, ExecData, SanitizeData, SecretListData};
 
 use crate::hook::Daemon;
 
@@ -59,7 +59,7 @@ impl Server<'_> {
                 "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "veilbridge", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Use read_file instead of reading files that may hold credentials: it returns the file with secrets replaced by placeholders such as <S1>."
+                "instructions": "Use read_file instead of reading files that may hold credentials: it returns the file with secrets replaced by placeholders such as <S1>. To run a command that needs a real secret, use the exec tool with the placeholder in its arguments; the value is restored only inside that command and its output comes back sanitized."
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({ "tools": tool_list() })),
@@ -77,6 +77,7 @@ impl Server<'_> {
         let outcome = match params["name"].as_str() {
             Some("read_file") => self.read_file(args),
             Some("list_secrets") => self.list_secrets(),
+            Some("exec") => self.exec(args),
             Some(other) => Err(format!("no tool called {other}")),
             None => Err("a tool call needs a name".into()),
         };
@@ -126,6 +127,42 @@ impl Server<'_> {
         outcome.into_data::<SanitizeData>().map(|d| d.text).map_err(|(code, _)| format!("Veilbridge could not check the text for secrets ({code}), so nothing was returned."))
     }
 
+    fn exec(&mut self, args: &Value) -> Result<String, String> {
+        let argv: Vec<String> = args["argv"]
+            .as_array()
+            .ok_or("exec needs an argv array")?
+            .iter()
+            .map(|a| a.as_str().map(str::to_string))
+            .collect::<Option<Vec<_>>>()
+            .ok_or("exec arguments must be strings")?;
+        if argv.is_empty() {
+            return Err("exec needs a command".into());
+        }
+        let env: Vec<(String, String)> = args
+            .get("env")
+            .and_then(Value::as_object)
+            .map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect())
+            .unwrap_or_default();
+        let cwd = match args.get("cwd").and_then(Value::as_str) {
+            Some(c) if Path::new(c).is_absolute() => c.to_string(),
+            Some(c) => self.project.join(c).display().to_string(),
+            None => self.project.display().to_string(),
+        };
+        let outcome = self
+            .daemon
+            .call(Body::Exec { project: self.project.display().to_string(), session: self.session.clone(), cwd, argv, env })
+            .map_err(|e| format!("Veilbridge could not run the command ({e}), so nothing was executed."))?;
+        let data = outcome.into_data::<ExecData>().map_err(|(code, message)| format!("Veilbridge refused the command ({code} {message}), so nothing was executed."))?;
+        let mut text = data.stdout;
+        if !data.stderr.is_empty() {
+            text.push_str(&data.stderr);
+        }
+        if data.exit_code != 0 {
+            return Err(format!("exit code {}\n{text}", data.exit_code));
+        }
+        Ok(text)
+    }
+
     fn list_secrets(&mut self) -> Result<String, String> {
         let outcome = self.daemon.call(Body::SecretList).map_err(|e| format!("the daemon is not reachable ({e})"))?;
         let list = outcome.into_data::<SecretListData>().map_err(|(code, _)| format!("the daemon refused ({code})"))?;
@@ -155,6 +192,19 @@ fn tool_list() -> Value {
             "name": "list_secrets",
             "description": "List the names and sources of the secrets Veilbridge protects. Never returns values.",
             "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "exec",
+            "description": "Run a command with placeholder arguments or environment values (such as <S1> or $VB{<S1>}) resolved to the real secret inside the command only. Its output comes back with secrets replaced by placeholders again.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "argv": { "type": "array", "items": { "type": "string" }, "description": "Command and arguments, e.g. [\"psql\", \"<S1>\", \"-c\", \"select 1\"]." },
+                    "env": { "type": "object", "description": "Extra environment for the command, NAME to value (values may reference placeholders)." },
+                    "cwd": { "type": "string", "description": "Working directory (default: the project)." }
+                },
+                "required": ["argv"]
+            }
         }
     ])
 }
@@ -185,7 +235,7 @@ mod tests {
         assert!(s.handle(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).is_none());
         let tools = ask(&mut s, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
         let names: Vec<_> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, vec!["read_file", "list_secrets"]);
+        assert_eq!(names, vec!["read_file", "list_secrets", "exec"]);
         assert_eq!(ask(&mut s, json!({"jsonrpc":"2.0","id":3,"method":"nope"}))["error"]["code"], -32601);
         assert_eq!(s.handle("not json").unwrap()["error"]["code"], -32700);
     }

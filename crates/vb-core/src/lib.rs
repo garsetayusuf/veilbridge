@@ -7,6 +7,7 @@
 //! important operation is `sanitize`: replace every secret in a text with its placeholder,
 //! and fail closed, never returning the raw text, if anything goes wrong.
 
+pub mod broker;
 mod core;
 mod error;
 mod keyfile;

@@ -134,7 +134,7 @@ pub fn handle_for(agent: Agent, event_hint: Option<&str>, raw: &str, daemon: &mu
             None => undecodable(agent, event_hint, "a prompt event had no prompt"),
         },
         Some("PreToolUse" | "BeforeTool") => match event.get("tool_input") {
-            Some(input) => on_pre_tool(agent, input, event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, daemon),
+            Some(input) => on_pre_tool(agent, input, event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, daemon),
             None => undecodable(agent, event_hint, "a tool event had no tool_input"),
         },
         Some("BeforeModel") if agent == Agent::Gemini => match event.get("llm_request") {
@@ -314,7 +314,7 @@ fn dumps_environment(words: &[&str]) -> bool {
     words.iter().any(|w| *w == "printenv" || (w.starts_with("/proc/") && w.ends_with("/environ")))
 }
 
-fn on_pre_tool(agent: Agent, input: &Value, tool: &str, project: &str, daemon: &mut dyn Daemon) -> HookResult {
+fn on_pre_tool(agent: Agent, input: &Value, tool: &str, project: &str, session: &str, daemon: &mut dyn Daemon) -> HookResult {
     if let Some(reason) = crate::tamper::refusal(tool, input) {
         return agent.deny_tool(reason);
     }
@@ -341,7 +341,20 @@ fn on_pre_tool(agent: Agent, input: &Value, tool: &str, project: &str, daemon: &
         }
     };
     match reason {
-        None => HookResult::approve(),
+        None => {
+            // A shell command carrying placeholders runs through the broker instead:
+            // the daemon restores the values inside that one command, never in shell text.
+            if agent == Agent::ClaudeCode
+                && tool == "Bash"
+                && let Some(command) = input.get("command").and_then(Value::as_str)
+                && vb_core::broker::contains_alias_ref(command)
+                && let Ok(exe) = std::env::current_exe()
+            {
+                let rewritten = format!("{} exec --session {} -- /bin/sh -c {}", crate::managed::sh_quote(&exe), crate::managed::sh_quote(Path::new(session)), crate::managed::sh_quote(Path::new(command)));
+                return HookResult::json(json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": { "command": rewritten } } }));
+            }
+            HookResult::approve()
+        }
         Some(reason) => agent.deny_tool(reason),
     }
 }
@@ -466,7 +479,7 @@ fn handle_cursor(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> Hoo
             {
                 return agent.deny_tool(format!("Veilbridge denied this {tool} call: it would print a credential file or the environment, and Cursor does not let a hook clean a shell result afterwards. Ask for the variable names instead."));
             }
-            let r = on_pre_tool(agent, input, tool, &project, daemon);
+            let r = on_pre_tool(agent, input, tool, &project, "", daemon);
             if r.stdout.is_none() { allow() } else { r }
         }
         Some("postToolUse") => {
@@ -546,7 +559,7 @@ fn handle_shim(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> HookR
         }
         Some("preTool") => match v.get("args") {
             Some(args) => {
-                let r = on_pre_tool(agent, args, v.get("tool").and_then(Value::as_str).unwrap_or("a tool"), &project, daemon);
+                let r = on_pre_tool(agent, args, v.get("tool").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, daemon);
                 if r.stdout.is_none() { HookResult::json(json!({})) } else { r }
             }
             None => undecodable(agent, event, "a tool event had no args"),
@@ -620,7 +633,7 @@ fn handle_copilot(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> Ho
             }
         }
         Some("preToolUse") => match v.get("toolArgs") {
-            Some(args) => on_pre_tool(agent, args, v.get("toolName").and_then(Value::as_str).unwrap_or("a tool"), &project, daemon),
+            Some(args) => on_pre_tool(agent, args, v.get("toolName").and_then(Value::as_str).unwrap_or("a tool"), &project, "", daemon),
             None => undecodable(agent, event, "a tool event had no toolArgs"),
         },
         Some("postToolUse") => {
@@ -954,6 +967,23 @@ mod mention_tests {
         let event = json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": project, "prompt": "read @big.log"}).to_string();
         let out = handle(&event, &mut d).stdout.unwrap();
         assert!(out["reason"].as_str().unwrap().contains("too large"), "{out}");
+    }
+
+    #[test]
+    fn a_bash_call_with_a_placeholder_is_rewritten_through_the_broker() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut d = daemon(dir.path());
+        // Mint <S1> for this session so the alias is real.
+        let clean = d.0.handle(Body::Sanitize { project: "/work".into(), session: "s".into(), text: format!("key is {KEY}") });
+        assert!(matches!(clean, Outcome::Ok { .. }));
+        let event = json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/work", "tool_name": "Bash", "tool_input": {"command": "echo <S1>"}}).to_string();
+        let out = handle(&event, &mut d).stdout.expect("a rewritten input");
+        let rewritten = out["hookSpecificOutput"]["updatedInput"]["command"].as_str().expect("updatedInput command");
+        assert!(rewritten.contains(" exec --session 's' -- /bin/sh -c "), "{rewritten}");
+        assert!(rewritten.contains("echo <S1>"), "{rewritten}");
+        // No placeholder, no rewrite.
+        let event = json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/work", "tool_name": "Bash", "tool_input": {"command": "echo hello"}}).to_string();
+        assert_eq!(handle(&event, &mut d), HookResult::approve());
     }
 
     #[test]

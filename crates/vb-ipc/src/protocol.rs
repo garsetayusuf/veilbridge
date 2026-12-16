@@ -37,6 +37,16 @@ pub enum Body {
     SecretList,
     /// List credential files under `root` (and in `home`) without reading them.
     Discover { root: String, home: Option<String> },
+    /// Run a command in the broker: `$VB{<S1>}` and bare `<S1>`/`<E1>` alias
+    /// references in argv/env are resolved for `session`, the child runs, and
+    /// its output comes back sanitized. Resolved values never leave the daemon.
+    Exec {
+        project: String,
+        session: String,
+        cwd: String,
+        argv: Vec<String>,
+        env: Vec<(String, String)>,
+    },
 }
 
 impl fmt::Debug for Body {
@@ -51,6 +61,7 @@ impl fmt::Debug for Body {
             Body::SecretAdd { name, class, .. } => write!(f, "SecretAdd {{ name: {name:?}, class: {class:?}, value: [hidden] }}"),
             Body::SecretImport { path } => write!(f, "SecretImport {{ path: {path:?} }}"),
             Body::SecretList => write!(f, "SecretList"),
+            Body::Exec { argv, env, .. } => write!(f, "Exec {{ argv: {} items, env: {} items }}", argv.len(), env.len()),
             Body::Discover { root, .. } => write!(f, "Discover {{ root: {root:?} }}"),
         }
     }
@@ -136,6 +147,13 @@ pub struct ReplacementView {
     pub start: usize,
     pub end: usize,
     pub placeholder: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExecData {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

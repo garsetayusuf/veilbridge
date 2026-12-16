@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 pub mod codex_trust;
 pub mod egress;
 pub mod gateway;
+pub mod landlock;
 pub mod hook;
 pub mod instructions;
 pub mod install;
@@ -96,6 +97,14 @@ enum Command {
         #[arg(long = "allow", value_name = "HOST")]
         allow: Vec<String>,
     },
+    /// Internal: apply file sealing to this process, then exec the command.
+    /// The launcher starts agents through it; not meant to be run by hand.
+    #[command(hide = true)]
+    SealExec {
+        /// The command and its arguments, after `--`.
+        #[arg(last = true, required = true)]
+        argv: Vec<String>,
+    },
     /// Show whether the daemon is running and what it holds.
     Status,
     /// Find secrets in a file or standard input. Exits 1 if any are found.
@@ -137,10 +146,9 @@ enum Command {
         /// The agent's config folder (default: its own variable, such as $CLAUDE_CONFIG_DIR or $CODEX_HOME, else its folder under your home).
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
-        /// Install as managed hooks, set by the system and not by the user (Claude Code, Codex,
-        /// Gemini CLI, Copilot CLI, Cursor, and OpenCode 1.x and 2.x; for oh-my-pi, which has no system
-        /// folder, a root-owned wrapper). An agent running as you cannot switch them off
-        /// or edit them. Needs root. This is the setting to rely on.
+        /// Install as managed hooks, set by the system and not by the user: an agent
+        /// running as you cannot switch them off or edit them. Needs root. All seven
+        /// agents (oh-my-pi through a root-owned wrapper). This is the setting to rely on.
         #[arg(long)]
         managed: bool,
         /// With --managed: the system config folder (default /etc/claude-code, /etc/codex,
@@ -285,6 +293,10 @@ struct LaunchArgs {
     /// subdomains included). Added to the agent's default allowlist.
     #[arg(long = "egress-allow", value_name = "HOST")]
     egress_allow: Vec<String>,
+    /// Do not seal the agent's file access with Landlock (Linux): the daemon's
+    /// key and vault are then protected only by the hooks.
+    #[arg(long)]
+    no_landlock: bool,
     /// Seconds between checks of the hooks while the agent runs.
     #[arg(long, default_value_t = 5)]
     check_secs: u64,
@@ -399,6 +411,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Egress { port, allow } => egress::run(egress::EgressConfig { port, home, allow }).map(|_| ExitCode::SUCCESS),
+        Command::SealExec { argv } => {
+            let protected = protected_files(&home);
+            if let Err(e) = landlock::seal(&protected) {
+                eprintln!("veilbridge: could not seal file access ({e}); running unsealed");
+            }
+            use std::os::unix::process::CommandExt;
+            let err = std::process::Command::new(&argv[0]).args(&argv[1..]).exec();
+            Err(err).with_context(|| format!("cannot run {}", argv[0]))
+        }
         #[cfg(unix)]
         Command::Run { target, args, launch } => run_launcher(&home, target, args, launch),
         Command::InstallMcp { agent, config_dir, remove } => {
@@ -714,6 +735,13 @@ fn call<T: for<'de> serde::Deserialize<'de>>(home: &Path, body: Body) -> Result<
     }
 }
 
+/// The daemon's files the agent's process tree must never read. The socket is not
+/// one of them: the agent's hooks have to connect to it.
+fn protected_files(home: &Path) -> Vec<PathBuf> {
+    let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    ["root.key", "vault.db", "vault.db-wal", "vault.db-shm"].iter().map(|n| home.join(n)).collect()
+}
+
 fn socket_path(home: &Path) -> PathBuf {
     home.join("daemon.sock")
 }
@@ -800,6 +828,7 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
             gateway: !l.no_gateway,
             egress: !l.no_egress,
             egress_allow: l.egress_allow.clone(),
+            landlock: !l.no_landlock,
             check_every: std::time::Duration::from_secs(l.check_secs.max(1)),
         },
         &mut daemon,
@@ -876,11 +905,9 @@ impl hook::Daemon for IpcDaemon {
     }
 }
 
-/// Run the hook: read the event, decide, answer. Anything unexpected, including a panic,
-/// ends in exit code 2, which the agent treats as a block, never as an approval.
-/// Keep a line for every action the hook refused, in `<home>/denials.log`: which agent, which
-/// event, and the reason, which names a kind of secret and never a value. Some agents show a
-/// refusal to the user only as a bare error, and this is where to find out why.
+/// Run the hook: read the event, decide, answer. Anything unexpected, a panic included,
+/// ends in exit code 2 (a block, never an approval). Every refusal is logged to
+/// `<home>/denials.log` with the reason: a kind of secret, never a value.
 fn log_denial(home: &Path, agent: &str, event: Option<&str>, r: &hook::HookResult) {
     use std::io::Write;
     let out = r.stdout.as_ref().map(ToString::to_string).unwrap_or_default();

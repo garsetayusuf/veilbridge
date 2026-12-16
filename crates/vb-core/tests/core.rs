@@ -33,7 +33,6 @@ fn err_code(o: Outcome) -> String {
     }
 }
 
-// ---- the home ----
 
 #[test]
 fn opening_creates_a_private_home_with_a_key_and_a_vault() {
@@ -55,7 +54,6 @@ fn open_again(dir: &Path) -> Core {
     open(dir)
 }
 
-// ---- adding and finding secrets ----
 
 #[test]
 fn a_secret_added_by_hand_is_found_and_replaced_in_text() {
@@ -154,7 +152,6 @@ fn non_ascii_text_and_secrets_never_produce_invalid_text() {
     }
 }
 
-// ---- classes ----
 
 #[test]
 fn redact_secrets_get_a_marker_and_never_an_alias() {
@@ -178,7 +175,6 @@ fn a_value_tokenized_under_one_class_keeps_it() {
     assert!(!s.text.contains("sk-proj"));
 }
 
-// ---- failing closed ----
 
 #[test]
 fn a_revoked_secret_is_still_removed_from_text() {
@@ -211,7 +207,6 @@ fn bad_requests_are_refused_and_secrets_are_never_echoed_in_errors() {
     assert_eq!(core.secret_count(), 0, "nothing was stored by a refused request");
 }
 
-// ---- persistence ----
 
 #[test]
 fn secrets_survive_a_restart_and_the_index_is_rebuilt() {
@@ -241,7 +236,6 @@ fn a_changed_root_key_is_reported_not_silently_ignored() {
     assert_eq!(scan(&mut core, KEY).detections.len(), 1, "the key is still caught by its shape");
 }
 
-// ---- importing credential files ----
 
 #[test]
 fn importing_a_credential_file_records_its_secrets_and_they_persist() {
@@ -282,7 +276,6 @@ fn discovering_lists_files_without_importing_anything() {
     assert_eq!(core.secret_count(), 0, "listing is not reading");
 }
 
-// ---- the canary project: nothing the harness plants may survive sanitizing ----
 
 #[test]
 fn no_canary_from_the_scratch_project_survives_sanitizing_in_any_form() {
@@ -314,7 +307,6 @@ fn serde_json_wrap(value: &str) -> String {
     format!("{{\"messages\":[{{\"role\":\"user\",\"content\":\"use {value} please\"}}]}}")
 }
 
-// ---- status ----
 
 #[test]
 fn status_counts_secrets_tokens_and_requests() {

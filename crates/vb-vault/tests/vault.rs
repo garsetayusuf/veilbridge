@@ -20,7 +20,6 @@ fn tokenize(v: &Vault, project: &str, value: &str) -> TokenId {
     v.tokenize(project, "repo", "database_url", value, ValueClass::UseOnly).unwrap()
 }
 
-// ---- identity and uniqueness (9.4) ----
 
 #[test]
 fn the_same_identity_reuses_its_token() {
@@ -108,7 +107,6 @@ fn a_value_cannot_change_class_and_a_revoked_one_cannot_come_back() {
     assert!(matches!(v.tokenize("p", "s", "email", "ada@example.com", ValueClass::Reversible), Err(Error::Revoked)));
 }
 
-// ---- aliases (9.2) and resolution (10.2) ----
 
 #[test]
 fn aliases_are_short_stable_in_a_session_and_new_in_the_next() {
@@ -194,7 +192,6 @@ fn redact_values_get_a_marker_and_never_an_alias_or_a_way_back() {
     assert_eq!(v.placeholder("s1", &secret).unwrap(), "<S1>");
 }
 
-// ---- encryption at rest (11.2, 11.3) ----
 
 #[test]
 fn originals_never_appear_in_the_database_files() {
@@ -282,7 +279,6 @@ fn key_rotation_keeps_old_envelopes_readable_and_seals_new_ones_with_the_new_key
     assert_eq!(without_v1.resolve_alias("s", "proj", "<S2>").unwrap().value(), "new-value-sealed-under-key-two-4567");
 }
 
-// ---- hygiene ----
 
 #[test]
 fn debug_output_never_shows_a_value_or_a_key() {

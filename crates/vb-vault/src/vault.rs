@@ -153,16 +153,10 @@ impl Vault {
         Ok(Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?)
     }
 
-    /// Give `value` a token, or return the one it already has.
-    ///
-    /// The identity is (project, scope, entity type, keyed fingerprint of the value):
-    /// the same identity always returns the same token, and a different project, scope
-    /// or entity type returns a different one. The transaction takes SQLite's write lock
-    /// first, so two callers racing on a new value are serialized and the loser reads the
-    /// winner's row.
-    ///
-    /// A value that was already tokenized under another class returns
-    /// [`Error::ClassConflict`]; one whose token was revoked returns [`Error::Revoked`].
+    /// Give `value` a token, or return the one it already has. The identity is
+    /// (project, scope, entity type, keyed fingerprint); the write lock serializes
+    /// racers, and the loser reads the winner's row. Another class returns
+    /// [`Error::ClassConflict`]; a revoked token returns [`Error::Revoked`].
     pub fn tokenize(
         &self,
         project: &str,
@@ -264,12 +258,10 @@ impl Vault {
         }
     }
 
-    /// Restore the original behind an alias, for the session that was given the alias.
-    ///
-    /// Checks: the alias belongs to this session, its token is
-    /// live, and its project is `project`. An invented alias, a mangled one, and another
-    /// session's all return the same [`Error::NotFound`]. Checking that the value's class
-    /// allows the sink is the broker's job, using [`Resolved::class`].
+    /// Restore the original behind an alias, for the session that was given it: the
+    /// alias must belong to this session, its token must be live and its project must
+    /// match. Invented, mangled and foreign aliases all return [`Error::NotFound`];
+    /// checking the class against the sink is the broker's job ([`Resolved::class`]).
     pub fn resolve_alias(&self, session: &str, project: &str, alias: &str) -> Result<Resolved, Error> {
         let row = self
             .conn
@@ -318,12 +310,10 @@ impl Vault {
         Ok(())
     }
 
-    /// Hand every live token in `project` to `f` as `(entity type, class, original)`, so the
-    /// daemon can rebuild its detection index after a restart. Revoked tokens are skipped.
-    /// Tokens that cannot be opened (a wrong key, a damaged row) are counted, not fatal.
-    ///
-    /// This is the one place originals leave the vault in bulk. It is for the daemon
-    /// process only; nothing exposes it to a caller outside the machine's own user.
+    /// Hand every live token in `project` to `f` as `(entity type, class, original)` so
+    /// the daemon can rebuild its index after a restart. Revoked tokens are skipped;
+    /// unopenable ones are counted, not fatal. The one bulk exit of originals, for the
+    /// daemon process only.
     pub fn for_each_live_value(&self, project: &str, mut f: impl FnMut(&str, ValueClass, &str)) -> Result<LoadReport, Error> {
         let mut stmt = self.conn.prepare(
             "SELECT token_id, entity_type, value_class, envelope FROM token_mappings

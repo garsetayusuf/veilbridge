@@ -1,23 +1,14 @@
-//! The Claude Code hook: `veilbridge hook claude-code`.
+//! The agent hooks: `veilbridge hook <agent>` for every supported agent.
 //!
-//! Claude Code starts this command for each event and reads its decision from standard
-//! output. It stands between the agent and what it reads or is told, in three places:
+//! Each agent starts this command per event and reads its decision from standard
+//! output. Three places matter: `UserPromptSubmit` blocks a prompt holding a secret
+//! or `@`-mentioning a file that does; `PostToolUse` replaces a tool result with its
+//! sanitized copy (`<S1>`), covering file reads, shell output and MCP results;
+//! `PreToolUse` denies a tool call whose input carries a secret.
 //!
-//! - **`UserPromptSubmit`**: a prompt that contains a secret is blocked, so the secret is
-//!   never sent to the model. (A hook cannot rewrite a prompt, only block it.) So is a
-//!   prompt that `@`-mentions a file holding secrets: Claude Code attaches such a file
-//!   itself, without running any tool, so the prompt is the last place it can be stopped.
-//! - **`PostToolUse`**: every string in a tool's result is run through `sanitize` and the
-//!   result is replaced with the sanitized copy, keeping its structure, so the model sees
-//!   `<S1>` instead of the value. This covers file reads, shell output and MCP results.
-//! - **`PreToolUse`**: a tool call whose input carries a secret (a known value, or a
-//!   provider-format key) is denied.
-//!
-//! **It fails closed.** If the daemon is down, slow or unreachable, a prompt is blocked, a
-//! tool call is denied, and a tool result is withheld and replaced with a notice. A hook
-//! that crashed or timed out would let the action through, so this one never does either:
-//! it always answers, and an input it cannot decode ends in exit code 2, which Claude Code
-//! treats as a block.
+//! **It fails closed.** If the daemon is down, slow or unreachable, the prompt is
+//! blocked, the tool call denied, the result withheld; an event it cannot decode ends
+//! in exit code 2 (or the agent's own block format), never an approval.
 
 use std::path::{Path, PathBuf};
 
@@ -236,10 +227,9 @@ fn check_file(path: &Path, project: &str, daemon: &mut dyn Daemon) -> FileCheck 
     }
 }
 
-/// The files a prompt refers to with `@path`, as `(as written, resolved path)`. A mention
-/// starts at an `@` that begins a word, runs to whitespace or closing punctuation, and
-/// loses a trailing full stop, so `see @.env.` means `.env`. An `@` inside a word, as in an
-/// email address, is not a mention. Relative paths are resolved against `cwd`.
+/// The files a prompt refers to with `@path`, as `(as written, resolved path)`: a mention
+/// starts at a word-initial `@` and drops a trailing full stop. An `@` inside a word (an
+/// email address) is not one. Relative paths resolve against `cwd`.
 fn mentioned_files(prompt: &str, cwd: &str) -> Vec<(String, PathBuf)> {
     let mut out: Vec<(String, PathBuf)> = Vec::new();
     let mut prev: Option<char> = None;
@@ -280,8 +270,8 @@ const NETWORK_PROGRAMS: &[&str] = &[
 
 /// True when a shell command both reads a credential file (or dumps the environment) and
 /// uses a program that sends data over the network, as in `curl --data "$(cat .env)" ...`.
-/// This reads the command line only. It cannot see what a script file or a nested
-/// interpreter does, so it narrows the network path and does not close it.
+/// Command line only: a script file or nested interpreter is not seen, so it narrows the
+/// network path but does not close it.
 fn sends_credentials_over_network(command: &str) -> bool {
     let words: Vec<&str> = command
         .split(|c: char| c.is_whitespace() || "\"'`$()|;&<>=@{},".contains(c))
@@ -381,10 +371,8 @@ fn on_post_tool(agent: Agent, mut response: Value, tool: &str, project: &str, se
         }
     }
     if agent.replaces_result_with_text() && (failure.is_some() || replaced > 0) {
-        // This agent cannot swap in a sanitized copy of the result in place, but it shows the
-        // model the hook's own text instead of the result. So that text is the sanitized
-        // output, with a line saying what was done: the model keeps its structure and the
-        // placeholders, and never sees a value.
+        // This agent shows the hook's own text instead of the result: it is the sanitized
+        // output plus a line saying what was done, never a value.
         let reason = match failure {
             Some(why) => format!("Veilbridge withheld this {tool} output because it could not be checked for secrets: {why}"),
             None => {
@@ -416,16 +404,10 @@ fn on_post_tool(agent: Agent, mut response: Value, tool: &str, project: &str, se
 }
 
 /// Cursor. A built-in tool's result cannot be rewritten (only an MCP tool's can), so the
-/// hooks stop a read before it happens:
-///
-/// - `beforeSubmitPrompt`: block a prompt that holds a secret or mentions a file that does.
-/// - `beforeReadFile`: the payload carries the file's content, which is checked.
-/// - `preToolUse`: the usual checks, plus a refusal of a shell command that reads a
-///   credential file or dumps the environment (its output could not be sanitized later).
-/// - `postToolUse`: an MCP tool's output is rewritten.
-///
-/// The hooks are installed with `failClosed`, under which an empty answer is a block, so
-/// every answer here is an explicit allow or deny.
+/// hooks stop a read before it happens (`beforeSubmitPrompt` blocks a secret prompt,
+/// `beforeReadFile` checks attached content, `preToolUse` also refuses credential-dumping
+/// shell commands, `postToolUse` rewrites MCP output). Installed with `failClosed`, where
+/// an empty answer is a block, so every answer is an explicit allow or deny.
 fn handle_cursor(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> HookResult {
     let agent = Agent::Cursor;
     if !v.is_object() {
@@ -525,16 +507,9 @@ fn dumps_environment_text(command: &str) -> bool {
     command.split(['\n', ';', '|', '&']).map(str::trim).any(|seg| matches!(seg.split_whitespace().next(), Some("printenv" | "env" | "set")) && seg.split_whitespace().count() == 1)
 }
 
-/// The JavaScript-plugin agents (OpenCode, oh-my-pi). Their plugin runs in the agent's own
-/// process and cannot do the checking itself, so it starts `veilbridge hook shim EVENT` with
-/// one JSON object on standard input and acts on the JSON answer:
-///
-/// | event | input | answer |
-/// | --- | --- | --- |
-/// | `prompt` | `cwd`, `session`, `text` | `{}` or `{"decision":"deny","reason":..}` |
-/// | `preTool` | `cwd`, `session`, `tool`, `args` | `{}` or `{"decision":"deny","reason":..}` |
-/// | `postTool` | `cwd`, `session`, `tool`, `output` | `{}` or `{"output": <sanitized text>}` |
-/// | `context` | `cwd`, `session`, `messages` | `{}` or `{"messages": <sanitized messages>}` |
+/// The JavaScript-plugin agents (OpenCode, oh-my-pi): the plugin starts
+/// `veilbridge hook shim EVENT` with one JSON object and acts on the JSON answer
+/// (`prompt`/`preTool` may deny; `postTool`/`context` may return sanitized replacements).
 ///
 /// A plugin treats any other outcome (no answer, a crash, bad JSON) as a denial, and a
 /// `postTool` that cannot be checked as a result to withhold.
@@ -597,12 +572,9 @@ fn handle_shim(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> HookR
     }
 }
 
-/// GitHub Copilot CLI. Three events matter, named on the command line:
-///
-/// - `userPromptTransformed`: the prompt as the model will see it. Copilot cannot block a
-///   prompt from a config-file hook, but it lets the hook replace the model-facing text, so a
-///   prompt that holds a secret is sanitized, and one that cannot be checked is withheld.
-/// - `preToolUse`: deny, in Copilot's own output format.
+/// GitHub Copilot CLI, events named on the command line: `userPromptTransformed` cannot
+/// block, so it replaces the model-facing text (sanitized, or withheld if unchecked);
+/// `preToolUse` denies in Copilot's own output format; `postToolUse` rewrites results.
 /// - `postToolUse`: replace the tool's result with the sanitized text.
 fn handle_copilot(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> HookResult {
     let agent = Agent::Copilot;

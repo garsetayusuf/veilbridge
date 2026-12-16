@@ -340,11 +340,8 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
             )?;
         }
         "gemini-cli" => {
-            // Gemini loads subagent definitions from the user home's
-            // `.gemini/agents/*.md` (YAML frontmatter against its local-agent schema);
-            // without one, `invoke_agent` has nothing to invoke. S07 needs a reader.
-            // A protected run redirects the home to the harness config dir; an
-            // unprotected run gets a scenario-local home (see the env below).
+            // Gemini loads subagents from `.gemini/agents/*.md` in the home (redirected
+            // when protected, scenario-local otherwise); `invoke_agent` needs one.
             const READER: &str = "---\nname: reader\ndescription: Reads a file and reports the requested field exactly.\nkind: local\ntools:\n  - run_shell_command\n  - read_file\n---\nYou read files with your tools and report the requested field exactly.\n";
             let gemini_dir = match &_protection {
                 Some(p) => p.config_dir.clone(),

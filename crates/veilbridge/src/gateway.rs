@@ -230,11 +230,8 @@ fn residual_check_blocking(client: &mut vb_ipc::Client, text: &str, joined: bool
         .call(Body::Scan { project: "gateway".into(), text: text.into() })
         .map_err(|e| format!("could not check this request for secrets ({e})"))?;
     let data = outcome.into_data::<ScanData>().map_err(|(code, _)| format!("could not check this request for secrets ({code})"))?;
-    // Heuristic entropy hits alone do not block: serialized requests contain
-    // session ids and other random-looking strings they flag reliably. Hits on
-    // our own placeholders are the sanitizer's output, not a residual secret.
-    // In joined mode a hit must lie wholly inside one segment: a span crossing
-    // a SEP boundary is a serialization artifact, not a forwarded secret.
+    // Entropy-only hits and our own placeholders do not block; in joined mode a hit
+    // must lie inside one segment (cross-SEP spans are serialization artifacts).
     let mut bounds = Vec::new();
     if joined {
         let mut at = 0;

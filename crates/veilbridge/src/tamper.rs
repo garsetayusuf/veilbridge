@@ -1,14 +1,8 @@
-//! Keeping the agent's hands off Veilbridge's own files.
-//!
-//! An agent that can edit its own settings can remove the hooks, and one that can read the
-//! daemon's key file or vault can read the secrets. The pre-tool hook therefore refuses
-//! tool calls that write the agent's config, the hook program, or Veilbridge's folders,
-//! that read the key and the vault, or that run `veilbridge` to change its configuration.
-//! Changing any of that takes the user at a terminal, never a tool call.
-//!
-//! The checks read paths and command text, so they stop the plain ways of doing it. A
-//! script file that does the same, or a command assembled at run time, is not caught here;
-//! the managed install (root-owned files) and the integrity check cover that.
+//! Keeping the agent's hands off Veilbridge's own files: the pre-tool hook refuses calls
+//! that write agent config, the hook program or Veilbridge's folders, read the key or
+//! vault, or run `veilbridge` to change its setup. That takes the user at a terminal.
+//! These checks read paths and command text, so a script or a runtime-assembled command
+//! is not caught here; the managed install and the integrity check cover that.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

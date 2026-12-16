@@ -1,18 +1,9 @@
-//! Deciding which values are secrets, from key names, value shape and entropy, with
-//! overrides the user can set.
-//!
-//! A value is judged by three kinds of evidence, strongest first:
-//!
-//! 1. **Its shape.** A private-key block, a provider key format, or a connection string
-//!    with a password is a secret whatever the variable is called.
-//! 2. **Its name together with its shape.** `DB_PASSWORD` is a secret if the value is
-//!    not a placeholder; `API_TOKEN` is one if the value looks random.
-//! 3. **Entropy alone.** A long random string under a name that says nothing is only
-//!    *uncertain*. The conservative default for an uncertain value is to
-//!    tokenize it, so uncertain values are kept and flagged, not dropped.
-//!
-//! Names that say a value is public (`PUBLIC_KEY`, `*_CERTIFICATE_DATA`) and values that
-//! plainly are not secrets (flags, ports, plain URLs, placeholders) are ruled out.
+//! Deciding which values are secrets, from key names, value shape and entropy,
+//! with user overrides. Evidence, strongest first: the value's own shape (a key
+//! format is a secret whatever it is called), its name together with its shape,
+//! then entropy alone (uncertain values are tokenized and flagged, never dropped).
+//! Public names and plainly non-secret values (flags, ports, URLs, placeholders)
+//! are ruled out.
 
 use std::fmt;
 

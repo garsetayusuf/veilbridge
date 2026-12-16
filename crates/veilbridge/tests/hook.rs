@@ -41,7 +41,6 @@ fn updated(v: &Value) -> &Value {
     &v["hookSpecificOutput"]["updatedToolOutput"]
 }
 
-// ---- prompts ----
 
 #[test]
 fn a_prompt_with_a_secret_is_blocked_and_the_reason_names_it_without_showing_it() {
@@ -70,7 +69,6 @@ fn an_ordinary_prompt_is_approved_with_no_output() {
     assert_eq!((out, err.as_str(), code), (None, "", 0));
 }
 
-// ---- tool results: sanitized in place, structure kept ----
 
 #[test]
 fn a_file_read_result_is_rewritten_with_placeholders_and_the_same_shape() {
@@ -138,7 +136,6 @@ fn results_from_any_tool_shape_are_sanitized_including_nested_arrays() {
     assert_eq!(new["isError"], false);
 }
 
-// ---- tool calls ----
 
 #[test]
 fn a_tool_call_whose_input_holds_a_secret_is_denied() {
@@ -167,7 +164,6 @@ fn ordinary_tool_calls_and_code_edits_are_not_denied() {
     }
 }
 
-// ---- failing closed ----
 
 #[test]
 fn with_no_daemon_a_prompt_is_blocked_a_call_denied_and_a_result_withheld() {
@@ -231,7 +227,6 @@ fn a_large_but_allowed_output_is_sanitized() {
     assert!(new.contains("<S1>") && !new.contains(KEY) && new.len() < big.len());
 }
 
-// ---- speed ----
 
 #[test]
 fn a_hook_invocation_answers_quickly() {
@@ -251,7 +246,6 @@ fn a_hook_invocation_answers_quickly() {
     assert!(p99 < Duration::from_millis(250), "p99 {p99:?}");
 }
 
-// ---- installing ----
 
 #[test]
 fn the_install_and_uninstall_commands_edit_claude_codes_settings() {
@@ -276,7 +270,6 @@ fn the_install_and_uninstall_commands_edit_claude_codes_settings() {
     assert_eq!(run(&home, &["install-hooks", "gemini", "--config-dir", cfg.to_str().unwrap()], "").status.code(), Some(2));
 }
 
-// ---- files the prompt mentions ----
 
 #[test]
 fn a_prompt_that_mentions_a_file_with_secrets_is_blocked_by_the_real_hook() {

@@ -176,6 +176,7 @@ pub struct RunOptions {
     pub gateway: bool,
     pub egress: bool,
     pub egress_allow: Vec<String>,
+    pub landlock: bool,
     pub check_every: Duration,
 }
 
@@ -354,11 +355,25 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     }
 
     // 3. Start the agent, and watch the hooks while it runs.
-    let mut cmd = Command::new(&t.program);
+    let mut agent_argv: Vec<String> = Vec::new();
     if let (Some(port), Some("codex")) = (gateway_port, t.agent) {
-        cmd.arg("-c").arg(format!("openai_base_url=\"http://127.0.0.1:{port}/openai/v1\""));
+        agent_argv.push("-c".into());
+        agent_argv.push(format!("openai_base_url=\"http://127.0.0.1:{port}/openai/v1\""));
     }
-    cmd.args(&opts.args);
+    agent_argv.extend(opts.args.iter().cloned());
+    // File sealing (key and vault unreadable even if hooks are bypassed) is applied
+    // by a single-threaded helper that then execs, not between fork and exec here.
+    let seal = opts.landlock && crate::landlock::abi().is_some();
+    let mut cmd = if seal {
+        let exe = std::env::current_exe().context("cannot find this program's own path")?;
+        let mut c = Command::new(exe);
+        c.arg("--home").arg(&opts.home).arg("seal-exec").arg("--").arg(&t.program).args(&agent_argv);
+        c
+    } else {
+        let mut c = Command::new(&t.program);
+        c.args(&agent_argv);
+        c
+    };
     for n in &plan.remove {
         cmd.env_remove(n);
     }

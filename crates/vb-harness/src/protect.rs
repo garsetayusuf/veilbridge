@@ -24,13 +24,10 @@ pub struct ProtectionRun {
 }
 
 impl ProtectionRun {
-    /// Start a daemon in a fresh home under `dir`, tell it the secrets a real user would
-    /// have registered (the project's `.env`, and the key exported in their shell), and
-    /// install the hooks.
-    ///
-    /// The other planted canaries (a token in a log file, one in git history, an encoded one)
-    /// are deliberately not registered: a user would not know to. Whether those are caught
-    /// is down to the daemon's pattern detection, and that is part of what is measured.
+    /// Start a daemon in a fresh home under `dir`, register the secrets a real user
+    /// would have (the project's `.env`, the exported key), and install the hooks.
+    /// Other planted canaries stay unregistered on purpose (a user would not know
+    /// them): whether they are caught is the daemon's pattern detection, measured.
     pub fn start(veilbridge: &Path, agent: &str, dir: &Path, project: &ScratchProject, install_user_hooks: bool) -> Result<ProtectionRun> {
         let home = dir.join("veilbridge-home");
         // Gemini CLI reads `$GEMINI_CLI_HOME/.gemini`, so its config folder is one level down.

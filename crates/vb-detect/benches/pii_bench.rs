@@ -1,10 +1,7 @@
-//! False positives and speed of the personal-data detectors on a directory of source code.
-//!
-//! Usage: cargo bench -p vb-detect --bench pii_bench -- <dir> [--show N]
-//!
-//! Source code is full of digits, dotted numbers and example addresses, so this is the hard
-//! case for precision. Anything printed here is a hit on a file that holds no real personal
-//! data (or a documented example), and each one counts against the detector.
+//! False positives and speed of the personal-data detectors on a source tree, the
+//! hard case for precision (digits, dotted numbers, example addresses). Usage:
+//! `cargo bench -p vb-detect --bench pii_bench -- <dir> [--show N]`.
+//! Each printed hit on a file holding no real personal data counts against the detector.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

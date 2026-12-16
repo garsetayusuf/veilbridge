@@ -64,7 +64,6 @@ fn known_corpus(n: usize) {
     assert_eq!(false_hits, 0);
 }
 
-// ---- provider keys the engine has never been told about ----
 
 fn random_bytes(n: usize) -> Vec<u8> {
     let mut buf = vec![0u8; n];

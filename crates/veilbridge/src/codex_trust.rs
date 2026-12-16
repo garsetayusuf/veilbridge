@@ -1,11 +1,7 @@
-//! Telling Codex to trust the hooks Veilbridge installed.
-//!
-//! Codex does not run a hook from its `hooks.json` until the user has trusted that
-//! hook's exact content: it records a hash under `[hooks.state."<key>"]` in `config.toml`
-//! and skips the hook, silently, when the hash is missing or no longer matches. So an
-//! install that only wrote `hooks.json` would protect nothing. Running `install-hooks`
-//! is the user asking for these hooks, so it trusts exactly the entries Veilbridge
-//! wrote, and no others, using the keys and hashes Codex itself reports.
+//! Telling Codex to trust the hooks Veilbridge installed: Codex silently skips a hook
+//! whose content hash is not recorded under `[hooks.state."<key>"]` in `config.toml`,
+//! so an install that only wrote `hooks.json` would protect nothing. It trusts exactly
+//! the entries Veilbridge wrote, using the keys and hashes Codex itself reports.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;

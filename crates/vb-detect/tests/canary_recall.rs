@@ -21,9 +21,8 @@ fn every_canary_needle_is_detected_in_context() {
     let mut checked = 0;
     for c in &canaries {
         for n in needles(c) {
-            // The harness defines a partial match on the random body, after the provider
-            // tag. Keys with no separator in the tag (`AIza...`) have no tag to strip, and
-            // a real truncation starts at the front of the key, which is matched.
+            // The harness truncates the random body after the provider tag; a tag with no
+            // separator (`AIza...`) has none to strip, and front truncation is matched.
             if n.encoding == CanaryEncoding::Prefix12 && !c.placement.prefix().ends_with(['-', '_']) {
                 continue;
             }

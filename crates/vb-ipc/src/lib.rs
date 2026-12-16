@@ -1,13 +1,7 @@
-//! Local IPC between the Veilbridge CLI (and later its hooks) and the daemon.
-//!
-//! The transport is a Unix domain socket in a private directory. Messages are JSON
-//! frames with a 4-byte big-endian length, capped at [`MAX_MESSAGE`], and every request
-//! carries a correlation ID that the reply echoes. The daemon accepts connections only
-//! from its own user, checked with the kernel's peer credentials, and every read and
-//! write has a timeout, so a stalled client cannot hold the daemon.
-//!
-//! Windows named pipes are not implemented yet: on Windows `Client::connect` and `bind`
-//! return an "unsupported" error.
+//! Local IPC between the Veilbridge CLI/hooks and the daemon: a Unix socket in a private
+//! directory, JSON frames with a 4-byte length prefix capped at [`MAX_MESSAGE`], a
+//! correlation ID on every request, kernel peer-credential checks (same user only) and
+//! timeouts on every read and write. Windows named pipes are not implemented yet.
 
 mod error;
 mod frame;

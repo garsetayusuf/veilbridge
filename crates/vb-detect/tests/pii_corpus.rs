@@ -491,10 +491,9 @@ fn corpus(per_kind: usize) {
         }
         eprintln!("{kind:<15} {region} found {:>6.2}%  other-kind {wrong_kind:<3} broken-accepted {false_same}", 100.0 * (1.0 - missed as f64 / per_kind as f64));
         assert_eq!(missed, 0, "{kind}: {missed} of {per_kind} samples were not found");
-        // My Number's check digit is 0 for two different remainders, so a change that moves the sum
-        // from one to the other is not detectable by the standard's own check: about 2% of changes.
-        // CURP's weights are 18 down to 2 and the check is mod 10, so a change at a position whose weight is
-        // 10 (or a change by an even amount at a weight of 5, 15) cannot move the sum: about a tenth of changes.
+        // Some single-digit changes are invisible to the standards' own checks (colliding
+        // remainders or weights), so a small stated share is tolerated.
+
         let tolerated = match *kind {
             "my_number" => (per_kind as f64 * 0.06) as usize,
             "curp" => (per_kind as f64 * 0.15) as usize,

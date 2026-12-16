@@ -8,9 +8,8 @@ use zeroize::Zeroizing;
 
 use crate::error::CoreError;
 
-/// Read the 32-byte root key at `path`, or create it with fresh random bytes. On Unix a
-/// key file that other users can read or write is refused, not quietly used, and a new one
-/// is created readable by its owner only.
+/// Read the 32-byte root key at `path`, or create it with fresh random bytes. A key file
+/// other users can read or write is refused, not quietly used; a new one is owner-only.
 pub fn load_or_create_root_key(path: &Path) -> Result<Zeroizing<[u8; 32]>, CoreError> {
     if path.exists() {
         #[cfg(unix)]

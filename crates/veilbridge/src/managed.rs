@@ -1,17 +1,10 @@
-//! Installing the Codex hooks as *managed* hooks, the way an administrator would.
+//! Installing hooks as *managed* (system-wide) ones, the way an administrator would.
 //!
-//! Hooks in a user's `~/.codex/hooks.json` are only as strong as that folder: they run
-//! only while Codex's recorded hash for them matches, so an agent that can write to its
-//! own `CODEX_HOME` (and a coding agent usually can) can edit the file, or set
-//! `features.hooks = false`, and Codex then skips them without a word. Managed hooks
-//! come from the system `requirements.toml` instead. Codex treats them as trusted by
-//! policy, a user cannot switch them off from `config.toml` or the command line, and
-//! when the system folder is owned by root the agent cannot change them at all.
-//!
-//! One more thing in Codex's design matters here: a hook that fails (exits with 1,
-//! times out, prints garbage, or is simply missing) lets the tool run. So the command
-//! Codex starts is not Veilbridge's binary but a small wrapper that turns every outcome
-//! other than a clean answer into exit code 2, which blocks.
+//! User-level hooks are only as strong as the user's config folder: the agent runs as
+//! that user and can edit them, or switch them off, silently. Managed hooks live in
+//! root-owned system policy that agents treat as overriding every user setting.
+//! Because most agents let a tool run when a hook fails, the installed command is a
+//! wrapper that turns every outcome but a clean answer into a block.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -309,9 +302,8 @@ const OPENCODE_MARKER: &str = "opencode-installed";
 pub const OPENCODE_PLUGIN: &str = "veilbridge.js";
 
 /// Install for OpenCode 1.x and 2.x in its system config folder (`/etc/opencode`), which
-/// OpenCode ranks above the user's and the project's own config. One root-owned plugin file
-/// does both: 2.x loads `plugins/`, and 1.x loads it through the `plugin` list that
-/// `opencode.json` holds (2.x does not load it twice).
+/// outranks user and project config. One root-owned plugin serves both: 2.x loads
+/// `plugins/`, 1.x the `plugin` list in `opencode.json`.
 pub fn install_opencode(paths: &Paths, exe: &Path) -> Result<usize> {
     install_binary(paths, exe)?;
     let dir = paths.system_dir.join("plugins");
@@ -372,14 +364,12 @@ pub fn uninstall_opencode(paths: &Paths) -> Result<usize> {
 /// The oh-my-pi plugin and the wrapper that loads it.
 pub const OMP_SHIM: &str = "omp-veilbridge.js";
 
-/// Install for oh-my-pi. It has no system config folder, so this cannot be a policy it
-/// ranks above the user's: it installs a root-owned plugin and a wrapper named `omp` in
-/// `system_dir` that starts the real program with `--extension` pointing at it. Put that
-/// folder before the real `omp` on everyone's PATH. A user who runs the real binary by its
-/// full path skips it, so `veilbridge run omp` is the way to be sure.
 /// Where a replaced `omp` symlink's original target is kept, for uninstall.
 const OMP_LINK: &str = "omp-link-target";
 
+/// Install for oh-my-pi: no system config folder exists, so a root-owned `omp` wrapper in
+/// `system_dir` (ahead on PATH) starts the real program with `--extension`. A full-path
+/// invocation of the real binary skips it; `veilbridge run omp` is the way to be sure.
 pub fn install_omp(paths: &Paths, exe: &Path) -> Result<usize> {
     let real = resolve_real_omp(&paths.system_dir).context("cannot find the real `omp` on PATH")?;
     install_omp_with(paths, exe, &real)

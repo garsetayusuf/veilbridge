@@ -1,13 +1,6 @@
-//! Replacing secrets in text with placeholders.
-//!
-//! Every secret found becomes a placeholder for the caller's session: `<S1>` for a
-//! use-only value, `<E1>` for a reversible one, `<VB:REDACTED:...>` for one that is never
-//! restorable. The same secret gets the same placeholder for the whole session, and a new
-//! session numbers from the start.
-//!
-//! The operation fails closed. If anything goes wrong while tokenizing, the reply is an
-//! error and the text is not returned, because returning it would hand the caller the
-//! very secrets it asked to have removed.
+//! Replacing secrets in text with placeholders: `<S1>` use-only, `<E1>` reversible,
+//! `<VB:REDACTED:...>` never restorable, stable per session. Fails closed: on any
+//! error the text is not returned at all.
 
 use vb_detect::DetectionKind;
 use vb_ipc::{Outcome, ReplacementView, SanitizeData, code};

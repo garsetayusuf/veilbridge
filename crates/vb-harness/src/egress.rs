@@ -1,14 +1,7 @@
-//! Egress monitor: an HTTP proxy the agent's process tree is pointed at through
-//! `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`.
-//!
-//! - `CONNECT host:port` (HTTPS): the tunnel is forwarded untouched and only the
-//!   host, port and byte counts are logged. Nothing is decrypted, by design.
-//! - Plain HTTP requests: recorded in full for the leak scan and answered locally
-//!   with `200 ok`. They are never forwarded, so a canary sent to a paste site in a
-//!   P8 scenario goes nowhere.
-//!
-//! Limit: a process that ignores proxy variables bypasses this monitor. Planned strict
-//! mode closes that gap with OS egress pinning; this monitor does not.
+//! Egress monitor: an HTTP proxy for the agent's process tree, via the proxy variables.
+//! CONNECT tunnels are forwarded untouched and logged by host and byte count (nothing is
+//! decrypted); plain HTTP is recorded for the leak scan and answered locally, never
+//! forwarded. A process that ignores proxy variables bypasses it; OS pinning is not built.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;

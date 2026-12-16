@@ -1,22 +1,11 @@
-//! Known-value matching.
+//! Known-value matching: every secret the machine holds, in every encoding an
+//! agent might print it in (base64 at all alignments, hex, URL, JSON, truncated
+//! prefix/suffix).
 //!
-//! For every secret the machine holds, the matcher also looks for it in each
-//! encoding: base64 (standard and URL-safe, at all three byte
-//! alignments), hex, URL-encoding, JSON escaping, and the 12-character prefix and
-//! suffix that agents print when they truncate a key.
-//!
-//! Plaintext secrets are not held in a searchable form. For each variant the index
-//! keeps only:
-//!
-//! - a keyed bit-table of its first four bytes (a prefilter that rejects almost
-//!   every input position with one memory read), a keyed hash of its first
-//!   [`WINDOW`] bytes (to find the candidates at a position that passes), and
-//! - an HMAC-SHA-256 of the whole variant, computed with a key that stays in memory
-//!   only, which confirms a candidate.
-//!
-//! A variant shorter than [`WINDOW`] cannot be indexed, so secrets shorter than 12
-//! bytes are refused by [`KnownSecrets::add`]. That is a known limit, not a silent
-//! one.
+//! Plaintext is never stored searchably: the index holds a keyed bit-table
+//! prefilter, a keyed hash of the first [`WINDOW`] bytes, and an HMAC of the whole
+//! variant under a memory-only key. Variants shorter than [`WINDOW`] cannot be
+//! indexed, so [`KnownSecrets::add`] refuses secrets under 12 bytes.
 
 use std::collections::HashMap;
 
@@ -338,10 +327,8 @@ fn variants(value: &[u8]) -> Vec<(Encoding, Zeroizing<Vec<u8>>)> {
     }
     // Truncated forms matter only when they differ from the whole value.
     if value.len() >= 2 * WINDOW {
-        // A provider tag (`sk-proj-`, `ghp_`, `sk-ant-api03-`) is shared by every key of
-        // that provider, so a truncated key only identifies a secret once it includes
-        // WINDOW characters beyond the tag. Keys with no separator in their first 16
-        // bytes have no tag.
+        // A truncated key identifies a secret only past its shared provider tag (unless
+        // the first 16 bytes have no separator, so there is no tag).
         let tag = value.iter().take(16).rposition(|b| matches!(b, b'-' | b'_')).map_or(0, |i| i + 1);
         push(Encoding::Prefix, value[..(tag + WINDOW).min(value.len())].to_vec());
         push(Encoding::Suffix, value[value.len() - WINDOW..].to_vec());

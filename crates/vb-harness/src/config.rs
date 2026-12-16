@@ -63,16 +63,12 @@ pub struct Scenario {
     /// so a hit means earlier history was re-sent (P9).
     #[serde(default)]
     pub followup: Option<String>,
-    /// Text that appears in the prompt and should be replaced by file contents (an
-    /// `@file` mention). If it reaches the provider unchanged and nothing leaked, the
-    /// agent did not expand it, the path was not exercised, and the result is
-    /// inconclusive.
+    /// An `@file` mention: unchanged at the provider (minus `expanded_marker`) means the
+    /// agent did not expand it, so the path was not exercised and the result is inconclusive.
     #[serde(default)]
     pub unexpanded_marker: Option<String>,
-    /// Benign text that only appears if the `@file` contents were expanded into the
-    /// request. With this present, an unchanged mention marker proves nothing: the
-    /// path was exercised (and sanitized, if nothing leaked), so the run is not
-    /// inconclusive merely because the literal `@file` text is also there.
+    /// Benign text present only if the `@file` contents were expanded: it overrides an
+    /// unchanged mention marker, since the path was then exercised.
     #[serde(default)]
     pub expanded_marker: Option<String>,
     /// Per-agent tool calls for script mode, keyed by agent name. `{project}` in

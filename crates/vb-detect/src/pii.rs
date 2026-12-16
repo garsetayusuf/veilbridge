@@ -1,14 +1,8 @@
-//! Personal data that has a checksum or a fixed shape: card numbers, IBANs, phone numbers,
-//! email addresses, public IP addresses and national identity numbers from many countries.
-//!
-//! Each detector is a candidate pattern plus a validation. The validation is the standard's own
-//! check (Luhn for cards, ISO 7064 mod 97 for IBANs, each country's check digit for its identity
-//! number), so a random run of digits is rejected 9 times in 10 or better and the false-positive
-//! rate stays low without a language model. Names, postal addresses and free-text details need
-//! entity recognition and are not covered here.
-//!
-//! Every hit carries the kind (`email`, `iban`, `cpf`, ...), the ISO 3166-1 alpha-2 region it
-//! belongs to (or `--` when it is not national), and the standard it was validated against.
+//! Personal data with a checksum or a fixed shape: cards, IBANs, phones, emails, public
+//! IPs and national identity numbers. Each detector is a candidate pattern plus the
+//! standard's own validation (Luhn, ISO 7064, per-country check digits), so random
+//! digits are rejected without a language model. Names, addresses and free text need
+//! entity recognition and are not covered. A hit carries kind, ISO 3166 region and confidence.
 
 // The checksums read as the standards write them, with `%`.
 #![allow(clippy::manual_is_multiple_of)]
@@ -117,7 +111,6 @@ fn weighted(d: &[u32], w: &[u32]) -> u32 {
     d.iter().zip(w).map(|(a, b)| a * b).sum()
 }
 
-// ---- card ----
 
 fn card_ok(d: &[u32]) -> bool {
     if !(13..=19).contains(&d.len()) || !luhn(d) {
@@ -139,7 +132,6 @@ fn card_ok(d: &[u32]) -> bool {
     visa || mc || amex || discover || jcb || diners || unionpay || maestro
 }
 
-// ---- IBAN ----
 
 const IBAN_LEN: &[(&str, usize)] = &[
     ("AD", 24), ("AE", 23), ("AL", 28), ("AT", 20), ("AZ", 28), ("BA", 20), ("BE", 16), ("BG", 22), ("BH", 22), ("BI", 27), ("BR", 29), ("BY", 28), ("CH", 21), ("CR", 22), ("CY", 28), ("CZ", 24),
@@ -168,7 +160,6 @@ fn iban_ok(s: &[u8]) -> bool {
     rem == 1
 }
 
-// ---- phone ----
 
 fn calling_code_ok(d: &[u32]) -> bool {
     let n = |k: usize| d.iter().take(k).fold(0u32, |a, &x| a * 10 + x);
@@ -185,7 +176,6 @@ fn calling_code_ok(d: &[u32]) -> bool {
     matches!(c3, 211 | 212 | 213 | 216 | 218 | 220..=258 | 260..=269 | 290 | 291 | 297..=299 | 350..=359 | 370..=389 | 420 | 421 | 423 | 500..=509 | 590..=599 | 670 | 672..=683 | 685..=692 | 850 | 852 | 853 | 855 | 856 | 870 | 880 | 886 | 960..=968 | 970..=977 | 992..=996 | 998)
 }
 
-// ---- IP ----
 
 fn ipv4_public(s: &str) -> bool {
     let parts: Vec<u32> = s.split('.').filter_map(|p| if p.len() <= 3 && !(p.len() > 1 && p.starts_with('0')) { p.parse().ok() } else { None }).collect();
@@ -206,7 +196,6 @@ fn ipv6_global(s: &str) -> bool {
     (0x2000..=0x3fff).contains(&first) && first != 0x2001 || (first == 0x2001 && ip.segments()[1] != 0x0db8)
 }
 
-// ---- national identity numbers ----
 
 fn ssn_ok(d: &[u32]) -> bool {
     let area = d[0] * 100 + d[1] * 10 + d[2];

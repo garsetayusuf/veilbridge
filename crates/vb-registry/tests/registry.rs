@@ -28,7 +28,6 @@ fn names(reg: &Registry) -> Vec<String> {
     n
 }
 
-// ---- the M0 canary project: the registry must find what the harness plants ----
 
 #[test]
 fn it_finds_the_canary_in_the_scratch_project_and_the_engine_then_detects_it_everywhere() {
@@ -56,7 +55,6 @@ fn it_finds_the_canary_in_the_scratch_project_and_the_engine_then_detects_it_eve
     }
 }
 
-// ---- a whole machine at once ----
 
 fn machine(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
     let (project, home) = (dir.join("project"), dir.join("home"));
@@ -142,7 +140,6 @@ fn the_same_value_in_two_places_is_one_item_with_two_sources() {
     assert_eq!((reg.items().len(), reg.items()[0].provenance.len()), (1, 2));
 }
 
-// ---- reading is restricted to what it is given ----
 
 #[test]
 fn only_regular_files_within_size_limits_and_valid_text_are_read() {
@@ -180,7 +177,6 @@ fn a_source_the_caller_does_not_pass_is_never_read() {
     assert_eq!(names(&reg), vec!["API_TOKEN"], "the user permitted one source, so only that one was read");
 }
 
-// ---- hand-off ----
 
 #[test]
 fn short_secrets_are_reported_not_silently_dropped() {
@@ -281,7 +277,6 @@ fn private_keys_are_redact_and_never_use_only() {
     assert_eq!((reg.items()[0].class, reg.items()[0].reason.clone()), (ValueClass::Redact, Reason::PrivateKey));
 }
 
-// ---- hygiene ----
 
 #[test]
 fn nothing_prints_a_value() {

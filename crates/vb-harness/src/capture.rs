@@ -384,10 +384,8 @@ fn sse(events: &[(&str, serde_json::Value)], openai_done: bool) -> Response {
     ([(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"))], out).into_response()
 }
 
-/// A main-loop request: it carries tool definitions. Title, quota and summary side
-/// requests carry none. Script steps are consumed in order across all such
-/// requests, so a chain (load a tool, then call it) and subagents both work, and
-/// once the steps are used up every request is answered "OK".
+/// A main-loop request: it carries tool definitions. Script steps are consumed in order
+/// across all such requests (chains and subagents work); then every request gets "OK".
 fn is_main_request(body: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(body)
         .ok()

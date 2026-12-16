@@ -79,9 +79,8 @@ impl Core {
         &self.vault
     }
 
-    /// Rebuild the detection index from the registry. It is rebuilt whole, with a fresh
-    /// key, after every change to the set of secrets; changes are rare and a rebuild of
-    /// thousands of secrets takes tens of milliseconds.
+    /// Rebuild the detection index from the registry, whole and with a fresh key, after
+    /// every change (rare; tens of milliseconds for thousands of secrets).
     fn reindex(&mut self) {
         let mut known = KnownSecrets::new();
         let report = self.registry.index_into(&mut known);

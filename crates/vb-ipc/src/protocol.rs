@@ -115,7 +115,6 @@ pub mod code {
     pub const INTERNAL: &str = "internal";
 }
 
-// ---- reply data ----
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StatusData {

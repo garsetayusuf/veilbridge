@@ -114,6 +114,33 @@ fn gateway_gives_codex_its_base_url_as_a_config_arg() {
     assert!(out.contains("openai_base_url=") && out.contains("127.0.0.1:") && out.contains("/openai/v1"), "{out}");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn the_agents_file_access_is_sealed_but_normal_files_and_the_socket_are_not() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = fake_agent(
+        d.path(),
+        "claude",
+        "cat \"$VEILBRIDGE_HOME/root.key\" 2>/dev/null && echo KEY-READ || echo sealed; \
+         cat \"$VEILBRIDGE_HOME/vault.db\" 2>/dev/null && echo VAULT-READ || echo vault-sealed; \
+         echo normal > \"$VEILBRIDGE_HOME/../work/normal.txt\"; cat \"$VEILBRIDGE_HOME/../work/normal.txt\"; \
+         [ -S \"$VEILBRIDGE_HOME/daemon.sock\" ] && echo socket-ok",
+    );
+    let home = d.path().join("home");
+    std::fs::create_dir_all(d.path().join("work")).unwrap();
+    let o = vb(&home).args(["run", "--allow-unprotected", "claude"]).env("PATH", path_with(&bin)).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(out.contains("sealed") && !out.contains("KEY-READ"), "the key was readable: {out}");
+    assert!(out.contains("vault-sealed") && !out.contains("VAULT-READ"), "the vault was readable: {out}");
+    assert!(out.contains("normal"), "ordinary files must stay readable: {out}");
+    assert!(out.contains("socket-ok"), "the agent must still reach the daemon socket: {out}");
+    // Opt out: the key is readable again (the hooks are the only guard then).
+    let o = vb(&home).args(["run", "--allow-unprotected", "--no-landlock", "claude"]).env("PATH", path_with(&bin)).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(out.contains("KEY-READ"), "--no-landlock must leave file access open: {out}");
+}
+
 #[test]
 fn egress_proxy_env_is_set_for_claude() {
     let d = tempfile::tempdir().unwrap();
@@ -274,7 +301,6 @@ fn the_shell_command_scrubs_too() {
     assert!(!s.contains(PASSWORD) && s.contains("[<S"), "{s}");
 }
 
-// ---- the MCP server ----
 
 fn mcp_session(home: &Path, project: &Path, messages: &[serde_json::Value]) -> Vec<serde_json::Value> {
     use std::io::Write;

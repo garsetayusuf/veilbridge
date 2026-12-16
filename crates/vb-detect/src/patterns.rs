@@ -60,10 +60,8 @@ impl PatternSet {
             p("anthropic-key", r"\bsk-ant-[A-Za-z0-9_-]{20,}", 0, None, 0.95),
             p("openai-key", r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}", 0, Some(3.5), 0.85),
             p("google-api-key", r"\bAIza[0-9A-Za-z_-]{35}", 0, None, 0.9),
-            // The whole block, through its END line, so redacting the match removes the key
-            // body and not only the header. A mention of the header in code or comments has no
-            // key body after it and does not match. A block cut off before its END line
-            // matches to the end of the data.
+            // Through the END line so redaction removes the body too; a truncated block
+            // matches to the end of the data, a bare header mention does not match.
             p(
                 "private-key-block",
                 r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----[A-Za-z0-9+/=\s\\:,.-]{40,8000}?(?:-----END (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----|\z)",
@@ -142,11 +140,9 @@ impl PatternSet {
         dedupe(hits)
     }
 
-    /// Provider keys that source code splits over adjacent string literals, as in
-    /// `"pk_live_ab" +\n  "cdef"`. The pieces are joined and the provider formats run on
-    /// the result. A match counts only when it crosses a join, since one inside a single
-    /// literal was found already. The hit covers the literals' contents, so redacting it
-    /// leaves the quotes in place.
+    /// Provider keys split over adjacent string literals (`"pk_live_ab" + "cdef"`): the
+    /// pieces are joined and the formats run on the result. Only matches crossing a join
+    /// count; the hit covers the literals' contents, leaving the quotes in place.
     fn joined_literals(&self, data: &[u8], hits: &mut Vec<PatternHit>) {
         let pieces: Vec<(usize, usize)> = self
             .literal
@@ -262,12 +258,8 @@ fn is_config_assignment(data: &[u8], keyword_start: usize, value_end: usize) -> 
         .unwrap_or(0);
     let prefix = String::from_utf8_lossy(&data[line_start..name_start]);
     let prefix = prefix.trim();
-    // Besides a bare name, `export NAME`, and a YAML list dash, accept the gutter that tools
-    // put before a line: a diff marker (`+KEY=...` in `git log -p`) or a line number
-    // (`12:KEY=...` from grep, `2<tab>KEY=...` from a file viewer). Anything with letters in
-    // front, such as `let key = ...`, is code and still refused.
-    // JSON punctuation and escape backslashes count as gutter too: inside
-    // JSON-encoded output a config line looks like `+  \"api_token\": ...`.
+    // Gutter (diff markers, line numbers, JSON punctuation and escapes) is accepted; a
+    // word in front, as in `let key = ...`, is code and refused.
     let gutter = !prefix.is_empty() && prefix.chars().all(|c| matches!(c, '0'..='9' | ':' | '|' | '>' | '<' | '+' | '-' | '\t' | ' ' | '\\' | '"' | '\'' | '{' | '[' | ','));
     let prefix_ok = prefix.is_empty() || prefix == "export" || prefix == "set" || prefix == "ENV" || gutter;
     let mut rest_end = data.len();

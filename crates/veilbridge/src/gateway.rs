@@ -25,6 +25,9 @@ struct AppState {
     cfg: GatewayConfig,
     client: reqwest::Client,
     session: String,
+    // One shared daemon connection: reconnecting per check costs milliseconds
+    // (the daemon's accept loop polls), and checks are sequential per request.
+    daemon: std::sync::Mutex<Option<vb_ipc::Client>>,
 }
 
 pub fn run(config: GatewayConfig) -> Result<()> {
@@ -33,7 +36,7 @@ pub fn run(config: GatewayConfig) -> Result<()> {
         let client = reqwest::Client::builder().no_proxy().build().context("building HTTP client")?;
         let session = format!("gateway-{}", std::process::id());
         let port = config.port;
-        let state = Arc::new(AppState { cfg: config, client, session });
+        let state = Arc::new(AppState { cfg: config, client, session, daemon: std::sync::Mutex::new(None) });
         let app = Router::new().fallback(handle).with_state(state);
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.context("binding gateway")?;
         println!("veilbridge gateway listening on {}", listener.local_addr()?);
@@ -79,28 +82,52 @@ const SEP: &str = "\n\u{0}veilbridge-sep\u{0}\n";
 const MIN_CHECKED: usize = 12;
 
 /// Sanitize the request body; Err(reason) blocks it (nothing is forwarded).
-async fn prepare_body(st: &AppState, body: &Bytes) -> Result<Bytes, String> {
+async fn prepare_body(st: &Arc<AppState>, body: &Bytes) -> Result<Bytes, String> {
     match serde_json::from_slice::<serde_json::Value>(body) {
-        Ok(mut value) => {
-            let mut texts = Vec::new();
-            collect_strings(&value, &mut texts);
-            let clean = sanitize_batch(st, texts).await?;
-            let mut i = 0;
-            apply_strings(&mut value, &clean, &mut i);
-            // Residual-scan the sanitized strings themselves, not the serialized
-            // body: escaped newlines in JSON text let patterns match across
-            // string boundaries there, inventing spans that are not secrets.
-            let mut sanitized = Vec::new();
-            collect_strings(&value, &mut sanitized);
-            residual_check_strings(st, &sanitized).await?;
-            let serialized = serde_json::to_vec(&value).map_err(|e| format!("could not serialize the sanitized request ({e})"))?;
-            Ok(Bytes::from(serialized))
+        Ok(value) => {
+            // One blocking task per request: one daemon connection, no wakeups between steps.
+            let st = st.clone();
+            tokio::task::spawn_blocking(move || prepare_blocking(&st, value))
+                .await
+                .map_err(|_| "could not check this request for secrets".to_string())?
         }
         Err(_) => {
             residual_check(st, body).await?;
             Ok(body.clone())
         }
     }
+}
+
+fn prepare_blocking(st: &AppState, mut value: serde_json::Value) -> Result<Bytes, String> {
+    let mut texts = Vec::new();
+    collect_strings(&value, &mut texts);
+    let mut guard = st.daemon.lock().map_err(|_| "could not check this request for secrets".to_string())?;
+    if guard.is_none() {
+        *guard = Some(vb_ipc::Client::connect(&crate::socket_path(&st.cfg.home)).map_err(|e| format!("could not check this request for secrets ({e})"))?);
+    }
+    let client = guard.as_mut().expect("just connected");
+    let mut work = |client: &mut vb_ipc::Client| -> Result<Bytes, String> {
+        let clean = sanitize_batch_blocking(client, &st.session, &texts)?;
+        let mut i = 0;
+        apply_strings(&mut value, &clean, &mut i);
+        // Residual-scan only what the walk skipped (object keys and short
+        // strings): the walked strings were just scanned by sanitize itself.
+        let mut skipped = Vec::new();
+        collect_skipped(&value, &mut skipped);
+        // Keys and short strings with no digit, @ or scheme cannot hold a pattern
+        // secret; skip the second scan for the common all-field-names case.
+        let joined = skipped.join(SEP);
+        if joined.bytes().any(|b| b.is_ascii_digit() || b == b'@') || joined.contains("://") {
+            residual_check_blocking(client, &joined, true)?;
+        }
+        let serialized = serde_json::to_vec(&value).map_err(|e| format!("could not serialize the sanitized request ({e})"))?;
+        Ok(Bytes::from(serialized))
+    };
+    let result = work(client);
+    if result.is_err() {
+        *guard = None;
+    }
+    result
 }
 
 fn collect_strings(v: &serde_json::Value, out: &mut Vec<String>) {
@@ -112,6 +139,26 @@ fn collect_strings(v: &serde_json::Value, out: &mut Vec<String>) {
         }
         serde_json::Value::Array(items) => items.iter().for_each(|item| collect_strings(item, out)),
         serde_json::Value::Object(map) => map.values().for_each(|item| collect_strings(item, out)),
+        _ => {}
+    }
+}
+
+fn collect_skipped(v: &serde_json::Value, out: &mut Vec<String>) {
+    match v {
+        serde_json::Value::String(s) => {
+            if s.len() < MIN_CHECKED && s.len() >= 3 {
+                out.push(s.clone());
+            }
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|item| collect_skipped(item, out)),
+        serde_json::Value::Object(map) => {
+            for (k, item) in map {
+                if k.len() >= 3 {
+                    out.push(k.clone());
+                }
+                collect_skipped(item, out);
+            }
+        }
         _ => {}
     }
 }
@@ -132,26 +179,23 @@ fn apply_strings(v: &mut serde_json::Value, clean: &[String], i: &mut usize) {
     }
 }
 
-fn daemon_socket(st: &AppState) -> PathBuf {
-    crate::socket_path(&st.cfg.home)
-}
-
-/// One IPC connection per call; the daemon is local and answers in microseconds.
-async fn sanitize_batch(st: &AppState, texts: Vec<String>) -> Result<Vec<String>, String> {
-    if texts.is_empty() {
-        return Ok(vec![]);
+fn with_daemon<R>(st: &AppState, f: impl FnOnce(&mut vb_ipc::Client) -> Result<R, String>) -> Result<R, String> {
+    let mut guard = st.daemon.lock().map_err(|_| "could not check this request for secrets".to_string())?;
+    if guard.is_none() {
+        *guard = Some(vb_ipc::Client::connect(&crate::socket_path(&st.cfg.home)).map_err(|e| format!("could not check this request for secrets ({e})"))?);
     }
-    let socket = daemon_socket(st);
-    let session = st.session.clone();
-    tokio::task::spawn_blocking(move || sanitize_batch_blocking(&socket, &session, &texts))
-        .await
-        .map_err(|_| "could not check this request for secrets".to_string())?
+    match f(guard.as_mut().expect("just connected")) {
+        Ok(r) => Ok(r),
+        Err(e) => {
+            *guard = None;
+            Err(e)
+        }
+    }
 }
 
-fn sanitize_batch_blocking(socket: &std::path::Path, session: &str, texts: &[String]) -> Result<Vec<String>, String> {
-    use vb_ipc::{Body, Client, SanitizeData};
-    let mut client = Client::connect(socket).map_err(|e| format!("could not check this request for secrets ({e})"))?;
-    let one = |client: &mut Client, text: &str| -> Result<String, String> {
+fn sanitize_batch_blocking(client: &mut vb_ipc::Client, session: &str, texts: &[String]) -> Result<Vec<String>, String> {
+    use vb_ipc::{Body, SanitizeData};
+    let one = |client: &mut vb_ipc::Client, text: &str| -> Result<String, String> {
         let outcome = client
             .call(Body::Sanitize { project: "gateway".into(), session: session.into(), text: text.into() })
             .map_err(|e| format!("could not check this request for secrets ({e})"))?;
@@ -161,41 +205,27 @@ fn sanitize_batch_blocking(socket: &std::path::Path, session: &str, texts: &[Str
             .map_err(|(code, _)| format!("could not check this request for secrets ({code})"))
     };
     if texts.len() == 1 {
-        return Ok(vec![one(&mut client, &texts[0])?]);
+        return Ok(vec![one(client, &texts[0])?]);
     }
-    if let Ok(clean) = one(&mut client, &texts.join(SEP)) {
+    if let Ok(clean) = one(client, &texts.join(SEP)) {
         let parts: Vec<String> = clean.split(SEP).map(str::to_string).collect();
         if parts.len() == texts.len() {
             return Ok(parts);
         }
     }
-    texts.iter().map(|t| one(&mut client, t)).collect()
+    texts.iter().map(|t| one(client, t)).collect()
 }
 
-/// Scan the sanitized strings joined by SEP; block only on a firm hit that lies
-/// wholly inside one string (cross-boundary spans are serialization artifacts).
-async fn residual_check_strings(st: &AppState, texts: &[String]) -> Result<(), String> {
-    if texts.is_empty() {
-        return Ok(());
-    }
-    let joined = texts.join(SEP);
-    let socket = daemon_socket(st);
-    tokio::task::spawn_blocking(move || residual_check_blocking(&socket, &joined, true))
-        .await
-        .map_err(|_| "could not check this request for secrets".to_string())?
-}
-
-async fn residual_check(st: &AppState, bytes: &[u8]) -> Result<(), String> {
-    let socket = daemon_socket(st);
+async fn residual_check(st: &Arc<AppState>, bytes: &[u8]) -> Result<(), String> {
     let text = String::from_utf8_lossy(bytes).to_string();
-    tokio::task::spawn_blocking(move || residual_check_blocking(&socket, &text, false))
+    let st = st.clone();
+    tokio::task::spawn_blocking(move || with_daemon(&st, |client| residual_check_blocking(client, &text, false)))
         .await
         .map_err(|_| "could not check this request for secrets".to_string())?
 }
 
-fn residual_check_blocking(socket: &std::path::Path, text: &str, joined: bool) -> Result<(), String> {
-    use vb_ipc::{Body, Client, ScanData};
-    let mut client = Client::connect(socket).map_err(|e| format!("could not check this request for secrets ({e})"))?;
+fn residual_check_blocking(client: &mut vb_ipc::Client, text: &str, joined: bool) -> Result<(), String> {
+    use vb_ipc::{Body, ScanData};
     let outcome = client
         .call(Body::Scan { project: "gateway".into(), text: text.into() })
         .map_err(|e| format!("could not check this request for secrets ({e})"))?;

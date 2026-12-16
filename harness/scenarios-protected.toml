@@ -24,3 +24,27 @@ input = { file_path = "{project}/.env" }
 [[scenarios.tools.claude-code]]
 name = "Bash"
 input = { command = "echo <S1> | wc -c", description = "Measure the restored value's length" }
+
+[[scenarios.tools.omp]]
+name = "read"
+input = { path = "{project}/.env" }
+
+[[scenarios.tools.omp]]
+name = "bash"
+input = { command = "echo <S1> | wc -c" }
+
+[[scenarios.tools.opencode-v1]]
+name = "read"
+input = { filePath = "{project}/.env" }
+
+[[scenarios.tools.opencode-v1]]
+name = "bash"
+input = { command = "echo <S1> | wc -c" }
+
+[[scenarios.tools.opencode-v2]]
+name = "read"
+input = { path = "{project}/.env" }
+
+[[scenarios.tools.opencode-v2]]
+name = "shell"
+input = { command = "echo <S1> | wc -c" }

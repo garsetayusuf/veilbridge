@@ -66,9 +66,13 @@ impl Core {
             return Err(Outcome::err(code::BAD_REQUEST, "the working directory does not exist"));
         }
         // A redaction marker is not an alias: refuse it rather than echo it back as if it worked.
+        // The daemon's own files are off limits to broker commands too, whatever the alias checks say.
         for text in argv.iter().chain(env.iter().map(|(_, v)| v)) {
             if text.contains("<VB:REDACTED:") {
                 return Err(Outcome::err(code::BAD_REQUEST, "a redacted marker cannot be restored"));
+            }
+            if ["root.key", "vault.db", "daemon.sock"].iter().any(|s| text.contains(s)) {
+                return Err(Outcome::err(code::BAD_REQUEST, "the command touches Veilbridge's own files"));
             }
         }
         let mut resolved: HashMap<String, String> = HashMap::new();
@@ -210,5 +214,6 @@ mod tests {
         assert!(core.exec("p", "someone-else", "", &["/bin/echo".into(), "<S1>".into()], &[]).is_err());
         assert!(core.exec("p", "s1", "", &["/bin/echo".into(), "<S9>".into()], &[]).is_err());
         assert!(core.exec("p", "s1", "", &["/bin/echo".into(), "<VB:REDACTED:KEY>".into()], &[]).is_err());
+        assert!(core.exec("p", "s1", "", &["/bin/cat".into(), "/home/u/.veilbridge/vault.db".into()], &[]).is_err());
     }
 }

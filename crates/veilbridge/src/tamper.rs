@@ -37,8 +37,9 @@ const WRITE_TOOLS: [&str; 14] = ["Write", "Edit", "MultiEdit", "NotebookEdit", "
 const PATH_FIELDS: [&str; 5] = ["file_path", "path", "notebook_path", "filePath", "target_file"];
 /// Commands that only read, which may name a protected config file.
 const READ_ONLY: [&str; 12] = ["cat", "ls", "head", "tail", "grep", "rg", "stat", "wc", "diff", "jq", "less", "file"];
-/// `veilbridge` subcommands an agent may run: they read, or work on text it was given.
-const AGENT_SAFE_SUBCOMMANDS: [&str; 5] = ["status", "scan", "sanitize", "discover", "--version"];
+/// `veilbridge` subcommands an agent may run: they read, work on text it was given,
+/// or run through the broker (which restores values only inside its child process).
+const AGENT_SAFE_SUBCOMMANDS: [&str; 6] = ["status", "scan", "sanitize", "discover", "exec", "--version"];
 
 /// Classify a path or a word of a command.
 pub fn classify(path: &str) -> Option<Class> {
@@ -123,7 +124,7 @@ fn refuse_command(tool: &str, command: &str) -> Option<String> {
         // The `veilbridge` program, run as a command: only its read-only subcommands. A word
         // `veilbridge` elsewhere (a package name, a commit message) is not a command.
         let mut tokens = segment.split_whitespace().skip_while(|w| w.contains('=') || ["sudo", "env", "nohup", "time", "exec", "command", "nice"].contains(w));
-        if tokens.next().is_some_and(|w| w.rsplit('/').next() == Some("veilbridge")) {
+        if tokens.next().is_some_and(|w| w.trim_matches(|c| c == '"' || c == '\'').rsplit('/').next() == Some("veilbridge")) {
             let rest: Vec<&str> = tokens.collect();
             // Skip global options such as `--home DIR` to find the subcommand.
             let mut j = 0;
@@ -136,7 +137,15 @@ fn refuse_command(tool: &str, command: &str) -> Option<String> {
             }
         }
         let mut touches_config = false;
+        let mut prev_home_flag = false;
         for w in &words {
+            // The `--home` value of a broker invocation names the daemon's home by
+            // design; the broker itself refuses to touch those files (see vb-core).
+            let is_broker_home = prev_home_flag && segment.contains(" exec --session ");
+            prev_home_flag = *w == "--home";
+            if is_broker_home {
+                continue;
+            }
             match classify(w) {
                 Some(Class::Secret) => return Some(secret_reason(tool)),
                 Some(Class::Config) => touches_config = true,
@@ -226,5 +235,9 @@ mod tests {
         for fine in ["veilbridge status", "veilbridge scan notes.txt", "cat x | veilbridge sanitize", "veilbridge --version", "cargo build -p veilbridge", "git commit -m \"veilbridge install-hooks notes\"", "grep -r veilbridge secret crates/"] {
             assert!(!denied("Bash", json!({"command": fine})), "{fine}");
         }
+        // The broker invocation our own hooks rewrite shell calls into is allowed,
+        // including its --home argument naming the veilbridge home.
+        assert!(!denied("Bash", json!({"command": "'/usr/local/bin/veilbridge' --home '/home/u/.veilbridge' exec --session 's' -- /bin/sh -c 'echo <S1>'"})), "broker invocation");
+        assert!(!denied("Bash", json!({"command": "veilbridge exec --session s -- psql <S1>"})), "direct broker invocation");
     }
 }

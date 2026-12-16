@@ -297,10 +297,12 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
                 None => {
                     let home = dir.join("gemini-home").join(".gemini");
                     std::fs::create_dir_all(&home)?;
-                    std::fs::write(home.join("settings.json"), r#"{"security":{"auth":{"selectedType":"gemini-api-key"}}}"#)?;
                     home
                 }
             };
+            // (No MCP registration here: headless Gemini does not register MCP tools
+            // before the first turn even when the server connects fine standalone
+            // (`gemini mcp list` shows it Connected), so S06 cannot run for Gemini.)
             std::fs::create_dir_all(gemini_dir.join("agents"))?;
             std::fs::write(gemini_dir.join("agents").join("reader.md"), READER)?;
         }

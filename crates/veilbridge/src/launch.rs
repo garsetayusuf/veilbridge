@@ -4,11 +4,11 @@
 //!
 //! What this does and does not seal. The agent's environment no longer holds the user's
 //! secrets: each is replaced with a placeholder, or removed. The agent's own provider
-//! credential stays, because the agent cannot reach its model without it; there is no
-//! gateway yet to hold it instead. The agent can still reach the network, and nothing here
-//! stops that.
+//! credential stays and is forwarded unchanged by the gateway. The agent can still reach
+//! the network directly, and nothing here stops that.
 
 use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -171,18 +171,46 @@ pub struct RunOptions {
     pub require_managed: bool,
     pub dry_run: bool,
     pub keep_daemon: bool,
+    pub gateway: bool,
     pub check_every: Duration,
 }
 
 /// What we will run: the program, its arguments, and the environment changes.
-fn banner(session: &str, layer: Option<integrity::Layer>, plan: &Plan) -> String {
+fn banner(session: &str, layer: Option<integrity::Layer>, plan: &Plan, gateway_port: Option<u16>) -> String {
     let hooks = match layer {
         Some(integrity::Layer::Managed) => "managed hooks",
         Some(integrity::Layer::User) => "user-level hooks (the agent can edit these)",
         None => "no hooks",
     };
     let names: Vec<&str> = plan.report.iter().map(|s| s.name.as_str()).collect();
-    format!("veilbridge: session {session}, {hooks}, {} environment variable{} scrubbed{}", names.len(), if names.len() == 1 { "" } else { "s" }, if names.is_empty() { String::new() } else { format!(" ({})", names.join(", ")) })
+    let gateway = gateway_port.map(|p| format!(", gateway http://127.0.0.1:{p}")).unwrap_or_default();
+    format!("veilbridge: session {session}, {hooks}, {} environment variable{} scrubbed{}{}", names.len(), if names.len() == 1 { "" } else { "s" }, if names.is_empty() { String::new() } else { format!(" ({})", names.join(", ")) }, gateway)
+}
+
+/// Start the gateway sibling process; its first stdout line names the chosen port.
+fn start_gateway(home: &Path) -> Result<(std::process::Child, u16)> {
+    let exe = std::env::current_exe().context("cannot find this program's own path")?;
+    let mut child = Command::new(exe)
+        .arg("--home")
+        .arg(home)
+        .args(["gateway", "--port", "0"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("cannot start the gateway")?;
+    let mut reader = BufReader::new(child.stdout.take().expect("stdout was piped"));
+    let mut line = String::new();
+    reader.read_line(&mut line).context("the gateway did not start")?;
+    let port: u16 = line.rsplit(':').next().and_then(|p| p.trim().parse().ok()).context("the gateway did not report a port")?;
+    Ok((child, port))
+}
+
+fn stop_gateway(child: &mut Option<std::process::Child>) {
+    if let Some(mut c) = child.take() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
 }
 
 pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<ExitCode> {
@@ -236,17 +264,39 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         }
     }
     let plan = plan_env(&env, t.keep, &opts.keep, opts.remove_only, &project, &session, daemon)?;
-    eprintln!("{}", banner(&session, layer, &plan));
+    // The gateway only applies to agents with a base-URL setting that reaches a
+    // standard-format provider; Cursor's private backend and unknown programs skip it.
+    let gateway_wanted = opts.gateway && matches!(t.agent, Some("claude-code" | "codex" | "gemini-cli" | "opencode" | "omp"));
+    let mut gateway_child: Option<std::process::Child> = None;
+    let gateway_port: Option<u16> = if gateway_wanted {
+        match start_gateway(&opts.home) {
+            Ok((child, port)) => {
+                gateway_child = Some(child);
+                Some(port)
+            }
+            Err(e) => {
+                stop_daemon(started, opts.keep_daemon, socket);
+                return Err(e);
+            }
+        }
+    } else {
+        None
+    };
+    eprintln!("{}", banner(&session, layer, &plan, gateway_port));
     if opts.dry_run {
         for s in &plan.report {
             eprintln!("  {} ({}){}", s.name, s.why, s.placeholder.as_ref().map(|p| format!(" -> {p}")).unwrap_or_else(|| " -> removed".into()));
         }
+        stop_gateway(&mut gateway_child);
         stop_daemon(started, opts.keep_daemon, socket);
         return Ok(ExitCode::SUCCESS);
     }
 
     // 3. Start the agent, and watch the hooks while it runs.
     let mut cmd = Command::new(&t.program);
+    if let (Some(port), Some("codex")) = (gateway_port, t.agent) {
+        cmd.arg("-c").arg(format!("openai_base_url=\"http://127.0.0.1:{port}/openai/v1\""));
+    }
     cmd.args(&opts.args);
     for n in &plan.remove {
         cmd.env_remove(n);
@@ -255,6 +305,31 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         cmd.env(n, v);
     }
     cmd.env("VEILBRIDGE_SESSION", &session).env("VEILBRIDGE_HOME", &opts.home);
+    if let Some(port) = gateway_port {
+        let base = format!("http://127.0.0.1:{port}");
+        match t.agent {
+            Some("claude-code") => {
+                cmd.env("ANTHROPIC_BASE_URL", format!("{base}/anthropic"));
+            }
+            Some("gemini-cli") => {
+                cmd.env("GOOGLE_GEMINI_BASE_URL", format!("{base}/google"));
+            }
+            Some("omp") => {
+                cmd.env("ANTHROPIC_BASE_URL", format!("{base}/anthropic"));
+            }
+            Some("opencode") => {
+                cmd.env("ANTHROPIC_BASE_URL", format!("{base}/anthropic/v1"));
+                let mut content: serde_json::Value = std::env::var("OPENCODE_CONFIG_CONTENT").ok().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| serde_json::json!({}));
+                let obj = content.as_object_mut().expect("config content is an object");
+                let provider = obj.entry("provider").or_insert_with(|| serde_json::json!({}));
+                let anthropic = provider.as_object_mut().expect("provider is an object").entry("anthropic").or_insert_with(|| serde_json::json!({}));
+                let options = anthropic.as_object_mut().expect("anthropic config is an object").entry("options").or_insert_with(|| serde_json::json!({}));
+                options.as_object_mut().expect("options is an object").insert("baseURL".into(), serde_json::json!(format!("{base}/anthropic/v1")));
+                cmd.env("OPENCODE_CONFIG_CONTENT", content.to_string());
+            }
+            _ => {}
+        }
+    }
     // The agent leads its own process group, so that stopping it stops everything it started,
     // and a terminal's Ctrl-C reaches it because the group is handed the terminal.
     cmd.process_group(0);
@@ -305,6 +380,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     }
     // Anything the agent left running goes with it.
     signal_group(pgid, libc::SIGKILL);
+    stop_gateway(&mut gateway_child);
     stop_daemon(started, opts.keep_daemon, socket);
     Ok(code)
 }

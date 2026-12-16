@@ -250,6 +250,9 @@ struct LaunchArgs {
     /// Leave a daemon that this command started running when the agent exits.
     #[arg(long)]
     keep_daemon: bool,
+    /// Do not start the provider gateway for this run (hooks still apply).
+    #[arg(long)]
+    no_gateway: bool,
     /// Seconds between checks of the hooks while the agent runs.
     #[arg(long, default_value_t = 5)]
     check_secs: u64,
@@ -745,6 +748,7 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
             require_managed: l.require_managed,
             dry_run: l.dry_run,
             keep_daemon: l.keep_daemon,
+            gateway: !l.no_gateway,
             check_every: std::time::Duration::from_secs(l.check_secs.max(1)),
         },
         &mut daemon,

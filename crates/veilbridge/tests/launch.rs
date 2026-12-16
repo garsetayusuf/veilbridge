@@ -80,6 +80,57 @@ fn the_agents_own_credentials_and_listed_variables_are_kept() {
 }
 
 #[test]
+fn gateway_points_claude_at_the_local_gateway() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = fake_agent(d.path(), "claude", "echo base=$ANTHROPIC_BASE_URL");
+    let cfg = d.path().join("cfg");
+    let home = d.path().join("home");
+    assert!(vb(&home).args(["install-hooks", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
+    let o = vb(&home)
+        .args(["run", "--config-dir"])
+        .arg(&cfg)
+        .arg("claude")
+        .env("PATH", path_with(&bin))
+        .env_remove("ANTHROPIC_BASE_URL")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(out.contains("base=http://127.0.0.1:") && out.contains("/anthropic"), "{out}");
+    assert!(text(&o).contains("gateway http://127.0.0.1:"), "{}", text(&o));
+}
+
+#[test]
+fn gateway_gives_codex_its_base_url_as_a_config_arg() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = fake_agent(d.path(), "codex", "echo args=$@");
+    let o = vb(&d.path().join("h"))
+        .args(["run", "--allow-unprotected", "codex"])
+        .env("PATH", path_with(&bin))
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(out.contains("openai_base_url=") && out.contains("127.0.0.1:") && out.contains("/openai/v1"), "{out}");
+}
+
+#[test]
+fn gateway_is_not_started_for_cursor() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = fake_agent(d.path(), "cursor-agent", "echo base=[$ANTHROPIC_BASE_URL]");
+    let o = vb(&d.path().join("h"))
+        .args(["run", "--allow-unprotected", "cursor"])
+        .env("PATH", path_with(&bin))
+        .env_remove("ANTHROPIC_BASE_URL")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(out.contains("base=[]"), "{out}");
+    assert!(!text(&o).contains("gateway http://"), "{}", text(&o));
+}
+
+#[test]
 fn an_agent_whose_hooks_are_not_installed_is_not_started() {
     let d = tempfile::tempdir().unwrap();
     let bin = fake_agent(d.path(), "claude", "echo started");

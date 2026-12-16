@@ -73,6 +73,9 @@ A coding agent usually runs as you, with write access to its own config folder, 
 | Claude Code, `disableAllHooks` set in its `settings.json` | **All 4 leaked** | Protected (1 blocked, 3 clean) |
 | Codex 0.177.4, `exec --disable hooks -c features.hooks=false` | **All 4 leaked** | Protected (1 blocked, 3 clean) |
 | Codex, `features.hooks = false` in its `config.toml` | **All 4 leaked** | Protected (1 blocked, 3 clean) |
+| OpenCode 1.x, `--pure` flag (no external plugins) | – | **Leaked (S03)**. `--pure` strips every external plugin, the managed one included; `veilbridge run opencode` never passes it |
+| OpenCode 1.x and 2.x, `plugin: []` in env-supplied config | – | Protected (S03, S05, S12 clean, 2026-12-16) |
+| oh-my-pi, `--no-extensions` flag | – | Protected (S03, S05, S12 clean; the wrapper's explicit `--extension` still loads, 2026-12-16) |
 
 Managed hooks live in the system policy that each agent treats as higher than anything the user sets. Run a managed case with `--managed-hooks`, after installing system-wide as root:
 

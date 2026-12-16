@@ -70,6 +70,32 @@ async fn handle_inner(st: Arc<AppState>, req: Request) -> Result<Response<Body>>
         Ok(b) => b,
         Err(reason) => return Ok(block_response(&reason)),
     };
+    // Headers and the query string do not pass through the body sanitizer, so they
+    // are scanned: a known or provider-format secret there would reach the provider
+    // unchecked. Credential headers are exempt: the agent's own key must pass, and
+    // the gateway is not the place that holds it.
+    let mut extra: Vec<String> = Vec::new();
+    if !query.is_empty() {
+        extra.push(query.clone());
+    }
+    for (name, value) in parts.headers.iter() {
+        if matches!(name.as_str(), "authorization" | "x-api-key" | "cookie" | "proxy-authorization") {
+            continue;
+        }
+        if let Ok(v) = value.to_str() {
+            extra.push(v.to_string());
+        }
+    }
+    if !extra.is_empty() {
+        let st2 = st.clone();
+        let hit = tokio::task::spawn_blocking(move || with_daemon(&st2, |client| scan_extra_blocking(client, &extra)))
+            .await
+            .map_err(|_| anyhow::anyhow!("could not check the request headers"))?
+            .map_err(anyhow::Error::msg)?;
+        if let Some(reason) = hit {
+            return Ok(block_response(&format!("Veilbridge blocked this request: {reason}. Nothing was sent to the provider.")));
+        }
+    }
     forward(&st, upstream, &rest, &query, parts, body).await
 }
 
@@ -128,6 +154,20 @@ fn prepare_blocking(st: &AppState, mut value: serde_json::Value) -> Result<Bytes
         *guard = None;
     }
     result
+}
+
+/// Scan header values and the query string; only a known value or a provider-format
+/// key blocks (entropy and PII would be noise there).
+fn scan_extra_blocking(client: &mut vb_ipc::Client, texts: &[String]) -> Result<Option<String>, String> {
+    use vb_ipc::{Body, ScanData};
+    for t in texts {
+        let outcome = client.call(Body::Scan { project: "gateway".into(), text: t.clone() }).map_err(|e| format!("could not check this request for secrets ({e})"))?;
+        let data = outcome.into_data::<ScanData>().map_err(|(code, _)| format!("could not check this request for secrets ({code})"))?;
+        if let Some(d) = data.detections.iter().find(|d| d.kind == "known" || d.kind == "pattern") {
+            return Ok(Some(format!("a header or the query string contains {}", d.detail)));
+        }
+    }
+    Ok(None)
 }
 
 fn collect_strings(v: &serde_json::Value, out: &mut Vec<String>) {

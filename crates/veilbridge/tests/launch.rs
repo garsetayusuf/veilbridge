@@ -128,7 +128,8 @@ fn the_agents_file_access_is_sealed_but_normal_files_and_the_socket_are_not() {
     );
     let home = d.path().join("home");
     std::fs::create_dir_all(d.path().join("work")).unwrap();
-    let o = vb(&home).args(["run", "--allow-unprotected", "claude"]).env("PATH", path_with(&bin)).output().unwrap();
+    // --require-seal keeps working where sealing is available (Linux), so the launch proceeds sealed.
+    let o = vb(&home).args(["run", "--allow-unprotected", "--require-seal", "claude"]).env("PATH", path_with(&bin)).output().unwrap();
     let out = String::from_utf8_lossy(&o.stdout).to_string();
     assert!(o.status.success(), "{}", text(&o));
     assert!(out.contains("sealed") && !out.contains("KEY-READ"), "the key was readable: {out}");
@@ -401,6 +402,27 @@ fn the_boot_service_can_be_written_inspected_and_removed() {
     assert!(run(&["uninstall", "--no-activate"]).status.success());
     assert!(text(&run(&["status"])).contains("not installed"));
     assert_eq!(run(&["bogus"]).status.code(), Some(2));
+}
+
+#[test]
+fn mcp_registers_for_desktop_apps_too() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("h");
+    let cfg = d.path().join("cfg");
+    for agent in ["claude-desktop", "vscode"] {
+        for _ in 0..2 {
+            // Twice: the second must change nothing.
+            let o = vb(&home).args(["install-mcp", agent, "--config-dir"]).arg(&cfg).output().unwrap();
+            assert!(o.status.success(), "{agent}: {}", text(&o));
+        }
+    }
+    let desktop: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(cfg.join("claude_desktop_config.json")).unwrap()).unwrap();
+    assert!(desktop["mcpServers"]["veilbridge"]["args"].as_array().unwrap().iter().any(|a| a == "mcp"), "{desktop}");
+    let vscode: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(cfg.join("mcp.json")).unwrap()).unwrap();
+    assert_eq!(vscode["servers"]["veilbridge"]["type"], "stdio");
+    // Hooks are not installed for a desktop app: only MCP is.
+    let o = vb(&home).args(["install-hooks", "claude-desktop", "--config-dir"]).arg(&cfg).output().unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
 }
 
 #[test]

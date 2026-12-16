@@ -84,6 +84,12 @@ fn read_response(s: &mut TcpStream) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
+fn raw(port: u16, request: &str) -> String {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.write_all(request.as_bytes()).unwrap();
+    read_response(&mut s)
+}
+
 fn post(port: u16, path: &str, body: &str) -> String {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.write_all(format!("POST {path} HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
@@ -132,6 +138,21 @@ fn unknown_pattern_key_is_sanitized_before_forwarding() {
     assert!(resp.contains("\"ok\":true}"), "{resp}");
     let seen = rx.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(!seen.contains(raw), "unknown key reached upstream: {seen}");
+}
+
+#[test]
+fn a_secret_in_the_query_or_a_header_is_blocked_but_the_credential_is_not() {
+    let (up_port, _rx) = stub_upstream();
+    let (_dir, home, _daemon) = common::setup();
+    let (mut gw, port) = start_gateway(up_port, &home);
+    let body = r#"{"messages":[{"role":"user","content":"hello there world"}]}"#;
+    let q = post(port, &format!("/anthropic/v1/messages?key={KEY}"), body);
+    assert!(q.contains("403") && q.contains("veilbridge_blocked"), "{q}");
+    let h = raw(port, &format!("POST /anthropic/v1/messages HTTP/1.1\r\nhost: x\r\nx-custom: {KEY}\r\ncontent-length: {}\r\n\r\n{body}", body.len()));
+    assert!(h.contains("403"), "{h}");
+    let auth = raw(port, &format!("POST /anthropic/v1/messages HTTP/1.1\r\nhost: x\r\nauthorization: Bearer {KEY}\r\ncontent-length: {}\r\n\r\n{body}", body.len()));
+    let _ = gw.kill();
+    assert!(auth.contains("200"), "the agent's own credential must pass: {auth}");
 }
 
 #[test]

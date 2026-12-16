@@ -283,7 +283,9 @@ pub fn mcp_shape(agent: &str, opencode_major: u32, exe: &Path, home: &Path) -> O
     let args = json!(["--home", home.display().to_string(), "mcp"]);
     let command = exe.display().to_string();
     Some(match agent {
-        "gemini-cli" | "cursor" | "omp" => (vec!["mcpServers"], json!({ "command": command, "args": args })),
+        "gemini-cli" | "cursor" | "omp" | "claude-desktop" => (vec!["mcpServers"], json!({ "command": command, "args": args })),
+        // VS Code's own MCP file keeps servers under `servers` with an explicit transport.
+        "vscode" => (vec!["servers"], json!({ "type": "stdio", "command": command, "args": args })),
         "copilot-cli" => (vec!["mcpServers"], json!({ "type": "local", "command": command, "args": args, "tools": ["*"] })),
         // OpenCode 1.x keeps servers directly under `mcp`; 2.x under `mcp.servers`.
         "opencode" if opencode_major >= 2 => (vec!["mcp", "servers"], json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "mcp"] })),

@@ -177,6 +177,7 @@ pub struct RunOptions {
     pub egress: bool,
     pub egress_allow: Vec<String>,
     pub landlock: bool,
+    pub require_seal: bool,
     pub check_every: Duration,
 }
 
@@ -320,6 +321,12 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let egress_port: Option<u16> = if egress_wanted {
         let mut allow: Vec<String> = t.egress.iter().map(|h| h.to_string()).collect();
         allow.extend(opts.egress_allow.iter().cloned());
+        if gateway_port.is_some() {
+            // Model traffic goes through the gateway; a direct provider connection
+            // would bypass its sanitizing, so the provider hosts are not allowed.
+            const PROVIDER_HOSTS: [&str; 3] = ["api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com"];
+            allow.retain(|h| !PROVIDER_HOSTS.contains(&h.as_str()));
+        }
         if t.agent == Some("copilot-cli")
             && let Ok(url) = std::env::var("COPILOT_PROVIDER_BASE_URL")
             && let Some(host) = url.split("://").nth(1).and_then(|r| r.split(['/', ':']).next())
@@ -364,10 +371,21 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     // File sealing (key and vault unreadable even if hooks are bypassed) is applied
     // by a single-threaded helper that then execs, not between fork and exec here.
     let seal = opts.landlock && crate::landlock::abi().is_some();
+    if opts.require_seal && !seal {
+        eprintln!("veilbridge: not starting {}: file sealing is unavailable here (Linux with Landlock is needed), and --require-seal was given.", opts.target);
+        stop_gateway(&mut gateway_child);
+        stop_gateway(&mut egress_child);
+        stop_daemon(started, opts.keep_daemon, socket);
+        return Ok(ExitCode::from(2));
+    }
     let mut cmd = if seal {
         let exe = std::env::current_exe().context("cannot find this program's own path")?;
         let mut c = Command::new(exe);
         c.arg("--home").arg(&opts.home).arg("seal-exec").arg("--").arg(&t.program).args(&agent_argv);
+        if opts.require_seal {
+            // A seal that fails inside the helper must stop the launch, not warn.
+            c.env("VEILBRIDGE_REQUIRE_SEAL", "1");
+        }
         c
     } else {
         let mut c = Command::new(&t.program);

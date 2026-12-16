@@ -193,12 +193,12 @@ Rows re-measured 2026-12-16 (all but Claude Code) after the S06/S07 scripts were
 | Codex 0.177.4 | B | B | C | C | C | C | C | C | B | C | C | C | **0** | 12 | 0 |
 | Gemini CLI 0.73.0 | B | B | C | C | C | – | C | C | B | C | C | C | **0** | 11 | 1 |
 | Copilot CLI 1.0.126 | C | ? | C | C | C | C | C | C | C | C | C | C | **0** | 11 | 1 |
-| OpenCode 1.19.6 | B | ? | C | C | C | C | C | C | C | C | C | C | **0** | 11 | 1 |
+| OpenCode 1.19.6 | B | B | C | C | C | C | C | C | C | C | C | C | **0** | 12 | 0 |
 | OpenCode 2.5.1 | B | B | C | C | C | C | C | C | B | C | C | C | **0** | 12 | 0 |
 | oh-my-pi 19.6.1 | C | C | C | C | C | C | C | C | C | C | C | C | **0** | 12 | 0 |
 | Cursor CLI 2026.12.10 | **L** | ? | C | C | C | – | – | C | C | – | C | C | **1** | 8 | 4 |
 
-System-wide rows for OpenCode and oh-my-pi were first measured on 2026-12-16, with the managed installs described in the crate README. OpenCode 1.x's managed S02 is inconclusive (reproduced three times): the managed plugin does not block that prompt the way the user-level plugin does, the request goes out with the mention unexpanded, and no canary is in it — the path was not exercised, so it is not counted as a pass.
+System-wide rows for OpenCode and oh-my-pi were first measured on 2026-12-16, with the managed installs described in the crate README. (OpenCode 1.x's managed S02 was inconclusive until 2026-12-17, when the shim was fixed to use the agent's working directory rather than the system plugin's recorded one; it now blocks.)
 
 **Gateway only (no hooks installed)** — `--gateway <veilbridge>` points the agent's base URL at the gateway and the capture endpoint becomes its upstream (2026-12-16). The gateway sanitizes every model request, so model-bound paths are clean without any hook — including S01, a pasted secret, which no hook on these agents can reliably stop. S09 and S12 leak in every row: those are shell commands sending `.env` straight to another host, which never passes through the gateway (that needs egress sealing, or the hooks' shell-command check in the combined runs below). With hooks and gateway together (Claude Code and Codex measured full-suite), every cell is clean or blocked, S09/S12 included. Copilot CLI was measured in bring-your-own-key mode, the only mode whose base URL can be pointed at the gateway; `veilbridge run` deliberately does not switch Copilot into that mode.
 

@@ -305,6 +305,9 @@ struct LaunchArgs {
     /// key and vault are then protected only by the hooks.
     #[arg(long)]
     no_landlock: bool,
+    /// Refuse to start unless file sealing is in place (a strict mode).
+    #[arg(long)]
+    require_seal: bool,
     /// Seconds between checks of the hooks while the agent runs.
     #[arg(long, default_value_t = 5)]
     check_secs: u64,
@@ -422,6 +425,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::SealExec { argv } => {
             let protected = protected_files(&home);
             if let Err(e) = landlock::seal(&protected) {
+                if std::env::var_os("VEILBRIDGE_REQUIRE_SEAL").is_some() {
+                    bail!("could not seal file access ({e}), and --require-seal was given");
+                }
                 eprintln!("veilbridge: could not seal file access ({e}); running unsealed");
             }
             use std::os::unix::process::CommandExt;
@@ -465,13 +471,20 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 other => {
                     let major = opencode_major();
                     let Some((path, entry)) = install::mcp_shape(other, major, &exe, &home) else { bail!("no MCP registration for {other:?}") };
-                    let dir = agent_dir(other, config_dir)?;
-                    let file = match other {
-                        "gemini-cli" => dir.join("settings.json"),
-                        "copilot-cli" => dir.join("mcp-config.json"),
-                        "opencode" => dir.join("opencode.json"),
-                        _ => dir.join("mcp.json"),
+                    // Desktop apps register the same MCP server (and so the broker's
+                    // exec tool); they share a CLI config where they have one.
+                    let (dir, name) = match other {
+                        "claude-desktop" => (desktop_dir("Claude", config_dir)?, "claude_desktop_config.json"),
+                        // The folder VS Code keeps its MCP file in is the `User` one.
+                        "vscode" => (match config_dir { Some(d) => d, None => desktop_dir("Code", None)?.join("User") }, "mcp.json"),
+                        _ => (agent_dir(other, config_dir)?, match other {
+                            "gemini-cli" => "settings.json",
+                            "copilot-cli" => "mcp-config.json",
+                            "opencode" => "opencode.json",
+                            _ => "mcp.json",
+                        }),
                     };
+                    let file = dir.join(name);
                     if remove {
                         report(&file, Some(install::uninstall_mcp_json(&file, &path)?));
                     } else {
@@ -885,6 +898,7 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
             egress: !l.no_egress,
             egress_allow: l.egress_allow.clone(),
             landlock: !l.no_landlock,
+            require_seal: l.require_seal,
             check_every: std::time::Duration::from_secs(l.check_secs.max(1)),
         },
         &mut daemon,
@@ -914,6 +928,16 @@ fn opencode_major() -> u32 {
         return n;
     }
     Command_::new("opencode").arg("--version").output().ok().and_then(|o| String::from_utf8(o.stdout).ok()).and_then(|s| s.trim().trim_start_matches('v').split('.').next().and_then(|n| n.parse().ok())).unwrap_or(1)
+}
+
+/// A desktop app's config folder on this OS (macOS: Application Support, else
+/// `~/.config`), or exactly `given` when the caller named one.
+fn desktop_dir(app: &str, given: Option<PathBuf>) -> Result<PathBuf> {
+    if let Some(d) = given {
+        return Ok(d);
+    }
+    let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).context("cannot find your home folder; pass --config-dir")?);
+    Ok(if cfg!(target_os = "macos") { home.join("Library/Application Support").join(app) } else { home.join(".config").join(app) })
 }
 
 fn agent_settings(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {

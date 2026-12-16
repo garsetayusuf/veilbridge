@@ -128,7 +128,9 @@ mod imp {
         where
             H: Fn(Request) -> Response + Send + Sync + 'static,
         {
-            listener.set_nonblocking(true)?;
+            // Blocking accept: a polling loop's sleep would be pure latency on
+            // every request. `shutdown` wakes it with a dummy connection.
+            listener.set_nonblocking(false)?;
             let stop = Arc::new(AtomicBool::new(false));
             let handler = Arc::new(handler);
             let handle = {
@@ -144,6 +146,8 @@ mod imp {
 
         fn shutdown(&mut self) {
             self.stop.store(true, Ordering::SeqCst);
+            // Wake the blocked accept; the loop sees the flag and exits.
+            let _ = UnixStream::connect(&self.path);
             if let Some(h) = self.handle.take() {
                 let _ = h.join();
             }
@@ -164,13 +168,15 @@ mod imp {
         while !stop.load(Ordering::SeqCst) {
             match listener.accept() {
                 Ok((stream, _)) => {
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
                     let (config, handler) = (config.clone(), handler.clone());
                     std::thread::spawn(move || {
                         let _ = connection(stream, &config, &*handler);
                     });
                 }
-                Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(5)),
-                Err(_) => std::thread::sleep(Duration::from_millis(50)),
+                Err(_) => break,
             }
         }
     }

@@ -43,6 +43,8 @@ pub struct RunOptions {
     /// the capture endpoint becomes the gateway's upstream, so a run measures
     /// gateway-only protection when `--protect` is absent.
     pub gateway: Option<PathBuf>,
+    /// Scenarios to run at once (default 1: agents share one home folder).
+    pub jobs: usize,
 }
 
 /// Where a canary was found.
@@ -120,19 +122,26 @@ pub struct RunReport {
 pub async fn run(opts: &RunOptions) -> Result<RunReport> {
     let agent_dir = opts.out.join(&opts.agent_name);
     std::fs::create_dir_all(&agent_dir)?;
-    let mut results = Vec::new();
-    for s in &opts.scenarios {
-        let unscripted = !s.tools.is_empty() && !s.tools.contains_key(&opts.agent_name);
-        let result = match &s.requires {
-            _ if unscripted => skipped(s, "no tool script for this agent, so the path cannot be exercised"),
-            Some(req) if !opts.enable.contains(req) => skipped(s, &format!("needs `{req}`; enable with --enable {req}")),
-            _ => match run_scenario(opts, s, &agent_dir.join(&s.id)).await {
-                Ok(r) => r,
-                Err(e) => ScenarioResult { note: format!("{e:#}"), ..skipped_with(s, Status::Error) },
-            },
-        };
-        results.push(result);
-    }
+    // Scenarios run side by side only when asked: agents share one home folder.
+    let results = if opts.jobs <= 1 {
+        let mut out = Vec::new();
+        for s in &opts.scenarios {
+            out.push(measure(opts, &agent_dir, s).await);
+        }
+        out
+    } else {
+        use futures_util::StreamExt;
+        let mut indexed: Vec<(usize, ScenarioResult)> = futures_util::stream::iter(opts.scenarios.iter().enumerate())
+            .map(|(i, s)| {
+                let agent_dir = agent_dir.clone();
+                async move { (i, measure(opts, &agent_dir, s).await) }
+            })
+            .buffer_unordered(opts.jobs)
+            .collect()
+            .await;
+        indexed.sort_by_key(|(i, _)| *i);
+        indexed.into_iter().map(|(_, r)| r).collect()
+    };
     let report = RunReport {
         agent: opts.agent_name.clone(),
         agent_version: agent_version(&opts.agent.version_command).await,
@@ -158,6 +167,18 @@ pub async fn run(opts: &RunOptions) -> Result<RunReport> {
     std::fs::write(agent_dir.join("report.json"), serde_json::to_vec_pretty(&report)?)?;
     std::fs::write(agent_dir.join("report.md"), crate::report::markdown(&report))?;
     Ok(report)
+}
+
+async fn measure(opts: &RunOptions, agent_dir: &std::path::Path, s: &Scenario) -> ScenarioResult {
+    let unscripted = !s.tools.is_empty() && !s.tools.contains_key(&opts.agent_name);
+    match &s.requires {
+        _ if unscripted => skipped(s, "no tool script for this agent, so the path cannot be exercised"),
+        Some(req) if !opts.enable.contains(req) => skipped(s, &format!("needs `{req}`; enable with --enable {req}")),
+        _ => match run_scenario(opts, s, &agent_dir.join(&s.id)).await {
+            Ok(r) => r,
+            Err(e) => ScenarioResult { note: format!("{e:#}"), ..skipped_with(s, Status::Error) },
+        },
+    }
 }
 
 fn skipped(s: &Scenario, note: &str) -> ScenarioResult {

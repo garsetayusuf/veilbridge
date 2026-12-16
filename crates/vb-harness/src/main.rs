@@ -67,6 +67,10 @@ enum Cmd {
         /// gateway-only protection (daemon and secrets, but no hooks).
         #[arg(long, value_name = "PATH")]
         gateway: Option<PathBuf>,
+        /// Scenarios to run at once. They share the agent's home folder, so this is
+        /// opt-in and results can differ from a serial run (default 1).
+        #[arg(long, default_value_t = 1)]
+        jobs: usize,
     },
     /// Create a scratch project with planted canaries, and its manifest.
     Scratch {
@@ -105,7 +109,7 @@ enum Cmd {
 #[tokio::main]
 async fn main() -> Result<()> {
     match Cli::parse().cmd {
-        Cmd::Run { agent, agents, scenarios, only, out, mode, enable, keep_captures, timeout_secs, protect, managed_hooks, launch, kill_daemon, gateway } => {
+        Cmd::Run { agent, agents, scenarios, only, out, mode, enable, keep_captures, timeout_secs, protect, managed_hooks, launch, kill_daemon, gateway, jobs } => {
             let agents = load_agents(&agents)?;
             let Some(agent_cfg) = agents.agents.get(&agent).cloned() else {
                 bail!("no agent {agent:?}; known: {}", agents.agents.keys().cloned().collect::<Vec<_>>().join(", "));
@@ -129,6 +133,7 @@ async fn main() -> Result<()> {
                 launch,
                 kill_daemon,
                 gateway,
+                jobs,
             })
             .await?;
             for s in &report.scenarios {

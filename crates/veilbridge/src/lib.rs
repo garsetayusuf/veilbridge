@@ -12,6 +12,7 @@ use std::process::{Command as Command_, ExitCode};
 use std::sync::{Arc, Mutex};
 
 pub mod codex_trust;
+pub mod egress;
 pub mod gateway;
 pub mod hook;
 pub mod instructions;
@@ -84,6 +85,16 @@ enum Command {
         /// The command and its arguments, after `--`.
         #[arg(last = true, required = true)]
         argv: Vec<String>,
+    },
+    /// Run the egress proxy: only allowlisted hosts may be reached directly, and
+    /// plain-HTTP bodies are scanned for secrets. `veilbridge run` starts one per run.
+    Egress {
+        /// Port to listen on (0 = ephemeral; the chosen port is printed).
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// A host the agent may reach directly (repeatable; subdomains included).
+        #[arg(long = "allow", value_name = "HOST")]
+        allow: Vec<String>,
     },
     /// Show whether the daemon is running and what it holds.
     Status,
@@ -266,6 +277,14 @@ struct LaunchArgs {
     /// Do not start the provider gateway for this run (hooks still apply).
     #[arg(long)]
     no_gateway: bool,
+    /// Do not start the egress proxy for this run: the agent's direct network
+    /// access is then unrestricted (hooks and gateway still apply).
+    #[arg(long)]
+    no_egress: bool,
+    /// A host the agent may reach directly through the egress proxy (repeatable;
+    /// subdomains included). Added to the agent's default allowlist.
+    #[arg(long = "egress-allow", value_name = "HOST")]
+    egress_allow: Vec<String>,
     /// Seconds between checks of the hooks while the agent runs.
     #[arg(long, default_value_t = 5)]
     check_secs: u64,
@@ -379,6 +398,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("removed {} hook entries from {}", install::uninstall_for(&agent, &settings)?, settings.display());
             Ok(ExitCode::SUCCESS)
         }
+        Command::Egress { port, allow } => egress::run(egress::EgressConfig { port, home, allow }).map(|_| ExitCode::SUCCESS),
         #[cfg(unix)]
         Command::Run { target, args, launch } => run_launcher(&home, target, args, launch),
         Command::InstallMcp { agent, config_dir, remove } => {
@@ -778,6 +798,8 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
             dry_run: l.dry_run,
             keep_daemon: l.keep_daemon,
             gateway: !l.no_gateway,
+            egress: !l.no_egress,
+            egress_allow: l.egress_allow.clone(),
             check_every: std::time::Duration::from_secs(l.check_secs.max(1)),
         },
         &mut daemon,

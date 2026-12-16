@@ -37,18 +37,20 @@ pub struct Target {
     pub agent: Option<&'static str>,
     pub program: String,
     pub keep: &'static [&'static str],
+    /// Hosts this agent may reach directly (the egress proxy allowlist).
+    pub egress: &'static [&'static str],
 }
 
 pub fn target(name: &str) -> Target {
     match name {
-        "claude" | "claude-code" => Target { agent: Some("claude-code"), program: "claude".into(), keep: &["ANTHROPIC_", "CLAUDE_"] },
-        "codex" => Target { agent: Some("codex"), program: "codex".into(), keep: &["OPENAI_", "CODEX_"] },
-        "cursor" | "cursor-agent" => Target { agent: Some("cursor"), program: "cursor-agent".into(), keep: &["CURSOR_"] },
-        "opencode" => Target { agent: Some("opencode"), program: "opencode".into(), keep: &["OPENCODE_", "ANTHROPIC_", "OPENAI_", "GOOGLE_", "GEMINI_"] },
-        "omp" => Target { agent: Some("omp"), program: "omp".into(), keep: &["PI_", "OMP_", "ANTHROPIC_", "OPENAI_", "GEMINI_", "GOOGLE_"] },
-        "copilot" | "copilot-cli" => Target { agent: Some("copilot-cli"), program: "copilot".into(), keep: &["COPILOT_", "GITHUB_", "GH_"] },
-        "gemini" | "gemini-cli" => Target { agent: Some("gemini-cli"), program: "gemini".into(), keep: &["GEMINI_", "GOOGLE_"] },
-        other => Target { agent: None, program: other.into(), keep: &[] },
+        "claude" | "claude-code" => Target { agent: Some("claude-code"), program: "claude".into(), keep: &["ANTHROPIC_", "CLAUDE_"], egress: &["api.anthropic.com"] },
+        "codex" => Target { agent: Some("codex"), program: "codex".into(), keep: &["OPENAI_", "CODEX_"], egress: &["api.openai.com", "ab.chatgpt.com", "github.com"] },
+        "cursor" | "cursor-agent" => Target { agent: Some("cursor"), program: "cursor-agent".into(), keep: &["CURSOR_"], egress: &[] },
+        "opencode" => Target { agent: Some("opencode"), program: "opencode".into(), keep: &["OPENCODE_", "ANTHROPIC_", "OPENAI_", "GOOGLE_", "GEMINI_"], egress: &["api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com", "models.opencode.ai", "registry.npmjs.org"] },
+        "omp" => Target { agent: Some("omp"), program: "omp".into(), keep: &["PI_", "OMP_", "ANTHROPIC_", "OPENAI_", "GEMINI_", "GOOGLE_"], egress: &["api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com", "api.commandcode.ai", "api.kilo.ai", "api.venice.ai", "api.github.com", "catalog.stencil.so", "coding-intl.dashscope.aliyuncs.com", "hyper.charm.land", "registry.npmjs.org", "zenmux.ai"] },
+        "copilot" | "copilot-cli" => Target { agent: Some("copilot-cli"), program: "copilot".into(), keep: &["COPILOT_", "GITHUB_", "GH_"], egress: &["api.github.com", "github.com"] },
+        "gemini" | "gemini-cli" => Target { agent: Some("gemini-cli"), program: "gemini".into(), keep: &["GEMINI_", "GOOGLE_"], egress: &["generativelanguage.googleapis.com", "play.googleapis.com"] },
+        other => Target { agent: None, program: other.into(), keep: &[], egress: &[] },
     }
 }
 
@@ -172,11 +174,13 @@ pub struct RunOptions {
     pub dry_run: bool,
     pub keep_daemon: bool,
     pub gateway: bool,
+    pub egress: bool,
+    pub egress_allow: Vec<String>,
     pub check_every: Duration,
 }
 
 /// What we will run: the program, its arguments, and the environment changes.
-fn banner(session: &str, layer: Option<integrity::Layer>, plan: &Plan, gateway_port: Option<u16>) -> String {
+fn banner(session: &str, layer: Option<integrity::Layer>, plan: &Plan, gateway_port: Option<u16>, egress_port: Option<u16>) -> String {
     let hooks = match layer {
         Some(integrity::Layer::Managed) => "managed hooks",
         Some(integrity::Layer::User) => "user-level hooks (the agent can edit these)",
@@ -184,7 +188,8 @@ fn banner(session: &str, layer: Option<integrity::Layer>, plan: &Plan, gateway_p
     };
     let names: Vec<&str> = plan.report.iter().map(|s| s.name.as_str()).collect();
     let gateway = gateway_port.map(|p| format!(", gateway http://127.0.0.1:{p}")).unwrap_or_default();
-    format!("veilbridge: session {session}, {hooks}, {} environment variable{} scrubbed{}{}", names.len(), if names.len() == 1 { "" } else { "s" }, if names.is_empty() { String::new() } else { format!(" ({})", names.join(", ")) }, gateway)
+    let egress = egress_port.map(|p| format!(", egress http://127.0.0.1:{p}")).unwrap_or_default();
+    format!("veilbridge: session {session}, {hooks}, {} environment variable{} scrubbed{}{}{}", names.len(), if names.len() == 1 { "" } else { "s" }, if names.is_empty() { String::new() } else { format!(" ({})", names.join(", ")) }, gateway, egress)
 }
 
 /// Start the gateway sibling process; its first stdout line names the chosen port.
@@ -203,6 +208,21 @@ fn start_gateway(home: &Path) -> Result<(std::process::Child, u16)> {
     let mut line = String::new();
     reader.read_line(&mut line).context("the gateway did not start")?;
     let port: u16 = line.rsplit(':').next().and_then(|p| p.trim().parse().ok()).context("the gateway did not report a port")?;
+    Ok((child, port))
+}
+
+fn start_egress(home: &Path, allow: &[String]) -> Result<(std::process::Child, u16)> {
+    let exe = std::env::current_exe().context("cannot find this program's own path")?;
+    let mut cmd = Command::new(exe);
+    cmd.arg("--home").arg(home).args(["egress", "--port", "0"]);
+    for a in allow {
+        cmd.arg("--allow").arg(a);
+    }
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().context("cannot start the egress proxy")?;
+    let mut reader = BufReader::new(child.stdout.take().expect("stdout was piped"));
+    let mut line = String::new();
+    reader.read_line(&mut line).context("the egress proxy did not start")?;
+    let port: u16 = line.rsplit(':').next().and_then(|p| p.trim().parse().ok()).context("the egress proxy did not report a port")?;
     Ok((child, port))
 }
 
@@ -282,12 +302,41 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     } else {
         None
     };
-    eprintln!("{}", banner(&session, layer, &plan, gateway_port));
+    let egress_wanted = opts.egress && t.agent != Some("cursor");
+    let mut egress_child: Option<std::process::Child> = None;
+    let egress_port: Option<u16> = if egress_wanted {
+        let mut allow: Vec<String> = t.egress.iter().map(|h| h.to_string()).collect();
+        allow.extend(opts.egress_allow.iter().cloned());
+        if t.agent == Some("copilot-cli") {
+            if let Ok(url) = std::env::var("COPILOT_PROVIDER_BASE_URL") {
+                if let Some(host) = url.split("://").nth(1).and_then(|r| r.split(['/', ':']).next()) {
+                    if !host.is_empty() && !allow.iter().any(|a| a == host) {
+                        allow.push(host.to_string());
+                    }
+                }
+            }
+        }
+        match start_egress(&opts.home, &allow) {
+            Ok((child, port)) => {
+                egress_child = Some(child);
+                Some(port)
+            }
+            Err(e) => {
+                stop_gateway(&mut gateway_child);
+                stop_daemon(started, opts.keep_daemon, socket);
+                return Err(e);
+            }
+        }
+    } else {
+        None
+    };
+    eprintln!("{}", banner(&session, layer, &plan, gateway_port, egress_port));
     if opts.dry_run {
         for s in &plan.report {
             eprintln!("  {} ({}){}", s.name, s.why, s.placeholder.as_ref().map(|p| format!(" -> {p}")).unwrap_or_else(|| " -> removed".into()));
         }
         stop_gateway(&mut gateway_child);
+        stop_gateway(&mut egress_child);
         stop_daemon(started, opts.keep_daemon, socket);
         return Ok(ExitCode::SUCCESS);
     }
@@ -329,6 +378,21 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
             }
             _ => {}
         }
+    }
+    if let Some(port) = egress_port {
+        let proxy = format!("http://127.0.0.1:{port}");
+        for k in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+            cmd.env(k, &proxy);
+        }
+        let existing = std::env::var("NO_PROXY").or_else(|_| std::env::var("no_proxy")).unwrap_or_default();
+        let merged = if existing.is_empty() {
+            "127.0.0.1,localhost".to_string()
+        } else if existing.contains("127.0.0.1") {
+            existing
+        } else {
+            format!("{existing},127.0.0.1,localhost")
+        };
+        cmd.env("NO_PROXY", &merged).env("no_proxy", &merged);
     }
     // The agent leads its own process group, so that stopping it stops everything it started,
     // and a terminal's Ctrl-C reaches it because the group is handed the terminal.
@@ -381,6 +445,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     // Anything the agent left running goes with it.
     signal_group(pgid, libc::SIGKILL);
     stop_gateway(&mut gateway_child);
+    stop_gateway(&mut egress_child);
     stop_daemon(started, opts.keep_daemon, socket);
     Ok(code)
 }

@@ -1,0 +1,241 @@
+//! Egress proxy: only allowlisted hosts may be reached directly; plain HTTP is scanned.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+pub struct EgressConfig {
+    pub port: u16,
+    pub home: PathBuf,
+    pub allow: Vec<String>,
+}
+
+struct State {
+    allow: Vec<String>,
+    daemon: Mutex<Option<vb_ipc::Client>>,
+    home: PathBuf,
+}
+
+const MAX_HEAD: usize = 64 * 1024;
+const MAX_BODY: usize = 32 * 1024 * 1024;
+
+pub fn run(config: EgressConfig) -> Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    runtime.block_on(async move {
+        let listener = TcpListener::bind(("127.0.0.1", config.port)).await.context("binding egress proxy")?;
+        println!("veilbridge egress listening on {}", listener.local_addr()?);
+        let state = Arc::new(State { allow: config.allow, daemon: Mutex::new(None), home: config.home });
+        loop {
+            let (sock, _) = listener.accept().await?;
+            let st = state.clone();
+            tokio::spawn(async move {
+                let _ = handle_conn(sock, st).await;
+            });
+        }
+    })
+}
+
+fn allowed(allow: &[String], host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    allow.iter().any(|a| {
+        let a = a.trim_end_matches('.').to_ascii_lowercase();
+        host == a || host.ends_with(&format!(".{a}"))
+    })
+}
+
+async fn handle_conn(mut sock: TcpStream, st: Arc<State>) -> Result<()> {
+    let head = read_head(&mut sock).await?;
+    let text = String::from_utf8_lossy(&head).to_string();
+    let mut lines = text.lines();
+    let request_line = lines.next().unwrap_or("");
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("");
+    if method.eq_ignore_ascii_case("CONNECT") {
+        return connect_tunnel(&mut sock, &st, target).await;
+    }
+    plain_http(&mut sock, &st, method, target, &text, &head).await
+}
+
+async fn connect_tunnel(sock: &mut TcpStream, st: &State, authority: &str) -> Result<()> {
+    let (host, port) = authority.rsplit_once(':').unwrap_or((authority, "443"));
+    if !allowed(&st.allow, host) {
+        return deny(sock, "host is not allowlisted").await;
+    }
+    let mut upstream = TcpStream::connect((host, port.parse::<u16>().unwrap_or(443))).await?;
+    sock.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await?;
+    tokio::io::copy_bidirectional(sock, &mut upstream).await?;
+    Ok(())
+}
+
+async fn plain_http(sock: &mut TcpStream, st: &Arc<State>, method: &str, target: &str, head_text: &str, head: &[u8]) -> Result<()> {
+    let uri: axum::http::Uri = target.parse().map_err(|e| anyhow::anyhow!("bad request target: {e}"))?;
+    let Some(host) = uri.host() else {
+        return deny(sock, "proxy requests need an absolute URI or CONNECT").await;
+    };
+    if uri.scheme_str() != Some("http") {
+        return deny(sock, "only plain HTTP and CONNECT tunnels are proxied").await;
+    }
+    if !allowed(&st.allow, host) {
+        return deny(sock, "host is not allowlisted").await;
+    }
+    let port = uri.port_u16().unwrap_or(80);
+    // `head` ends at the blank line; the body follows in the stream.
+    let _ = head;
+    let body = read_body(sock, head_text, target).await?;
+    let text = String::from_utf8_lossy(&body).to_string();
+    let st2 = st.clone();
+    let blocked = tokio::task::spawn_blocking(move || scan_body(&st2, &text)).await;
+    match blocked {
+        Ok(Ok(Some(_))) => return deny(sock, "the request body contains a secret").await,
+        Ok(Ok(None)) => {}
+        _ => return deny(sock, "could not check the request body for secrets").await,
+    }
+    let mut upstream = TcpStream::connect((host, port)).await?;
+    let path = uri.path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
+    let mut req = format!("{method} {path} HTTP/1.1\r\n");
+    for (name, value) in header_lines(head_text) {
+        let lower = name.to_ascii_lowercase();
+        if lower == "proxy-connection" || lower == "proxy-authorization" || lower == "content-length" {
+            continue;
+        }
+        req.push_str(&format!("{name}: {value}\r\n"));
+    }
+    req.push_str(&format!("content-length: {}\r\n\r\n", body.len()));
+    upstream.write_all(req.as_bytes()).await?;
+    upstream.write_all(&body).await?;
+    tokio::io::copy_bidirectional(sock, &mut upstream).await?;
+    Ok(())
+}
+
+fn header_lines(head: &str) -> Vec<(String, String)> {
+    head.lines()
+        .skip(1)
+        .filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim().to_string(), v.trim().to_string())))
+        .collect()
+}
+
+async fn read_body(sock: &mut TcpStream, head_text: &str, _target: &str) -> Result<Vec<u8>> {
+    let headers: std::collections::HashMap<String, String> = header_lines(head_text).into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).collect();
+    if headers.get("transfer-encoding").is_some_and(|v| v.to_ascii_lowercase().contains("chunked")) {
+        let mut out = Vec::new();
+        loop {
+            let mut line = Vec::new();
+            let mut byte = [0u8; 1];
+            loop {
+                sock.read_exact(&mut byte).await?;
+                if byte[0] == b'\n' {
+                    break;
+                }
+                if byte[0] != b'\r' {
+                    line.push(byte[0]);
+                }
+            }
+            let size = usize::from_str_radix(String::from_utf8_lossy(&line).trim(), 16).unwrap_or(0);
+            if size == 0 {
+                // Trailer lines until the blank line; consume one CRLF pair best-effort.
+                let _ = sock.read_exact(&mut [0u8; 2]).await;
+                break;
+            }
+            let mut chunk = vec![0u8; size];
+            sock.read_exact(&mut chunk).await?;
+            out.extend_from_slice(&chunk);
+            let mut crlf = [0u8; 2];
+            let _ = sock.read_exact(&mut crlf).await;
+            if out.len() > MAX_BODY {
+                anyhow::bail!("request body too large");
+            }
+        }
+        return Ok(out);
+    }
+    let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    if len > MAX_BODY {
+        anyhow::bail!("request body too large");
+    }
+    let mut body = vec![0u8; len];
+    if len > 0 {
+        sock.read_exact(&mut body).await?;
+    }
+    Ok(body)
+}
+
+async fn read_head(sock: &mut TcpStream) -> Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    let mut byte = [0u8; 1];
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let n = tokio::time::timeout_at(deadline, sock.read(&mut byte)).await.map_err(|_| anyhow::anyhow!("timed out reading request head"))??;
+        if n == 0 {
+            break;
+        }
+        buf.push(byte[0]);
+        if buf.ends_with(b"\r\n\r\n") || buf.len() > MAX_HEAD {
+            break;
+        }
+    }
+    Ok(buf)
+}
+
+async fn deny(sock: &mut TcpStream, why: &str) -> Result<()> {
+    let body = format!("blocked by veilbridge egress: {why}\n");
+    sock.write_all(format!("HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\ncontent-length: {}\r\n\r\n{body}", body.len()).as_bytes()).await?;
+    Ok(())
+}
+
+fn scan_body(st: &State, text: &str) -> Result<Option<String>, String> {
+    st.with_daemon(|client| {
+        use vb_ipc::{Body, ScanData};
+        let outcome = client.call(Body::Scan { project: "egress".into(), text: text.into() }).map_err(|e| format!("could not check the request body for secrets ({e})"))?;
+        let data = outcome.into_data::<ScanData>().map_err(|(code, _)| format!("could not check the request body for secrets ({code})"))?;
+        Ok(scan_reason_for(&data.detections, text))
+    })
+}
+
+fn scan_reason_for(detections: &[vb_ipc::DetectionView], text: &str) -> Option<String> {
+    let firm: Vec<_> = detections
+        .iter()
+        .filter(|d| d.kind != "high_entropy")
+        .filter(|d| {
+            let slice = &text[d.start..d.end];
+            let placeholder = slice.starts_with("<S") && slice.ends_with('>') && slice[2..slice.len().saturating_sub(1)].chars().all(|c| c.is_ascii_digit());
+            !placeholder && !slice.contains("REDACTED")
+        })
+        .collect();
+    firm.first().map(|d| format!("it still contains {} ({})", d.detail, firm.len()))
+}
+
+impl State {
+    fn with_daemon<R>(&self, f: impl FnOnce(&mut vb_ipc::Client) -> Result<R, String>) -> Result<R, String> {
+        let mut guard = self.daemon.lock().map_err(|_| "could not check this request for secrets".to_string())?;
+        if guard.is_none() {
+            *guard = Some(vb_ipc::Client::connect(&crate::socket_path(&self.home)).map_err(|e| format!("could not check this request for secrets ({e})"))?);
+        }
+        match f(guard.as_mut().expect("just connected")) {
+            Ok(r) => Ok(r),
+            Err(e) => {
+                *guard = None;
+                Err(e)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allowlist_is_exact_or_subdomain() {
+        let allow = vec!["api.anthropic.com".to_string(), "github.com".to_string()];
+        assert!(allowed(&allow, "api.anthropic.com"));
+        assert!(allowed(&allow, "API.anthropic.com."));
+        assert!(allowed(&allow, "gist.github.com"));
+        assert!(!allowed(&allow, "notgithub.com"));
+        assert!(!allowed(&allow, "github.com.evil.example"));
+        assert!(!allowed(&allow, "paste.example"));
+    }
+}

@@ -115,6 +115,26 @@ fn gateway_gives_codex_its_base_url_as_a_config_arg() {
 }
 
 #[test]
+fn egress_proxy_env_is_set_for_claude() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = fake_agent(d.path(), "claude", "echo proxy=$HTTPS_PROXY no_proxy=$NO_PROXY");
+    let cfg = d.path().join("cfg");
+    let home = d.path().join("home");
+    assert!(vb(&home).args(["install-hooks", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
+    let o = vb(&home)
+        .args(["run", "--config-dir"])
+        .arg(&cfg)
+        .arg("claude")
+        .env("PATH", path_with(&bin))
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(out.contains("proxy=http://127.0.0.1:") && out.contains("no_proxy=127.0.0.1,localhost"), "{out}");
+    assert!(text(&o).contains("egress http://127.0.0.1:"), "{}", text(&o));
+}
+
+#[test]
 fn gateway_is_not_started_for_cursor() {
     let d = tempfile::tempdir().unwrap();
     let bin = fake_agent(d.path(), "cursor-agent", "echo base=[$ANTHROPIC_BASE_URL]");

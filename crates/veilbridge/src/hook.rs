@@ -97,9 +97,21 @@ pub fn handle(raw: &str, daemon: &mut dyn Daemon) -> HookResult {
     handle_for(Agent::ClaudeCode, None, raw, daemon)
 }
 
+/// Where the shim agents' broker command is found: the `veilbridge` binary and its home.
+#[derive(Debug, Clone)]
+pub struct ShimEnv {
+    pub exe: PathBuf,
+    pub home: PathBuf,
+}
+
 /// `event_hint` is the event name from the command line, for the agent whose payloads do not
 /// carry it (Copilot CLI).
 pub fn handle_for(agent: Agent, event_hint: Option<&str>, raw: &str, daemon: &mut dyn Daemon) -> HookResult {
+    handle_for_with(agent, event_hint, raw, daemon, None)
+}
+
+/// `handle_for` with the paths the shim agents need to rewrite shell calls through the broker.
+pub fn handle_for_with(agent: Agent, event_hint: Option<&str>, raw: &str, daemon: &mut dyn Daemon, shim: Option<&ShimEnv>) -> HookResult {
     let Ok(event) = serde_json::from_str::<Value>(raw) else {
         return undecodable(agent, event_hint, "the event was not valid JSON");
     };
@@ -112,7 +124,7 @@ pub fn handle_for(agent: Agent, event_hint: Option<&str>, raw: &str, daemon: &mu
         return handle_copilot(event_hint, &event, daemon);
     }
     if agent == Agent::Shim {
-        return handle_shim(event_hint, &event, daemon);
+        return handle_shim(event_hint, &event, daemon, shim);
     }
     if agent == Agent::Cursor {
         return handle_cursor(event_hint, &event, daemon);
@@ -513,7 +525,70 @@ fn dumps_environment_text(command: &str) -> bool {
 ///
 /// A plugin treats any other outcome (no answer, a crash, bad JSON) as a denial, and a
 /// `postTool` that cannot be checked as a result to withhold.
-fn handle_shim(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> HookResult {
+const SEP: &str = "\n\u{0}veilbridge-sep\u{0}\n";
+const WITHHELD: &str = "[Veilbridge withheld this output because it could not be checked for secrets]";
+const WITHHELD_REQUEST: &str = "[Veilbridge withheld this request because it could not be checked for secrets]";
+
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+fn collect_long_strings(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) if s.len() >= MIN_CHECKED => out.push(s.clone()),
+        Value::Array(items) => items.iter().for_each(|i| collect_long_strings(i, out)),
+        Value::Object(map) => map.values().for_each(|i| collect_long_strings(i, out)),
+        _ => {}
+    }
+}
+
+fn apply_long_strings(v: &mut Value, clean: &[String], i: &mut usize) {
+    match v {
+        Value::String(s) if s.len() >= MIN_CHECKED => {
+            if let Some(c) = clean.get(*i) {
+                *s = c.clone();
+            }
+            *i += 1;
+        }
+        Value::Array(items) => items.iter_mut().for_each(|x| apply_long_strings(x, clean, i)),
+        Value::Object(map) => map.values_mut().for_each(|x| apply_long_strings(x, clean, i)),
+        _ => {}
+    }
+}
+
+/// Sanitize every long string inside `value`, batched into one daemon call. Err when a
+/// check failed; the caller withholds rather than showing unchecled text.
+fn sanitize_value(value: &mut Value, project: &str, session: &str, daemon: &mut dyn Daemon) -> Result<usize, String> {
+    let mut texts = Vec::new();
+    collect_long_strings(value, &mut texts);
+    if texts.is_empty() {
+        return Ok(0);
+    }
+    let batch = daemon
+        .call(Body::Sanitize { project: project.into(), session: session.into(), text: texts.join(SEP) })
+        .ok()
+        .and_then(|o| o.into_data::<SanitizeData>().ok())
+        .filter(|d| d.text.split(SEP).count() == texts.len());
+    let (clean, replaced) = match batch {
+        Some(d) => (d.text.split(SEP).map(str::to_string).collect::<Vec<_>>(), d.replacements.len()),
+        None => {
+            let mut clean = Vec::with_capacity(texts.len());
+            let mut replaced = 0;
+            for t in &texts {
+                let o = daemon.call(Body::Sanitize { project: project.into(), session: session.into(), text: t.clone() }).map_err(|e| format!("could not check it for secrets ({e})"))?;
+                let d = o.into_data::<SanitizeData>().map_err(|(code, _)| format!("the daemon refused it ({code})"))?;
+                replaced += d.replacements.len();
+                clean.push(d.text);
+            }
+            (clean, replaced)
+        }
+    };
+    let mut i = 0;
+    apply_long_strings(value, &clean, &mut i);
+    Ok(replaced)
+}
+
+fn handle_shim(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon, shim: Option<&ShimEnv>) -> HookResult {
     let agent = Agent::Shim;
     if !v.is_object() {
         return undecodable(agent, event, "the event was not a JSON object");
@@ -525,6 +600,14 @@ fn handle_shim(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> HookR
         outcome.into_data::<SanitizeData>().map(|d| (d.text, d.replacements.len())).map_err(|(code, _)| format!("the daemon refused it ({code})"))
     };
     match event {
+        Some("scrub") => {
+            let Some(mut value) = v.get("value").cloned() else { return undecodable(agent, event, "a scrub event had no value") };
+            match sanitize_value(&mut value, &project, &session, daemon) {
+                Ok(0) => HookResult::json(json!({})),
+                Ok(_) => HookResult::json(json!({ "value": value })),
+                Err(why) => HookResult::json(json!({ "value": WITHHELD, "note": why })),
+            }
+        }
         Some("prompt") => {
             let Some(text) = v.get("text").and_then(Value::as_str) else { return undecodable(agent, event, "a prompt event had no text") };
             match prompt_problem(text, &project, &project, daemon) {
@@ -534,8 +617,31 @@ fn handle_shim(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> HookR
         }
         Some("preTool") => match v.get("args") {
             Some(args) => {
-                let r = on_pre_tool(agent, args, v.get("tool").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, daemon);
-                if r.stdout.is_none() { HookResult::json(json!({})) } else { r }
+                let mut args = args.clone();
+                let r = on_pre_tool(agent, &args, v.get("tool").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, daemon);
+                if r.stdout.is_some() {
+                    return r;
+                }
+                // A shell command carrying placeholders runs through the broker, which
+                // restores the values inside that command only. Idempotent: the rewritten
+                // form still contains the alias, but is already wrapped.
+                if let (Some(env), Some(command)) = (shim, args.get("command").and_then(Value::as_str))
+                    && vb_core::broker::contains_alias_ref(command)
+                    && !command.contains(" exec --session ")
+                {
+                    let rewritten = format!(
+                        "{} --home {} exec --session {} -- /bin/sh -c {}",
+                        shell_quote(&env.exe.display().to_string()),
+                        shell_quote(&env.home.display().to_string()),
+                        shell_quote(&session),
+                        shell_quote(command)
+                    );
+                    if let Some(obj) = args.as_object_mut() {
+                        obj.insert("command".into(), Value::String(rewritten));
+                    }
+                    return HookResult::json(json!({ "args": args }));
+                }
+                HookResult::json(json!({}))
             }
             None => undecodable(agent, event, "a tool event had no args"),
         },
@@ -553,20 +659,13 @@ fn handle_shim(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> HookR
         }
         Some("context") => {
             let Some(mut messages) = v.get("messages").cloned() else { return undecodable(agent, event, "a context event had no messages") };
-            let mut replaced = 0usize;
-            for s in strings_mut(&mut messages) {
-                if s.len() < MIN_CHECKED {
-                    continue;
-                }
-                match sanitize(s, daemon) {
-                    Ok((clean, n)) => {
-                        replaced += n;
-                        *s = clean;
-                    }
-                    Err(why) => return HookResult::json(json!({ "decision": "deny", "reason": format!("Veilbridge could not check this request for secrets ({why}), so it was not sent.") })),
-                }
+            // Always answers with messages, sanitized or withheld: the agent may ignore a
+            // thrown plugin error, so a failure must be a replacement, not an exception.
+            match sanitize_value(&mut messages, &project, &session, daemon) {
+                Ok(0) => HookResult::json(json!({})),
+                Ok(_) => HookResult::json(json!({ "messages": messages })),
+                Err(_) => HookResult::json(json!({ "messages": [{ "role": "user", "content": [{ "type": "text", "text": WITHHELD_REQUEST }] }] })),
             }
-            if replaced == 0 { HookResult::json(json!({})) } else { HookResult::json(json!({ "messages": messages })) }
         }
         _ => HookResult::json(json!({})),
     }

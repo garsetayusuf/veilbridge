@@ -87,11 +87,37 @@ fn the_whole_conversation_is_sanitized_before_a_request() {
 }
 
 #[test]
+fn a_whole_value_is_scrubbed_with_structure_kept() {
+    let (_d, home, _daemon) = setup();
+    let event = with(base(), json!({"tool": "read", "value": {"a": [format!("key {KEY} here"), "short"], "b": {"c": "another long string with no secret"}}}));
+    let (out, _) = hook(&home, "scrub", &event);
+    let out = out.unwrap();
+    assert!(!out.to_string().contains(KEY), "{out}");
+    assert!(out["value"]["a"][0].as_str().unwrap().contains("<S"), "{out}");
+    assert_eq!(out["value"]["a"][1], "short");
+    assert_eq!(hook(&home, "scrub", &with(base(), json!({"tool": "read", "value": {"clean": "nothing secret in this string"}}))).0, Some(json!({})));
+}
+
+#[test]
+fn a_placeholder_shell_call_is_rewritten_through_the_broker() {
+    let (_d, home, _daemon) = setup();
+    let clean = run(&home, &["sanitize", "--session", "s1"], KEY);
+    assert!(String::from_utf8_lossy(&clean.stdout).contains("<S1>"));
+    let event = json!({"cwd": "/work/app", "session": "s1", "tool": "bash", "args": {"command": "echo <S1>"}});
+    let (out, _) = hook(&home, "preTool", &event);
+    let command = out.unwrap()["args"]["command"].as_str().unwrap().to_string();
+    assert!(command.contains(" exec --session ") && command.contains("echo <S1>"), "{command}");
+    // No placeholder, no rewrite.
+    assert_eq!(hook(&home, "preTool", &with(base(), json!({"tool": "bash", "args": {"command": "echo hi"}}))).0, Some(json!({})));
+}
+
+#[test]
 fn with_the_daemon_down_every_event_fails_closed() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("none");
     assert!(denied(&hook(&home, "prompt", &with(base(), json!({"text": "an ordinary question"}))).0));
-    assert!(denied(&hook(&home, "context", &with(base(), json!({"messages": [{"role": "user", "content": "an ordinary question about code"}]}))).0));
+    let (out, _) = hook(&home, "context", &with(base(), json!({"messages": [{"role": "user", "content": "an ordinary question about code"}]})));
+    assert!(out.unwrap()["messages"].to_string().contains("withheld"));
     let (out, _) = hook(&home, "postTool", &with(base(), json!({"tool": "bash", "output": "a long enough output string"})));
     let out = out.unwrap();
     assert!(out["output"].as_str().unwrap().contains("withheld") && !out.to_string().contains("a long enough output"));

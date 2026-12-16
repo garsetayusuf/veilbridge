@@ -1027,7 +1027,8 @@ fn run_hook(agent: &str, event: Option<&str>, home: Option<PathBuf>) -> ExitCode
     });
     tamper::set_home(&home);
     let socket = socket_path(&home);
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook::handle_for(kind, event, &raw, &mut IpcDaemon { socket, client: None })));
+    let shim = std::env::current_exe().ok().map(|exe| hook::ShimEnv { exe, home: home.clone() });
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook::handle_for_with(kind, event, &raw, &mut IpcDaemon { socket, client: None }, shim.as_ref())));
     match result {
         Ok(r) => {
             log_denial(&home, agent, event, &r);

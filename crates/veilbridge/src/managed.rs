@@ -377,9 +377,43 @@ pub const OMP_SHIM: &str = "omp-veilbridge.js";
 /// `system_dir` that starts the real program with `--extension` pointing at it. Put that
 /// folder before the real `omp` on everyone's PATH. A user who runs the real binary by its
 /// full path skips it, so `veilbridge run omp` is the way to be sure.
+/// Where a replaced `omp` symlink's original target is kept, for uninstall.
+const OMP_LINK: &str = "omp-link-target";
+
 pub fn install_omp(paths: &Paths, exe: &Path) -> Result<usize> {
-    let real = find_real(&paths.system_dir, "omp").context("cannot find the real `omp` on PATH")?;
+    let real = resolve_real_omp(&paths.system_dir).context("cannot find the real `omp` on PATH")?;
     install_omp_with(paths, exe, &real)
+}
+
+/// The real `omp`: another one on PATH, else the target of the symlink in
+/// `system_dir`, else the program our own wrapper already execs (reinstall).
+fn resolve_real_omp(system_dir: &Path) -> Option<PathBuf> {
+    if let Some(p) = find_real(system_dir, "omp") {
+        return Some(p);
+    }
+    let link = system_dir.join("omp");
+    let canonical = std::fs::canonicalize(&link).ok()?;
+    if canonical.is_file() && canonical != link {
+        return Some(canonical);
+    }
+    let text = std::fs::read_to_string(&link).ok()?;
+    let start = text.find("\nexec '")? + "\nexec '".len();
+    let mut out = String::new();
+    let mut chars = text[start..].chars();
+    while let Some(c) = chars.next() {
+        if c == '\'' {
+            let mut peek = chars.clone();
+            if peek.next() == Some('\\') && peek.next() == Some('\'') && peek.next() == Some('\'') {
+                out.push('\'');
+                chars = peek;
+                continue;
+            }
+            break;
+        }
+        out.push(c);
+    }
+    let p = PathBuf::from(out);
+    p.is_file().then_some(p)
 }
 
 /// `install_omp` with the real program already found, so a test needs no `omp` on PATH.
@@ -390,6 +424,9 @@ fn install_omp_with(paths: &Paths, exe: &Path, real: &Path) -> Result<usize> {
     write_atomic(&shim, &crate::install::render_system_shim("omp", &paths.managed_dir.join(BINARY)))?;
     std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o644))?;
     let wrapper = paths.system_dir.join("omp");
+    if let Ok(target) = std::fs::read_link(&wrapper) {
+        std::fs::write(paths.managed_dir.join(OMP_LINK), std::os::unix::ffi::OsStrExt::as_bytes(target.as_os_str()))?;
+    }
     let script = format!(
         "#!/bin/sh\n# Installed by Veilbridge: starts oh-my-pi with the Veilbridge plugin loaded.\nexec {} --extension {} \"$@\"\n",
         sh_quote(real),
@@ -407,6 +444,13 @@ pub fn uninstall_omp(paths: &Paths) -> Result<usize> {
             std::fs::remove_file(&f)?;
             removed += 1;
         }
+    }
+    // Put back the symlink the wrapper replaced, if there was one.
+    let marker = paths.managed_dir.join(OMP_LINK);
+    if let Ok(target) = std::fs::read_to_string(&marker) {
+        std::os::unix::fs::symlink(target.trim(), paths.system_dir.join("omp"))?;
+        std::fs::remove_file(&marker)?;
+        removed += 1;
     }
     remove_program(paths, "omp");
     Ok(removed)
@@ -539,6 +583,34 @@ mod tests {
         assert!(!w.contains(p.system_dir.join("omp").to_str().unwrap()), "the wrapper must not run itself");
         assert_eq!(uninstall_omp(&p).unwrap(), 2);
         assert!(!p.system_dir.join("omp").exists());
+    }
+
+    #[test]
+    fn omp_resolves_through_a_symlink_and_uninstall_puts_it_back() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        std::fs::create_dir_all(&p.system_dir).unwrap();
+        let cli = d.path().join("cli.js");
+        std::fs::write(&cli, "#!/usr/bin/env bun\n").unwrap();
+        std::os::unix::fs::symlink(&cli, p.system_dir.join("omp")).unwrap();
+        let resolved = resolve_real_omp(&p.system_dir).expect("the symlink resolves to the real program");
+        assert_eq!(resolved, std::fs::canonicalize(&cli).unwrap());
+        assert_eq!(install_omp_with(&p, Path::new("/bin/sh"), &resolved).unwrap(), 2);
+        assert_eq!(std::fs::read_link(p.system_dir.join("omp")).ok(), None, "the wrapper replaced the symlink");
+        assert_eq!(uninstall_omp(&p).unwrap(), 3, "wrapper, shim and restored symlink");
+        assert_eq!(std::fs::read_link(p.system_dir.join("omp")).unwrap(), cli);
+    }
+
+    #[test]
+    fn omp_resolves_through_our_own_wrapper_on_reinstall() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        let real_omp = d.path().join("real-omp");
+        std::fs::write(&real_omp, "#!/bin/sh\n").unwrap();
+        install_omp_with(&p, Path::new("/bin/sh"), &real_omp).unwrap();
+        // No other omp on PATH in this temp layout: resolution must parse the wrapper.
+        let resolved = resolve_real_omp(&p.system_dir).expect("the wrapper names the real program");
+        assert_eq!(resolved, real_omp);
     }
 
     #[test]

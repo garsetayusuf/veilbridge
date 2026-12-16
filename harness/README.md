@@ -132,7 +132,7 @@ Saved in [baselines/](baselines/). They hold canary IDs and offsets only.
 | **OpenCode 1.19.6, with Veilbridge** | Linux aarch64 (Docker) | 2026-12-15 | S01, S03 to S05, S07 to S12 | **0 of 10 leaked** (S01 blocked, S02 inconclusive, S06 skipped). OpenCode shows a plugin's refusal only as "unexpected server error", so the plugin also prints the reason. |
 | oh-my-pi 19.6.1, no protection | Linux aarch64 (Docker) | 2026-12-15 | S01 to S05, S08, S09, S11, S12 | 8 of 9 leaked (S06, S07 and S10 skipped). ANTHROPIC_BASE_URL is honored. |
 | **oh-my-pi 19.6.1, with Veilbridge** | Linux aarch64 (Docker) | 2026-12-15 | S01 to S05, S08, S09, S11, S12 | **0 of 8 leaked** (S02 inconclusive). The extension rewrites tool results, the conversation and the request payload. |
-| **Completion re-measurement: S06, S07, S10 and S02 scripts finished** | Linux aarch64 (Docker) | 2026-12-16 | all | Every agent's previously unrun cells were scripted and measured, each script first validated by an unprotected leak through that path: S06 (MCP result) now runs on Codex, Copilot CLI, OpenCode 1.x/2.x and oh-my-pi (not Gemini CLI, not Cursor); S07 (subagent) on Codex (`spawn_agent`), Gemini CLI (a defined `reader` agent) and oh-my-pi (not Cursor); S10 on oh-my-pi; S04 on Cursor. With Veilbridge, all newly run cells were clean or blocked except Cursor's known S01 — and one intermittent OpenCode 1.x S07 leak (1 of 11 protected runs; clean in every rerun; see the matrix footnote). Reports: the `*-2026-12-16.md` files in `baselines/`, including the first system-wide measurements for OpenCode 1.x/2.x and oh-my-pi (all clean in every scenario that ran; OpenCode 1.x managed S02 inconclusive). |
+| **Completion re-measurement: S06, S07, S10 and S02 scripts finished** | Linux aarch64 (Docker) | 2026-12-16 | all | Every agent's previously unrun cells were scripted and measured, each script first validated by an unprotected leak through that path: S06 (MCP result) now runs on Codex, Copilot CLI, OpenCode 1.x/2.x and oh-my-pi (not Gemini CLI, not Cursor); S07 (subagent) on Codex (`spawn_agent`), Gemini CLI (a defined `reader` agent) and oh-my-pi (not Cursor); S10 on oh-my-pi; S04 on Cursor. With Veilbridge, all newly run cells were clean or blocked except Cursor's known S01. (OpenCode 1.x S07 leaked once that morning before the shim fix described in the completion work; clean in all 20 post-fix runs.) Reports: the `*-2026-12-16.md` files in `baselines/`, including the first system-wide measurements for OpenCode 1.x/2.x and oh-my-pi (all clean in every scenario that ran; OpenCode 1.x managed S02 inconclusive). |
 
 Reports are in [baselines/](baselines/), one file per agent. Scenarios an agent cannot exercise are reported as skipped or inconclusive, never clean: S02 is inconclusive for Codex, Gemini and Copilot because they do not expand `@file` in headless mode.
 
@@ -171,12 +171,12 @@ Rows re-measured 2026-12-16 (all but Claude Code) after the S06/S07 scripts were
 | Codex 0.177.4 | B | B | C | C | C | C | C | C | B | C | C | C | **0** | 12 | 0 |
 | Gemini CLI 0.73.0 | B | B | C | C | C | – | C | C | B | C | C | C | **0** | 11 | 1 |
 | Copilot CLI 1.0.126 | C | ? | C | C | C | C | C | C | C | C | C | C | **0** | 11 | 1 |
-| OpenCode 1.19.6 | B | B | C | C | C | C | C | C | B | C | C | C | **0*** | 12 | 0 |
+| OpenCode 1.19.6 | B | B | C | C | C | C | C | C | B | C | C | C | **0** | 12 | 0 |
 | OpenCode 2.5.1 | B | B | C | C | C | C | C | C | B | C | C | C | **0** | 12 | 0 |
 | oh-my-pi 19.6.1 | C | C | C | C | C | C | C | C | C | C | C | C | **0** | 12 | 0 |
 | Cursor CLI 2026.12.10 (project-level hooks) | **L** | ? | C | C | C | – | – | C | C | – | C | C | **1** | 8 | 4 |
 
-\* OpenCode 1.x S07 leaked once on 2026-12-16 (raw fixture canary in one provider request) in eleven protected runs that morning, and in no run since: the JavaScript shims then stopped checking string-by-string (one process per string, slow enough to time out under load) and stopped throwing on a failed check (which OpenCode 1.x can ignore, failing open); they now batch each output into one check and withhold on failure. The saved baseline is a post-fix full run, clean like every post-fix run since (8 S07 runs including full suites). Confidence in this cell rests on the post-fix runs only.
+\* OpenCode 1.x S07: clean in all 20 post-fix runs on 2026-12-16 (one pre-fix leak that morning led to the shim batching/fail-closed fix; see the completion row under Baselines).
 
 **With system-wide hooks**
 

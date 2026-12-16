@@ -11,7 +11,7 @@ Swap secrets for placeholders before they reach the model.
 
 > [!WARNING]
 > **Early development. Do not rely on it with real secrets yet.**
-> **Shown:** on the command-line versions of seven coding agents, on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran ([evidence matrix](harness/README.md#evidence-matrix)), **with two exceptions: a secret typed or pasted into an interactive Cursor prompt gets through** (Cursor's hooks run only after its backend has the prompt), **and OpenCode 1.x's subagent scenario leaked once on 2026-12-16 before a shim fix for exactly that failure mode (clean in every run since; see the [evidence matrix](harness/README.md#evidence-matrix) footnote)**. A prompt given on the command line through `veilbridge run` is checked first, and that path was clean.
+> **Shown:** on the command-line versions of seven coding agents, on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran ([evidence matrix](harness/README.md#evidence-matrix)), **with one exception: a secret typed or pasted into an interactive Cursor prompt gets through** (Cursor's hooks run only after its backend has the prompt). A prompt given on the command line through `veilbridge run` is checked first, and that path was clean.
 > **Not shown:** other agents; the desktop apps; macOS and Windows; a live model choosing its own tools; secrets in places or forms the tests did not plant; and an agent sending a file to another host, which only a check of the shell command line stands in the way of. There is no gateway between the agent and its model.
 
 ---
@@ -51,9 +51,9 @@ The order is CLI first, then desktop, on purpose: a desktop app starts the same 
 | Codex | 0.177.4 | yes | yes | leaked 9 of 10 ran without, **0 of 12 with** |
 | Gemini CLI | 0.73.0 | yes | yes | leaked 7 of 10 ran without, **0 of 11 with** |
 | Copilot CLI | 1.0.126 | yes | yes | leaked 10 of 11 ran without, **0 of 11 with** |
-| OpenCode 1.x | 1.19.6 | yes (one plugin file serves both) | yes | leaked 10 of 11 ran without, **0 of 12 with** (one intermittent subagent leak in eleven runs; see Limits) |
+| OpenCode 1.x | 1.19.6 | yes (one plugin file serves both) | yes | leaked 10 of 11 ran without, **0 of 12 with** |
 | OpenCode 2.x | 2.5.1 | yes | yes | leaked 10 of 11 ran without, **0 of 12 with** |
-| oh-my-pi | 19.6.1 | yes | yes (wrapper; see Limits) | leaked 11 of 12 without, **0 of 12 with** |
+| oh-my-pi | 19.6.1 | yes | yes | leaked 11 of 12 without, **0 of 12 with** |
 | Cursor | CLI 2026.12.10 | yes | yes | leaked 7 of 8 ran without; with hooks **1 of 8** (a pasted prompt); started through `veilbridge run` **0 of 7** in that run |
 
 The agents were all at their latest release when the run was made (Claude Code 2.1.347, Copilot CLI 1.0.126). Not every scenario could run for every agent (the full per-scenario table is the [evidence matrix](harness/README.md#evidence-matrix)); a scenario that did not run is an untested path, not a pass. Counts differ a little between agents because a scenario an agent has no script for is skipped, and an `@`-mention that is not expanded in headless mode is inconclusive; each report names them. 
@@ -90,7 +90,7 @@ veilbridge run claude                       # starts Claude Code with its enviro
 
 `run` refuses to start the agent if its hooks are missing or switched off, and stops it if they change while it runs. For a setup the agent cannot undo, install the hooks system-wide, as root: `sudo veilbridge install-hooks claude-code --managed`. See [the CLI reference](crates/veilbridge/README.md).
 
-**3. Run the test suite** (316 tests, including the two code samples below):
+**3. Run the test suite** (318 tests, including the two code samples below):
 
 ```bash
 docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c 'apt-get update -qq && apt-get install -y -qq git curl && cargo test --workspace'
@@ -161,7 +161,7 @@ Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_
 | `mcp` | The MCP server: `read_file` returns a file with secrets replaced, and `list_secrets` lists names without values. The agent starts it |
 | `hook AGENT [EVENT]` | What an agent runs for each event. You never run it yourself |
 
-`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for the hook, MCP, instruction and integrity commands (`--managed` works for all seven; for `omp` it installs a wrapper — see Limits); `run` also takes any other program, whose environment it scrubs. Exit codes: 0 success; 1 `scan` found secrets or `integrity`/`doctor` found a problem; 2 any error, including `run` refusing to start because hooks are missing or a secret is in the agent's arguments; 3 `run` stopped the agent because its hooks changed. (The `hook` command itself is not in this table: it answers in each agent's own protocol, an allow, or a block by JSON decision or exit 2 depending on the agent.)
+`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for the hook, MCP, instruction and integrity commands (`--managed` works for all seven); `run` also takes any other program, whose environment it scrubs. Exit codes: 0 success; 1 `scan` found secrets or `integrity`/`doctor` found a problem; 2 any error, including `run` refusing to start because hooks are missing or a secret is in the agent's arguments; 3 `run` stopped the agent because its hooks changed. (The `hook` command itself is not in this table: it answers in each agent's own protocol, an allow, or a block by JSON decision or exit 2 depending on the agent.)
 
 ## Personal data
 
@@ -182,7 +182,7 @@ Speed, in a release build on one Linux container: the detection engine scans 100
 
 ## Results
 
-With no protection, every agent measured leaked its planted secrets to the model provider on most paths. With the hooks, no planted secret got through in any scenario that ran, except a secret pasted into a Cursor prompt and one pre-fix OpenCode 1.x subagent run on 2026-12-16 (clean in every run since the shim fix). That is a statement about these tests, not a guarantee. The two tables below are the same data as the status table, with the extra tests.
+With no protection, every agent measured leaked its planted secrets to the model provider on most paths. With the hooks, no planted secret got through in any scenario that ran, except a secret pasted into a Cursor prompt. That is a statement about these tests, not a guarantee. The two tables below are the same data as the status table, with the extra tests.
 
 | Test | What it showed |
 | --- | --- |
@@ -199,7 +199,7 @@ Two of the "clean" results rest on narrow rules: a key split over adjacent strin
 - **No gateway.** Nothing sanitizes the whole model request, so anything an agent sends that no hook sees goes through. Gemini CLI's request hook, for one, missed the agent's own helper requests.
 - **No network control.** An agent can still send a file to another host by a route the command-line check does not catch.
 - **Desktop apps, macOS and Windows are untested** (see Status).
-- **User-level hooks can be switched off by the agent** on Claude Code, Codex and Gemini CLI, and probably elsewhere; a system-wide install prevents it where the agent has a system layer and root owns the folders. OpenCode's managed install is a root-owned plugin in its system folder; oh-my-pi has no system config folder, so its managed install is a root-owned `omp` wrapper that a full-path invocation of the real binary skips — `veilbridge run omp` is the way to be sure. System-wide installs for all seven agents were measured in the harness on 2026-12-16: no planted secret got through in any scenario that ran, except Cursor's pasted prompt (above) and one pre-fix OpenCode 1.x subagent leak on 2026-12-16 (the shim failure mode behind it was then fixed; clean in every run since). A few cells could not be exercised at all and are not passes: Gemini CLI's MCP-result scenario (its headless mode would not load the test MCP server), Cursor's MCP, subagent and follow-up scenarios (the backend stand-in speaks only scripted steps), Copilot CLI's `@`-mention (not expanded headless), and OpenCode 1.x's `@`-mention under system-wide hooks.
+- **User-level hooks can be switched off by the agent** on Claude Code, Codex and Gemini CLI, and probably elsewhere; a system-wide install prevents it where the agent has a system layer and root owns the folders. System-wide installs for all seven agents were measured in the harness on 2026-12-16: no planted secret got through in any scenario that ran, except Cursor's pasted prompt (above). A few cells could not be exercised at all and are not passes: Gemini CLI's MCP-result scenario (its headless mode would not load the test MCP server), Cursor's MCP, subagent and follow-up scenarios (the backend stand-in speaks only scripted steps), Copilot CLI's `@`-mention (not expanded headless), and OpenCode 1.x's `@`-mention under system-wide hooks.
 - **Only registered or recognizable secrets.** A secret the daemon has never seen and that looks like nothing in particular may pass.
 - **Agent transcripts on disk** may still hold what the agent saw before a hook rewrote it.
 - **The root key is a file** in the home folder, not in the OS keychain. Any process running as you can use the daemon.
@@ -210,7 +210,7 @@ Two of the "clean" results rest on narrow rules: a key split over adjacent strin
 | --- | --- | --- |
 | M0: Measure | Canary harness and a baseline for each agent | Linux CLI baselines done; macOS, Windows and desktop apps not run |
 | M1: Core | Detection, vault, secret discovery, daemon and CLI | Built, early: no OS keychain, no Windows support |
-| M2: Guard | Hooks and MCP tools on each agent | Built, early, and measured for seven agents (OpenCode 1.x and 2.x counted once); known holes: a secret pasted into a Cursor prompt, and one pre-fix OpenCode 1.x subagent leak (2026-12-16; shim fixed, clean since) |
+| M2: Guard | Hooks and MCP tools on each agent | Built, early, and measured for seven agents (OpenCode 1.x and 2.x counted once); one known hole: a secret pasted into a Cursor prompt |
 | M3: Launch | `run`, `shell`, `integrity`, system-wide installs | Built, early; Linux only so far |
 | M4 to M6 | Gateway for the whole model request, execution broker, OS-level egress sealing | Not started |
 

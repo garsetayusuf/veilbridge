@@ -523,7 +523,7 @@ fn nhs(r: &mut Rng) -> String {
         let check = (11 - sum % 11) % 11;
         if check != 10 {
             d.push(check);
-            return format!("{}{}", s(&d[..3]), format!(" {} {}", s(&d[3..6]), s(&d[6..]))).replace("  ", " ");
+            return format!("{} {} {}", s(&d[..3]), s(&d[3..6]), s(&d[6..]));
         }
     }
 }

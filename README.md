@@ -12,7 +12,7 @@ Swap secrets for placeholders before they reach the model.
 > [!WARNING]
 > **Early development. Do not rely on it with real secrets yet.**
 > **Shown:** on the command-line versions of seven coding agents, on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran ([evidence matrix](harness/README.md#evidence-matrix)), **with one exception: a secret typed or pasted into an interactive Cursor prompt gets through** (Cursor's hooks run only after its backend has the prompt). A prompt given on the command line through `veilbridge run` is checked first, and that path was clean.
-> **Not shown:** other agents; the desktop apps; macOS and Windows; a live model choosing its own tools; secrets in places or forms the tests did not plant; and an agent sending a file to another host, which only a check of the shell command line stands in the way of. There is no gateway between the agent and its model.
+> **Not shown:** other agents; the desktop apps; macOS and Windows; a live model choosing its own tools; secrets in places or forms the tests did not plant; and an agent sending a file to another host, which only a check of the shell command line stands in the way of. There is a gateway for agents whose provider traffic can be pointed at it (`veilbridge run` wires it); Cursor's cannot, and nothing yet seals direct network egress from the agent's shell commands.
 
 ---
 
@@ -159,6 +159,7 @@ Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_
 | `doctor` | Checks the whole setup (home folder, daemon, boot service, every agent's hooks) and prints the command that fixes each problem |
 | `service install\|uninstall\|status` | Starts the daemon at login or boot (systemd user service on Linux, launchd agent on macOS) |
 | `mcp` | The MCP server: `read_file` returns a file with secrets replaced, and `list_secrets` lists names without values. The agent starts it |
+| `gateway` | The provider gateway: sanitizes whole model requests (pasted text included), then forwards them upstream. `veilbridge run` starts one and points the agent at it; `--upstream-*` overrides where it forwards (for tests) |
 | `hook AGENT [EVENT]` | What an agent runs for each event. You never run it yourself |
 
 `AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for the hook, MCP, instruction and integrity commands (`--managed` works for all seven); `run` also takes any other program, whose environment it scrubs. Exit codes: 0 success; 1 `scan` found secrets or `integrity`/`doctor` found a problem; 2 any error, including `run` refusing to start because hooks are missing or a secret is in the agent's arguments; 3 `run` stopped the agent because its hooks changed. (The `hook` command itself is not in this table: it answers in each agent's own protocol, an allow, or a block by JSON decision or exit 2 depending on the agent.)
@@ -196,7 +197,7 @@ Two of the "clean" results rest on narrow rules: a key split over adjacent strin
 
 ## What it does not do
 
-- **No gateway.** Nothing sanitizes the whole model request, so anything an agent sends that no hook sees goes through. Gemini CLI's request hook, for one, missed the agent's own helper requests.
+- **The gateway does not seal egress.** `veilbridge run` points base-URL agents at the local gateway, which sanitizes whole model requests (measured gateway-only on 2026-12-16: every model-bound scenario clean on six agents; Claude Code and Codex also clean with hooks and gateway together). But a shell command sending a file straight to another host never passes through it — the hooks' command-line check is what stops the measured cases, and OS-level egress sealing is not built. Cursor cannot use the gateway at all (private backend protocol).
 - **No network control.** An agent can still send a file to another host by a route the command-line check does not catch.
 - **Desktop apps, macOS and Windows are untested** (see Status).
 - **User-level hooks can be switched off by the agent** on Claude Code, Codex and Gemini CLI, and probably elsewhere; a system-wide install prevents it where the agent has a system layer and root owns the folders. System-wide installs for all seven agents were measured in the harness on 2026-12-16: no planted secret got through in any scenario that ran, except Cursor's pasted prompt (above). A few cells could not be exercised at all and are not passes: Gemini CLI's MCP-result scenario (its headless mode would not load the test MCP server), Cursor's MCP, subagent and follow-up scenarios (the backend stand-in speaks only scripted steps), Copilot CLI's `@`-mention (not expanded headless), and OpenCode 1.x's `@`-mention under system-wide hooks. OpenCode 1.x run with its `--pure` flag also leaks: the flag strips every external plugin, managed included (`veilbridge run opencode` never passes it).
@@ -212,7 +213,8 @@ Two of the "clean" results rest on narrow rules: a key split over adjacent strin
 | M1: Core | Detection, vault, secret discovery, daemon and CLI | Built, early: no OS keychain, no Windows support |
 | M2: Guard | Hooks and MCP tools on each agent | Built, early, and measured for seven agents (OpenCode 1.x and 2.x counted once); one known hole: a secret pasted into a Cursor prompt |
 | M3: Launch | `run`, `shell`, `integrity`, system-wide installs | Built, early; Linux only so far |
-| M4 to M6 | Gateway for the whole model request, execution broker, OS-level egress sealing | Not started |
+| M4: Gateway | Local provider gateway sanitizing whole model requests, for the launcher and standalone | Increment 1 built and measured (gateway-only clean on model-bound paths for six agents); execution broker and stand-ins not built |
+| M5 to M6 | OS-level egress sealing, desktop surfaces, Windows | Not started |
 
 ## License
 

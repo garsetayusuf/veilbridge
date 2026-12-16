@@ -26,6 +26,7 @@ The daemon and its command line. `veilbridge daemon` runs the long-lived process
 | `veilbridge doctor` | Check the whole setup: home folder permissions, daemon, boot service, and every agent's hooks, with the command that fixes each problem. Exits 1 on a failure |
 | `veilbridge service install\|uninstall\|status` | Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS |
 | `veilbridge mcp` | The MCP server itself. The agent starts it |
+| `veilbridge gateway [--port N] [--upstream-anthropic URL] [--upstream-openai URL] [--upstream-google URL]` | The provider gateway itself. `veilbridge run` starts one per run; see [The gateway](#the-gateway) |
 | `veilbridge hook AGENT [EVENT]` | What an agent runs for each event. You do not call it yourself. Every refusal is appended to `denials.log` in the home folder (agent, event, reason by kind, never a value), which is where to look when an agent shows only a bare error |
 
 `--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) sets where the daemon keeps its key, vault and socket.
@@ -111,6 +112,12 @@ That copies the program and a small wrapper into `/opt/veilbridge/managed` and d
 
 Codex's own documentation calls hooks "a useful guardrail, not a complete enforcement boundary". Hosted tools such as web search do not go through them, and for most agents a hook cannot change what a whole model request contains. Closing that gap takes a gateway, which is not built.
 
+## The gateway
+
+`veilbridge gateway` is a local HTTP endpoint that stands between the agent and its model provider. The agent is configured (by `veilbridge run`, or by hand) to call `http://127.0.0.1:<port>/anthropic`, `/openai` or `/google` instead of the provider; the gateway sanitizes every text string in the request through the daemon — pasted prompts, tool results, attachments and compacted history included — then residual-scans the serialized body and blocks the request if anything secret-shaped remains. Responses stream back untouched, and originals are never restored into them. The agent's own credential passes through unchanged; the gateway never logs or stores it, and no certificate is installed anywhere.
+
+That covers the paths hooks cannot see. Measured with hooks disabled (2026-12-16), every model-bound scenario was clean for Claude Code, Codex, Gemini CLI, Copilot CLI in bring-your-own-key mode, OpenCode 1.x/2.x and oh-my-pi — a pasted secret in the prompt came back sanitized, where hooks alone on some agents miss it. Two limits remain: a shell command that sends a file straight to another host never passes through the gateway (the hooks' command-line check, or future egress sealing, is what stops that), and Cursor cannot use it at all because its model traffic goes to a private backend protocol. `veilbridge run` starts a gateway per run and points the agent at it; `--no-gateway` turns that off. Copilot CLI is not wired by the launcher, because pointing it at a gateway means switching it to bring-your-own-key mode, which is the user's choice to make, not the launcher's.
+
 ## The launcher
 
 `veilbridge run claude` (also `codex`, `gemini`, `copilot`, `opencode`, `omp`, `cursor`, or any program) does four things before it starts the agent:
@@ -124,7 +131,7 @@ Codex's own documentation calls hooks "a useful guardrail, not a complete enforc
 
 `run` also reads the arguments it is about to give the agent. A prompt given on the command line (`claude -p "..."`, `codex exec "..."`, `cursor-agent -p "..."`) goes straight to the model's backend before any hook can see it, so one that holds a secret stops the launch (exit 2, nothing sent). That closes the headless pasted-secret path that Cursor's hooks cannot; a prompt typed into a running interactive session is not covered.
 
-What it does not do: there is no gateway to hold the provider key instead of the agent, and nothing here stops the agent from reaching the network.
+What it does not do: the gateway forwards the agent's own provider credential unchanged (it does not hold credentials itself), and nothing here stops the agent from reaching the network by a route other than its model provider.
 
 ## Instructions: is the hook enough?
 

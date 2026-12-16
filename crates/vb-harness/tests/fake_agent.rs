@@ -63,6 +63,7 @@ fn options(out: &std::path::Path, agent_cfg: AgentConfig, scenarios: Vec<Scenari
         managed_hooks: false,
         launch: None,
         kill_daemon: false,
+        gateway: None,
     }
 }
 

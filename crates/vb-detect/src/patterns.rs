@@ -77,10 +77,10 @@ impl PatternSet {
         ];
         // Group 1 is the opening quote (if any), group 2 the value.
         let keyword = Regex::new(
-            r#"(?i)(?:key|token|secret|passw(?:or)?d|pwd|auth|credential)[a-z0-9_]*["']?\s*[:=]\s*(["']?)([A-Za-z0-9_+/=.\-]{16,})"#,
+            r#"(?i)(?:key|token|secret|passw(?:or)?d|pwd|auth|credential)[a-z0-9_]*["']?(?:\\.|\s)*[:=](?:\\.|\s)*(\\?["']?)([A-Za-z0-9_+/=.\-]{16,})"#,
         )
         .expect("keyword pattern compiles");
-        let literal = Regex::new(r#""([A-Za-z0-9_+/=.\-]{2,})"|'([A-Za-z0-9_+/=.\-]{2,})'"#)
+        let literal = Regex::new(r#"(?:\\?")([A-Za-z0-9_+/=.\-]{2,})(?:\\?")|(?:\\?')([A-Za-z0-9_+/=.\-]{2,})(?:\\?')"#)
             .expect("literal pattern compiles");
         PatternSet { patterns, keyword, literal }
     }
@@ -108,9 +108,16 @@ impl PatternSet {
         }
         for caps in self.keyword.captures_iter(data) {
             let (Some(whole), Some(quote), Some(m)) = (caps.get(0), caps.get(1), caps.get(2)) else { continue };
-            if !quote.as_bytes().is_empty() {
+            let q = quote.as_bytes();
+            if !q.is_empty() {
                 // A quoted value must close with the same quote: `"abc..."`, not `"abc" + x`.
-                if data.get(m.end()) != quote.as_bytes().first() {
+                // An escaped quote (`\"`) closes with the two-byte sequence.
+                let closing_ok = if q.first() == Some(&b'\\') {
+                    q.len() == 2 && data.get(m.end()) == Some(&b'\\') && data.get(m.end() + 1) == Some(&q[1])
+                } else {
+                    data.get(m.end()) == q.first()
+                };
+                if !closing_ok {
                     continue;
                 }
             } else if !is_config_assignment(data, whole.start(), m.end()) {
@@ -178,10 +185,34 @@ impl PatternSet {
 /// True for the text between two string literals that are one value: spaces, `+`,
 /// a diff marker, at most one line break.
 fn is_join_gap(gap: &[u8]) -> bool {
-    gap.len() <= 24
-        && gap.iter().filter(|&&b| b == b'\n').count() <= 1
-        && gap.iter().all(|&b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'+' | b'-'))
-        && gap.contains(&b'+')
+    // Escaped gaps (`\" +\n  \"` inside JSON-encoded output) unescape first;
+    // a trailing lone backslash belongs to the next literal's opening quote.
+    let mut cleaned: Vec<u8> = Vec::with_capacity(gap.len());
+    let mut i = 0;
+    while i < gap.len() {
+        if gap[i] == b'\\' && i + 1 < gap.len() {
+            match gap[i + 1] {
+                b'n' => cleaned.push(b'\n'),
+                b't' => cleaned.push(b'\t'),
+                b'"' => cleaned.push(b'"'),
+                other => {
+                    cleaned.push(b'\\');
+                    cleaned.push(other);
+                }
+            }
+            i += 2;
+        } else {
+            cleaned.push(gap[i]);
+            i += 1;
+        }
+    }
+    if cleaned.last() == Some(&b'\\') {
+        cleaned.pop();
+    }
+    cleaned.len() <= 24
+        && cleaned.iter().filter(|&&b| b == b'\n').count() <= 1
+        && cleaned.iter().all(|&b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'+' | b'-' | b'"'))
+        && cleaned.contains(&b'+')
 }
 
 /// Drop a hit that lies inside another with higher confidence (or an earlier equal
@@ -209,23 +240,50 @@ fn dedupe(hits: Vec<PatternHit>) -> Vec<PatternHit> {
 /// and the value runs to the end of the line, optionally followed by a comment.
 fn is_config_assignment(data: &[u8], keyword_start: usize, value_end: usize) -> bool {
     // Walk back over the rest of the name: `DATABASE_`, `db.`, `api-`.
+    // An escaped newline's `n` is alphanumeric but is not part of the name.
     let mut name_start = keyword_start;
     while name_start > 0 && (data[name_start - 1].is_ascii_alphanumeric() || matches!(data[name_start - 1], b'_' | b'.' | b'-')) {
+        if data[name_start - 1] == b'n' && name_start >= 2 && data[name_start - 2] == b'\\' {
+            break;
+        }
         name_start -= 1;
     }
-    let line_start = data[..name_start].iter().rposition(|&b| b == b'\n').map_or(0, |p| p + 1);
+    // The line starts after the last newline — a real one or an escaped `\n` two-char
+    // sequence, which is how newlines appear inside JSON-encoded tool output.
+    let line_start = (0..name_start)
+        .rev()
+        .find_map(|i| {
+            if data[i] == b'\n' || (data[i] == b'n' && i > 0 && data[i - 1] == b'\\') {
+                Some(i + 1)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(0);
     let prefix = String::from_utf8_lossy(&data[line_start..name_start]);
     let prefix = prefix.trim();
     // Besides a bare name, `export NAME`, and a YAML list dash, accept the gutter that tools
     // put before a line: a diff marker (`+KEY=...` in `git log -p`) or a line number
     // (`12:KEY=...` from grep, `2<tab>KEY=...` from a file viewer). Anything with letters in
     // front, such as `let key = ...`, is code and still refused.
-    let gutter = !prefix.is_empty() && prefix.chars().all(|c| matches!(c, '0'..='9' | ':' | '|' | '>' | '<' | '+' | '-' | '\t' | ' '));
+    // JSON punctuation and escape backslashes count as gutter too: inside
+    // JSON-encoded output a config line looks like `+  \"api_token\": ...`.
+    let gutter = !prefix.is_empty() && prefix.chars().all(|c| matches!(c, '0'..='9' | ':' | '|' | '>' | '<' | '+' | '-' | '\t' | ' ' | '\\' | '"' | '\'' | '{' | '[' | ','));
     let prefix_ok = prefix.is_empty() || prefix == "export" || prefix == "set" || prefix == "ENV" || gutter;
-    let rest_of_line = data[value_end..].iter().take_while(|&&b| b != b'\n').copied().collect::<Vec<u8>>();
-    let rest = String::from_utf8_lossy(&rest_of_line);
+    let mut rest_end = data.len();
+    let mut i = value_end;
+    while i < data.len() {
+        if data[i] == b'\n' || (data[i] == b'\\' && data.get(i + 1) == Some(&b'n')) {
+            rest_end = i;
+            break;
+        }
+        i += 1;
+    }
+    let rest_of_line = &data[value_end..rest_end];
+    let rest = String::from_utf8_lossy(rest_of_line);
     let rest = rest.trim();
-    let suffix_ok = rest.is_empty() || rest.starts_with('#');
+    // In JSON-encoded text the value is followed by its closing quote (`\"` or `"`).
+    let suffix_ok = rest.is_empty() || rest.starts_with('#') || rest.starts_with('"') || rest.starts_with("\\\"");
     prefix_ok && suffix_ok
 }
 
@@ -372,6 +430,18 @@ mod tests {
         assert!(ids("sk-this-is-a-long-kebab-case-identifier-not-a-key-at-all").is_empty());
         // A digit-less random tail must still match (corpus-found miss).
         assert_eq!(ids("sk-proj-MCRIolrGBOmgPafHinJlDZhvfJUB-bZrsKYvZbrcWU-wrZvP"), vec!["openai-key"]);
+    }
+
+    #[test]
+    fn escaped_config_lines_and_split_literals_are_found() {
+        // JSON-encoded tool output: newlines and quotes are backslash-escaped.
+        let text = "{\"output\":\"service: billing\\nsigning_key_b64: QUl6YW5jb0JWeVk3WTFjdlJLbnU1VDJJMlE0NjR4czVoQ2U2RkFndlRjSTE=\\nexport const STRIPE_KEY =\\n  \\\"pk_live_4aa96d2b6c1e5f708\\\" +\\n  \\\"WZ0peuNkuqnbEaf9Kds1VEb4\\\";\\n\"}";
+        let hits = PatternSet::new().scan(text.as_bytes());
+        let blob = text.find("QUl6YW5jb0JWeVk3").unwrap();
+        assert!(hits.iter().any(|h| h.start <= blob && blob < h.end), "signing blob not covered: {hits:?}");
+        let first = text.find("pk_live_").unwrap();
+        let second_end = text.find("WZ0peuNkuqnbEaf9Kds1VEb4").unwrap() + "WZ0peuNkuqnbEaf9Kds1VEb4".len();
+        assert!(hits.iter().any(|h| h.start <= first && h.end >= second_end), "split pieces not covered together: {hits:?}");
     }
 
     #[test]

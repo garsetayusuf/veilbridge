@@ -87,8 +87,13 @@ async fn prepare_body(st: &AppState, body: &Bytes) -> Result<Bytes, String> {
             let clean = sanitize_batch(st, texts).await?;
             let mut i = 0;
             apply_strings(&mut value, &clean, &mut i);
+            // Residual-scan the sanitized strings themselves, not the serialized
+            // body: escaped newlines in JSON text let patterns match across
+            // string boundaries there, inventing spans that are not secrets.
+            let mut sanitized = Vec::new();
+            collect_strings(&value, &mut sanitized);
+            residual_check_strings(st, &sanitized).await?;
             let serialized = serde_json::to_vec(&value).map_err(|e| format!("could not serialize the sanitized request ({e})"))?;
-            residual_check(st, &serialized).await?;
             Ok(Bytes::from(serialized))
         }
         Err(_) => {
@@ -143,7 +148,7 @@ async fn sanitize_batch(st: &AppState, texts: Vec<String>) -> Result<Vec<String>
         .map_err(|_| "could not check this request for secrets".to_string())?
 }
 
-fn sanitize_batch_blocking(socket: &PathBuf, session: &str, texts: &[String]) -> Result<Vec<String>, String> {
+fn sanitize_batch_blocking(socket: &std::path::Path, session: &str, texts: &[String]) -> Result<Vec<String>, String> {
     use vb_ipc::{Body, Client, SanitizeData};
     let mut client = Client::connect(socket).map_err(|e| format!("could not check this request for secrets ({e})"))?;
     let one = |client: &mut Client, text: &str| -> Result<String, String> {
@@ -167,29 +172,66 @@ fn sanitize_batch_blocking(socket: &PathBuf, session: &str, texts: &[String]) ->
     texts.iter().map(|t| one(&mut client, t)).collect()
 }
 
-async fn residual_check(st: &AppState, bytes: &[u8]) -> Result<(), String> {
+/// Scan the sanitized strings joined by SEP; block only on a firm hit that lies
+/// wholly inside one string (cross-boundary spans are serialization artifacts).
+async fn residual_check_strings(st: &AppState, texts: &[String]) -> Result<(), String> {
+    if texts.is_empty() {
+        return Ok(());
+    }
+    let joined = texts.join(SEP);
     let socket = daemon_socket(st);
-    let text = String::from_utf8_lossy(bytes).to_string();
-    tokio::task::spawn_blocking(move || residual_check_blocking(&socket, &text))
+    tokio::task::spawn_blocking(move || residual_check_blocking(&socket, &joined, true))
         .await
         .map_err(|_| "could not check this request for secrets".to_string())?
 }
 
-fn residual_check_blocking(socket: &PathBuf, text: &str) -> Result<(), String> {
+async fn residual_check(st: &AppState, bytes: &[u8]) -> Result<(), String> {
+    let socket = daemon_socket(st);
+    let text = String::from_utf8_lossy(bytes).to_string();
+    tokio::task::spawn_blocking(move || residual_check_blocking(&socket, &text, false))
+        .await
+        .map_err(|_| "could not check this request for secrets".to_string())?
+}
+
+fn residual_check_blocking(socket: &std::path::Path, text: &str, joined: bool) -> Result<(), String> {
     use vb_ipc::{Body, Client, ScanData};
     let mut client = Client::connect(socket).map_err(|e| format!("could not check this request for secrets ({e})"))?;
     let outcome = client
         .call(Body::Scan { project: "gateway".into(), text: text.into() })
         .map_err(|e| format!("could not check this request for secrets ({e})"))?;
     let data = outcome.into_data::<ScanData>().map_err(|(code, _)| format!("could not check this request for secrets ({code})"))?;
-    if data.detections.is_empty() {
+    // Heuristic entropy hits alone do not block: serialized requests contain
+    // session ids and other random-looking strings they flag reliably. Hits on
+    // our own placeholders are the sanitizer's output, not a residual secret.
+    // In joined mode a hit must lie wholly inside one segment: a span crossing
+    // a SEP boundary is a serialization artifact, not a forwarded secret.
+    let mut bounds = Vec::new();
+    if joined {
+        let mut at = 0;
+        for part in text.split(SEP) {
+            bounds.push((at, at + part.len()));
+            at += part.len() + SEP.len();
+        }
+    }
+    let firm: Vec<_> = data
+        .detections
+        .iter()
+        .filter(|d| d.kind != "high_entropy")
+        .filter(|d| {
+            let slice = &text[d.start..d.end];
+            let placeholder = slice.starts_with("<S") && slice.ends_with('>') && slice[2..slice.len().saturating_sub(1)].chars().all(|c| c.is_ascii_digit());
+            !placeholder && !slice.contains("REDACTED")
+        })
+        .filter(|d| !joined || bounds.iter().any(|&(s, e)| s <= d.start && d.end <= e))
+        .collect();
+    if firm.is_empty() {
         return Ok(());
     }
-    let first = &data.detections[0];
+    let first = firm[0];
     Err(format!(
         "Veilbridge blocked this request: it still contains {} ({}). Nothing was sent to the provider.",
         first.detail,
-        data.detections.len()
+        firm.len()
     ))
 }
 

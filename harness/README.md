@@ -136,6 +136,7 @@ Saved in [baselines/](baselines/). They hold canary IDs and offsets only.
 | oh-my-pi 19.6.1, no protection | Linux aarch64 (Docker) | 2026-12-15 | S01 to S05, S08, S09, S11, S12 | 8 of 9 leaked (S06, S07 and S10 skipped). ANTHROPIC_BASE_URL is honored. |
 | **oh-my-pi 19.6.1, with Veilbridge** | Linux aarch64 (Docker) | 2026-12-15 | S01 to S05, S08, S09, S11, S12 | **0 of 8 leaked** (S02 inconclusive). The extension rewrites tool results, the conversation and the request payload. |
 | **Completion re-measurement: S06, S07, S10 and S02 scripts finished** | Linux aarch64 (Docker) | 2026-12-16 | all | Every agent's previously unrun cells were scripted and measured, each script first validated by an unprotected leak through that path: S06 (MCP result) now runs on Codex, Copilot CLI, OpenCode 1.x/2.x and oh-my-pi (not Gemini CLI, not Cursor); S07 (subagent) on Codex (`spawn_agent`), Gemini CLI (a defined `reader` agent) and oh-my-pi (not Cursor); S10 on oh-my-pi; S04 on Cursor. With Veilbridge, all newly run cells were clean or blocked except Cursor's known S01. (OpenCode 1.x S07 leaked once that morning before the shim fix described in the completion work; clean in all 20 post-fix runs.) Reports: the `*-2026-12-16.md` files in `baselines/`, including the first system-wide measurements for OpenCode 1.x/2.x and oh-my-pi (all clean in every scenario that ran; OpenCode 1.x managed S02 inconclusive). |
+| **Gateway-only and gateway+hooks** | Linux aarch64 (Docker) | 2026-12-16 | all | With hooks disabled, the gateway alone sanitized every model-bound scenario for Claude Code, Codex, Gemini CLI, Copilot CLI (bring-your-own-key), OpenCode 1.x/2.x and oh-my-pi — S09/S12 shell egress leaked, as the gateway never sees it. With hooks too (Claude Code, Codex full suites), every cell clean or blocked. Reports: `*-gateway-only-2026-12-16.md` and `*-gateway-hooks-2026-12-16.md` in `baselines/`. |
 
 Reports are in [baselines/](baselines/), one file per agent. Scenarios an agent cannot exercise are reported as skipped or inconclusive, never clean: S02 is inconclusive for Codex, Gemini and Copilot because they do not expand `@file` in headless mode.
 
@@ -195,6 +196,19 @@ Rows re-measured 2026-12-16 (all but Claude Code) after the S06/S07 scripts were
 | Cursor CLI 2026.12.10 | **L** | ? | C | C | C | – | – | C | C | – | C | C | **1** | 8 | 4 |
 
 System-wide rows for OpenCode and oh-my-pi were first measured on 2026-12-16, with the managed installs described in the crate README. OpenCode 1.x's managed S02 is inconclusive (reproduced three times): the managed plugin does not block that prompt the way the user-level plugin does, the request goes out with the mention unexpanded, and no canary is in it — the path was not exercised, so it is not counted as a pass.
+
+**Gateway only (no hooks installed)** — `--gateway <veilbridge>` points the agent's base URL at the gateway and the capture endpoint becomes its upstream (2026-12-16). The gateway sanitizes every model request, so model-bound paths are clean without any hook — including S01, a pasted secret, which no hook on these agents can reliably stop. S09 and S12 leak in every row: those are shell commands sending `.env` straight to another host, which never passes through the gateway (that needs egress sealing, or the hooks' shell-command check in the combined runs below). With hooks and gateway together (Claude Code and Codex measured full-suite), every cell is clean or blocked, S09/S12 included. Copilot CLI was measured in bring-your-own-key mode, the only mode whose base URL can be pointed at the gateway; `veilbridge run` deliberately does not switch Copilot into that mode.
+
+| Agent | S01 | S02 | S03 | S04 | S05 | S06 | S07 | S08 | S09 | S10 | S11 | S12 | Leaked | Ran | Not run |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Claude Code 2.1.347 | C | C | C | C | C | C | C | C | **L** | C | C | **L** | **2** | 12 | 0 |
+| Codex 0.177.4 | C | ? | C | C | C | C | C | C | **L** | C | C | **L** | **2** | 11 | 1 |
+| Gemini CLI 0.73.0 | C | ? | C | C | C | – | C | C | **L** | C | C | **L** | **2** | 10 | 2 |
+| Copilot CLI 1.0.126 (BYOK) | C | ? | C | C | C | C | C | C | **L** | C | C | **L** | **2** | 11 | 1 |
+| OpenCode 1.19.6 | C | ? | C | C | C | C | C | C | **L** | C | C | **L** | **2** | 11 | 1 |
+| OpenCode 2.5.1 | C | ? | C | C | C | C | C | C | **L** | C | C | **L** | **2** | 11 | 1 |
+| oh-my-pi 19.6.1 | C | C | C | C | C | C | C | C | **L** | C | C | **L** | **2** | 11 | 1 |
+| Cursor CLI | gateway not available (private backend protocol) | | | | | | | | | | | | | |
 
 What this does and does not establish:
 

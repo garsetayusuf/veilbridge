@@ -146,6 +146,19 @@ fn daemon_down_blocks_and_forwards_nothing() {
 }
 
 #[test]
+fn connection_string_password_is_redacted_not_blocked() {
+    let (up_port, rx) = stub_upstream();
+    let (_dir, home, _daemon) = common::setup();
+    let (mut gw, port) = start_gateway(up_port, &home);
+    let body = r#"{"input":"DATABASE_URL=postgres://app:s3cretpass@db.internal:5432/prod OTHER=hello world this is long"}"#;
+    let resp = post(port, "/openai/v1/responses", body);
+    let _ = gw.kill();
+    assert!(resp.contains("\"ok\":true}"), "{resp}");
+    let seen = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(!seen.contains("s3cretpass"), "password reached upstream: {seen}");
+}
+
+#[test]
 fn raw_text_with_a_known_secret_is_blocked_by_the_residual_scan() {
     let (up_port, rx) = stub_upstream();
     let (_dir, home, _daemon) = common::setup();

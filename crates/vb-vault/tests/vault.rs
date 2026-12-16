@@ -117,7 +117,10 @@ fn aliases_are_short_stable_in_a_session_and_new_in_the_next() {
 
     assert_eq!(v.alias("s1", &secret).unwrap(), "<S1>");
     assert_eq!(v.alias("s1", &second).unwrap(), "<S2>");
-    assert_eq!(v.alias("s1", &email).unwrap(), "<E1>");
+    // A reversible value keeps its format: the alias is a stand-in, not a marker.
+    let email_alias = v.alias("s1", &email).unwrap();
+    assert!(email_alias.ends_with("@vb.invalid") && !email_alias.contains("ada"), "{email_alias}");
+    assert_eq!(v.resolve_alias("s1", "p", &email_alias).unwrap().value(), "ada@example.com");
     // Stable across a session's compactions and resumes: asking again changes nothing.
     assert_eq!(v.alias("s1", &secret).unwrap(), "<S1>");
     assert_eq!(v.alias("s1", &second).unwrap(), "<S2>");
@@ -321,4 +324,33 @@ fn the_vault_uses_write_ahead_logging() {
     let v = Vault::open(&dir.path().join("vault.db"), keys()).unwrap();
     let mode: String = v.raw_connection().query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
     assert_eq!(mode, "wal");
+}
+
+#[test]
+fn reversible_values_get_format_valid_stand_ins_that_resolve_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let v = Vault::open(&dir.path().join("vault.db"), keys()).unwrap();
+    type Case = (&'static str, &'static str, fn(&str) -> bool);
+    let cases: [Case; 4] = [
+        ("customer_email", "jane.doe@corp.example", |s: &str| s.contains("@vb.invalid")),
+        ("customer_id", "482913", |s: &str| s.len() == 6 && s.starts_with('9')),
+        ("device_uuid", "123e4567-e89b-42d3-a456-426614174000", |s: &str| s.len() == 36 && s.matches('-').count() == 4),
+        ("customer_phone", "+44 20 7946 0958", |s: &str| s.starts_with("+44 555 ")),
+    ];
+    for (i, (entity, original, shape)) in cases.iter().enumerate() {
+        let token = v.tokenize("p", "t", entity, original, ValueClass::Reversible).unwrap();
+        let alias = v.alias("s1", &token).unwrap();
+        assert!(shape(&alias), "{entity}: {alias}");
+        assert!(!alias.contains(original), "{entity}: the stand-in holds the original: {alias}");
+        assert_eq!(v.resolve_alias("s1", "p", &alias).unwrap().value(), *original);
+        // Stable within the session, and a second session gets its own text.
+        assert_eq!(v.alias("s1", &token).unwrap(), alias);
+        let other = v.alias("s2", &token).unwrap();
+        assert!(shape(&other), "{entity} in s2: {other}");
+        let _ = i;
+    }
+    // A secret (use-only) never gets a stand-in, even when it looks like an email.
+    let token = v.tokenize("p", "t", "api_email", "ops@corp.example", ValueClass::UseOnly).unwrap();
+    let alias = v.alias("s1", &token).unwrap();
+    assert!(alias.starts_with("<S") && alias.ends_with('>'), "{alias}");
 }

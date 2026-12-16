@@ -81,7 +81,8 @@ fn aliases_are_stable_within_a_session_and_restart_in_the_next() {
 
     let text = format!("{DB} then {KEY} then ada.lovelace@example.com then {DB}");
     let a = sanitize(&mut core, "session-a", &text);
-    assert_eq!(a.text, "<S1> then <S2> then <E1> then <S1>");
+    // The reversible email keeps its format as a stand-in (spec 9.3).
+    assert!(a.text.starts_with("<S1> then <S2> then user-") && a.text.ends_with("@vb.invalid then <S1>"), "{}", a.text);
     assert_eq!(sanitize(&mut core, "session-a", &text).text, a.text, "asking again changes nothing");
     let b = sanitize(&mut core, "session-b", &format!("{KEY} and {DB}"));
     assert_eq!(b.text, "<S1> and <S2>", "a new session numbers from the start");

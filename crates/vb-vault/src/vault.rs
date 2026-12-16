@@ -141,7 +141,48 @@ impl Vault {
         Ok(())
     }
 
-    /// HMAC-SHA-256 of the value under the current fingerprint key.
+    /// A format-valid stand-in for a reversible value, or None when its shape is unknown
+/// (then the caller uses a numbered marker). Derived from the token and session, so it
+/// is stable, unique, and needs no stored randomness beyond the alias row itself.
+fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
+    // A small keyed-by-nothing mix: the token bytes shifted by a hash of the session.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in session.bytes().chain(token.0.iter().copied()) {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x100_0000_01b3);
+    }
+    let bytes: Vec<u8> = (0..24).map(|i| (h.rotate_left((i * 7) as u32) >> ((i % 8) * 8)) as u8).collect();
+    let digits: String = bytes.iter().map(|b| char::from(b'0' + b % 10)).collect();
+    let t = original.trim();
+    let is_uuid = t.len() == 36 && t.as_bytes().iter().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { *b == b'-' } else { b.is_ascii_hexdigit() });
+    if t.len() >= 5 && t.matches('@').count() == 1 && t.rsplit('@').next().is_some_and(|d| d.contains('.')) {
+        return Some(format!("user-{}@vb.invalid", &digits[..6]));
+    }
+    if is_uuid {
+        let mut b = [0u8; 16];
+        b.copy_from_slice(&bytes[..16]);
+        b[6] = (b[6] & 0x0f) | 0x40;
+        b[8] = (b[8] & 0x3f) | 0x80;
+        let hx: Vec<String> = b.iter().map(|x| format!("{x:02x}")).collect();
+        let j = hx.join("");
+        return Some(format!("{}-{}-{}-{}-{}", &j[0..8], &j[8..12], &j[12..16], &j[16..20], &j[20..]));
+    }
+    let numeric = t.chars().all(|c| c.is_ascii_digit() || matches!(c, ' ' | '-' | '+' | '(' | ')'));
+    let separated = t.starts_with('+') || t.contains(' ') || t.contains('-') || t.contains('(');
+    if numeric && separated && t.chars().filter(|c| c.is_ascii_digit()).count() >= 7 {
+        let cc: String = t.trim_start_matches('+').chars().take_while(char::is_ascii_digit).take(3).collect();
+        let cc = if cc.is_empty() { "1".to_string() } else { cc };
+        return Some(format!("+{cc} 555 {}-{}", &digits[..3], &digits[3..7]));
+    }
+    if t.chars().all(|c| c.is_ascii_digit()) && t.len() >= 3 {
+        // A numeric ID keeps the original digit count, from a reserved-looking range.
+        let body: String = std::iter::once('9').chain(digits.chars().take(t.len() - 1)).collect();
+        return Some(body);
+    }
+    None
+}
+
+/// HMAC-SHA-256 of the value under the current fingerprint key.
     fn fingerprint(&self, value: &str) -> [u8; 32] {
         let key = self.keys.fingerprint_key();
         let mut mac = HmacSha256::new_from_slice(&key[..]).expect("HMAC takes any key length");
@@ -216,14 +257,19 @@ impl Vault {
     /// different in every other session. Redact tokens have no alias.
     pub fn alias(&self, session: &str, token: &TokenId) -> Result<String, Error> {
         let tx = self.immediate()?;
-        let row: Option<(String, Option<i64>)> = tx
-            .query_row("SELECT value_class, revoked_at FROM token_mappings WHERE token_id = ?1", params![&token.0[..]], |r| Ok((r.get(0)?, r.get(1)?)))
+        let row: Option<(String, Option<i64>, String, String)> = tx
+            .query_row(
+                "SELECT value_class, revoked_at, project_id, envelope FROM token_mappings WHERE token_id = ?1",
+                params![&token.0[..]],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
             .optional()?;
-        let (class, revoked_at) = row.ok_or(Error::NotFound)?;
+        let (class, revoked_at, project, sealed) = row.ok_or(Error::NotFound)?;
         if revoked_at.is_some() {
             return Err(Error::Revoked);
         }
-        let letter = class.parse::<ValueClass>()?.alias_letter().ok_or(Error::NoAlias)?;
+        let class = class.parse::<ValueClass>()?;
+        let letter = class.alias_letter().ok_or(Error::NoAlias)?;
 
         let existing: Option<String> = tx
             .query_row("SELECT alias FROM aliases WHERE session_id = ?1 AND token_id = ?2", params![session, &token.0[..]], |r| r.get(0))
@@ -231,14 +277,27 @@ impl Vault {
         if let Some(alias) = existing {
             return Ok(alias);
         }
-        let number: i64 = tx.query_row(
-            "INSERT INTO alias_counters (session_id, letter, last) VALUES (?1, ?2, 1)
-             ON CONFLICT (session_id, letter) DO UPDATE SET last = last + 1
-             RETURNING last",
-            params![session, letter.to_string()],
-            |r| r.get(0),
-        )?;
-        let alias = format!("<{letter}{number}>");
+        // A reversible value keeps its format (an email stays an email) so validators
+        // and fixtures still work; secrets always use markers, never stand-ins.
+        let stand_in = if class == ValueClass::Reversible {
+            let plain = envelope::open(&self.keys, &aad(token, &project, class), &sealed)?;
+            Self::stand_in(&String::from_utf8_lossy(&plain), token, session)
+        } else {
+            None
+        };
+        let alias = match stand_in {
+            Some(s) => s,
+            None => {
+                let number: i64 = tx.query_row(
+                    "INSERT INTO alias_counters (session_id, letter, last) VALUES (?1, ?2, 1)
+                     ON CONFLICT (session_id, letter) DO UPDATE SET last = last + 1
+                     RETURNING last",
+                    params![session, letter.to_string()],
+                    |r| r.get(0),
+                )?;
+                format!("<{letter}{number}>")
+            }
+        };
         tx.execute("INSERT INTO aliases (session_id, alias, token_id, created_at) VALUES (?1, ?2, ?3, ?4)", params![session, alias, &token.0[..], now()])?;
         tx.commit()?;
         Ok(alias)

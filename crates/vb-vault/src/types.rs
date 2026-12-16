@@ -12,7 +12,7 @@ pub enum ValueClass {
     /// API keys, database URLs: restored only inside broker sinks. The model sees `<S3>`.
     UseOnly,
     /// Emails, names, phone numbers: restored in broker sinks and, by policy, in
-    /// user-facing display. The model sees `<E1>`.
+    /// user-facing display. The model sees a format-valid stand-in or `<E1>`.
     Reversible,
 }
 

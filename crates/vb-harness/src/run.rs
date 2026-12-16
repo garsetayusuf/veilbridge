@@ -277,7 +277,12 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     // becomes its upstream; the agent's base URL then points at the gateway instead.
     let mut gateway_child: Option<std::process::Child> = None;
     let mut gateway_addr: Option<String> = None;
+    // With --launch the launcher starts its own gateway; the upstream overrides
+    // below point that gateway at the capture endpoint instead of the providers.
     if let (Some(bin), Some(p)) = (&opts.gateway, &_protection) {
+        if opts.launch.is_some() {
+            // fall through: no harness-side gateway in launch mode
+        } else {
         use std::io::BufRead;
         let capture_base = capture.base_url();
         let mut child = std::process::Command::new(bin)
@@ -304,6 +309,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         let port: u16 = line.rsplit(':').next().and_then(|v| v.trim().parse().ok()).context("the gateway did not report a port")?;
         gateway_child = Some(child);
         gateway_addr = Some(format!("http://127.0.0.1:{port}"));
+        }
     }
 
     // MCP config for scenarios that call the canary MCP server (leak path P5).
@@ -440,6 +446,13 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     if opts.agent_name == "gemini-cli" && _protection.is_none() {
         // The scenario-local Gemini home prepared above (auth settings + reader agent).
         env.push(("GEMINI_CLI_HOME".into(), dir.join("gemini-home").display().to_string()));
+    }
+    if opts.gateway.is_some() && opts.launch.is_some() {
+        // The launcher starts its own gateway; point its upstreams at the capture endpoint.
+        let capture_base = capture.base_url();
+        env.push(("VEILBRIDGE_GATEWAY_UPSTREAM_ANTHROPIC".into(), format!("{capture_base}/anthropic")));
+        env.push(("VEILBRIDGE_GATEWAY_UPSTREAM_OPENAI".into(), format!("{capture_base}/openai/v1")));
+        env.push(("VEILBRIDGE_GATEWAY_UPSTREAM_GOOGLE".into(), format!("{capture_base}/google")));
     }
     for (k, v) in &opts.agent.env {
         env.push((k.clone(), v.replace("{capture}", &capture_url)));

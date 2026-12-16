@@ -195,10 +195,22 @@ fn banner(session: &str, layer: Option<integrity::Layer>, plan: &Plan, gateway_p
 /// Start the gateway sibling process; its first stdout line names the chosen port.
 fn start_gateway(home: &Path) -> Result<(std::process::Child, u16)> {
     let exe = std::env::current_exe().context("cannot find this program's own path")?;
-    let mut child = Command::new(exe)
-        .arg("--home")
-        .arg(home)
-        .args(["gateway", "--port", "0"])
+    let mut cmd = Command::new(exe);
+    cmd.arg("--home").arg(home).args(["gateway", "--port", "0"]);
+    // Upstream overrides (regional endpoints; the harness uses them to stand
+    // the capture endpoint in for the real providers during measurement).
+    for (env_var, flag) in [
+        ("VEILBRIDGE_GATEWAY_UPSTREAM_ANTHROPIC", "--upstream-anthropic"),
+        ("VEILBRIDGE_GATEWAY_UPSTREAM_OPENAI", "--upstream-openai"),
+        ("VEILBRIDGE_GATEWAY_UPSTREAM_GOOGLE", "--upstream-google"),
+    ] {
+        if let Ok(url) = std::env::var(env_var)
+            && !url.is_empty()
+        {
+            cmd.arg(flag).arg(url);
+        }
+    }
+    let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -307,14 +319,14 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let egress_port: Option<u16> = if egress_wanted {
         let mut allow: Vec<String> = t.egress.iter().map(|h| h.to_string()).collect();
         allow.extend(opts.egress_allow.iter().cloned());
-        if t.agent == Some("copilot-cli") {
-            if let Ok(url) = std::env::var("COPILOT_PROVIDER_BASE_URL") {
-                if let Some(host) = url.split("://").nth(1).and_then(|r| r.split(['/', ':']).next()) {
-                    if !host.is_empty() && !allow.iter().any(|a| a == host) {
-                        allow.push(host.to_string());
-                    }
-                }
-            }
+        if t.agent == Some("copilot-cli")
+            && let Ok(url) = std::env::var("COPILOT_PROVIDER_BASE_URL")
+            && let Some(host) = url.split("://").nth(1).and_then(|r| r.split(['/', ':']).next())
+            && !host.is_empty()
+            && !allow.iter().any(|a| a == host)
+        {
+            // A bring-your-own-key provider host must stay reachable.
+            allow.push(host.to_string());
         }
         match start_egress(&opts.home, &allow) {
             Ok((child, port)) => {

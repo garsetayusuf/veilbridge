@@ -433,6 +433,20 @@ fn sa_id(r: &mut Rng) -> String {
     s(&d)
 }
 
+fn nik(r: &mut Rng) -> String {
+    const PROVINCES: [u32; 38] = [11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 31, 32, 33, 34, 35, 36, 51, 52, 53, 61, 62, 63, 64, 65, 71, 72, 73, 74, 75, 76, 81, 82, 91, 92, 93, 94, 95, 96];
+    let province = PROVINCES[r.below(PROVINCES.len() as u64) as usize];
+    let day = 1 + r.below(28) as u32 + if r.below(2) == 1 { 40 } else { 0 };
+    let month = 1 + r.below(12) as u32;
+    let mut d = vec![province / 10, province % 10];
+    d.extend(r.digits(4));
+    d.extend([day / 10, day % 10, month / 10, month % 10, r.below(10) as u32, r.below(10) as u32]);
+    // A nonzero serial of four digits.
+    let serial = 1 + r.below(9999) as u32;
+    d.extend([serial / 1000, serial / 100 % 10, serial / 10 % 10, serial % 10]);
+    s(&d)
+}
+
 fn generators() -> Vec<(&'static str, &'static str, Gen)> {
     vec![
         ("card", "--", card), ("iban", "--", iban), ("email", "--", email), ("phone", "--", phone), ("ipv4", "--", ipv4),
@@ -441,6 +455,7 @@ fn generators() -> Vec<(&'static str, &'static str, Gen)> {
         ("codice_fiscale", "IT", codice_fiscale), ("bsn", "NL", bsn), ("personnummer", "SE", personnummer), ("resident_id", "CN", resident_id),
         ("steuer_id", "DE", steuer_id), ("pesel", "PL", pesel), ("tfn", "AU", tfn), ("my_number", "JP", my_number), ("rrn", "KR", rrn),
         ("nric", "SG", nric), ("fnr", "NO", fnr), ("hetu", "FI", hetu), ("tc_kimlik", "TR", tc_kimlik), ("rut", "CL", rut), ("curp", "MX", curp), ("sa_id", "ZA", sa_id),
+        ("nik", "ID", nik),
     ]
 }
 
@@ -496,6 +511,8 @@ fn corpus(per_kind: usize) {
 
         let tolerated = match *kind {
             "my_number" => (per_kind as f64 * 0.06) as usize,
+            // NIK has no check digit: only its province, date and zero serial can reject a digit change.
+            "nik" => (per_kind as f64 * 0.9) as usize,
             "curp" => (per_kind as f64 * 0.15) as usize,
             // A check digit of 10 is written as 0, so a change that turns a 10 into a 0 (or back) is invisible.
             "cpf" | "cnpj" | "tfn" | "fnr" | "tc_kimlik" | "steuer_id" | "rrn" => (per_kind as f64 * 0.05).max(1.0) as usize,

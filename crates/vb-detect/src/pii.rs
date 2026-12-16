@@ -54,6 +54,7 @@ pub const KINDS: &[(&str, &str, &str)] = &[
     ("rut", "CL", "mod 11 with K"),
     ("curp", "MX", "shape and mod 10 check digit"),
     ("sa_id", "ZA", "thirteen digits, Luhn, valid date"),
+    ("nik", "ID", "sixteen digits: a real province code, a valid birth date (day + 40 for women) and a nonzero serial"),
 ];
 
 fn digits(s: &[u8]) -> Vec<u32> {
@@ -488,6 +489,26 @@ fn curp_ok(s: &str) -> bool {
     b[17] - b'0' == ((10 - sum % 10) % 10) as u8 && valid_date(2000, d[2] * 10 + d[3], d[4] * 10 + d[5])
 }
 
+/// Indonesian NIK (`PPKKCC DDMMYY NNNN`): an existing province code, a real birth
+/// date (day + 40 marks a woman), and a nonzero serial. It has no check digit.
+fn nik_ok(d: &[u32]) -> bool {
+    const PROVINCES: [u32; 38] = [11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 31, 32, 33, 34, 35, 36, 51, 52, 53, 61, 62, 63, 64, 65, 71, 72, 73, 74, 75, 76, 81, 82, 91, 92, 93, 94, 95, 96];
+    if d.len() != 16 || !PROVINCES.contains(&(d[0] * 10 + d[1])) {
+        return false;
+    }
+    let day = d[6] * 10 + d[7];
+    let day = if day > 40 { day - 40 } else { day };
+    let (month, year) = (d[8] * 10 + d[9], d[10] * 10 + d[11]);
+    let max = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if year % 4 == 0 => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=max).contains(&day) && d[12..16].iter().any(|&x| x != 0)
+}
+
 fn sa_id_ok(d: &[u32]) -> bool {
     d.len() == 13 && luhn(d) && valid_date(2000, d[2] * 10 + d[3], d[4] * 10 + d[5])
 }
@@ -513,6 +534,7 @@ pub struct PiiSet {
     digits14: Regex,
     digits15: Regex,
     digits18: Regex,
+    nik: Regex,
     aadhaar: Regex,
     pan: Regex,
     cpf: Regex,
@@ -544,7 +566,7 @@ impl PiiSet {
     pub fn new() -> Self {
         let n = |k: usize| re(&format!(r"(?-u:\b)(\d{{{k}}})(?-u:\b)"));
         PiiSet {
-            context: re(r"(?i)(?:ssn|\bsin\b|social|insurance|national|\btax|\btin\b|citizen|identity|identification|passport|aadhaar|\bcpf|cnpj|\bbsn|\btfn|pesel|\brrn|nric|hetu|curp|\brut\b|kimlik|personnummer|steuer|fiscal|codice|resident|my.?number|\bnir\b|\bfnr\b|id[_ -]?(?:number|no|num)|card|credit|debit|visa|mastercard|amex|payment|\bpan\b|\bcc\b)"),
+            context: re(r"(?i)(?:ssn|\bsin\b|social|insurance|national|\btax|\btin\b|citizen|identity|identification|passport|aadhaar|\bcpf|cnpj|\bbsn|\btfn|pesel|\brrn|nric|hetu|curp|\brut\b|kimlik|personnummer|steuer|fiscal|codice|resident|my.?number|\bnir\b|\bfnr\b|\bnik\b|id[_ -]?(?:number|no|num)|card|credit|debit|visa|mastercard|amex|payment|\bpan\b|\bcc\b)"),
             email: re(r"(?-u:\b)[A-Za-z0-9._%+\-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}(?-u:\b)"),
             card: re(r"(?-u:\b)\d(?:[ \-]?\d){12,18}(?-u:\b)"),
             iban: re(r"(?-u:\b)[A-Za-z]{2}\d{2}[ A-Za-z0-9]{8,}"),
@@ -562,6 +584,7 @@ impl PiiSet {
             digits14: n(14),
             digits15: n(15),
             digits18: re(r"(?-u:\b)\d{17}[\dXx](?-u:\b)"),
+            nik: n(16),
             aadhaar: re(r"(?-u:\b)[2-9]\d{3}[ \-]?\d{4}[ \-]?\d{4}(?-u:\b)"),
             pan: re(r"(?-u:\b)[A-Z]{3}[ABCFGHLJPT][A-Z]\d{4}[A-Z](?-u:\b)"),
             cpf: re(r"(?-u:\b)\d{3}\.\d{3}\.\d{3}-\d{2}(?-u:\b)"),
@@ -755,6 +778,11 @@ impl PiiSet {
         for m in self.digits15.find_iter(data) {
             if self.labelled(data, m.start()) && nir_ok(&text(&m)) {
                 push("nir", "FR", m, 0.5);
+            }
+        }
+        for m in self.nik.find_iter(data) {
+            if self.labelled(data, m.start()) && nik_ok(&digits(m.as_bytes())) {
+                push("nik", "ID", m, 0.6);
             }
         }
         for m in self.nir.find_iter(data) {

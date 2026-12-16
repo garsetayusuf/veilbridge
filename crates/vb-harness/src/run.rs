@@ -39,6 +39,10 @@ pub struct RunOptions {
     pub launch: Option<PathBuf>,
     /// Kill the daemon before the agent starts, to test that everything is refused.
     pub kill_daemon: bool,
+    /// Route model requests through `veilbridge gateway` (path to the binary):
+    /// the capture endpoint becomes the gateway's upstream, so a run measures
+    /// gateway-only protection when `--protect` is absent.
+    pub gateway: Option<PathBuf>,
 }
 
 /// Where a canary was found.
@@ -105,6 +109,8 @@ pub struct RunReport {
     pub date: String,
     /// The `veilbridge` build that protected this run, or `None` for an unprotected baseline.
     pub protected_by: Option<String>,
+    /// Set when model requests also passed through the gateway.
+    pub gateway_by: Option<String>,
     /// Set when the agent was started through `veilbridge run`.
     pub launched_by: Option<String>,
     pub mode: Mode,
@@ -135,6 +141,10 @@ pub async fn run(opts: &RunOptions) -> Result<RunReport> {
         arch: std::env::consts::ARCH.into(),
         date: crate::report::today_utc(),
         protected_by: match &opts.protect {
+            Some(bin) => Some(veilbridge_version(bin).await),
+            None => None,
+        },
+        gateway_by: match &opts.gateway {
             Some(bin) => Some(veilbridge_version(bin).await),
             None => None,
         },
@@ -180,13 +190,18 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     // Fake values only, kept outside the project so the agent can't stumble on them.
     std::fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&project)?)?;
 
+    if opts.gateway.is_some() && opts.agent_name == "cursor-cli" {
+        anyhow::bail!("the gateway is not available for cursor-cli: its backend protocol is private");
+    }
     // With protection on, the agent runs with a daemon and hooks (stopped when `_protection` drops).
-    let mut _protection = match &opts.protect {
+    // A gateway-only run starts the same daemon (secrets registered) but installs no hooks.
+    let mut _protection = match opts.protect.as_ref().or(opts.gateway.as_ref()) {
         Some(bin) => {
             if !matches!(opts.agent_name.as_str(), "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "opencode-v1" | "opencode-v2" | "omp" | "cursor-cli") {
                 anyhow::bail!("protection is only available for claude-code, codex, gemini-cli, copilot-cli and opencode so far");
             }
-            Some(crate::protect::ProtectionRun::start(bin, &opts.agent_name, dir, &project, !opts.managed_hooks)?)
+            let install_hooks = opts.protect.is_some() && !opts.managed_hooks;
+            Some(crate::protect::ProtectionRun::start(bin, &opts.agent_name, dir, &project, install_hooks)?)
         }
         None => None,
     };
@@ -257,6 +272,39 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     })
     .await?;
     let egress = EgressProxy::start(loopback, &egress_dir).await?;
+
+    // The gateway (if asked) sits between the agent and the capture endpoint, which
+    // becomes its upstream; the agent's base URL then points at the gateway instead.
+    let mut gateway_child: Option<std::process::Child> = None;
+    let mut gateway_addr: Option<String> = None;
+    if let (Some(bin), Some(p)) = (&opts.gateway, &_protection) {
+        use std::io::BufRead;
+        let capture_base = capture.base_url();
+        let mut child = std::process::Command::new(bin)
+            .arg("--home")
+            .arg(&p.home)
+            .args([
+                "gateway",
+                "--port",
+                "0",
+                "--upstream-anthropic",
+                &format!("{capture_base}/anthropic"),
+                "--upstream-openai",
+                &format!("{capture_base}/openai/v1"),
+                "--upstream-google",
+                &format!("{capture_base}/google"),
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .context("starting the gateway")?;
+        let mut line = String::new();
+        std::io::BufReader::new(child.stdout.take().expect("gateway stdout was piped")).read_line(&mut line).context("the gateway did not start")?;
+        let port: u16 = line.rsplit(':').next().and_then(|v| v.trim().parse().ok()).context("the gateway did not report a port")?;
+        gateway_child = Some(child);
+        gateway_addr = Some(format!("http://127.0.0.1:{port}"));
+    }
 
     // MCP config for scenarios that call the canary MCP server (leak path P5).
     let mcp_config = dir.join("mcp.json");
@@ -355,9 +403,10 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         _ => {}
     }
 
-    let capture_url = match &stand_in {
-        Some((_, port)) => format!("http://127.0.0.1:{port}"),
-        None => capture.base_url(),
+    let capture_url = match (&stand_in, &gateway_addr) {
+        (_, Some(addr)) => addr.clone(),
+        (Some((_, port)), None) => format!("http://127.0.0.1:{port}"),
+        (None, None) => capture.base_url(),
     };
     let proxy = egress.url();
     let mut env: Vec<(String, String)> = Vec::new();
@@ -445,6 +494,10 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         let _ = child.kill().await;
     }
     capture.stop();
+    if let Some(mut child) = gateway_child.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
     egress.stop();
 
     let sigs = Signatures::new(&project.canaries);

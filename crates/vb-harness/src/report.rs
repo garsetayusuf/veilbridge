@@ -13,13 +13,20 @@ pub fn markdown(r: &RunReport) -> String {
         Some(v) => {
             let _ = writeln!(s, "# Canary run with Veilbridge: {}\n", r.agent);
             let _ = writeln!(s, "**Protected run.** {v} was running, its hooks installed, and its registry held the project's `.env` secrets and the exported key.\n");
+            if let Some(g) = &r.gateway_by {
+                let _ = writeln!(s, "Model requests also passed through the Veilbridge gateway ({g}), which sanitized them before forwarding.\n");
+            }
         }
-        None => match &r.launched_by {
-            Some(v) => {
+        None => match (&r.gateway_by, &r.launched_by) {
+            (Some(g), _) => {
+                let _ = writeln!(s, "# Canary run through the Veilbridge gateway: {}\n", r.agent);
+                let _ = writeln!(s, "**Gateway run.** {g} sanitized every model request before forwarding it; no hooks were installed. Its registry held the project's `.env` secrets and the exported key.\n");
+            }
+            (_, Some(v)) => {
                 let _ = writeln!(s, "# Canary run through the launcher: {}\n", r.agent);
                 let _ = writeln!(s, "**Launched by `veilbridge run` ({v}), with no hooks.** The agent's environment was scrubbed; nothing else was protected.\n");
             }
-            None => {
+            _ => {
                 let _ = writeln!(s, "# Canary baseline: {}\n", r.agent);
             }
         },

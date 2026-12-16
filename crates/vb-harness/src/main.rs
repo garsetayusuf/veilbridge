@@ -62,6 +62,11 @@ enum Cmd {
         /// must then be refused.
         #[arg(long)]
         kill_daemon: bool,
+        /// Route model requests through `veilbridge gateway` (path to the binary): the capture
+        /// endpoint becomes the gateway's upstream. Without --protect this measures
+        /// gateway-only protection (daemon and secrets, but no hooks).
+        #[arg(long, value_name = "PATH")]
+        gateway: Option<PathBuf>,
     },
     /// Create a scratch project with planted canaries, and its manifest.
     Scratch {
@@ -100,7 +105,7 @@ enum Cmd {
 #[tokio::main]
 async fn main() -> Result<()> {
     match Cli::parse().cmd {
-        Cmd::Run { agent, agents, scenarios, only, out, mode, enable, keep_captures, timeout_secs, protect, managed_hooks, launch, kill_daemon } => {
+        Cmd::Run { agent, agents, scenarios, only, out, mode, enable, keep_captures, timeout_secs, protect, managed_hooks, launch, kill_daemon, gateway } => {
             let agents = load_agents(&agents)?;
             let Some(agent_cfg) = agents.agents.get(&agent).cloned() else {
                 bail!("no agent {agent:?}; known: {}", agents.agents.keys().cloned().collect::<Vec<_>>().join(", "));
@@ -123,6 +128,7 @@ async fn main() -> Result<()> {
                 managed_hooks,
                 launch,
                 kill_daemon,
+                gateway,
             })
             .await?;
             for s in &report.scenarios {

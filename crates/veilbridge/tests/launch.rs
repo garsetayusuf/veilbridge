@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 
-use common::{BIN, GH, vb, text};
+use common::{BIN, GH, run, vb, text};
 
 const PASSWORD: &str = "Zq7Lm2Xv9Rb4Nc8Wd1Ks6";
 
@@ -401,6 +401,28 @@ fn the_boot_service_can_be_written_inspected_and_removed() {
     assert!(run(&["uninstall", "--no-activate"]).status.success());
     assert!(text(&run(&["status"])).contains("not installed"));
     assert_eq!(run(&["bogus"]).status.code(), Some(2));
+}
+
+#[test]
+fn scan_scope_filters_national_kinds_but_keeps_global_ones() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("h");
+    let mut daemon = vb(&home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    while !home.join("daemon.sock").exists() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let text = "ssn 536-90-4399 mail jane.doe@acme-corp.io\npesel 44051401359\n";
+    let na = run(&home, &["scan", "--scope", "NA"], text);
+    let apac = run(&home, &["scan", "--scope", "APAC"], text);
+    let pl = run(&home, &["scan", "--countries", "PL"], text);
+    let bad = run(&home, &["scan", "--scope", "MARS"], text);
+    let _ = daemon.kill();
+    let _ = daemon.wait();
+    let (na, apac, pl) = (text_of(&na), text_of(&apac), text_of(&pl));
+    assert!(na.contains("ssn") && na.contains("email") && !na.contains("pesel"), "{na}");
+    assert!(apac.contains("email") && !apac.contains("ssn") && !apac.contains("pesel"), "{apac}");
+    assert!(pl.contains("pesel") && !pl.contains("ssn"), "{pl}");
+    assert_eq!(bad.status.code(), Some(2));
 }
 
 #[test]

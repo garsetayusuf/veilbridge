@@ -115,6 +115,14 @@ enum Command {
         /// Print the result as JSON.
         #[arg(long)]
         json: bool,
+        /// Only report personal data from these region groups (comma-separated:
+        /// EU, EEA, EMEA, APAC, LATAM, NA). Global kinds (email, card, ...) always pass.
+        #[arg(long, value_name = "GROUPS")]
+        scope: Option<String>,
+        /// Only report personal data from these ISO 3166-1 alpha-2 countries
+        /// (comma-separated), in addition to --scope.
+        #[arg(long, value_name = "CODES")]
+        countries: Option<String>,
         /// The project the text belongs to (default: the current directory).
         #[arg(long)]
         project: Option<String>,
@@ -610,9 +618,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("  {} secrets known, {} tokens in the vault", s.secrets, s.tokens);
             Ok(ExitCode::SUCCESS)
         }
-        Command::Scan { input, json, project } => {
+        Command::Scan { input, json, scope, countries, project } => {
             let text = read_input(&input)?;
-            let data: ScanData = call(&home, Body::Scan { project: project_name(project)?, text })?;
+            let mut data: ScanData = call(&home, Body::Scan { project: project_name(project)?, text })?;
+            if scope.is_some() || countries.is_some() {
+                let active = active_scope(scope.as_deref(), countries.as_deref())?;
+                // Global kinds (no region) always pass; national ones only in scope.
+                data.detections.retain(|d| d.region == "--" || active.contains(&d.region));
+            }
             if json {
                 println!("{}", serde_json::to_string_pretty(&data)?);
             } else if data.detections.is_empty() {
@@ -733,6 +746,49 @@ fn call<T: for<'de> serde::Deserialize<'de>>(home: &Path, body: Body) -> Result<
         Outcome::Err { code, message } => bail!("{message} ({code})"),
         ok => ok.into_data().map_err(|(code, message)| anyhow::anyhow!("{message} ({code})")),
     }
+}
+
+/// Region groups for `scan --scope`. Only the regions the detector supports are
+/// listed, so a group means "the known regions in it", not every ISO country.
+fn region_groups(region: &str) -> &'static [&'static str] {
+    match region {
+        "US" | "CA" => &["NA"],
+        "BR" | "CL" | "MX" => &["LATAM"],
+        "JP" | "KR" | "CN" | "SG" | "IN" | "AU" | "TH" | "TW" | "ID" => &["APAC"],
+        "DE" | "FR" | "IT" | "ES" | "NL" | "SE" | "FI" | "PL" | "BE" | "PT" => &["EU", "EEA", "EMEA"],
+        "NO" => &["EEA", "EMEA"],
+        _ => &["EMEA"],
+    }
+}
+
+fn active_scope(scope: Option<&str>, countries: Option<&str>) -> Result<std::collections::BTreeSet<String>> {
+    let groups: Vec<String> = scope
+        .unwrap_or("")
+        .split(',')
+        .map(|g| g.trim().to_ascii_uppercase())
+        .filter(|g| !g.is_empty())
+        .collect();
+    for g in &groups {
+        if !matches!(g.as_str(), "EU" | "EEA" | "EMEA" | "APAC" | "LATAM" | "NA") {
+            bail!("unknown region group {g:?}; use EU, EEA, EMEA, APAC, LATAM or NA");
+        }
+    }
+    let mut active: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for c in countries.unwrap_or("").split(',').map(|c| c.trim().to_ascii_uppercase()).filter(|c| !c.is_empty()) {
+        if c.len() != 2 || !c.chars().all(|ch| ch.is_ascii_alphabetic()) {
+            bail!("{c:?} is not an ISO 3166-1 alpha-2 country code");
+        }
+        active.insert(c);
+    }
+    if !groups.is_empty() {
+        const SUPPORTED: [&str; 30] = ["US", "CA", "BR", "CL", "MX", "JP", "KR", "CN", "SG", "IN", "AU", "TH", "TW", "ID", "GB", "DE", "FR", "IT", "ES", "NL", "SE", "NO", "FI", "PL", "CH", "BE", "PT", "TR", "IL", "ZA"];
+        for region in SUPPORTED {
+            if region_groups(region).iter().any(|g| groups.iter().any(|wanted| wanted == g)) {
+                active.insert(region.to_string());
+            }
+        }
+    }
+    Ok(active)
 }
 
 /// The daemon's files the agent's process tree must never read. The socket is not

@@ -163,13 +163,13 @@ impl Core {
             .scan(text.as_bytes())
             .into_iter()
             .map(|d| {
-                let (kind, detail) = match &d.kind {
-                    DetectionKind::Known { secret, .. } => ("known", self.engine.known.meta(*secret).name.clone()),
-                    DetectionKind::Pattern { id } => ("pattern", (*id).to_string()),
-                    DetectionKind::HighEntropy => ("high_entropy", "high_entropy_near_keyword".to_string()),
-                    DetectionKind::Pii { kind, region } => ("pii", format!("{kind} ({region})")),
+                let (kind, detail, region) = match &d.kind {
+                    DetectionKind::Known { secret, .. } => ("known", self.engine.known.meta(*secret).name.clone(), "--"),
+                    DetectionKind::Pattern { id } => ("pattern", (*id).to_string(), "--"),
+                    DetectionKind::HighEntropy => ("high_entropy", "high_entropy_near_keyword".to_string(), "--"),
+                    DetectionKind::Pii { kind, region } => ("pii", format!("{kind} ({region})"), *region),
                 };
-                DetectionView { start: d.start, end: d.end, kind: kind.to_string(), detail, confidence: d.confidence }
+                DetectionView { start: d.start, end: d.end, kind: kind.to_string(), detail, confidence: d.confidence, region: region.to_string() }
             })
             .collect()
     }

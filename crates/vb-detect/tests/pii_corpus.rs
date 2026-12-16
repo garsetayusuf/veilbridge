@@ -515,6 +515,54 @@ fn israel_id(r: &mut Rng) -> String {
     s(&d)
 }
 
+fn nhs(r: &mut Rng) -> String {
+    loop {
+        let mut d = vec![1 + r.below(9) as u32];
+        d.extend(r.digits(8));
+        let sum: u32 = d.iter().enumerate().map(|(i, &x)| x * (10 - i as u32)).sum();
+        let check = (11 - sum % 11) % 11;
+        if check != 10 {
+            d.push(check);
+            return format!("{}{}", s(&d[..3]), format!(" {} {}", s(&d[3..6]), s(&d[6..]))).replace("  ", " ");
+        }
+    }
+}
+
+fn btc(r: &mut Rng) -> String {
+    use sha2::{Digest, Sha256};
+    const B58: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    let mut payload = vec![0u8; 21]; // version 0, then 20 bytes
+    for b in payload.iter_mut().skip(1) {
+        *b = r.below(256) as u8;
+    }
+    let check = Sha256::digest(Sha256::digest(&payload));
+    payload.extend_from_slice(&check[..4]);
+    // Little-endian base58 digits of the whole payload.
+    let mut b58: Vec<u8> = Vec::new();
+    for &b in &payload {
+        let mut carry = u32::from(b);
+        for digit in b58.iter_mut() {
+            let x = u32::from(*digit) * 256 + carry;
+            *digit = (x % 58) as u8;
+            carry = x / 58;
+        }
+        while carry > 0 {
+            b58.push((carry % 58) as u8);
+            carry /= 58;
+        }
+    }
+    let mut out = String::new();
+    for &b in &payload {
+        if b == 0 {
+            out.push('1');
+        } else {
+            break;
+        }
+    }
+    out.extend(b58.iter().rev().map(|&d| B58[d as usize] as char));
+    out
+}
+
 fn generators() -> Vec<(&'static str, &'static str, Gen)> {
     vec![
         ("card", "--", card), ("iban", "--", iban), ("email", "--", email), ("phone", "--", phone), ("ipv4", "--", ipv4),
@@ -526,6 +574,7 @@ fn generators() -> Vec<(&'static str, &'static str, Gen)> {
         ("nik", "ID", nik),
         ("ahv", "CH", ahv), ("national_number", "BE", belgian), ("nif", "PT", pt_nif),
         ("thai_id", "TH", thai_id), ("tdc", "TW", tdc), ("israel_id", "IL", israel_id),
+        ("nhs", "GB", nhs), ("btc_address", "--", btc),
     ]
 }
 

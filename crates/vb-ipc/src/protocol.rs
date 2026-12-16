@@ -129,11 +129,13 @@ pub struct StatusData {
 pub struct DetectionView {
     pub start: usize,
     pub end: usize,
-    /// `known`, `pattern` or `high_entropy`.
+    /// `known`, `pattern`, `high_entropy` or `pii`.
     pub kind: String,
     /// What matched: the secret's name, the pattern's id, or the entropy rule.
     pub detail: String,
     pub confidence: f32,
+    /// ISO 3166-1 alpha-2 for national personal data, `--` otherwise.
+    pub region: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

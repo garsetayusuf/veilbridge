@@ -61,6 +61,8 @@ pub const KINDS: &[(&str, &str, &str)] = &[
     ("thai_id", "TH", "thirteen digits, weighted mod 11 check digit"),
     ("tdc", "TW", "one letter and nine digits, letter value mod 10 check"),
     ("israel_id", "IL", "nine digits, Luhn"),
+    ("nhs", "GB", "ten digits, weighted mod 11 check digit"),
+    ("btc_address", "--", "Bitcoin base58 address: version byte and double-SHA-256 checksum"),
 ];
 
 fn digits(s: &[u8]) -> Vec<u32> {
@@ -515,6 +517,48 @@ fn nik_ok(d: &[u32]) -> bool {
     (1..=max).contains(&day) && d[12..16].iter().any(|&x| x != 0)
 }
 
+/// NHS number: weights 10 down to 2 over the first nine digits; the check is 11 - sum
+/// mod 11, where 11 becomes 0 and 10 is not a valid number.
+fn nhs_ok(d: &[u32]) -> bool {
+    if d.len() != 10 {
+        return false;
+    }
+    let sum: u32 = d[..9].iter().enumerate().map(|(i, &x)| x * (10 - i as u32)).sum();
+    let check = 11 - sum % 11;
+    let check = if check == 11 { 0 } else { check };
+    check != 10 && check == d[9]
+}
+
+const B58: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+/// Bitcoin base58 address (1... or 3...): the payload's last four bytes are the first
+/// four of SHA-256(SHA-256(payload)).
+fn btc_ok(s: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    let mut num: Vec<u8> = Vec::new(); // big-endian accumulator
+    for c in s.bytes() {
+        let Some(v) = B58.iter().position(|&b| b == c) else { return false };
+        let mut carry = v as u32;
+        for byte in num.iter_mut().rev() {
+            let x = u32::from(*byte) * 58 + carry;
+            *byte = x as u8;
+            carry = x >> 8;
+        }
+        while carry > 0 {
+            num.insert(0, carry as u8);
+            carry >>= 8;
+        }
+    }
+    let mut decoded = vec![0u8; s.bytes().take_while(|&b| b == b'1').count()];
+    decoded.extend(num);
+    if decoded.len() != 25 || !matches!(decoded[0], 0 | 5) {
+        return false;
+    }
+    let (payload, check) = decoded.split_at(21);
+    let hash = Sha256::digest(Sha256::digest(payload));
+    hash[..4] == *check
+}
+
 /// Swiss AHV/AVS number: 756 plus 10 digits, the last an EAN-13 check digit.
 fn ahv_ok(d: &[u32]) -> bool {
     d.len() == 13 && d[0] == 7 && d[1] == 5 && d[2] == 6 && {
@@ -610,6 +654,8 @@ pub struct PiiSet {
     digits15: Regex,
     digits18: Regex,
     nik: Regex,
+    nhs: Regex,
+    btc: Regex,
     ahv: Regex,
     belgian: Regex,
     tdc: Regex,
@@ -663,6 +709,8 @@ impl PiiSet {
             digits15: n(15),
             digits18: re(r"(?-u:\b)\d{17}[\dXx](?-u:\b)"),
             nik: n(16),
+            nhs: re(r"(?-u:\b)\d{3}[ -]\d{3}[ -]\d{4}(?-u:\b)"),
+            btc: re(r"(?-u:\b)[13][1-9A-HJ-NP-Za-km-z]{25,34}(?-u:\b)"),
             ahv: re(r"(?-u:\b)756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2}(?-u:\b)"),
             belgian: re(r"(?-u:\b)\d{2}[.\s]\d{2}[.\s]\d{2}[-.\s]\d{3}[-.\s]\d{2}(?-u:\b)"),
             tdc: re(r"(?-u:\b)[A-Z]\d{9}(?-u:\b)"),
@@ -791,6 +839,16 @@ impl PiiSet {
                 push("israel_id", "IL", m, 0.5);
             }
         }
+        for m in self.nhs.find_iter(data) {
+            if nhs_ok(&digits(m.as_bytes())) {
+                push("nhs", "GB", m, 0.85);
+            }
+        }
+        for m in self.btc.find_iter(data) {
+            if btc_ok(&text(&m)) {
+                push("btc_address", "--", m, 0.9);
+            }
+        }
         for m in self.ahv.find_iter(data) {
             if ahv_ok(&digits(m.as_bytes())) {
                 push("ahv", "CH", m, 0.85);
@@ -814,6 +872,8 @@ impl PiiSet {
             let d = digits(m.as_bytes());
             if personnummer_ok(&d) {
                 push("personnummer", "SE", m, 0.55);
+            } else if nhs_ok(&d) {
+                push("nhs", "GB", m, 0.5);
             }
         }
         for m in self.personnummer.find_iter(data) {

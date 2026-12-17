@@ -1,0 +1,130 @@
+import { createFileRoute } from '@tanstack/react-router'
+
+import { Callout, CommandBlock, DocH2, DocP, DocTitle, DocUl, InlineCode } from '@/components/docs-blocks'
+
+export const Route = createFileRoute('/docs/configuration')({
+  component: ConfigurationPage,
+  head: () => ({ meta: [{ title: 'Configuration - Veilbridge' }] }),
+})
+
+function ConfigurationPage() {
+  return (
+    <article>
+      <DocTitle
+        title="Configuration"
+        intro="Where Veilbridge keeps its state, how hooks are installed, and what the launcher does to an agent's environment."
+      />
+
+      <DocH2 id="home-directory">Home directory</DocH2>
+      <DocP>
+        Every command is <InlineCode>veilbridge &lt;command&gt; [--home DIR]</InlineCode>.{' '}
+        <InlineCode>--home</InlineCode>, or <InlineCode>$VEILBRIDGE_HOME</InlineCode>, defaults to{' '}
+        <InlineCode>~/.veilbridge</InlineCode> and is where the daemon keeps its key, vault and socket.
+      </DocP>
+      <CommandBlock command={'export VEILBRIDGE_HOME=/tmp/vb\nveilbridge status'} />
+      <DocP>
+        The daemon and the commands must share that folder: they talk over a Unix socket inside it, so they have to
+        run in the same container or shell session. The root key is a file there, owner-only, not in the OS keychain,
+        which also means any process running as you can use the daemon.
+      </DocP>
+
+      <DocH2 id="hooks">Hook installs: user-level and managed</DocH2>
+      <DocP>
+        By default the hooks live in the agent&apos;s own settings in your folder:
+      </DocP>
+      <CommandBlock command="veilbridge hooks install claude-code" />
+      <DocP>
+        The install is merged and idempotent, and the original file is backed up once.{' '}
+        <InlineCode>--config-dir DIR</InlineCode> picks another folder. But a coding agent runs as you, so it can
+        switch user-level hooks off.
+      </DocP>
+      <DocP>For a setup the agent cannot undo, install them system-wide as root:</DocP>
+      <CommandBlock command="sudo veilbridge hooks install claude-code --managed" />
+      <DocP>
+        Managed hooks are declared where the agent reads system policy, so no user, project or command-line setting
+        overrides them. That holds only while the system folders and <InlineCode>/opt/veilbridge/managed</InlineCode>{' '}
+        are owned by root; the installer refuses a managed folder other users can write.
+      </DocP>
+      <DocUl>
+        <li>Where each agent reads the managed layer differs: a settings drop-in for Claude Code, requirements.toml for Codex, a system settings file for Gemini CLI, a policy hook file for Copilot CLI, enterprise hooks.json for Cursor, a root-owned plugin in /etc/opencode, and a root-owned wrapper on PATH for oh-my-pi.</li>
+        <li>
+          <InlineCode>veilbridge hooks uninstall AGENT</InlineCode> removes exactly what was installed (
+          <InlineCode>--managed</InlineCode> for the system-wide ones);{' '}
+          <InlineCode>veilbridge hooks check AGENT</InlineCode> exits 1 if the hooks are missing, changed or switched
+          off.
+        </li>
+      </DocUl>
+      <Callout title="oh-my-pi's managed layer is a wrapper" tone="info">
+        Running the real <InlineCode>omp</InlineCode> by its full path skips the wrapper;{' '}
+        <InlineCode>veilbridge run omp</InlineCode> is the way to be sure.
+      </Callout>
+
+      <DocH2 id="mcp-skill">MCP and skill registration</DocH2>
+      <DocP>
+        <InlineCode>veilbridge mcp install AGENT</InlineCode> registers <InlineCode>veilbridge serve mcp</InlineCode>{' '}
+        in the file each agent reads for MCP servers (<InlineCode>mcp remove AGENT</InlineCode> undoes it). It works
+        for all seven agents, and also takes <InlineCode>claude-desktop</InlineCode> and{' '}
+        <InlineCode>vscode</InlineCode>, whose apps are unmeasured. The server exposes three tools:
+      </DocP>
+      <DocUl>
+        <li>
+          <InlineCode>read_file</InlineCode> returns a file with every secret replaced by a placeholder.
+        </li>
+        <li>
+          <InlineCode>list_secrets</InlineCode> lists names and sources, never values.
+        </li>
+        <li>
+          <InlineCode>exec</InlineCode> runs a command with placeholder arguments restored only inside that command,
+          with its output sanitized on the way back.
+        </li>
+      </DocUl>
+      <DocP>
+        <InlineCode>veilbridge skill install AGENT</InlineCode> is optional and cooperative: it writes standing
+        instructions telling the agent to use that tool for files that may hold credentials. The hooks enforce either
+        way; the skill just saves wasted turns. Instructions go to{' '}
+        <InlineCode>~/.claude/skills/veilbridge/SKILL.md</InlineCode> for Claude Code,{' '}
+        <InlineCode>rules/veilbridge.mdc</InlineCode> for Cursor, and a marked block in the instructions file of the
+        others: <InlineCode>AGENTS.md</InlineCode> for Codex, OpenCode and oh-my-pi,{' '}
+        <InlineCode>GEMINI.md</InlineCode> for Gemini CLI and{' '}
+        <InlineCode>copilot-instructions.md</InlineCode> for Copilot CLI. Whether each agent loads them was not
+        tested.
+      </DocP>
+
+      <DocH2 id="environment">Environment the launcher handles</DocH2>
+      <DocP>
+        <InlineCode>veilbridge run AGENT</InlineCode> scrubs the environment before starting the agent. Every
+        variable whose name and value look like a credential, or whose value is a known or recognizable secret, is
+        registered with the daemon and replaced by a placeholder such as <InlineCode>&lt;S1&gt;</InlineCode>.
+      </DocP>
+      <DocUl>
+        <li>
+          <InlineCode>--remove</InlineCode> drops those variables instead of replacing them;{' '}
+          <InlineCode>--keep NAME</InlineCode> adds one to keep; <InlineCode>--dry-run</InlineCode> lists what would
+          be scrubbed, by name and never by value.
+        </li>
+        <li>
+          The agent&apos;s own provider credentials (for example <InlineCode>ANTHROPIC_*</InlineCode> for Claude Code)
+          are left alone, because it cannot reach its model without them.
+        </li>
+        <li>
+          The run also starts the gateway and the egress proxy: <InlineCode>HTTP_PROXY</InlineCode> and{' '}
+          <InlineCode>HTTPS_PROXY</InlineCode> point at the proxy (localhost exempt).{' '}
+          <InlineCode>--no-gateway</InlineCode>, <InlineCode>--no-egress</InlineCode> and{' '}
+          <InlineCode>--egress-allow HOST</InlineCode> change that.
+        </li>
+        <li>
+          <InlineCode>veilbridge shell</InlineCode> does the same scrubbing for a shell, for agents that have no
+          hooks.
+        </li>
+      </DocUl>
+
+      <DocH2 id="restoration">Display-only restoration</DocH2>
+      <DocP>
+        A project can opt in to display-only restoration on Claude Code&apos;s MessageDisplay hook with a{' '}
+        <InlineCode>.veilbridge.toml</InlineCode> file at its root and{' '}
+        <InlineCode>restore_in_responses = &quot;display_only&quot;</InlineCode>. It is display-only: the model never
+        receives the originals, and there is no restore command on purpose.
+      </DocP>
+    </article>
+  )
+}

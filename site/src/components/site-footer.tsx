@@ -1,0 +1,84 @@
+import { Link } from '@tanstack/react-router'
+
+import { Wordmark } from '@/components/wordmark'
+import { CONTAINER } from '@/lib/layout'
+
+type FooterLink = {
+  label: string
+  to?: '/' | '/docs' | '/docs/configuration' | '/changelog' | '/docs/security' | '/license' | '/privacy'
+  href?: string
+}
+
+const GITHUB = 'https://github.com/garsetayusuf/veilbridge'
+
+const FOOTER_GROUPS: { title: string; links: FooterLink[] }[] = [
+  {
+    title: 'Product',
+    links: [
+      { label: 'Docs', to: '/docs' },
+      { label: 'Configuration', to: '/docs/configuration' },
+      { label: 'Changelog', to: '/changelog' },
+    ],
+  },
+  {
+    title: 'Developers',
+    links: [
+      { label: 'GitHub', href: GITHUB },
+      { label: 'Harness reports', href: `${GITHUB}/tree/main/harness/baselines` },
+      { label: 'Security', to: '/docs/security' },
+    ],
+  },
+  {
+    title: 'Legal',
+    links: [
+      { label: 'Privacy', to: '/privacy' },
+      { label: 'License', to: '/license' },
+    ],
+  },
+]
+
+const linkClass =
+  'inline-flex min-h-9 items-center text-[13px] text-muted-foreground transition-colors duration-150 ease-vb hover:text-foreground'
+
+export function SiteFooter() {
+  return (
+    <footer className="border-t border-border">
+      <div className={`${CONTAINER} py-6 md:py-8`}>
+        <div className="border-b border-border pb-5 md:pb-6">
+          <Wordmark className="text-4xl leading-none tracking-[-0.03em] sm:text-5xl md:text-6xl" />
+        </div>
+        <div className="grid gap-8 pt-6 md:grid-cols-[1.5fr_1fr_1fr_1fr] md:pt-8">
+          <div>
+            <p className="max-w-[32ch] text-sm leading-[22px] text-muted-foreground">
+              A local privacy boundary for AI coding agents.
+            </p>
+          </div>
+          {FOOTER_GROUPS.map((group) => (
+            <nav key={group.title} aria-label={group.title}>
+              <p className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">{group.title}</p>
+              <ul className="mt-4 space-y-2">
+                {group.links.map((link) => (
+                  <li key={link.label}>
+                    {link.to ? (
+                      <Link to={link.to} className={linkClass}>
+                        {link.label}
+                      </Link>
+                    ) : (
+                      <a href={link.href} className={linkClass}>
+                        {link.label}
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ))}
+        </div>
+        <div className="mt-6 flex flex-col gap-2 border-t border-border pt-4 text-xs leading-5 text-faint md:flex-row md:items-center md:justify-between">
+          <p>© 2026 Veilbridge</p>
+          <p>Built for people who read the report</p>
+        </div>
+      </div>
+    </footer>
+  )
+}

@@ -1,0 +1,96 @@
+export const DOCS_PAGES = [
+  {
+    to: '/docs',
+    label: 'Overview',
+    title: 'What Veilbridge is',
+    group: 'Getting started',
+    snippet: 'What Veilbridge is, quick start and common questions.',
+    headings: ['Quick start', 'Questions', 'Where to go next'],
+  },
+  {
+    to: '/docs/agents',
+    label: 'Agents',
+    title: 'Agents',
+    group: 'Guides',
+    snippet: 'The seven supported agents and their integrations.',
+    headings: [
+      'The seven agents',
+      'Claude Code',
+      'Codex',
+      'Gemini CLI',
+      'Copilot CLI',
+      'Cursor',
+      'OpenCode',
+      'oh-my-pi',
+      'MCP and instructions',
+      'The measured baseline',
+    ],
+  },
+  {
+    to: '/docs/security',
+    label: 'Security',
+    title: 'Security',
+    group: 'Guides',
+    snippet: 'How the boundary works and its honest limits.',
+    headings: ['The boundary', 'What it does not cover', 'Measured, not claimed'],
+  },
+  {
+    to: '/docs/configuration',
+    label: 'Configuration',
+    title: 'Configuration',
+    group: 'Guides',
+    snippet: 'Home directory, hook installs, MCP and skills, environment.',
+    headings: [
+      'Home directory',
+      'Hook installs: user-level and managed',
+      'MCP and skill registration',
+      'Environment the launcher handles',
+      'Display-only restoration',
+    ],
+  },
+  {
+    to: '/docs/cli',
+    label: 'CLI reference',
+    title: 'CLI reference',
+    group: 'Reference',
+    snippet: 'Every command, agent ids and exit codes.',
+    headings: [
+      'Daemon and status',
+      'Secrets',
+      'Scanning and sanitizing',
+      'Agents, hooks and launching',
+      'MCP and skills',
+      'Gateway, broker and egress',
+      'Service and diagnostics',
+      'Agent ids',
+      'Exit codes',
+    ],
+  },
+  {
+    to: '/changelog',
+    label: 'Changelog',
+    title: 'Changelog',
+    group: 'Reference',
+    snippet: 'What has changed so far.',
+    headings: ['Unreleased'],
+  },
+] as const
+
+export const DOCS_GROUPS = ['Getting started', 'Guides', 'Reference'] as const
+
+export function slugify(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+export const AGENT_SECTIONS = [
+  { id: 'claude-code', label: 'Claude Code' },
+  { id: 'codex', label: 'Codex' },
+  { id: 'gemini-cli', label: 'Gemini CLI' },
+  { id: 'copilot-cli', label: 'Copilot CLI' },
+  { id: 'cursor', label: 'Cursor' },
+  { id: 'opencode', label: 'OpenCode' },
+  { id: 'oh-my-pi', label: 'oh-my-pi' },
+] as const

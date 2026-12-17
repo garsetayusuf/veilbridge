@@ -126,6 +126,7 @@ pub fn run(config: DashboardConfig) -> Result<()> {
             .route("/api/session/exchange", post(api_exchange))
             .route("/api/secrets/add", post(api_secret_add))
             .route("/api/secrets/import", post(api_secret_import))
+            .route("/api/secrets/import-content", post(api_secret_import_content))
             .route("/api/discover", get(api_discover))
             .route("/api/display-policy", get(api_display_policy).put(api_set_display_policy))
             .route("/api/scan", post(api_scan))
@@ -629,6 +630,119 @@ async fn api_secret_import(State(state): State<Arc<AppState>>, headers: HeaderMa
     match daemon_reply::<SecretImportData>(state, IpcBody::SecretImport { path: req.path }).await {
         Ok(data) => Json(data).into_response(),
         Err(response) => response,
+    }
+}
+
+#[derive(Deserialize)]
+struct ImportContentRequest {
+    name: String,
+    content: String,
+}
+
+/// 1 MiB: the registry reads credential files up to this size.
+const MAX_IMPORT_BYTES: usize = 1024 * 1024;
+
+/// Import an uploaded credential file: its content is written to a private scratch file
+/// and the daemon is handed that path. The content is never logged, echoed or kept, and
+/// the scratch file is removed on every path.
+async fn api_secret_import_content(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json(&headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
+    }
+    let Ok(req) = serde_json::from_slice::<ImportContentRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
+    if let Err(why) = plain_file_name(&req.name) {
+        return error(StatusCode::BAD_REQUEST, why);
+    }
+    if req.content.len() > MAX_IMPORT_BYTES {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "content must be at most 1 MiB");
+    }
+    let Ok(temp) = TempImport::new(&state.home, &req.name) else {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "cannot write the uploaded file");
+    };
+    if write_upload(&temp.file(&req.name), req.content.as_bytes()).is_err() {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "cannot write the uploaded file");
+    }
+    let path = temp.file(&req.name).display().to_string();
+    // `temp` drops (and deletes the file) before this returns, whichever way it goes.
+    match daemon_reply::<SecretImportData>(state, IpcBody::SecretImport { path }).await {
+        Ok(data) => Json(data).into_response(),
+        Err(response) => response,
+    }
+}
+
+/// A bare file name the scratch folder can take: no folders, no control characters.
+/// Whether the registry knows the name is the daemon's check, and its answer is a 400.
+fn plain_file_name(name: &str) -> Result<(), &'static str> {
+    if name.is_empty() {
+        return Err("name must not be empty");
+    }
+    if name.len() > 255 {
+        return Err("name is too long");
+    }
+    if name.contains('/') || name.contains('\\') || name == "." || name == ".." || name.chars().any(char::is_control) {
+        return Err("name must be a plain file name, not a path");
+    }
+    Ok(())
+}
+
+/// Some credential kinds are told apart by their parent folder (.aws/credentials,
+/// .docker/config.json, .kube/config), so the scratch file sits in the same one.
+fn temp_layout(name: &str) -> (&'static str, &str) {
+    match name {
+        "credentials" => (".aws", name),
+        "config.json" => (".docker", name),
+        "config" => (".kube", name),
+        _ => ("", name),
+    }
+}
+
+fn write_upload(path: &Path, contents: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(contents)?;
+    Ok(())
+}
+
+/// A private scratch folder in the daemon home for one uploaded file. Dropping it
+/// removes the folder and everything in it, whatever happened to the import.
+struct TempImport {
+    root: PathBuf,
+}
+
+impl TempImport {
+    fn new(home: &Path, name: &str) -> Result<TempImport> {
+        let unique: String = random_bytes(6)?.iter().map(|b| format!("{b:02x}")).collect();
+        let root = home.join(format!("import-{}-{unique}", std::process::id()));
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&root)?;
+        let (parent, _) = temp_layout(name);
+        if !parent.is_empty() {
+            std::fs::create_dir_all(root.join(parent))?;
+        }
+        Ok(TempImport { root })
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        let (parent, file) = temp_layout(name);
+        self.root.join(parent).join(file)
+    }
+}
+
+impl Drop for TempImport {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 

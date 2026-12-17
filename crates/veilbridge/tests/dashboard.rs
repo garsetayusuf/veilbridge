@@ -845,6 +845,9 @@ fn cookie_writes_need_a_same_origin_signal_but_bearer_writes_do_not() {
     let hooks = serde_json::json!({ "agent": "claude-code" }).to_string();
     let (status, _, _) = post_json(dashboard.port, "/api/hooks/install", &hooks, &[("cookie", &cookie_header), ("origin", "https://evil.example"), ("x-vb-csrf", &csrf)]);
     assert_eq!(status, 403);
+    let upload = serde_json::json!({ "name": ".env", "content": "A=1\n" }).to_string();
+    let (status, _, _) = post_json(dashboard.port, "/api/secrets/import-content", &upload, &[("cookie", &cookie_header), ("origin", "https://evil.example"), ("x-vb-csrf", &csrf)]);
+    assert_eq!(status, 403);
 }
 
 #[test]
@@ -1079,4 +1082,41 @@ fn hooks_repair_reinstalls_the_agent() {
     assert_eq!(status, 400);
     let (status, _, _) = post_json(dashboard.port, "/api/hooks/repair", &serde_json::json!({ "agent": "claude-code", "managed": true }).to_string(), &[("authorization", &auth)]);
     assert_eq!(status, 403);
+}
+
+#[test]
+fn an_uploaded_credential_file_is_imported_and_the_temp_file_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let _daemon = fake_daemon(&home);
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+    let left_behind = |home: &Path| -> Vec<String> {
+        std::fs::read_dir(home).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("import-")).collect()
+    };
+    assert!(left_behind(&home).is_empty());
+    let content = "APP_ENV=production\nOPENAI_API_KEY=sk-upload-marker-value\n";
+    let upload = serde_json::json!({ "name": ".env", "content": content }).to_string();
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/import-content", &upload, &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{reply}");
+    let v: serde_json::Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(v["entries"], 2);
+    assert_eq!(v["secrets"], 1);
+    assert!(!reply.contains("sk-upload-marker-value") && !reply.contains("OPENAI_API_KEY="), "the content came back: {reply}");
+    // The scratch file is gone, and the home holds nothing new.
+    assert!(left_behind(&home).is_empty(), "{:?}", left_behind(&home));
+    // A name the registry does not know: the daemon refuses it, as a 400.
+    let unknown = serde_json::json!({ "name": "notes.txt", "content": content }).to_string();
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/import-content", &unknown, &[("authorization", &auth)]);
+    assert_eq!(status, 400, "{reply}");
+    // A path, not a file name.
+    let path = serde_json::json!({ "name": "../.env", "content": content }).to_string();
+    let (status, _, _) = post_json(dashboard.port, "/api/secrets/import-content", &path, &[("authorization", &auth)]);
+    assert_eq!(status, 400);
+    // Too much content is refused before anything is written.
+    let big = serde_json::json!({ "name": ".env", "content": "x".repeat(1024 * 1024 + 1) }).to_string();
+    let (status, _, _) = post_json(dashboard.port, "/api/secrets/import-content", &big, &[("authorization", &auth)]);
+    assert_eq!(status, 413);
+    assert!(left_behind(&home).is_empty(), "{:?}", left_behind(&home));
 }

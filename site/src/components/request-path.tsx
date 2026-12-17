@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from 'motion/react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { EASE } from '@/lib/motion'
 import { cn } from '@/lib/utils'
@@ -55,24 +55,87 @@ const HOPS: Hop[] = [
   },
 ]
 
+const AUTO_ADVANCE_MS = 3000
 const spring = { type: 'spring', stiffness: 500, damping: 35 } as const
 
 export function RequestPath() {
   const reduceMotion = useReducedMotion() ?? false
   const [active, setActive] = useState<string | null>(HOPS[0].id)
+  const [userDriven, setUserDriven] = useState(false)
+  const [cycleKey, setCycleKey] = useState(0)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [held, setHeld] = useState(false)
+  const heldRef = useRef(false)
+  function setHold(value: boolean) {
+    heldRef.current = value
+    setHeld(value)
+  }
+  const visibleRef = useRef(true)
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([])
   const activeIndex = HOPS.findIndex((hop) => hop.id === active)
   const current = activeIndex >= 0 ? HOPS[activeIndex] : null
   const fraction = activeIndex > 0 ? activeIndex / (HOPS.length - 1) : 0
 
+  // Stop the cycle when the section is off-screen.
+  useEffect(() => {
+    const element = rootRef.current
+    if (!element) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        visibleRef.current = entry.isIntersecting
+      },
+      { threshold: 0.2 },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  // One stable interval: gates are read at tick time, so toggling hover,
+  // focus, visibility or tab state can never keep resetting the countdown.
+  useEffect(() => {
+    if (reduceMotion) return
+    const timer = setInterval(() => {
+      const element = rootRef.current
+      const hovered = element?.matches(':hover') ?? false
+      const focused = element?.contains(document.activeElement) ?? false
+      if (heldRef.current || hovered || focused || !visibleRef.current) return
+      if (document.visibilityState === 'hidden') return
+      setActive((value) => {
+        const index = HOPS.findIndex((hop) => hop.id === value)
+        return HOPS[(index + 1) % HOPS.length].id
+      })
+      // Autoplay changes are not announced; only a manual pick is.
+      setUserDriven(false)
+    }, AUTO_ADVANCE_MS)
+    return () => clearInterval(timer)
+  }, [reduceMotion, cycleKey])
+
+  function select(hop: Hop, manual: boolean) {
+    setActive(hop.id)
+    if (manual) {
+      setUserDriven(true)
+      // Restart the cycle from this hop once the pointer or focus leaves.
+      setCycleKey((key) => key + 1)
+    }
+  }
+
   function focusHop(index: number) {
     const hop = HOPS[Math.min(Math.max(index, 0), HOPS.length - 1)]
-    setActive(hop.id)
+    select(hop, true)
     buttonRefs.current[HOPS.indexOf(hop)]?.focus()
   }
 
   return (
-    <div>
+    <div
+      ref={rootRef}
+      data-paused={held ? 'true' : undefined}
+      onPointerEnter={() => setHold(true)}
+      onPointerLeave={() => setHold(false)}
+      onFocusCapture={() => setHold(true)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHold(false)
+      }}
+    >
       <ol aria-label="Request path" className="relative flex flex-col md:mt-4 md:flex-row">
         <span aria-hidden="true" className="absolute bottom-6 left-[5px] top-6 w-px bg-border md:hidden">
           <motion.span
@@ -102,10 +165,11 @@ export function RequestPath() {
                 }}
                 type="button"
                 aria-pressed={isActive}
+                aria-current={isActive ? 'step' : undefined}
                 aria-controls="hop-detail"
-                onMouseEnter={() => setActive(hop.id)}
-                onFocus={() => setActive(hop.id)}
-                onClick={() => setActive(hop.id)}
+                onMouseEnter={() => select(hop, false)}
+                onFocus={() => select(hop, true)}
+                onClick={() => select(hop, true)}
                 onKeyDown={(event) => {
                   if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
                     event.preventDefault()
@@ -121,6 +185,7 @@ export function RequestPath() {
                     focusHop(HOPS.length - 1)
                   } else if (event.key === 'Escape') {
                     setActive(null)
+                    setUserDriven(false)
                   }
                 }}
                 animate={{
@@ -154,7 +219,7 @@ export function RequestPath() {
 
       <div
         id="hop-detail"
-        aria-live="polite"
+        aria-live={userDriven ? 'polite' : 'off'}
         className="mt-6 min-h-[150px] rounded-md border border-border bg-surface px-4 py-3 md:min-h-[132px]"
       >
         {current ? (

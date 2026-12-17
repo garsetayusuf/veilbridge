@@ -36,7 +36,7 @@ const MATRIX: { name: string; values: Record<ColumnKey, Value> }[] = [
   },
   {
     name: 'Cursor',
-    values: { hooks: 'yes', rewrite: 'no', failClosed: 'yes', managed: 'yes', mcp: 'yes', skill: 'yes' },
+    values: { hooks: 'yes', rewrite: 'partial', failClosed: 'yes', managed: 'yes', mcp: 'yes', skill: 'yes' },
   },
   {
     name: 'OpenCode',
@@ -50,7 +50,7 @@ const MATRIX: { name: string; values: Record<ColumnKey, Value> }[] = [
 
 const NOTES: Record<string, string> = {
   'Cursor-rewrite':
-    "platform limit, not a missing feature: a hook cannot replace a built-in tool result. MCP results are rewritten and reads are blocked beforehand.",
+    "MCP results only: Cursor cannot rewrite a built-in tool's result; reads are blocked beforehand.",
   'Claude Code-skill': 'native skill (~/.claude/skills/veilbridge/SKILL.md).',
   'Cursor-skill': 'always-applied rule (rules/veilbridge.mdc).',
   'Codex-skill': 'AGENTS.md instructions block.',

@@ -1,5 +1,5 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { ArrowRight, ArrowUpRight, Ban, EyeOff, Gauge, OctagonX, ShieldCheck } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Ban, Check, EyeOff, Gauge, OctagonX, ShieldCheck } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useState } from 'react'
 
@@ -62,9 +62,9 @@ const STEPS = [
 ] as const
 
 const STATUSES = [
-  { label: 'Protected', icon: ShieldCheck, className: 'border-[var(--vb-protected-border)] bg-[var(--vb-protected-bg)] text-[var(--vb-protected)]' },
-  { label: 'Blocked', icon: Ban, className: 'border-[var(--vb-blocked-border)] bg-[var(--vb-blocked-bg)] text-[var(--vb-blocked)]' },
-  { label: 'Withheld', icon: EyeOff, className: 'border-[var(--vb-withheld-border)] bg-[var(--vb-withheld-bg)] text-[var(--vb-withheld)]' },
+  { label: 'Protected', icon: ShieldCheck, meaning: 'checked and clean', className: 'border-[var(--vb-protected-border)] bg-[var(--vb-protected-bg)] text-[var(--vb-protected)]' },
+  { label: 'Blocked', icon: Ban, meaning: 'refused before it left', className: 'border-[var(--vb-blocked-border)] bg-[var(--vb-blocked-bg)] text-[var(--vb-blocked)]' },
+  { label: 'Withheld', icon: EyeOff, meaning: 'output replaced when it could not be checked', className: 'border-[var(--vb-withheld-border)] bg-[var(--vb-withheld-bg)] text-[var(--vb-withheld)]' },
 ] as const
 
 const h2Class = 'text-[28px] font-semibold leading-9 tracking-[-0.01em] text-balance'
@@ -73,7 +73,7 @@ const featureTitle = 'text-lg font-semibold leading-6'
 const featureBody = 'mt-1 text-sm leading-5 text-muted-foreground'
 const bentoHover = 'transition-[transform,border-color] duration-300 ease-vb hover:-translate-y-0.5 hover:border-border-strong'
 const chipClass = 'rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 text-xs text-muted-foreground'
-const captionClass = 'mt-2.5 text-xs leading-4 text-faint'
+const captionClass = 'mt-2 text-xs leading-4 text-faint'
 const ctaIcon =
   'flex size-8 items-center justify-center rounded-full transition-transform duration-300 ease-vb group-hover/button:translate-x-0.5 group-hover/button:scale-105'
 const hoverSpring = { type: 'spring', stiffness: 400, damping: 30 } as const
@@ -163,7 +163,7 @@ function Hero() {
             className="vb-reveal mt-4 text-[36px] font-semibold leading-[44px] tracking-[-0.02em] [animation-delay:60ms] md:text-[56px] md:leading-[60px]"
           >
             <span aria-hidden="true">
-              <span className="inline-flex items-baseline whitespace-nowrap">
+              <span className="inline whitespace-nowrap">
                 The model sees{' '}
                 <DynamicPlaceholderChip />
                 <span aria-hidden="true" className="ml-[0.15em]">
@@ -222,8 +222,8 @@ function WhatItDoes() {
       </h2>
       <p className={leadClass}>What the hooks do on every path, and how each agent is measured.</p>
       <div className="mt-8 grid gap-3 sm:grid-cols-2 md:grid-cols-6">
-        <Card className={cn('h-full sm:col-span-2 md:col-span-3', bentoHover)}>
-          <CardContent className="flex h-full flex-col gap-4">
+        <Card className={cn('h-full sm:col-span-2 md:col-span-3 [--card-spacing:--spacing(4)]', bentoHover)}>
+          <CardContent className="flex h-full flex-col gap-3">
             <FeatureIcon icon={ShieldCheck} />
             <div>
               <h3 className={featureTitle}>Stops secrets before they leave</h3>
@@ -238,11 +238,19 @@ function WhatItDoes() {
                 <Tok kind="command">OPENAI_API_KEY</Tok>=<PlaceholderChip />
               </p>
             </div>
+            <ul className="space-y-1">
+              {['prompt', 'mentioned file', 'tool result'].map((item) => (
+                <li key={item} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Check aria-hidden="true" className="size-3 text-[var(--vb-protected)]" />
+                  {item}
+                </li>
+              ))}
+            </ul>
           </CardContent>
         </Card>
 
-        <Card className={cn('h-full sm:col-span-1 md:col-span-3', bentoHover)}>
-          <CardContent className="flex h-full flex-col gap-4">
+        <Card className={cn('h-full sm:col-span-1 md:col-span-3 [--card-spacing:--spacing(4)]', bentoHover)}>
+          <CardContent className="flex h-full flex-col gap-3">
             <FeatureIcon icon={OctagonX} />
             <div>
               <h3 className={featureTitle}>Fails closed</h3>
@@ -255,25 +263,36 @@ function WhatItDoes() {
               </Badge>
               <PlaceholderChip />
             </div>
-          </CardContent>
-        </Card>
-
-        <Card className={cn('h-full sm:col-span-1 md:col-span-2', bentoHover)}>
-          <CardContent>
-            <div className="flex flex-wrap gap-1.5">
-              {STATUSES.map(({ label, icon: Icon, className }) => (
-                <Badge key={label} className={cn('gap-1.5 rounded-sm border text-xs font-medium', className)}>
-                  <Icon aria-hidden="true" className="size-3.5" />
-                  {label}
-                </Badge>
+            <div className="space-y-1 font-mono text-[11px] leading-4 text-muted-foreground">
+              {['daemon down', 'hook timeout', 'event unreadable'].map((cause) => (
+                <p key={cause}>
+                  <span className="text-foreground">{cause}</span>
+                  <span className="text-faint"> → </span>
+                  <span className="text-[var(--vb-blocked)]">block</span>
+                </p>
               ))}
             </div>
-            <p className={captionClass}>Status keeps its label, never color alone.</p>
           </CardContent>
         </Card>
 
-        <Card className={cn('h-full sm:col-span-1 md:col-span-2', bentoHover)}>
-          <CardContent>
+        <Card className={cn('h-full sm:col-span-1 md:col-span-2 [--card-spacing:--spacing(4)]', bentoHover)}>
+          <CardContent className="flex h-full flex-col justify-between gap-2">
+            <ul className="space-y-2">
+              {STATUSES.map(({ label, icon: Icon, className, meaning }) => (
+                <li key={label} className="flex items-start gap-2">
+                  <Badge className={cn('h-5 shrink-0 gap-1 rounded-sm border px-1.5 text-[11px] font-medium', className)}>
+                    <Icon aria-hidden="true" className="size-3" />
+                    {label}
+                  </Badge>
+                  <span className="pt-0.5 text-[11px] leading-4 text-muted-foreground">{meaning}</span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+
+        <Card className={cn('h-full sm:col-span-1 md:col-span-2 [--card-spacing:--spacing(4)]', bentoHover)}>
+          <CardContent className="flex h-full flex-col justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
               {AGENTS.map((agent) => (
                 <span key={agent.name} className={chipClass}>
@@ -281,23 +300,35 @@ function WhatItDoes() {
                 </span>
               ))}
             </div>
-            <p className={captionClass}>Seven CLI agents today.</p>
+            <Link
+              to="/docs/agents"
+              className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
+            >
+              Agent notes
+              <ArrowRight aria-hidden="true" className="size-3.5" />
+            </Link>
           </CardContent>
         </Card>
 
-        <Card className={cn('h-full sm:col-span-2 md:col-span-2', bentoHover)}>
-          <CardContent>
-            <div className="flex flex-wrap items-center gap-2">
+        <Card className={cn('h-full sm:col-span-2 md:col-span-2 [--card-spacing:--spacing(4)]', bentoHover)}>
+          <CardContent className="flex h-full flex-col justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <PlaceholderChip label="S1" />
-              <PlaceholderChip label="S2" />
+              <PlaceholderChip label="E1" />
+              <span className="rounded-[6px] border border-border-strong bg-surface-raised px-1.5 py-0.5 font-mono text-[13px] leading-5 text-foreground underline decoration-dotted underline-offset-2">
+                user-xxxx@vb.invalid
+              </span>
+              <span className="rounded-[6px] border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-[13px] leading-5 text-muted-foreground">
+                &lt;VB:REDACTED:KEY&gt;
+              </span>
             </div>
-            <p className={captionClass}>Placeholders only. Never a value.</p>
+            <p className={captionClass}>Every form is a label, never a value.</p>
           </CardContent>
         </Card>
 
         <div className="sm:col-span-2 md:col-span-6">
           <Link to="/docs/security" className="group block rounded-lg">
-            <Card className={cn('h-full', bentoHover)}>
+            <Card className={cn('h-full [--card-spacing:--spacing(4)]', bentoHover)}>
               <CardContent className="flex flex-col gap-3 md:flex-row md:items-center md:gap-6">
                 <FeatureIcon icon={Gauge} />
                 <div>

@@ -176,6 +176,7 @@ pub struct RunOptions {
     pub gateway: bool,
     pub egress: bool,
     pub egress_allow: Vec<String>,
+    pub dashboard: bool,
     pub landlock: bool,
     pub require_seal: bool,
     pub check_every: Duration,
@@ -253,6 +254,25 @@ fn stop_gateway(child: &mut Option<std::process::Child>) {
         let _ = c.kill();
         let _ = c.wait();
     }
+}
+
+/// Start the dashboard sibling process; it prints its port and then the URL with the token.
+fn start_dashboard(home: &Path) -> Result<(std::process::Child, String)> {
+    let exe = std::env::current_exe().context("cannot find this program's own path")?;
+    let mut cmd = Command::new(exe);
+    cmd.arg("--home").arg(home).args(["serve", "dashboard", "--port", "0", "--no-open"]);
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().context("cannot start the dashboard")?;
+    let mut reader = BufReader::new(child.stdout.take().expect("stdout was piped"));
+    let mut line = String::new();
+    reader.read_line(&mut line).context("the dashboard did not start")?;
+    let port: u16 = line.rsplit(':').next().and_then(|p| p.trim().parse().ok()).context("the dashboard did not report a port")?;
+    let mut url = String::new();
+    reader.read_line(&mut url).context("the dashboard did not report its URL")?;
+    let url = url.trim().to_string();
+    if !url.starts_with(&format!("http://127.0.0.1:{port}/#token=")) {
+        bail!("the dashboard did not report a usable URL");
+    }
+    Ok((child, url))
 }
 
 pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<ExitCode> {
@@ -353,11 +373,35 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     } else {
         None
     };
+    let mut dashboard_child: Option<std::process::Child> = None;
+    let dashboard_url: Option<String> = if opts.dashboard {
+        match start_dashboard(&opts.home) {
+            Ok((child, url)) => {
+                dashboard_child = Some(child);
+                Some(url)
+            }
+            Err(e) => {
+                stop_gateway(&mut egress_child);
+                stop_gateway(&mut gateway_child);
+                stop_daemon(started, opts.keep_daemon, socket);
+                return Err(e);
+            }
+        }
+    } else {
+        None
+    };
     eprintln!("{}", banner(&session, layer, &plan, gateway_port, egress_port));
+    if let Some(url) = &dashboard_url {
+        eprintln!("veilbridge: dashboard {url}");
+        if !opts.dry_run {
+            crate::dashboard::open_browser(url);
+        }
+    }
     if opts.dry_run {
         for s in &plan.report {
             eprintln!("  {} ({}){}", s.name, s.why, s.placeholder.as_ref().map(|p| format!(" -> {p}")).unwrap_or_else(|| " -> removed".into()));
         }
+        stop_gateway(&mut dashboard_child);
         stop_gateway(&mut gateway_child);
         stop_gateway(&mut egress_child);
         stop_daemon(started, opts.keep_daemon, socket);
@@ -376,6 +420,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let seal = opts.landlock && crate::landlock::abi().is_some();
     if opts.require_seal && !seal {
         eprintln!("veilbridge: not starting {}: file sealing is unavailable here (Linux with Landlock is needed), and --require-seal was given.", opts.target);
+        stop_gateway(&mut dashboard_child);
         stop_gateway(&mut gateway_child);
         stop_gateway(&mut egress_child);
         stop_daemon(started, opts.keep_daemon, socket);
@@ -495,6 +540,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     }
     // Anything the agent left running goes with it.
     signal_group(pgid, libc::SIGKILL);
+    stop_gateway(&mut dashboard_child);
     stop_gateway(&mut gateway_child);
     stop_gateway(&mut egress_child);
     stop_daemon(started, opts.keep_daemon, socket);

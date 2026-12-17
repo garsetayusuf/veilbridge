@@ -12,6 +12,7 @@ use std::process::{Command as Command_, ExitCode};
 use std::sync::{Arc, Mutex};
 
 pub mod codex_trust;
+pub mod dashboard;
 pub mod egress;
 pub mod gateway;
 pub mod landlock;
@@ -51,8 +52,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run one of the long-lived processes: the daemon, the gateway, the egress proxy
-    /// or the MCP server.
+    /// Run one of the long-lived processes: the daemon, the gateway, the egress proxy,
+    /// the dashboard or the MCP server.
     #[command(subcommand)]
     Serve(ServeCommand),
     /// Run a command in the broker: alias references in its arguments are resolved
@@ -249,6 +250,16 @@ enum ServeCommand {
         #[arg(long = "allow", value_name = "HOST")]
         allow: Vec<String>,
     },
+    /// Run the local web dashboard: a loopback-only page and API for the daemon.
+    /// `veilbridge run` starts one per run.
+    Dashboard {
+        /// Port to listen on (0 = ephemeral; the chosen port is printed).
+        #[arg(long, default_value_t = 8666)]
+        port: u16,
+        /// Do not open the dashboard in a browser.
+        #[arg(long)]
+        no_open: bool,
+    },
     /// Run the MCP server on stdio: tools that return files with secrets replaced by
     /// placeholders. An agent starts this itself; see `mcp install`.
     Mcp,
@@ -342,6 +353,9 @@ struct LaunchArgs {
     /// access is then unrestricted (hooks and gateway still apply).
     #[arg(long)]
     no_egress: bool,
+    /// Do not start the local web dashboard for this run.
+    #[arg(long)]
+    no_dashboard: bool,
     /// A host the agent may reach directly through the egress proxy (repeatable;
     /// subdomains included). Added to the agent's default allowlist.
     #[arg(long = "egress-allow", value_name = "HOST")]
@@ -467,6 +481,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Serve(ServeCommand::Egress { port, allow }) => egress::run(egress::EgressConfig { port, home, allow }).map(|_| ExitCode::SUCCESS),
+        Command::Serve(ServeCommand::Dashboard { port, no_open }) => dashboard::run(dashboard::DashboardConfig { port, home, open: !no_open }).map(|_| ExitCode::SUCCESS),
         Command::Serve(ServeCommand::Mcp) => {
             let socket = socket_path(&home);
             let mut daemon = IpcDaemon { socket, client: None };
@@ -921,6 +936,7 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
             gateway: !l.no_gateway,
             egress: !l.no_egress,
             egress_allow: l.egress_allow.clone(),
+            dashboard: !l.no_dashboard,
             landlock: !l.no_landlock,
             require_seal: l.require_seal,
             check_every: std::time::Duration::from_secs(l.check_secs.max(1)),

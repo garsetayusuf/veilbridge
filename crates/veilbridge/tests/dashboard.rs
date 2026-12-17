@@ -349,6 +349,93 @@ fn a_stale_daemon_connection_is_reconnected() {
 }
 
 #[test]
+fn scan_and_sanitize_against_the_daemon_never_return_the_value() {
+    let (_dir, home, _daemon) = common::setup();
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+    let text = format!("my key is {}", common::KEY);
+    let (status, _, body) = post_json(dashboard.port, "/api/scan", &serde_json::json!({ "text": text }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let known = v["detections"].as_array().unwrap().iter().find(|d| d["kind"] == "known").expect("the known secret is reported");
+    assert_eq!(known["detail"], "OPENAI_API_KEY", "{body}");
+    assert!(!body.contains(common::KEY), "the scan echoed the secret: {body}");
+    let (status, _, body) = post_json(dashboard.port, "/api/sanitize", &serde_json::json!({ "text": text }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(!body.contains(common::KEY), "the original text came back: {body}");
+    assert!(v["text"].as_str().unwrap().contains("<S1>"), "{body}");
+    assert!(!v["replacements"].as_array().unwrap().is_empty(), "{body}");
+}
+
+#[test]
+fn scan_and_sanitize_refuse_empty_oversized_or_bad_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+    let (status, _, _) = post_json(dashboard.port, "/api/scan", &serde_json::json!({ "text": "" }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 400);
+    let over = "x".repeat(1024 * 1024 + 1);
+    let (status, _, _) = post_json(dashboard.port, "/api/scan", &serde_json::json!({ "text": over }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 413);
+    // Exactly the cap passes the size check (and then the daemon is down here).
+    let at_cap = "x".repeat(1024 * 1024);
+    let (status, _, body) = post_json(dashboard.port, "/api/scan", &serde_json::json!({ "text": at_cap }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 503, "the cap is inclusive: {body}");
+    for session in ["", &"s".repeat(129)] {
+        let (status, _, _) = post_json(
+            dashboard.port,
+            "/api/sanitize",
+            &serde_json::json!({ "text": "hi", "session": session }).to_string(),
+            &[("authorization", &auth)],
+        );
+        assert_eq!(status, 400, "{session:?}");
+    }
+}
+
+#[test]
+fn changing_the_password_ends_the_session_and_swaps_the_hash() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+    let change = |current: &str, new: &str| {
+        put_json(dashboard.port, "/api/account/password", &serde_json::json!({ "current": current, "new": new }).to_string(), &[("authorization", &auth)])
+    };
+    // No account yet.
+    let (status, _, _) = change("whatever", "newpassword123");
+    assert_eq!(status, 409);
+    let (status, headers, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{body}");
+    let cookie = format!("vb_session={}", session_cookie(&headers).unwrap());
+    // Wrong current password, then a new one that is too short.
+    let (status, _, body) = change("wrong password", "newpassword123");
+    assert_eq!(status, 401, "{body}");
+    assert!(body.contains("invalid password"), "{body}");
+    let (status, _, _) = change("correct horse battery", "short");
+    assert_eq!(status, 400);
+    // Success: the session is gone, the cookie cleared, the old password dead.
+    let (status, headers, body) = change("correct horse battery", "newpassword123");
+    assert_eq!(status, 200, "{body}");
+    assert!(headers.to_ascii_lowercase().contains("max-age=0"), "{headers}");
+    let (status, _) = request(dashboard.port, "/api/status", &[("cookie", &cookie)]);
+    assert_eq!(status, 401, "the old session must be invalidated");
+    let (status, _, _) = login(dashboard.port, "ada@example.com", "correct horse battery");
+    assert_eq!(status, 401);
+    let (status, _, body) = login(dashboard.port, "ada@example.com", "newpassword123");
+    assert_eq!(status, 200, "{body}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(home.join("dashboard-account.json")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+}
+
+#[test]
 fn run_starts_the_dashboard_unless_asked_not_to() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
@@ -382,7 +469,7 @@ fn setup_validates_input_refuses_twice_and_writes_a_private_file() {
     let (status, body) = request(dashboard.port, "/api/session", &[("cookie", &cookie_header)]);
     assert_eq!(status, 200);
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(v, serde_json::json!({ "registered": true, "authenticated": true, "name": "Ada" }));
+    assert_eq!(v, serde_json::json!({ "registered": true, "authenticated": true, "name": "Ada", "email": "ada@example.com" }));
     let (status, _, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 409, "{body}");
     #[cfg(unix)]
@@ -453,12 +540,12 @@ fn session_reports_registered_and_authenticated() {
         assert_eq!(status, 200, "{body}");
         serde_json::from_str(&body).unwrap()
     };
-    assert_eq!(probe(None), serde_json::json!({ "registered": false, "authenticated": false, "name": null }));
+    assert_eq!(probe(None), serde_json::json!({ "registered": false, "authenticated": false, "name": null, "email": null }));
     setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
-    assert_eq!(probe(None), serde_json::json!({ "registered": true, "authenticated": false, "name": null }));
+    assert_eq!(probe(None), serde_json::json!({ "registered": true, "authenticated": false, "name": null, "email": null }));
     let (_, headers, _) = login(dashboard.port, "ada@example.com", "correct horse battery");
     let cookie = session_cookie(&headers).unwrap();
-    assert_eq!(probe(Some(&cookie)), serde_json::json!({ "registered": true, "authenticated": true, "name": "Ada" }));
+    assert_eq!(probe(Some(&cookie)), serde_json::json!({ "registered": true, "authenticated": true, "name": "Ada", "email": "ada@example.com" }));
 }
 
 /// `veilbridge --home HOME dashboard reset-password` with `input` on standard input.

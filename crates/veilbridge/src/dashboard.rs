@@ -21,11 +21,11 @@ use axum::extract::{Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use vb_ipc::{Body as IpcBody, Client, DiscoverData, SecretAddData, SecretImportData, SecretListData, StatusData};
+use vb_ipc::{Body as IpcBody, Client, DiscoverData, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, StatusData};
 
 pub struct DashboardConfig {
     pub port: u16,
@@ -91,6 +91,9 @@ pub fn run(config: DashboardConfig) -> Result<()> {
             .route("/api/secrets/import", post(api_secret_import))
             .route("/api/discover", get(api_discover))
             .route("/api/display-policy", get(api_display_policy).put(api_set_display_policy))
+            .route("/api/scan", post(api_scan))
+            .route("/api/sanitize", post(api_sanitize))
+            .route("/api/account/password", put(api_change_password))
             .fallback(index)
             .layer(middleware::from_fn_with_state(state.clone(), guard))
             .with_state(state);
@@ -384,7 +387,8 @@ async fn api_session(State(state): State<Arc<AppState>>, headers: HeaderMap) -> 
     let account = load_account(&state.home);
     let authenticated = session_matches(&headers, &state);
     let name = if authenticated { account.as_ref().map(|a| a.name.clone()) } else { None };
-    Json(serde_json::json!({ "registered": account.is_some(), "authenticated": authenticated, "name": name })).into_response()
+    let email = if authenticated { account.as_ref().map(|a| a.email.clone()) } else { None };
+    Json(serde_json::json!({ "registered": account.is_some(), "authenticated": authenticated, "name": name, "email": email })).into_response()
 }
 
 #[derive(Deserialize)]
@@ -516,6 +520,87 @@ async fn api_set_display_policy(State(state): State<Arc<AppState>>, headers: Hea
         return error(StatusCode::INTERNAL_SERVER_ERROR, "cannot write the display policy file");
     }
     Json(serde_json::json!({ "restore_in_responses": req.restore_in_responses })).into_response()
+}
+
+#[derive(Deserialize)]
+struct ScanRequest {
+    text: String,
+}
+
+#[derive(Deserialize)]
+struct SanitizeRequest {
+    text: String,
+    session: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PasswordChangeRequest {
+    current: String,
+    new: String,
+}
+
+/// 1 MiB: the daemon itself takes up to 4 MiB, but a scan is a keystroke-scale request.
+const MAX_SCAN_BYTES: usize = 1024 * 1024;
+
+/// Find secrets in text and describe them. Only the daemon's value-free views come back.
+async fn api_scan(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json(&headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
+    }
+    let Ok(req) = serde_json::from_slice::<ScanRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
+    if req.text.is_empty() {
+        return error(StatusCode::BAD_REQUEST, "text must not be empty");
+    }
+    if req.text.len() > MAX_SCAN_BYTES {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "text must be at most 1 MiB");
+    }
+    proxy::<ScanData>(state, IpcBody::Scan { project: "dashboard".into(), text: req.text }).await
+}
+
+/// Replace every secret in text with its placeholder. The sanitized text is the point;
+/// the text that was sent is never echoed back or logged.
+async fn api_sanitize(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json(&headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
+    }
+    let Ok(req) = serde_json::from_slice::<SanitizeRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
+    let session = req.session.unwrap_or_else(|| "dashboard".into());
+    if session.is_empty() || session.len() > 128 {
+        return error(StatusCode::BAD_REQUEST, "session must be 1 to 128 bytes");
+    }
+    proxy::<SanitizeData>(state, IpcBody::Sanitize { project: "dashboard".into(), session, text: req.text }).await
+}
+
+/// Change the account's password: the current one must verify, and every session ends so
+/// the user signs in again with the new one.
+async fn api_change_password(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json(&headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
+    }
+    let Ok(req) = serde_json::from_slice::<PasswordChangeRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
+    let Some(mut account) = load_account(&state.home) else { return error(StatusCode::CONFLICT, "no account exists yet") };
+    if !(8..=1024).contains(&req.new.chars().count()) {
+        return error(StatusCode::BAD_REQUEST, "the new password must be 8 to 1024 characters");
+    }
+    let hash = account.password_hash.clone();
+    let current = req.current;
+    let verified = tokio::task::spawn_blocking(move || verify_password(&current, &hash)).await.unwrap_or(false);
+    if !verified {
+        // One message, whether the password is wrong or the account changed under us.
+        return error(StatusCode::UNAUTHORIZED, "invalid password");
+    }
+    let new = req.new;
+    let Ok(Ok(hash)) = tokio::task::spawn_blocking(move || hash_password(&new)).await else {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "internal error");
+    };
+    account.password_hash = hash;
+    if save_account(&state.home, &account).is_err() {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "could not save the account");
+    }
+    state.sessions.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    let mut response = Json(serde_json::json!({ "ok": true })).into_response();
+    response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static("vb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"));
+    response
 }
 
 /// `veilbridge dashboard reset-password`: the new password comes from standard input

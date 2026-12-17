@@ -1,5 +1,5 @@
 //! The local web dashboard: token auth, the Host check, the daemon proxy and the
-//! placeholder page, against the real binary and a fake daemon.
+//! embedded SPA page, against the real binary and a fake daemon.
 
 #![cfg(unix)]
 
@@ -69,8 +69,8 @@ fn fake_daemon(home: &Path) -> vb_ipc::Server {
     .unwrap()
 }
 
-/// One HTTP/1.1 request; returns the status and the body.
-fn request(port: u16, path: &str, headers: &[(&str, &str)]) -> (u16, String) {
+/// One HTTP/1.1 request; returns the status, the raw header block and the body.
+fn request_raw(port: u16, path: &str, headers: &[(&str, &str)]) -> (u16, String, String) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     let mut req = format!("GET {path} HTTP/1.1\r\n");
@@ -87,9 +87,32 @@ fn request(port: u16, path: &str, headers: &[(&str, &str)]) -> (u16, String) {
     let mut raw = Vec::new();
     stream.read_to_end(&mut raw).unwrap();
     let text = String::from_utf8_lossy(&raw).to_string();
-    let status = text.split_whitespace().nth(1).unwrap().parse().unwrap();
-    let body = text.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+    (status, head.to_string(), body.to_string())
+}
+
+/// One HTTP/1.1 request; returns the status and the body.
+fn request(port: u16, path: &str, headers: &[(&str, &str)]) -> (u16, String) {
+    let (status, _, body) = request_raw(port, path, headers);
     (status, body)
+}
+
+/// The built SPA, when the frontend lane has built it.
+fn dist() -> Option<std::path::PathBuf> {
+    let dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/dist");
+    dist.is_dir().then_some(dist)
+}
+
+fn dist_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            dist_files(root, &path, out);
+        } else if let Ok(rel) = path.strip_prefix(root) {
+            out.push(rel.to_string_lossy().replace('\\', "/"));
+        }
+    }
 }
 
 fn bearer(token: &str) -> String {
@@ -163,16 +186,51 @@ fn a_down_daemon_is_a_503() {
 }
 
 #[test]
-fn the_placeholder_page_is_served_without_a_token() {
+fn the_entry_page_is_served_without_a_token() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let dashboard = start_dashboard(&home);
     for path in ["/", "/some/unknown/path"] {
-        let (status, body) = request(dashboard.port, path, &[]);
+        let (status, headers, body) = request_raw(dashboard.port, path, &[]);
         assert_eq!(status, 200, "{path}");
-        assert!(body.contains("Veilbridge dashboard"), "{path}: {body}");
+        assert!(headers.to_ascii_lowercase().contains("content-type: text/html"), "{path}: {headers}");
+        if dist().is_none() {
+            assert!(body.contains("Veilbridge dashboard"), "{path}: {body}");
+        }
     }
+}
+
+#[test]
+fn the_built_spa_is_served_when_it_exists() {
+    let Some(dist) = dist() else {
+        eprintln!("web/dist is not built here; skipping the SPA assertions");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let (status, headers, body) = request_raw(dashboard.port, "/", &[]);
+    assert_eq!(status, 200);
+    assert!(headers.to_ascii_lowercase().contains("content-type: text/html"), "{headers}");
+    assert!(body.contains("id=\"root\""), "the SPA entry page was not served: {body}");
+    let mut files = Vec::new();
+    dist_files(&dist, &dist, &mut files);
+    let js = files.iter().find(|f| f.ends_with(".js")).expect("the SPA build has a JS asset");
+    let (status, headers, body) = request_raw(dashboard.port, &format!("/{js}"), &[]);
+    assert_eq!(status, 200, "{js}");
+    assert!(headers.to_ascii_lowercase().contains("content-type: text/javascript"), "{js}: {headers}");
+    assert!(!body.is_empty(), "{js}");
+    // An unknown non-API path is the SPA's own route: its entry page.
+    let (status, _, body) = request_raw(dashboard.port, "/projects/1/secrets", &[]);
+    assert_eq!(status, 200);
+    assert!(body.contains("id=\"root\""), "{body}");
+    // An unknown API path stays a JSON 404, not the page.
+    let auth = bearer(&dashboard.token);
+    let (status, body) = request(dashboard.port, "/api/nope", &[("authorization", &auth)]);
+    assert_eq!(status, 404, "{body}");
+    assert!(body.contains("not found"), "{body}");
 }
 
 #[test]

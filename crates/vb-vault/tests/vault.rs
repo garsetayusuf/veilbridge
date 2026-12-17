@@ -31,6 +31,24 @@ fn the_same_identity_reuses_its_token() {
 }
 
 #[test]
+fn project_count_and_disk_bytes_track_what_is_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vault.db");
+    let v = Vault::open(&path, keys()).unwrap();
+    assert_eq!(v.project_count().unwrap(), 0);
+    assert!(v.disk_bytes() > 0, "an open database file is on disk");
+    tokenize(&v, "proj-a", DB_URL);
+    tokenize(&v, "proj-a", "postgres://app:other@db/prod");
+    tokenize(&v, "proj-b", DB_URL);
+    assert_eq!(v.project_count().unwrap(), 2);
+    assert!(v.disk_bytes() >= std::fs::metadata(&path).unwrap().len(), "the database file is counted");
+    let mem = mem();
+    tokenize(&mem, "proj", DB_URL);
+    assert_eq!(mem.project_count().unwrap(), 1);
+    assert_eq!(mem.disk_bytes(), 0, "an in-memory vault has nothing on disk");
+}
+
+#[test]
 fn a_different_project_scope_type_or_value_gets_a_different_token() {
     let v = mem();
     let base = v.tokenize("proj", "repo", "database_url", DB_URL, ValueClass::UseOnly).unwrap();

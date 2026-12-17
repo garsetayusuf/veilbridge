@@ -25,6 +25,8 @@ const ID_ATTEMPTS: usize = 8;
 pub struct Vault {
     conn: Connection,
     keys: Keys,
+    /// The database file, for the disk-size metric. None for an in-memory vault.
+    path: Option<std::path::PathBuf>,
 }
 
 /// How many values [`Vault::for_each_live_value`] handed over and how many it could not open.
@@ -82,7 +84,9 @@ impl Vault {
     /// mode.
     pub fn open(path: &Path, keys: Keys) -> Result<Vault, Error> {
         create_private_file(path)?;
-        Vault::init(Connection::open(path)?, keys)
+        let mut vault = Vault::init(Connection::open(path)?, keys)?;
+        vault.path = Some(path.to_path_buf());
+        Ok(vault)
     }
 
     /// A vault that lives only in memory. For tests.
@@ -96,7 +100,7 @@ impl Vault {
         // WAL for concurrent readers beside one writer; a no-op for an in-memory database.
         conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0))?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
-        let vault = Vault { conn, keys };
+        let vault = Vault { conn, keys, path: None };
         vault.migrate()?;
         Ok(vault)
     }
@@ -454,6 +458,21 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
     /// Number of tokens in the vault, revoked ones included.
     pub fn token_count(&self) -> Result<u64, Error> {
         Ok(self.conn.query_row("SELECT COUNT(*) FROM token_mappings", [], |r| r.get::<_, i64>(0))? as u64)
+    }
+
+    /// Distinct projects that have at least one token.
+    pub fn project_count(&self) -> Result<u64, Error> {
+        Ok(self.conn.query_row("SELECT COUNT(DISTINCT project_id) FROM token_mappings", [], |r| r.get::<_, i64>(0))? as u64)
+    }
+
+    /// Bytes on disk of the database file and its `-wal` file (0 for an in-memory
+    /// vault). The WAL holds writes not checkpointed into the database yet.
+    pub fn disk_bytes(&self) -> u64 {
+        let Some(path) = &self.path else { return 0 };
+        let mut wal = path.as_os_str().to_os_string();
+        wal.push("-wal");
+        let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        size(path) + size(Path::new(&wal))
     }
 
     /// Metadata of stored tokens, newest first, at most [`TOKEN_LIST_CAP`]: every

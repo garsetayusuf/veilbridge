@@ -133,6 +133,17 @@ pub struct StatusData {
     pub secrets: usize,
     pub tokens: u64,
     pub requests: u64,
+    /// Requests whose reply was an error.
+    pub requests_failed: u64,
+    /// Request latency over the last 256 requests, in whole milliseconds.
+    pub latency_ms_p50: u64,
+    pub latency_ms_p99: u64,
+    /// Resident memory in bytes; 0 where the platform does not report it.
+    pub memory_rss_bytes: u64,
+    /// Distinct projects with stored tokens.
+    pub projects: u64,
+    /// `vault.db` plus its `-wal` file, in bytes.
+    pub vault_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -294,7 +305,19 @@ mod tests {
 
     #[test]
     fn typed_data_comes_back_out_of_an_outcome() {
-        let o = Outcome::ok(&StatusData { version: "0.1".into(), uptime_secs: 5, secrets: 2, tokens: 3, requests: 4 });
+        let o = Outcome::ok(&StatusData {
+            version: "0.1".into(),
+            uptime_secs: 5,
+            secrets: 2,
+            tokens: 3,
+            requests: 4,
+            requests_failed: 1,
+            latency_ms_p50: 2,
+            latency_ms_p99: 9,
+            memory_rss_bytes: 1024,
+            projects: 2,
+            vault_bytes: 4096,
+        });
         assert_eq!(o.into_data::<StatusData>().unwrap().secrets, 2);
         assert_eq!(Outcome::err("x", "boom").into_data::<StatusData>().unwrap_err(), ("x".into(), "boom".into()));
     }

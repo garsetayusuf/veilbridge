@@ -279,20 +279,53 @@ pub fn uninstall_mcp_json(file: &Path, path: &[&str]) -> Result<bool> {
     Ok(removed)
 }
 
-/// What each agent wants for a local server, and where in its file the map is.
-pub fn mcp_shape(agent: &str, opencode_major: u32, exe: &Path, home: &Path) -> Option<(Vec<&'static str>, Value)> {
-    let args = json!(["--home", home.display().to_string(), "serve", "mcp"]);
-    let command = exe.display().to_string();
+/// Where in a JSON config file the server map lives for `agent` (OpenCode's layout
+/// depends on its major version).
+pub fn mcp_json_path(agent: &str, opencode_major: u32) -> Option<Vec<&'static str>> {
     Some(match agent {
-        "gemini-cli" | "cursor" | "omp" | "claude-desktop" => (vec!["mcpServers"], json!({ "command": command, "args": args })),
-        // VS Code's own MCP file keeps servers under `servers` with an explicit transport.
-        "vscode" => (vec!["servers"], json!({ "type": "stdio", "command": command, "args": args })),
-        "copilot-cli" => (vec!["mcpServers"], json!({ "type": "local", "command": command, "args": args, "tools": ["*"] })),
+        "gemini-cli" | "cursor" | "omp" | "claude-desktop" | "copilot-cli" => vec!["mcpServers"],
+        // VS Code's own MCP file keeps servers under `servers`.
+        "vscode" => vec!["servers"],
         // OpenCode 1.x keeps servers directly under `mcp`; 2.x under `mcp.servers`.
-        "opencode" if opencode_major >= 2 => (vec!["mcp", "servers"], json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "serve", "mcp"] })),
-        "opencode" => (vec!["mcp"], json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "serve", "mcp"], "enabled": true })),
+        "opencode" if opencode_major >= 2 => vec!["mcp", "servers"],
+        "opencode" => vec!["mcp"],
         _ => return None,
     })
+}
+
+/// What each agent wants for a local server, and where in its file the map is.
+pub fn mcp_shape(agent: &str, opencode_major: u32, exe: &Path, home: &Path) -> Option<(Vec<&'static str>, Value)> {
+    let path = mcp_json_path(agent, opencode_major)?;
+    let args = json!(["--home", home.display().to_string(), "serve", "mcp"]);
+    let command = exe.display().to_string();
+    let entry = match agent {
+        "gemini-cli" | "cursor" | "omp" | "claude-desktop" => json!({ "command": command, "args": args }),
+        "vscode" => json!({ "type": "stdio", "command": command, "args": args }),
+        "copilot-cli" => json!({ "type": "local", "command": command, "args": args, "tools": ["*"] }),
+        "opencode" if opencode_major >= 2 => json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "serve", "mcp"] }),
+        "opencode" => json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "serve", "mcp"], "enabled": true }),
+        _ => return None,
+    };
+    Some((path, entry))
+}
+
+/// Whether the JSON file at `file` registers the Veilbridge server under `path`.
+/// A missing or unparsable file is not a registration.
+pub fn mcp_registered_json(file: &Path, path: &[&str]) -> bool {
+    let Ok(root) = read_settings(file) else { return false };
+    let mut node = Some(&root);
+    for key in path {
+        node = node.and_then(|n| n.get(*key));
+    }
+    node.and_then(Value::as_object).is_some_and(|servers| servers.contains_key(MCP_NAME))
+}
+
+/// Whether Codex's `config.toml` has a `[mcp_servers.veilbridge]` table.
+pub fn mcp_registered_codex(config: &Path) -> bool {
+    std::fs::read_to_string(config)
+        .ok()
+        .and_then(|text| text.parse::<toml_edit::DocumentMut>().ok())
+        .is_some_and(|doc| doc.get("mcp_servers").and_then(|s| s.as_table()).is_some_and(|t| t.contains_key(MCP_NAME)))
 }
 
 /// The name the MCP server is registered under.
@@ -466,6 +499,30 @@ mod tests {
         assert_eq!(path, vec!["mcp", "servers"], "2.x keeps them under `mcp.servers`");
         assert!(entry.get("enabled").is_none());
         assert_eq!(entry["command"][0], "/usr/bin/veilbridge");
+    }
+
+    #[test]
+    fn mcp_presence_reads_registrations_without_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("mcp.json");
+        assert!(!mcp_registered_json(&file, &["mcpServers"]), "a missing file is not a registration");
+        install_mcp_json(&file, &["mcpServers"], json!({ "command": "/v" })).unwrap();
+        assert!(mcp_registered_json(&file, &["mcpServers"]));
+        assert!(!mcp_registered_json(&file, &["mcp"]), "the path must match");
+        let before = std::fs::read_to_string(&file).unwrap();
+        assert!(mcp_registered_json(&file, &["mcpServers"]));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before, "checking writes nothing");
+        uninstall_mcp_json(&file, &["mcpServers"]).unwrap();
+        assert!(!mcp_registered_json(&file, &["mcpServers"]));
+        std::fs::write(&file, "{not json").unwrap();
+        assert!(!mcp_registered_json(&file, &["mcpServers"]), "an unparsable file is not a registration");
+
+        let toml = dir.path().join("config.toml");
+        assert!(!mcp_registered_codex(&toml));
+        install_mcp_codex(&toml, Path::new("/v"), Path::new("/h")).unwrap();
+        assert!(mcp_registered_codex(&toml));
+        uninstall_mcp_codex(&toml).unwrap();
+        assert!(!mcp_registered_codex(&toml));
     }
 
     #[test]

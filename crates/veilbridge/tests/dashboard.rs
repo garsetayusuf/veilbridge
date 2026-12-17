@@ -65,7 +65,19 @@ fn fake_daemon(home: &Path) -> vb_ipc::Server {
         v: vb_ipc::PROTOCOL_VERSION,
         id: req.id,
         outcome: match req.body {
-            vb_ipc::Body::Status => vb_ipc::Outcome::ok(&vb_ipc::StatusData { version: "9.9.9".into(), uptime_secs: 7, secrets: 3, tokens: 4, requests: 5 }),
+            vb_ipc::Body::Status => vb_ipc::Outcome::ok(&vb_ipc::StatusData {
+                version: "9.9.9".into(),
+                uptime_secs: 7,
+                secrets: 3,
+                tokens: 4,
+                requests: 5,
+                requests_failed: 1,
+                latency_ms_p50: 2,
+                latency_ms_p99: 9,
+                memory_rss_bytes: 1024,
+                projects: 2,
+                vault_bytes: 4096,
+            }),
             vb_ipc::Body::SecretList => vb_ipc::Outcome::ok(&vb_ipc::SecretListData {
                 secrets: vec![vb_ipc::SecretView {
                     name: "OPENAI_API_KEY".into(),
@@ -881,6 +893,43 @@ fn agents_lists_all_seven_and_the_installed_one() {
         assert!(other["layer"].is_null(), "{other}");
         assert!(!other["problems"].as_array().unwrap().is_empty(), "{other}");
     }
+}
+
+#[test]
+fn agents_report_whether_the_mcp_server_is_registered() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let claude_cfg = dir.path().join("claude");
+    let codex_cfg = dir.path().join("codex");
+    std::fs::create_dir_all(&home).unwrap();
+    // Register Veilbridge's MCP server in fabricated config dirs: Claude Code's JSON
+    // file and Codex's TOML.
+    for (agent, cfg) in [("claude-code", &claude_cfg), ("codex", &codex_cfg)] {
+        let o = Command::new(env!("CARGO_BIN_EXE_veilbridge")).arg("--home").arg(&home).args(["mcp", "install", agent, "--config-dir"]).arg(cfg).output().unwrap();
+        assert!(o.status.success(), "{agent}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+    let user_home = dir.path().join("user");
+    std::fs::create_dir_all(&user_home).unwrap();
+    let dashboard = start_dashboard_with(
+        &home,
+        &[("HOME", user_home.to_str().unwrap()), ("CLAUDE_CONFIG_DIR", claude_cfg.to_str().unwrap()), ("CODEX_HOME", codex_cfg.to_str().unwrap())],
+    );
+    let auth = bearer(&dashboard.token);
+    let mcp_of = |v: &serde_json::Value, agent: &str| v["agents"].as_array().unwrap().iter().find(|a| a["agent"] == agent).unwrap()["mcp"].as_bool();
+    let (status, body) = request(dashboard.port, "/api/agents", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(mcp_of(&v, "claude-code"), Some(true), "{body}");
+    assert_eq!(mcp_of(&v, "codex"), Some(true), "{body}");
+    for agent in ["gemini-cli", "copilot-cli", "cursor", "opencode", "omp"] {
+        assert_eq!(mcp_of(&v, agent), Some(false), "{agent}: {body}");
+    }
+    // Removing the registration flips the flag back.
+    let o = Command::new(env!("CARGO_BIN_EXE_veilbridge")).arg("--home").arg(&home).args(["mcp", "remove", "codex", "--config-dir"]).arg(&codex_cfg).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let (_, body) = request(dashboard.port, "/api/agents", &[("authorization", &auth)]);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(mcp_of(&v, "codex"), Some(false), "{body}");
 }
 
 #[test]

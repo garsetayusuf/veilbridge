@@ -1036,7 +1036,7 @@ fn agents_report() -> Vec<serde_json::Value> {
                 }
                 Err(e) => (None, vec![format!("{e:#}")]),
             };
-            serde_json::json!({ "agent": agent, "layer": layer, "problems": problems })
+            serde_json::json!({ "agent": agent, "layer": layer, "problems": problems, "mcp": crate::mcp_registered(agent) })
         })
         .collect()
 }

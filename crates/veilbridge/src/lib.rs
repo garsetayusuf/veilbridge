@@ -530,12 +530,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             };
             match agent.as_str() {
                 "claude-code" => {
-                    let explicit = config_dir.is_some() || std::env::var_os("CLAUDE_CONFIG_DIR").is_some();
-                    let file = if explicit {
-                        agent_settings(&agent, config_dir)?.with_file_name(".claude.json")
-                    } else {
-                        PathBuf::from(std::env::var_os("HOME").context("cannot find your home folder; pass --config-dir")?).join(".claude.json")
-                    };
+                    let file = claude_mcp_file(config_dir)?;
                     if remove {
                         report(&file, Some(install::uninstall_mcp_claude(&file)?));
                     } else {
@@ -555,20 +550,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 other => {
                     let major = opencode_major();
                     let Some((path, entry)) = install::mcp_shape(other, major, &exe, &home) else { bail!("no MCP registration for {other:?}") };
-                    // Desktop apps register the same MCP server (and so the broker's
-                    // exec tool); they share a CLI config where they have one.
-                    let (dir, name) = match other {
-                        "claude-desktop" => (desktop_dir("Claude", config_dir)?, "claude_desktop_config.json"),
-                        // The folder VS Code keeps its MCP file in is the `User` one.
-                        "vscode" => (match config_dir { Some(d) => d, None => desktop_dir("Code", None)?.join("User") }, "mcp.json"),
-                        _ => (agent_dir(other, config_dir)?, match other {
-                            "gemini-cli" => "settings.json",
-                            "copilot-cli" => "mcp-config.json",
-                            "opencode" => "opencode.json",
-                            _ => "mcp.json",
-                        }),
-                    };
-                    let file = dir.join(name);
+                    let file = mcp_json_file(other, config_dir)?;
                     if remove {
                         report(&file, Some(install::uninstall_mcp_json(&file, &path)?));
                     } else {
@@ -1063,6 +1045,50 @@ fn agent_settings(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
         },
     };
     Ok(dir.join(file))
+}
+
+/// The `.claude.json` file that holds Claude Code's user-scope MCP servers, exactly where
+/// `mcp install claude-code` writes them.
+fn claude_mcp_file(config_dir: Option<PathBuf>) -> Result<PathBuf> {
+    let explicit = config_dir.is_some() || std::env::var_os("CLAUDE_CONFIG_DIR").is_some();
+    Ok(if explicit {
+        agent_settings("claude-code", config_dir)?.with_file_name(".claude.json")
+    } else {
+        PathBuf::from(std::env::var_os("HOME").context("cannot find your home folder; pass --config-dir")?).join(".claude.json")
+    })
+}
+
+/// The JSON file `mcp install` writes for a JSON-registered agent.
+fn mcp_json_file(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
+    // Desktop apps register the same MCP server (and so the broker's exec tool);
+    // they share a CLI config where they have one.
+    let (dir, name) = match agent {
+        "claude-desktop" => (desktop_dir("Claude", config_dir)?, "claude_desktop_config.json"),
+        // The folder VS Code keeps its MCP file in is the `User` one.
+        "vscode" => (match config_dir { Some(d) => d, None => desktop_dir("Code", None)?.join("User") }, "mcp.json"),
+        _ => (agent_dir(agent, config_dir)?, match agent {
+            "gemini-cli" => "settings.json",
+            "copilot-cli" => "mcp-config.json",
+            "opencode" => "opencode.json",
+            _ => "mcp.json",
+        }),
+    };
+    Ok(dir.join(name))
+}
+
+/// Whether Veilbridge's MCP server is registered for `agent`, read from the same file
+/// `mcp install` writes. Read-only; a missing or unreadable file reads as false.
+fn mcp_registered(agent: &str) -> bool {
+    match agent {
+        "claude-code" => claude_mcp_file(None).is_ok_and(|file| install::mcp_registered_json(&file, &["mcpServers"])),
+        "codex" => agent_settings(agent, None).is_ok_and(|file| install::mcp_registered_codex(&file.with_file_name("config.toml"))),
+        "opencode" => {
+            // Either layout counts: 1.x keeps servers under `mcp`, 2.x under `mcp.servers`.
+            mcp_json_file(agent, None).is_ok_and(|file| install::mcp_registered_json(&file, &["mcp", "servers"]) || install::mcp_registered_json(&file, &["mcp"]))
+        }
+        other => mcp_json_file(other, None)
+            .is_ok_and(|file| install::mcp_json_path(other, 1).is_some_and(|path| install::mcp_registered_json(&file, &path))),
+    }
 }
 
 /// Talks to the daemon for the hook. One connection, opened on first use.

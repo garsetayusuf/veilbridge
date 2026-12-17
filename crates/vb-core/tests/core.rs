@@ -398,5 +398,24 @@ fn status_counts_secrets_tokens_and_requests() {
     assert_eq!(st.secrets, 1);
     assert!(st.tokens >= 2, "one stored secret and one token made while sanitizing: {st:?}");
     assert_eq!(st.requests, 3);
+    assert_eq!(st.requests_failed, 0, "every reply was ok: {st:?}");
+    assert!(st.latency_ms_p99 >= st.latency_ms_p50, "{st:?}");
+    assert!(st.vault_bytes > 0, "the vault's files are on disk: {st:?}");
+    #[cfg(target_os = "linux")]
+    assert!(st.memory_rss_bytes > 0, "Linux reports the daemon's RSS: {st:?}");
     assert_eq!(core.handle(Body::Ping).into_data::<String>().unwrap(), "pong");
+}
+
+#[test]
+fn status_counts_failed_requests_and_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    for project in ["proj-a", "proj-b"] {
+        core.handle(Body::Sanitize { project: project.into(), session: "s".into(), text: KEY.into() }).into_data::<SanitizeData>().unwrap();
+    }
+    assert_eq!(err_code(core.handle(Body::Sanitize { project: String::new(), session: "s".into(), text: KEY.into() })), code::BAD_REQUEST);
+    let st: StatusData = core.handle(Body::Status).into_data().unwrap();
+    assert_eq!(st.projects, 2, "two projects were tokenized in: {st:?}");
+    assert_eq!(st.requests, 4);
+    assert_eq!(st.requests_failed, 1, "the refused request counts as a failure: {st:?}");
 }

@@ -1,5 +1,6 @@
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use vb_detect::{DetectionKind, Engine, KnownSecrets};
 use vb_ipc::{
@@ -22,6 +23,52 @@ const MAX_NAME: usize = 256;
 const MAX_VALUE: usize = 64 * 1024;
 /// Project names are folder paths, so this is the path limit, not a name limit.
 const MAX_PROJECT: usize = 4096;
+/// How many recent request durations the Status percentiles cover.
+const LATENCY_SAMPLES: usize = 256;
+
+/// The last [`LATENCY_SAMPLES`] request durations, in microseconds.
+#[derive(Default)]
+struct Latencies(VecDeque<u64>);
+
+impl Latencies {
+    fn record(&mut self, took: Duration) {
+        if self.0.len() == LATENCY_SAMPLES {
+            self.0.pop_front();
+        }
+        self.0.push_back(took.as_micros() as u64);
+    }
+
+    /// Nearest-rank percentile in whole milliseconds, 0 with no samples.
+    fn percentile_ms(&self, p: f64) -> u64 {
+        if self.0.is_empty() {
+            return 0;
+        }
+        let mut sorted: Vec<u64> = self.0.iter().copied().collect();
+        sorted.sort_unstable();
+        let rank = ((p * sorted.len() as f64).ceil() as usize).clamp(1, sorted.len());
+        (sorted[rank - 1] + 500) / 1000
+    }
+}
+
+/// Resident memory in bytes, from `/proc/self/status` on Linux.
+fn rss_bytes() -> u64 {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix("VmRSS:"))
+            .and_then(|v| v.split_whitespace().next())
+            .and_then(|kb| kb.parse::<u64>().ok())
+            .map(|kb| kb * 1024)
+            .unwrap_or(0)
+    }
+    // Not implemented on other platforms: 0 rather than a guess.
+    #[cfg(not(target_os = "linux"))]
+    {
+        0
+    }
+}
 
 pub struct Core {
     pub(crate) engine: Engine,
@@ -33,6 +80,8 @@ pub struct Core {
     pub(crate) indexed_items: Vec<usize>,
     started: Instant,
     requests: u64,
+    requests_failed: u64,
+    latencies: Latencies,
     load_failed: usize,
 }
 
@@ -57,6 +106,8 @@ impl Core {
             indexed_items: Vec::new(),
             started: Instant::now(),
             requests: 0,
+            requests_failed: 0,
+            latencies: Latencies::default(),
             load_failed: report.failed,
         };
         core.reindex();
@@ -102,9 +153,20 @@ impl Core {
         }
     }
 
-    /// Answer one request. Replies never carry a secret value.
+    /// Answer one request, timing it for the Status percentiles. Replies never carry
+    /// a secret value.
     pub fn handle(&mut self, body: Body) -> Outcome {
+        let started = Instant::now();
         self.requests += 1;
+        let outcome = self.dispatch(body);
+        self.latencies.record(started.elapsed());
+        if matches!(outcome, Outcome::Err { .. }) {
+            self.requests_failed += 1;
+        }
+        outcome
+    }
+
+    fn dispatch(&mut self, body: Body) -> Outcome {
         match body {
             Body::Ping => Outcome::ok(&"pong"),
             Body::Status => Outcome::ok(&StatusData {
@@ -113,6 +175,12 @@ impl Core {
                 secrets: self.registry.items().len(),
                 tokens: self.vault.token_count().unwrap_or(0),
                 requests: self.requests,
+                requests_failed: self.requests_failed,
+                latency_ms_p50: self.latencies.percentile_ms(0.50),
+                latency_ms_p99: self.latencies.percentile_ms(0.99),
+                memory_rss_bytes: rss_bytes(),
+                projects: self.vault.project_count().unwrap_or(0),
+                vault_bytes: self.vault.disk_bytes(),
             }),
             Body::Scan { project, text } => {
                 if project.is_empty() {
@@ -273,5 +341,28 @@ fn create_private_dir(path: &Path) -> std::io::Result<()> {
     #[cfg(not(unix))]
     {
         std::fs::create_dir_all(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{LATENCY_SAMPLES, Latencies};
+
+    #[test]
+    fn latency_percentiles_cover_only_the_last_samples() {
+        let mut l = Latencies::default();
+        assert_eq!((l.percentile_ms(0.50), l.percentile_ms(0.99)), (0, 0), "no samples is 0, not a guess");
+        for ms in 1..=300 {
+            l.record(Duration::from_millis(ms));
+        }
+        assert_eq!(l.0.len(), LATENCY_SAMPLES, "the ring keeps its bound");
+        // 45..=300 ms survive; nearest rank makes p50 the 128th value and p99 the 254th.
+        assert_eq!(l.percentile_ms(0.50), 172);
+        assert_eq!(l.percentile_ms(0.99), 298);
+        let mut one = Latencies::default();
+        one.record(Duration::from_millis(2));
+        assert_eq!((one.percentile_ms(0.50), one.percentile_ms(0.99)), (2, 2));
     }
 }

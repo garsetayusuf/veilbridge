@@ -16,6 +16,8 @@ declare module '@tanstack/history' {
   interface HistoryState {
     /** Set by /settings after a password change ended every session. */
     passwordChanged?: boolean
+    /** Set when a call answered 401 and the session was gone. */
+    sessionExpired?: boolean
   }
 }
 
@@ -29,6 +31,8 @@ function LoginPage() {
 
   // Set when /settings changed the password: the server ended every session.
   const passwordChanged = location.state.passwordChanged === true
+  // Set when an API call answered 401 and the handler sent us here.
+  const sessionExpired = location.state.sessionExpired === true
 
   if (session.isPending) return <LoadingScreen label="Checking the session" />
   if (session.isError) return <SessionError error={session.error} onRetry={() => void session.refetch()} />
@@ -56,6 +60,11 @@ function LoginPage() {
     <AuthLayout title="Sign in" description="One local account. It never leaves this machine.">
       <Card>
         <CardContent className="space-y-4">
+          {sessionExpired ? (
+            <Alert tone="warning" title="Session expired">
+              Your session expired. Sign in again.
+            </Alert>
+          ) : null}
           {passwordChanged ? (
             <Alert tone="success" title="Password changed">
               Every session ended - sign in with the new password.
@@ -66,6 +75,7 @@ function LoginPage() {
               id="email"
               label="Email"
               type="email"
+              placeholder="you@example.com"
               autoComplete="username"
               value={email}
               onChange={set('email')}
@@ -75,13 +85,14 @@ function LoginPage() {
               id="password"
               label="Password"
               type="password"
+              placeholder="Your password"
               autoComplete="current-password"
               value={password}
               onChange={set('password')}
               error={submitted ? errors.password : ''}
             />
             {login.isError ? <LoginError error={login.error} /> : null}
-            <Button type="submit" className="w-full" disabled={login.isPending}>
+            <Button type="submit" className="w-full" loading={login.isPending}>
               {login.isPending ? 'Signing in...' : 'Sign in'}
             </Button>
           </form>

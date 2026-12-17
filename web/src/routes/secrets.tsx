@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileUp, KeyRound, Plus } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { ErrorState, FailureAlert, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
@@ -22,6 +23,7 @@ import {
   type AddSecretInput,
   type SecretClass,
 } from '@/lib/api'
+import { toastError } from '@/lib/toast'
 
 const headClass = 'px-4 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
 
@@ -61,12 +63,12 @@ function SecretsPage() {
         ) : query.isError ? (
           <ErrorState error={query.error} subject="secrets" onRetry={() => void query.refetch()} />
         ) : query.data.secrets.length === 0 ? (
-          <EmptyState />
+          <EmptyState onAdd={() => setAddOpen(true)} />
         ) : (
           <Table className="min-w-[720px]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className={`${headClass} sticky left-0 z-10 bg-card`}>Name</TableHead>
+                <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>Name</TableHead>
                 <TableHead className={headClass}>Class</TableHead>
                 <TableHead className={headClass}>Verdict</TableHead>
                 <TableHead className={headClass}>Reason</TableHead>
@@ -132,10 +134,12 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
     // The value must not outlive this dialog in the mutation cache either.
     gcTime: 0,
     onSuccess: () => {
+      toast.success('Secret added.')
       clear()
       onClose()
       return client.invalidateQueries({ queryKey: ['secrets'] })
     },
+    onError: (error) => toastError(error),
   })
 
   const close = () => {
@@ -168,6 +172,7 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
           id="secret-name"
           label="Name"
           className="font-mono"
+          placeholder="OPENAI_API_KEY"
           autoComplete="off"
           value={name}
           onChange={(event) => setName(event.target.value)}
@@ -192,6 +197,7 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
           id="secret-value"
           label="Value"
           type="password"
+          placeholder="Paste the value"
           autoComplete="off"
           value={value}
           onChange={(event) => setValue(event.target.value)}
@@ -203,7 +209,7 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
           <Button type="button" variant="outline" onClick={close}>
             Cancel
           </Button>
-          <Button type="submit" disabled={add.isPending}>
+          <Button type="submit" loading={add.isPending}>
             {add.isPending ? 'Adding...' : 'Add secret'}
           </Button>
         </div>
@@ -225,7 +231,11 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
 
   const importFile = useMutation({
     mutationFn: (path: string) => importSecrets(path),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['secrets'] }),
+    onSuccess: () => {
+      toast.success('Import finished.')
+      return client.invalidateQueries({ queryKey: ['secrets'] })
+    },
+    onError: (error) => toastError(error),
   })
 
   const clear = () => {
@@ -262,8 +272,8 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
           id="import-path"
           label="Path"
           className="font-mono"
+          placeholder="~/project/.env"
           autoComplete="off"
-          placeholder="/home/you/project/.env"
           value={path}
           onChange={(event) => setPath(event.target.value)}
           error={submitted && !path.trim() ? 'Path is required.' : ''}
@@ -277,8 +287,8 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
             id="discover-dir"
             label="Directory"
             className="font-mono"
+            placeholder="~/project"
             autoComplete="off"
-            placeholder="/home/you/project"
             value={dir}
             onChange={(event) => setDir(event.target.value)}
           />
@@ -292,9 +302,10 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
               variant="outline"
               size="sm"
               onClick={() => discover.mutate({ dir: dir.trim(), includeHome })}
-              disabled={!dir.trim() || discover.isPending}
+              disabled={!dir.trim()}
+              loading={discover.isPending}
             >
-              {discover.isPending ? 'Scanning...' : 'Discover'}
+              {discover.isPending ? 'Discovering...' : 'Discover'}
             </Button>
           </div>
 
@@ -332,7 +343,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
             {importFile.isSuccess ? 'Done' : 'Cancel'}
           </Button>
           {importFile.isSuccess ? null : (
-            <Button type="submit" disabled={importFile.isPending}>
+            <Button type="submit" loading={importFile.isPending}>
               {importFile.isPending ? 'Importing...' : 'Import'}
             </Button>
           )}
@@ -363,7 +374,7 @@ function ImportSummaryAlert({ summary }: { summary: Record<string, number | stri
   )
 }
 
-function EmptyState() {
+function EmptyState({ onAdd }: { onAdd: () => void }) {
   return (
     <div className="flex flex-col items-center px-6 py-16 text-center">
       <KeyRound className="size-5 text-muted-foreground" aria-hidden="true" />
@@ -371,6 +382,9 @@ function EmptyState() {
       <p className="mt-1 max-w-sm text-[13px] text-muted-foreground">
         Add one above or import a .env file - secrets appear here by name, never by value.
       </p>
+      <Button variant="outline" size="sm" className="mt-4" onClick={onAdd}>
+        Add secret
+      </Button>
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { ErrorState, failureMessage, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
@@ -10,7 +11,8 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Dialog } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { ApiError, classifyError, getAgents, installHooks, uninstallHooks, type AgentEntry } from '@/lib/api'
+import { ApiError, classifyError, getAgents, installHooks, repairHooks, uninstallHooks, type AgentEntry } from '@/lib/api'
+import { toastError } from '@/lib/toast'
 
 const headClass = 'px-4 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
 
@@ -118,24 +120,45 @@ function AgentActions({ agent, onFeedback }: { agent: AgentEntry; onFeedback: (f
   const install = useMutation({
     mutationFn: () => installHooks(agent.agent),
     onSuccess: () => {
+      toast.success(`Hooks installed for ${agent.agent}.`)
       onFeedback({ tone: 'success', title: `Hooks installed for ${agent.agent}.` })
       return client.invalidateQueries({ queryKey: ['agents'] })
     },
-    onError: (error) => onFeedback(hookFailure('install', agent.agent, error)),
+    onError: (error) => {
+      toastError(error)
+      onFeedback(hookFailure('install', agent.agent, error))
+    },
   })
 
   const uninstall = useMutation({
     mutationFn: () => uninstallHooks(agent.agent),
     onSuccess: () => {
+      toast.success(`Hooks removed from ${agent.agent}.`)
       onFeedback({ tone: 'success', title: `Hooks removed from ${agent.agent}.` })
       return client.invalidateQueries({ queryKey: ['agents'] })
     },
-    onError: (error) => onFeedback(hookFailure('uninstall', agent.agent, error)),
+    onError: (error) => {
+      toastError(error)
+      onFeedback(hookFailure('uninstall', agent.agent, error))
+    },
+  })
+
+  const repair = useMutation({
+    mutationFn: () => repairHooks(agent.agent),
+    onSuccess: () => {
+      toast.success(`Hooks repaired for ${agent.agent}.`)
+      onFeedback({ tone: 'success', title: `Hooks repaired for ${agent.agent}.` })
+      return client.invalidateQueries({ queryKey: ['agents'] })
+    },
+    onError: (error) => {
+      toastError(error)
+      onFeedback(hookFailure('repair', agent.agent, error))
+    },
   })
 
   if (agent.layer === null) {
     return (
-      <Button size="sm" variant="outline" onClick={() => install.mutate()} disabled={install.isPending}>
+      <Button size="sm" variant="outline" onClick={() => install.mutate()} loading={install.isPending}>
         {install.isPending ? 'Installing...' : 'Install hooks'}
       </Button>
     )
@@ -144,9 +167,14 @@ function AgentActions({ agent, onFeedback }: { agent: AgentEntry; onFeedback: (f
   if (agent.layer === 'user') {
     return (
       <>
-        <Button size="sm" variant="outline" onClick={() => setConfirmOpen(true)} disabled={uninstall.isPending}>
-          {uninstall.isPending ? 'Removing...' : 'Uninstall'}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => repair.mutate()} loading={repair.isPending}>
+            {repair.isPending ? 'Repairing...' : 'Repair'}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setConfirmOpen(true)} loading={uninstall.isPending}>
+            {uninstall.isPending ? 'Removing...' : 'Uninstall'}
+          </Button>
+        </div>
         <Dialog
           open={confirmOpen}
           onClose={() => setConfirmOpen(false)}
@@ -181,7 +209,7 @@ function AgentActions({ agent, onFeedback }: { agent: AgentEntry; onFeedback: (f
   return (
     <div className="max-w-72 space-y-1.5">
       <Button size="sm" variant="outline" disabled>
-        Install hooks
+        Repair
       </Button>
       <p className="text-[13px] text-muted-foreground">
         System-wide: run{' '}
@@ -192,7 +220,7 @@ function AgentActions({ agent, onFeedback }: { agent: AgentEntry; onFeedback: (f
   )
 }
 
-function hookFailure(action: 'install' | 'uninstall', agent: string, error: unknown): Feedback {
+function hookFailure(action: 'install' | 'uninstall' | 'repair', agent: string, error: unknown): Feedback {
   // A 403 here is the daemon refusing a managed (root-owned) install, not the host guard.
   if (error instanceof ApiError && error.status === 403) {
     return {
@@ -209,7 +237,7 @@ function hookFailure(action: 'install' | 'uninstall', agent: string, error: unkn
   const failure = classifyError(error)
   return {
     tone: failure === 'unauthorized' ? 'warning' : 'danger',
-    title: `${action === 'install' ? 'Could not install hooks' : 'Could not uninstall hooks'} for ${agent}`,
+    title: `Could not ${action} hooks for ${agent}`,
     children: failureMessage(failure, error),
   }
 }

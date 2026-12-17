@@ -5,8 +5,8 @@ export function formatUptime(totalSeconds: number): string {
   const minutes = Math.floor((seconds % 3_600) / 60)
   const secs = seconds % 60
 
-  if (days > 0) return `${days}d ${hours}h`
-  if (hours > 0) return `${hours}h ${minutes}m`
-  if (minutes > 0) return `${minutes}m ${secs}s`
-  return `${secs}s`
+  if (days > 0) return `${days} d ${hours} h`
+  if (hours > 0) return `${hours} h ${minutes} m`
+  if (minutes > 0) return `${minutes} m ${secs} s`
+  return `${secs} s`
 }

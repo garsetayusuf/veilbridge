@@ -27,12 +27,7 @@ function failureTitle(failure: ApiFailure): string {
 function failureMessage(failure: ApiFailure, error: unknown): ReactNode {
   switch (failure) {
     case 'unauthorized':
-      return (
-        <>
-          Token missing or wrong. Open the URL printed by <code className={codeChip}>veilbridge run</code> - it contains{' '}
-          <code className={codeChip}>#token=...</code> - or sign in with the local account.
-        </>
-      )
+      return <>Your session expired. Sign in again.</>
     case 'forbidden':
       return (
         <>

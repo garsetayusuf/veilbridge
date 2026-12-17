@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { toast } from 'sonner'
 
 import { FailureAlert } from '@/components/query-states'
 import { Alert } from '@/components/ui/alert'
@@ -10,6 +11,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Field } from '@/components/ui/field'
 import { ApiError, changePassword, getStatus, type Session } from '@/lib/api'
 import { useSession } from '@/lib/session'
+import { toastError } from '@/lib/toast'
 
 function SettingsPage() {
   const session = useSession()
@@ -55,10 +57,12 @@ function ChangePasswordCard() {
     // The passwords must not outlive this card in the mutation cache.
     gcTime: 0,
     onSuccess: () => {
+      toast.success('Password changed.')
       // The server ends every session; mark it here and send the user to sign in.
       client.setQueryData<Session>(['session'], (old) => (old ? { ...old, authenticated: false } : old))
       void navigate({ to: '/login', state: { passwordChanged: true } })
     },
+    onError: (error) => toastError(error),
   })
 
   const errors = {
@@ -88,6 +92,7 @@ function ChangePasswordCard() {
             id="current-password"
             label="Current password"
             type="password"
+            placeholder="Your current password"
             autoComplete="current-password"
             value={current}
             onChange={(event) => setCurrent(event.target.value)}
@@ -97,6 +102,7 @@ function ChangePasswordCard() {
             id="new-password"
             label="New password"
             type="password"
+            placeholder="At least 8 characters"
             autoComplete="new-password"
             value={nextPassword}
             onChange={(event) => setNextPassword(event.target.value)}
@@ -107,13 +113,14 @@ function ChangePasswordCard() {
             id="confirm-password"
             label="Confirm new password"
             type="password"
+            placeholder="Repeat the password"
             autoComplete="new-password"
             value={confirm}
             onChange={(event) => setConfirm(event.target.value)}
             error={submitted ? errors.confirm : ''}
           />
           {change.isError ? <PasswordError error={change.error} /> : null}
-          <Button type="submit" disabled={change.isPending}>
+          <Button type="submit" loading={change.isPending}>
             {change.isPending ? 'Changing...' : 'Change password'}
           </Button>
         </form>

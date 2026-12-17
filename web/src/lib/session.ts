@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 
 import {
   clearToken,
@@ -9,6 +10,7 @@ import {
   type LoginInput,
   type SetupInput,
 } from './api'
+import { toastError } from './toast'
 
 const sessionKey = ['session'] as const
 
@@ -22,7 +24,11 @@ export function useSetupAccount() {
   return useMutation({
     mutationFn: (input: SetupInput) => setupAccount(input),
     gcTime: 0,
-    onSuccess: () => client.invalidateQueries({ queryKey: sessionKey }),
+    onSuccess: () => {
+      toast.success('Account created.')
+      return client.invalidateQueries({ queryKey: sessionKey })
+    },
+    onError: (error) => toastError(error),
   })
 }
 
@@ -31,7 +37,11 @@ export function useLogin() {
   return useMutation({
     mutationFn: (input: LoginInput) => loginAccount(input),
     gcTime: 0,
-    onSuccess: () => client.invalidateQueries({ queryKey: sessionKey }),
+    onSuccess: () => {
+      toast.success('Signed in.')
+      return client.invalidateQueries({ queryKey: sessionKey })
+    },
+    onError: (error) => toastError(error),
   })
 }
 
@@ -40,8 +50,10 @@ export function useLogout() {
   return useMutation({
     mutationFn: logoutAccount,
     onSuccess: () => {
+      toast.success('Signed out.')
       clearToken()
       return client.invalidateQueries({ queryKey: sessionKey })
     },
+    onError: (error) => toastError(error),
   })
 }

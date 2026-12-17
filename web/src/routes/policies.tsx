@@ -1,18 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 
 import { ErrorState, FailureAlert } from '@/components/query-states'
 import { StatusBadge } from '@/components/status-badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { getDisplayPolicy, updateDisplayPolicy, type RestoreInResponses } from '@/lib/api'
+import { toastError } from '@/lib/toast'
 
 function PoliciesPage() {
   const client = useQueryClient()
   const query = useQuery({ queryKey: ['display-policy'], queryFn: getDisplayPolicy, retry: false })
   const update = useMutation({
     mutationFn: (restore: RestoreInResponses) => updateDisplayPolicy(restore),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['display-policy'] }),
+    onSuccess: () => {
+      toast.success('Display policy saved.')
+      return client.invalidateQueries({ queryKey: ['display-policy'] })
+    },
+    onError: (error) => toastError(error),
   })
 
   const displayOnly = query.data?.restore_in_responses === 'display_only'
@@ -48,7 +55,12 @@ function PoliciesPage() {
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-2 pt-1">
-              {update.isPending ? <span className="text-xs text-faint">Saving...</span> : null}
+              {update.isPending ? (
+                <span className="flex items-center gap-1.5 text-xs text-faint">
+                  <Spinner className="size-3" />
+                  Saving...
+                </span>
+              ) : null}
               <Switch
                 checked={displayOnly}
                 onCheckedChange={(next) => update.mutate(next ? 'display_only' : 'never')}

@@ -74,7 +74,7 @@ function PlaygroundPage() {
                 sanitize.reset()
               }}
             />
-            <Button onClick={run} disabled={!text.trim() || active.isPending}>
+            <Button onClick={run} disabled={!text.trim()} loading={active.isPending}>
               {active.isPending ? 'Running...' : 'Run'}
             </Button>
             <p className="text-xs text-faint">Ctrl/Cmd+Enter</p>
@@ -160,7 +160,7 @@ function ScanResults({ detections }: { detections: Detection[] }) {
             <TableHead className={headClass}>Kind</TableHead>
             <TableHead className={headClass}>Detail</TableHead>
             <TableHead className={headClass}>Region</TableHead>
-            <TableHead className={headClass}>Confidence</TableHead>
+            <TableHead className={`${headClass} text-right`}>Confidence</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -171,7 +171,7 @@ function ScanResults({ detections }: { detections: Detection[] }) {
                 {detection.detail}
               </TableCell>
               <TableCell className="px-4 font-mono text-[13px] text-muted-foreground">{detection.region}</TableCell>
-              <TableCell className="px-4 font-mono text-[13px] tabular-nums">
+              <TableCell className="px-4 text-right font-mono text-[13px] tabular-nums">
                 {detection.confidence.toFixed(2)}
               </TableCell>
             </TableRow>

@@ -56,6 +56,7 @@ function SetupPage() {
             <Field
               id="name"
               label="Name"
+              placeholder="Ada Lovelace"
               autoComplete="name"
               value={form.name}
               onChange={set('name')}
@@ -65,6 +66,7 @@ function SetupPage() {
               id="email"
               label="Email"
               type="email"
+              placeholder="you@example.com"
               autoComplete="username"
               value={form.email}
               onChange={set('email')}
@@ -74,6 +76,7 @@ function SetupPage() {
               id="password"
               label="Password"
               type="password"
+              placeholder="At least 8 characters"
               autoComplete="new-password"
               value={form.password}
               onChange={set('password')}
@@ -84,13 +87,14 @@ function SetupPage() {
               id="confirm"
               label="Confirm password"
               type="password"
+              placeholder="Repeat the password"
               autoComplete="new-password"
               value={form.confirm}
               onChange={set('confirm')}
               error={submitted ? errors.confirm : ''}
             />
             {setup.isError ? <SetupError error={setup.error} /> : null}
-            <Button type="submit" className="w-full" disabled={setup.isPending}>
+            <Button type="submit" className="w-full" loading={setup.isPending}>
               {setup.isPending ? 'Creating account...' : 'Create account'}
             </Button>
           </form>

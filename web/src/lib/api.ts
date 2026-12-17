@@ -95,8 +95,8 @@ export interface AgentsResponse {
   agents: AgentEntry[]
 }
 
-export interface ActivityResponse {
-  /** Sanitized "<unix> <agent> <event> <reason>" lines, newest first, at most 200. */
+/** Sanitized log lines, newest first: refusals, or audit events. */
+export interface LinesResponse {
   lines: string[]
 }
 
@@ -106,6 +106,8 @@ export interface Session {
   name: string | null
   /** Sent by newer daemons; the card shows an honest dash when absent. */
   email?: string | null
+  /** If the server ever returns the CSRF token here, the SPA keeps it for writes. */
+  csrf?: string
 }
 
 export interface SetupInput {
@@ -145,29 +147,89 @@ export function classifyError(error: unknown): ApiFailure {
 }
 
 /**
- * The daemon token, read once from the URL fragment when this module loads and kept in
- * memory only. Navigating drops the fragment, so the hash is never read again.
+ * The fragment token, read once from the URL when this module loads. It is exchanged for
+ * a session cookie at startup (see initSession) and never read from the hash again.
  */
 let token: string | null =
   typeof window === 'undefined' ? null : new URLSearchParams(window.location.hash.slice(1)).get('token') || null
 
-/** Forget the fragment token: the session cookie is the only credential left. */
+/** The CSRF token from the exchange, kept in memory and sent on every write. */
+let csrf: string | null = null
+
+/** Forget the credentials: the session cookie is the only one left. */
 export function clearToken(): void {
   token = null
+  csrf = null
+}
+
+let unauthorizedHandler: (() => void) | null = null
+
+/** The app registers what to do when a session-authenticated call answers 401. */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler
+}
+
+/** Paths whose 401 means "wrong credentials", not "session expired". */
+const credentialPaths = new Set(['/api/session/exchange', '/api/setup', '/api/login', '/api/account/password'])
+
+/**
+ * Exchange the fragment token for a session cookie and a CSRF token, once, before the app
+ * renders. The fragment is removed from the address bar and the token stops being used as
+ * a bearer. If the exchange is unavailable, the bearer fallback is kept.
+ */
+export async function initSession(): Promise<void> {
+  if (!token) return
+  const fragmentToken = token
+  // The exchange itself must not present the fragment token as a bearer.
+  token = null
+  try {
+    const result = await request<{ csrf: string }>('/api/session/exchange', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: fragmentToken }),
+    })
+    csrf = result.csrf
+    removeFragment()
+  } catch (error) {
+    const unavailable =
+      error instanceof TypeError ||
+      (error instanceof ApiError && (error.status === 404 || error.status === 405 || error.status >= 500))
+    if (unavailable) {
+      // The server has no exchange (yet): keep the old bearer path working.
+      token = fragmentToken
+      return
+    }
+    // The token is spent or invalid; drop it and let the app ask for a sign-in.
+    removeFragment()
+  }
+}
+
+function removeFragment(): void {
+  try {
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+  } catch {
+    // The address bar is cosmetic: a failed rewrite must not stop the app.
+  }
 }
 
 async function request<T>(
   path: string,
   init?: { method?: string; body?: string; headers?: Record<string, string> },
 ): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase()
   const response = await fetch(path, {
     ...init,
-    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...init?.headers },
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(csrf && method !== 'GET' && method !== 'HEAD' ? { 'x-vb-csrf': csrf } : {}),
+      ...init?.headers,
+    },
   })
 
   const body = await response.text()
 
   if (!response.ok) {
+    if (response.status === 401 && !credentialPaths.has(path)) unauthorizedHandler?.()
     let message = response.statusText || `Request failed with ${response.status}`
     if (body) {
       try {
@@ -199,12 +261,15 @@ const writeJson = <T>(method: 'POST' | 'PUT', path: string, body?: unknown): Pro
 export const getStatus = (): Promise<Status> => getJson<Status>('/api/status')
 export const getSecrets = (): Promise<SecretsResponse> => getJson<SecretsResponse>('/api/secrets')
 export const getAgents = (): Promise<AgentsResponse> => getJson<AgentsResponse>('/api/agents')
-export const getActivity = (): Promise<ActivityResponse> => getJson<ActivityResponse>('/api/activity')
+export const getActivity = (): Promise<LinesResponse> => getJson<LinesResponse>('/api/activity')
+export const getAudit = (): Promise<LinesResponse> => getJson<LinesResponse>('/api/audit?limit=200')
 
 export const installHooks = (agent: string): Promise<HookInstallResponse> =>
   writeJson<HookInstallResponse>('POST', '/api/hooks/install', { agent })
 export const uninstallHooks = (agent: string): Promise<HookUninstallResponse> =>
   writeJson<HookUninstallResponse>('POST', '/api/hooks/uninstall', { agent })
+export const repairHooks = (agent: string): Promise<HookInstallResponse> =>
+  writeJson<HookInstallResponse>('POST', '/api/hooks/repair', { agent })
 
 export const addSecret = (input: AddSecretInput): Promise<AddSecretResponse> =>
   writeJson<AddSecretResponse>('POST', '/api/secrets/add', input)
@@ -223,7 +288,12 @@ export const sanitizeText = (text: string, session?: string): Promise<SanitizeRe
 export const changePassword = (current: string, next: string): Promise<void> =>
   writeJson<void>('PUT', '/api/account/password', { current, new: next })
 
-export const getSession = (): Promise<Session> => getJson<Session>('/api/session')
+export const getSession = async (): Promise<Session> => {
+  const session = await getJson<Session>('/api/session')
+  // The exchange is the documented source; keep a CSRF token if the session carries one.
+  if (session.csrf) csrf = session.csrf
+  return session
+}
 export const setupAccount = (input: SetupInput): Promise<void> => writeJson<void>('POST', '/api/setup', input)
 export const loginAccount = (input: LoginInput): Promise<void> => writeJson<void>('POST', '/api/login', input)
 export const logoutAccount = (): Promise<void> => writeJson<void>('POST', '/api/logout')

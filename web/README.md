@@ -10,14 +10,17 @@ One local account protects the console. The server sets an HttpOnly session cook
 - `registered && !authenticated` - the app shows `/login` and posts `POST /api/login`; a 401 is reported generically ("Email or password is incorrect") because there is only one local account.
 - Otherwise the console renders, with the account name and a log-out action (`POST /api/logout`) in the header.
 
-The bearer token path still works: `veilbridge run` opens `http://127.0.0.1:<port>/#token=<hex>`. The fragment token is read **once** when the app loads, kept in memory only and sent as `Authorization: Bearer <token>` on `/api` requests. It is never re-read from the hash, so it survives client-side navigation even though the router drops the fragment from the URL. A reload on a deep link without the fragment falls back to the session cookie. No password or token is ever logged or persisted by the app.
+The bearer token path still works: `veilbridge run` opens `http://127.0.0.1:<port>/#token=<hex>`. At startup the SPA POSTs that fragment token once to `/api/session/exchange`; the server sets the session cookie and returns a CSRF token, which the SPA keeps in memory and sends as `X-VB-CSRF` on every POST/PUT/DELETE. The fragment is then removed from the address bar and the token is never sent as a bearer again. If the exchange endpoint is unavailable, the old bearer path is kept as a fallback. No password or token is ever logged or persisted by the app.
+
+Sessions expire (15 minutes idle, 8 hours absolute). Any 401 from a session-authenticated call shows "Your session expired. Sign in again." and routes to `/login`; a 401 from the login, setup or change-password forms stays on the form with its own message.
 
 ## Pages
 
 - **Overview** - daemon status at a glance: version, uptime, secrets, tokens, requests.
 - **Secrets** - names, classes, verdicts, reasons and sources. Never a value. "Add secret" (name, class, value; the value is cleared from state once submitted) and "Import from file" (path, plus discovery of candidate credential files under a directory with an optional home-folder scan).
 - **Policies** - the display policy: whether reversible values are restored in responses (`never` / `display only`). Display-only restoration only puts reversible values on screen, never into the agent's context. The switch updates after the server answers, not optimistically.
-- **Agents** - one row per agent: hook layer (system-wide / user-level / not installed), the problems the daemon reports, and actions - install hooks when none are installed, uninstall (with a confirm) when they are user-level. Managed hooks are root-owned and only hint at the CLI command.
+- **Agents** - one row per agent: hook layer (system-wide / user-level / not installed), the problems the daemon reports, and actions - install hooks when none are installed, repair or uninstall (with a confirm) when they are user-level. Managed hooks are root-owned and only hint at the CLI command.
+- **Audit** - auth events and refusals, newest first (200), refreshed every 10s while the tab is visible, with a text filter.
 - **Activity** - recent refusals as sanitized `<unix> <agent> <event> <reason>` lines, newest first, at most 200. Refreshes every 5s while the tab is visible, with a text filter.
 - **Playground** - paste text, choose Scan or Sanitize, and run (Ctrl/Cmd+Enter). Scan lists detections (kind, detail, region, confidence), never values; Sanitize shows the masked output with a copy button and the replacement count. Everything is checked locally by the daemon.
 - **Settings** - the local account (name, email when the daemon reports it), the dashboard version, and a change-password card. A password change ends every session and sends you back to `/login`.
@@ -26,7 +29,7 @@ Every list has loading, empty and error states. Errors are named honestly: a 401
 
 ## API used
 
-`GET /api/status`, `GET /api/secrets`, `GET /api/agents`, `GET /api/activity`, `GET /api/session`, `GET /api/discover?dir=<path>&include_home=<bool>`, `GET /api/display-policy`; `POST /api/secrets/add`, `POST /api/secrets/import`, `POST /api/scan`, `POST /api/sanitize`, `POST /api/hooks/install`, `POST /api/hooks/uninstall`, `POST /api/setup`, `POST /api/login`, `POST /api/logout`; `PUT /api/display-policy`, `PUT /api/account/password`.
+`GET /api/status`, `GET /api/secrets`, `GET /api/agents`, `GET /api/activity`, `GET /api/audit?limit=200`, `GET /api/session`, `GET /api/discover?dir=<path>&include_home=<bool>`, `GET /api/display-policy`; `POST /api/secrets/add`, `POST /api/secrets/import`, `POST /api/scan`, `POST /api/sanitize`, `POST /api/hooks/install`, `POST /api/hooks/uninstall`, `POST /api/hooks/repair`, `POST /api/session/exchange`, `POST /api/setup`, `POST /api/login`, `POST /api/logout`; `PUT /api/display-policy`, `PUT /api/account/password`.
 
 ## Build
 

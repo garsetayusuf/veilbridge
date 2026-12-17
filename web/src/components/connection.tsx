@@ -1,3 +1,4 @@
+import { useSession } from '@/lib/session'
 import { useConnection, type ConnectionState } from '@/lib/connection'
 import { cn } from '@/lib/utils'
 
@@ -40,8 +41,21 @@ function ConnectionBadge() {
   )
 }
 
-function DaemonRow() {
+function DaemonRow({ collapsed = false }: { collapsed?: boolean }) {
   const { state, status } = useConnection()
+  const session = useSession()
+
+  if (collapsed) {
+    return (
+      <div className="flex shrink-0 justify-center border-t border-border py-3">
+        <span
+          title={labels[state]}
+          className={cn('size-1.5 rounded-full', dots[tones[state]])}
+        />
+        <span className="sr-only">{labels[state]}</span>
+      </div>
+    )
+  }
 
   return (
     <div className="shrink-0 border-t border-border px-4 py-3">
@@ -49,7 +63,10 @@ function DaemonRow() {
         <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', dots[tones[state]])} />
         <span className="truncate">{labels[state]}</span>
       </div>
-      {status ? <p className="mt-1 pl-3.5 font-mono text-xs text-faint">v{status.version}</p> : null}
+      <div className="mt-1 flex items-center justify-between gap-2 pl-3.5 text-xs text-faint">
+        <span className="truncate">{session.data?.name ?? 'local account'}</span>
+        {status ? <span className="shrink-0 font-mono">v{status.version}</span> : null}
+      </div>
     </div>
   )
 }

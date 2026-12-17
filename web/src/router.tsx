@@ -3,6 +3,7 @@ import { createRootRoute, createRoute, createRouter, Link } from '@tanstack/reac
 import { ConsoleLayout } from './components/session-gate'
 import { ActivityPage } from './routes/activity'
 import { AgentsPage } from './routes/agents'
+import { AuditPage } from './routes/audit'
 import { LoginPage } from './routes/login'
 import { OverviewPage } from './routes/overview'
 import { PlaygroundPage } from './routes/playground'
@@ -64,6 +65,12 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 })
 
+const auditRoute = createRoute({
+  getParentRoute: () => consoleRoute,
+  path: '/audit',
+  component: AuditPage,
+})
+
 const activityRoute = createRoute({
   getParentRoute: () => consoleRoute,
   path: '/activity',
@@ -89,6 +96,7 @@ const routeTree = rootRoute.addChildren([
     policiesRoute,
     playgroundRoute,
     settingsRoute,
+    auditRoute,
     agentsRoute,
     activityRoute,
   ]),

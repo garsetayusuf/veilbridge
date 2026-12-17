@@ -1,5 +1,19 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
-import { Activity, Bot, FlaskConical, Gauge, KeyRound, Settings, SlidersHorizontal } from 'lucide-react'
+import {
+  Activity,
+  Bot,
+  FlaskConical,
+  Gauge,
+  KeyRound,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ScrollText,
+  Settings,
+  SlidersHorizontal,
+} from 'lucide-react'
 
 import { useLogout, useSession } from '@/lib/session'
 import { cn } from '@/lib/utils'
@@ -22,7 +36,10 @@ const navGroups = [
   },
   {
     label: 'System',
-    items: [{ to: '/settings', label: 'Settings', icon: Settings }],
+    items: [
+      { to: '/settings', label: 'Settings', icon: Settings },
+      { to: '/audit', label: 'Audit', icon: ScrollText },
+    ],
   },
 ] as const
 
@@ -34,11 +51,39 @@ const pages: Record<string, { title: string; description: string }> = {
   '/activity': { title: 'Activity', description: 'Recent refusals. Lines are sanitized by the daemon.' },
   '/playground': { title: 'Playground', description: 'Scan or sanitize text locally - nothing leaves the machine.' },
   '/settings': { title: 'Settings', description: 'Account, password and the dashboard itself.' },
+  '/audit': { title: 'Audit', description: 'Auth events and refusals. Lines are sanitized by the daemon.' },
+}
+
+const sidebarKey = 'vb-sidebar'
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(sidebarKey) === 'collapsed'
+  } catch {
+    return false
+  }
 }
 
 function Shell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const page = pages[pathname]
+  const section = navGroups.find((group) => group.items.some((item) => item.to === pathname))?.label ?? 'Console'
+  const [collapsed, setCollapsed] = useState(readCollapsed)
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  useEffect(() => setMenuOpen(false), [pathname])
+
+  const toggleCollapsed = () => {
+    setCollapsed((current) => {
+      const next = !current
+      try {
+        localStorage.setItem(sidebarKey, next ? 'collapsed' : 'expanded')
+      } catch {
+        // Private mode can deny storage; the toggle still works for this visit.
+      }
+      return next
+    })
+  }
 
   return (
     <div className="flex min-h-dvh bg-background text-foreground">
@@ -49,59 +94,151 @@ function Shell() {
         Skip to content
       </a>
 
-      {/* shortcut: the sidebar stays fixed below lg, upgrade to the slide-over Sheet (DESIGN 5.8) when mobile use matters */}
-      <aside className="sticky top-0 flex h-dvh w-60 shrink-0 flex-col border-r border-border bg-surface">
-        <div className="flex h-14 shrink-0 items-center px-4">
-          <Wordmark className="text-[15px]" />
-        </div>
-        <nav aria-label="Dashboard" className="flex-1 overflow-y-auto px-3 py-4">
-          {navGroups.map((group, index) => (
-            <div key={group.label} className={index > 0 ? 'mt-6' : undefined}>
-              <p className="px-3 pb-2 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
-                {group.label}
-              </p>
-              <ul className="space-y-1">
-                {group.items.map((item) => (
-                  <li key={item.to}>
-                    <Link
-                      to={item.to}
-                      className={cn(
-                        'relative flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-foreground',
-                        pathname === item.to &&
-                          'bg-surface-hover text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary',
-                      )}
-                    >
-                      <item.icon className="size-4" aria-hidden="true" />
-                      {item.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </nav>
-        <DaemonRow />
+      <aside
+        className={cn(
+          'sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-border bg-surface transition-[width] duration-200 ease-out motion-reduce:transition-none lg:flex',
+          collapsed ? 'w-14' : 'w-60',
+        )}
+      >
+        <SidebarContent pathname={pathname} collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />
       </aside>
 
+      <SidebarSheet open={menuOpen} onClose={() => setMenuOpen(false)}>
+        <SidebarContent pathname={pathname} collapsed={false} />
+      </SidebarSheet>
+
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border px-6 lg:px-8">
-          <div className="flex min-w-0 items-baseline gap-3">
-            <h1 className="truncate text-xl leading-7 font-semibold">{page?.title ?? 'Not found'}</h1>
-            {page ? (
-              <p className="hidden truncate text-[13px] text-muted-foreground md:block">{page.description}</p>
-            ) : null}
+        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border px-4 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="lg:hidden"
+              aria-label="Open menu"
+              onClick={() => setMenuOpen(true)}
+            >
+              <Menu />
+            </Button>
+            <div className="flex min-w-0 items-baseline gap-3">
+              <span className="hidden text-[13px] text-faint md:inline">{section} /</span>
+              <h1 className="truncate text-xl leading-7 font-semibold">{page?.title ?? 'Not found'}</h1>
+              {page ? (
+                <p className="hidden truncate text-[13px] text-muted-foreground xl:block">{page.description}</p>
+              ) : null}
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <LocalOnlyChip />
-            <ConnectionBadge />
+            <span className="hidden sm:block">
+              <ConnectionBadge />
+            </span>
             <AccountMenu />
           </div>
         </header>
-        <main id="main" className="mx-auto w-full max-w-[1280px] flex-1 px-6 py-6 lg:px-8 lg:py-8">
+        <main
+          id="main"
+          className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
+        >
           <Outlet />
         </main>
       </div>
     </div>
+  )
+}
+
+function SidebarContent({
+  pathname,
+  collapsed,
+  onToggleCollapsed,
+}: {
+  pathname: string
+  collapsed: boolean
+  onToggleCollapsed?: () => void
+}) {
+  return (
+    <>
+      <div
+        className={cn(
+          'flex h-14 shrink-0 items-center',
+          collapsed ? 'justify-center px-2' : 'justify-between px-4',
+        )}
+      >
+        {collapsed ? null : <Wordmark className="text-[15px]" />}
+        {onToggleCollapsed ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+            onClick={onToggleCollapsed}
+          >
+            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          </Button>
+        ) : null}
+      </div>
+
+      <nav aria-label="Dashboard" className="flex-1 overflow-x-hidden overflow-y-auto px-2 py-4">
+        {navGroups.map((group, index) => (
+          <div
+            key={group.label}
+            className={cn(index > 0 && (collapsed ? 'mt-2 border-t border-border pt-2' : 'mt-6'))}
+          >
+            {collapsed ? null : (
+              <p className="px-3 pb-2 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
+                {group.label}
+              </p>
+            )}
+            <ul className="space-y-1">
+              {group.items.map((item) => (
+                <li key={item.to}>
+                  <Link
+                    to={item.to}
+                    title={collapsed ? item.label : undefined}
+                    className={cn(
+                      'relative flex h-9 items-center gap-2 rounded-md text-sm text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-foreground',
+                      collapsed ? 'justify-center' : 'px-3',
+                      pathname === item.to &&
+                        'bg-surface-hover font-medium text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary',
+                    )}
+                  >
+                    <item.icon className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+                    <span className={collapsed ? 'sr-only' : undefined}>{item.label}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
+
+      <DaemonRow collapsed={collapsed} />
+    </>
+  )
+}
+
+/** Below lg the same sidebar slides in as a sheet from the header trigger. */
+function SidebarSheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    const dialog = ref.current
+    if (!dialog) return
+    if (open && !dialog.open) dialog.showModal()
+    if (!open && dialog.open) dialog.close()
+  }, [open])
+
+  return (
+    <dialog
+      ref={ref}
+      aria-label="Dashboard navigation"
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === ref.current) onClose()
+      }}
+      className="m-0 h-dvh max-h-none w-60 max-w-none rounded-none border-r border-border bg-surface p-0 text-foreground backdrop:bg-[rgba(4,5,8,.72)]"
+    >
+      <div className="flex h-dvh flex-col">{children}</div>
+    </dialog>
   )
 }
 
@@ -126,8 +263,8 @@ function AccountMenu() {
       {session.data?.name ? (
         <span className="hidden max-w-40 truncate text-[13px] text-muted-foreground md:inline">{session.data.name}</span>
       ) : null}
-      <Button variant="ghost" size="sm" onClick={() => logout.mutate()} disabled={logout.isPending}>
-        Log out
+      <Button variant="ghost" size="sm" onClick={() => logout.mutate()} loading={logout.isPending}>
+        {logout.isPending ? 'Signing out...' : 'Log out'}
       </Button>
     </div>
   )

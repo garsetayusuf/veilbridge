@@ -50,7 +50,7 @@ const MATRIX: { name: string; values: Record<ColumnKey, Value> }[] = [
 
 const NOTES: Record<string, string> = {
   'Cursor-rewrite':
-    "MCP results only: Cursor cannot rewrite a built-in tool's result; reads are blocked beforehand.",
+    'MCP results are rewritten; shell commands are rerouted through the broker so their output is sanitized; a built-in read result cannot be rewritten, so reads are blocked beforehand.',
   'Claude Code-skill': 'native skill (~/.claude/skills/veilbridge/SKILL.md).',
   'Cursor-skill': 'always-applied rule (rules/veilbridge.mdc).',
   'Codex-skill': 'AGENTS.md instructions block.',

@@ -1,12 +1,16 @@
-import { useQuery } from '@tanstack/react-query'
+import { useState, type ReactNode } from 'react'
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot } from 'lucide-react'
 
-import { ErrorState, LoadingRows } from '@/components/query-states'
+import { ErrorState, failureMessage, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
 import { Alert } from '@/components/ui/alert'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Dialog } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { getAgents, type AgentEntry } from '@/lib/api'
+import { ApiError, classifyError, getAgents, installHooks, uninstallHooks, type AgentEntry } from '@/lib/api'
 
 const headClass = 'px-4 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
 
@@ -15,7 +19,14 @@ const layers: Record<'managed' | 'user', { tone: Tone; label: string }> = {
   user: { tone: 'warning', label: 'User-level' },
 }
 
+interface Feedback {
+  tone: 'success' | 'warning' | 'danger'
+  title: string
+  children?: ReactNode
+}
+
 function AgentsPage() {
+  const [feedback, setFeedback] = useState<Feedback | null>(null)
   const query = useQuery({
     queryKey: ['agents'],
     queryFn: getAgents,
@@ -33,6 +44,12 @@ function AgentsPage() {
         </Alert>
       ) : null}
 
+      {feedback ? (
+        <Alert tone={feedback.tone} title={feedback.title}>
+          {feedback.children}
+        </Alert>
+      ) : null}
+
       <Card className="overflow-hidden">
         {query.isPending ? (
           <LoadingRows label="agents" />
@@ -41,17 +58,18 @@ function AgentsPage() {
         ) : agents.length === 0 ? (
           <EmptyState />
         ) : (
-          <Table className="min-w-[640px]">
+          <Table className="min-w-[720px]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead className={headClass}>Agent</TableHead>
                 <TableHead className={headClass}>Layer</TableHead>
                 <TableHead className={headClass}>Problems</TableHead>
+                <TableHead className={headClass}>Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {agents.map((agent) => (
-                <AgentRow key={agent.agent} agent={agent} />
+                <AgentRow key={agent.agent} agent={agent} onFeedback={setFeedback} />
               ))}
             </TableBody>
           </Table>
@@ -61,7 +79,7 @@ function AgentsPage() {
   )
 }
 
-function AgentRow({ agent }: { agent: AgentEntry }) {
+function AgentRow({ agent, onFeedback }: { agent: AgentEntry; onFeedback: (feedback: Feedback) => void }) {
   const layer = agent.layer ? layers[agent.layer] : { tone: 'neutral' as Tone, label: 'Not installed' }
 
   return (
@@ -86,8 +104,114 @@ function AgentRow({ agent }: { agent: AgentEntry }) {
           </div>
         )}
       </TableCell>
+      <TableCell className="px-4 whitespace-normal">
+        <AgentActions agent={agent} onFeedback={onFeedback} />
+      </TableCell>
     </TableRow>
   )
+}
+
+function AgentActions({ agent, onFeedback }: { agent: AgentEntry; onFeedback: (feedback: Feedback) => void }) {
+  const client = useQueryClient()
+  const [confirmOpen, setConfirmOpen] = useState(false)
+
+  const install = useMutation({
+    mutationFn: () => installHooks(agent.agent),
+    onSuccess: () => {
+      onFeedback({ tone: 'success', title: `Hooks installed for ${agent.agent}.` })
+      return client.invalidateQueries({ queryKey: ['agents'] })
+    },
+    onError: (error) => onFeedback(hookFailure('install', agent.agent, error)),
+  })
+
+  const uninstall = useMutation({
+    mutationFn: () => uninstallHooks(agent.agent),
+    onSuccess: () => {
+      onFeedback({ tone: 'success', title: `Hooks removed from ${agent.agent}.` })
+      return client.invalidateQueries({ queryKey: ['agents'] })
+    },
+    onError: (error) => onFeedback(hookFailure('uninstall', agent.agent, error)),
+  })
+
+  if (agent.layer === null) {
+    return (
+      <Button size="sm" variant="outline" onClick={() => install.mutate()} disabled={install.isPending}>
+        {install.isPending ? 'Installing...' : 'Install hooks'}
+      </Button>
+    )
+  }
+
+  if (agent.layer === 'user') {
+    return (
+      <>
+        <Button size="sm" variant="outline" onClick={() => setConfirmOpen(true)} disabled={uninstall.isPending}>
+          {uninstall.isPending ? 'Removing...' : 'Uninstall'}
+        </Button>
+        <Dialog
+          open={confirmOpen}
+          onClose={() => setConfirmOpen(false)}
+          title={`Uninstall hooks for ${agent.agent}?`}
+          description="The agent stops being protected by Veilbridge until hooks are installed again."
+        >
+          <div className="flex justify-end gap-2">
+            {/* data-autofocus: the Dialog focuses it on open, so a destructive confirm starts on cancel. */}
+            <button
+              type="button"
+              data-autofocus
+              className={buttonVariants({ variant: 'outline' })}
+              onClick={() => setConfirmOpen(false)}
+            >
+              Cancel
+            </button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setConfirmOpen(false)
+                uninstall.mutate()
+              }}
+            >
+              Uninstall
+            </Button>
+          </div>
+        </Dialog>
+      </>
+    )
+  }
+
+  return (
+    <div className="max-w-72 space-y-1.5">
+      <Button size="sm" variant="outline" disabled>
+        Install hooks
+      </Button>
+      <p className="text-[13px] text-muted-foreground">
+        System-wide: run{' '}
+        <code className="font-mono text-xs text-foreground">veilbridge hooks install {agent.agent} --managed</code> as
+        root.
+      </p>
+    </div>
+  )
+}
+
+function hookFailure(action: 'install' | 'uninstall', agent: string, error: unknown): Feedback {
+  // A 403 here is the daemon refusing a managed (root-owned) install, not the host guard.
+  if (error instanceof ApiError && error.status === 403) {
+    return {
+      tone: 'warning',
+      title: 'Root needed',
+      children: (
+        <>
+          System-wide hooks for {agent} are installed as root: {error.message}
+        </>
+      ),
+    }
+  }
+
+  const failure = classifyError(error)
+  return {
+    tone: failure === 'unauthorized' ? 'warning' : 'danger',
+    title: `${action === 'install' ? 'Could not install hooks' : 'Could not uninstall hooks'} for ${agent}`,
+    children: failureMessage(failure, error),
+  }
 }
 
 function EmptyState() {

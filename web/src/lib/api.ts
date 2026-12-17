@@ -76,6 +76,15 @@ export interface SanitizeResponse {
   replacements: Replacement[]
 }
 
+export interface HookInstallResponse {
+  /** Whether hooks were written; the row refreshes /api/agents for the real state. */
+  hooked: boolean
+}
+
+export interface HookUninstallResponse {
+  removed: boolean
+}
+
 export interface AgentEntry {
   agent: string
   layer: 'managed' | 'user' | null
@@ -191,6 +200,11 @@ export const getStatus = (): Promise<Status> => getJson<Status>('/api/status')
 export const getSecrets = (): Promise<SecretsResponse> => getJson<SecretsResponse>('/api/secrets')
 export const getAgents = (): Promise<AgentsResponse> => getJson<AgentsResponse>('/api/agents')
 export const getActivity = (): Promise<ActivityResponse> => getJson<ActivityResponse>('/api/activity')
+
+export const installHooks = (agent: string): Promise<HookInstallResponse> =>
+  writeJson<HookInstallResponse>('POST', '/api/hooks/install', { agent })
+export const uninstallHooks = (agent: string): Promise<HookUninstallResponse> =>
+  writeJson<HookUninstallResponse>('POST', '/api/hooks/uninstall', { agent })
 
 export const addSecret = (input: AddSecretInput): Promise<AddSecretResponse> =>
   writeJson<AddSecretResponse>('POST', '/api/secrets/add', input)

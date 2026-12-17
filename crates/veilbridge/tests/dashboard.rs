@@ -436,6 +436,43 @@ fn changing_the_password_ends_the_session_and_swaps_the_hash() {
 }
 
 #[test]
+fn hooks_install_and_uninstall_through_the_dashboard() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let cfg = dir.path().join("cfg");
+    let user_home = dir.path().join("user");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&user_home).unwrap();
+    let dashboard = start_dashboard_with(&home, &[("HOME", user_home.to_str().unwrap()), ("CLAUDE_CONFIG_DIR", cfg.to_str().unwrap())]);
+    let auth = bearer(&dashboard.token);
+    // A managed install is root's job, not the dashboard's.
+    let (status, _, body) = post_json(dashboard.port, "/api/hooks/install", &serde_json::json!({ "agent": "claude-code", "managed": true }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 403, "{body}");
+    assert!(body.contains("--managed"), "{body}");
+    // An agent with no hooks is a bad request.
+    let (status, _, body) = post_json(dashboard.port, "/api/hooks/install", &serde_json::json!({ "agent": "bogus" }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 400, "{body}");
+    // Install: the settings file gets the entries and the agents endpoint sees the layer.
+    let (status, _, body) = post_json(dashboard.port, "/api/hooks/install", &serde_json::json!({ "agent": "claude-code" }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(v["hooked"].as_u64().unwrap() > 0, "{body}");
+    assert!(std::fs::read_to_string(cfg.join("settings.json")).unwrap().contains("hook claude-code"), "the hooks were not written");
+    let layer_of = || -> serde_json::Value {
+        let (_, body) = request(dashboard.port, "/api/agents", &[("authorization", &auth)]);
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        v["agents"].as_array().unwrap().iter().find(|a| a["agent"] == "claude-code").unwrap().clone()
+    };
+    assert_eq!(layer_of()["layer"], "user");
+    // Uninstall: the entries go and there is no layer any more.
+    let (status, _, body) = post_json(dashboard.port, "/api/hooks/uninstall", &serde_json::json!({ "agent": "claude-code" }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(v["removed"].as_u64().unwrap() > 0, "{body}");
+    assert!(layer_of()["layer"].is_null());
+}
+
+#[test]
 fn run_starts_the_dashboard_unless_asked_not_to() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
@@ -747,6 +784,10 @@ fn cookie_writes_need_a_same_origin_signal_but_bearer_writes_do_not() {
     assert_eq!(status, 403);
     let (status, _, reply) = put_json(dashboard.port, "/api/display-policy", &policy, &[("authorization", &auth)]);
     assert_eq!(status, 200, "{reply}");
+    // The hook endpoints too.
+    let hooks = serde_json::json!({ "agent": "claude-code" }).to_string();
+    let (status, _, _) = post_json(dashboard.port, "/api/hooks/install", &hooks, &[("cookie", &cookie_header), ("origin", "https://evil.example")]);
+    assert_eq!(status, 403);
 }
 
 #[test]

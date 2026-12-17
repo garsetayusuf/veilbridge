@@ -94,6 +94,8 @@ pub fn run(config: DashboardConfig) -> Result<()> {
             .route("/api/scan", post(api_scan))
             .route("/api/sanitize", post(api_sanitize))
             .route("/api/account/password", put(api_change_password))
+            .route("/api/hooks/install", post(api_hooks_install))
+            .route("/api/hooks/uninstall", post(api_hooks_uninstall))
             .fallback(index)
             .layer(middleware::from_fn_with_state(state.clone(), guard))
             .with_state(state);
@@ -175,6 +177,9 @@ fn token_matches(given: &str, expected: &str) -> bool {
 }
 
 const SESSION_COOKIE: &str = "vb_session";
+
+/// The agents whose hooks Veilbridge knows, in the order the dashboard lists them.
+const AGENTS: [&str; 7] = ["claude-code", "codex", "gemini-cli", "copilot-cli", "cursor", "opencode", "omp"];
 
 fn session_cookie(headers: &HeaderMap) -> Option<&str> {
     headers
@@ -603,6 +608,60 @@ async fn api_change_password(State(state): State<Arc<AppState>>, headers: Header
     response
 }
 
+#[derive(Deserialize)]
+struct HooksRequest {
+    agent: String,
+    #[serde(default)]
+    managed: bool,
+}
+
+/// What both hook endpoints refuse before doing anything: a managed install (root's
+/// job, not the dashboard's) and an agent whose hooks we do not know.
+fn hook_request(headers: &HeaderMap, body: &Bytes) -> Result<HooksRequest, Response> {
+    if !is_json(headers) {
+        return Err(error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json"));
+    }
+    let Ok(req) = serde_json::from_slice::<HooksRequest>(body) else { return Err(error(StatusCode::BAD_REQUEST, "invalid request body")) };
+    if req.managed {
+        return Err(error(StatusCode::FORBIDDEN, &format!("a managed install needs root: run veilbridge hooks install {} --managed", req.agent)));
+    }
+    if !AGENTS.contains(&req.agent.as_str()) {
+        return Err(error(StatusCode::BAD_REQUEST, &format!("unknown agent {:?} ({})", req.agent, AGENTS.join(", "))));
+    }
+    Ok(req)
+}
+
+/// Install the agent's user-level hooks, the same code path as
+/// `veilbridge hooks install <agent>`; this runs as the dashboard's user.
+async fn api_hooks_install(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    let req = match hook_request(&headers, &body) {
+        Ok(req) => req,
+        Err(response) => return response,
+    };
+    let result = (|| -> Result<usize> {
+        let settings = crate::agent_settings(&req.agent, None)?;
+        let exe = std::env::current_exe().context("cannot find this program's own path")?;
+        let home = std::fs::canonicalize(&state.home).unwrap_or_else(|_| state.home.clone());
+        crate::install::install_for(&req.agent, &settings, &exe, &home)
+    })();
+    match result {
+        Ok(n) => Json(serde_json::json!({ "hooked": n })).into_response(),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}")),
+    }
+}
+
+/// Remove them again, the same code path as `veilbridge hooks uninstall <agent>`.
+async fn api_hooks_uninstall(headers: HeaderMap, body: Bytes) -> Response {
+    let req = match hook_request(&headers, &body) {
+        Ok(req) => req,
+        Err(response) => return response,
+    };
+    match crate::agent_settings(&req.agent, None).and_then(|settings| crate::install::uninstall_for(&req.agent, &settings)) {
+        Ok(n) => Json(serde_json::json!({ "removed": n })).into_response(),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}")),
+    }
+}
+
 /// `veilbridge dashboard reset-password`: the new password comes from standard input
 /// (twice), never from the command line, and only the argon2 hash in the account file
 /// changes. Sessions live in the dashboard's memory, so they end at its next restart.
@@ -651,7 +710,6 @@ async fn api_agents() -> Response {
 #[cfg(unix)]
 fn agents_report() -> Vec<serde_json::Value> {
     use crate::integrity::Layer;
-    const AGENTS: [&str; 7] = ["claude-code", "codex", "gemini-cli", "copilot-cli", "cursor", "opencode", "omp"];
     // The same folders `hooks check` and the launcher use.
     let managed_dir = PathBuf::from("/opt/veilbridge/managed");
     AGENTS

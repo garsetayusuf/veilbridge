@@ -1,0 +1,85 @@
+import { createRootRoute, createRoute, createRouter, Link } from '@tanstack/react-router'
+
+import { ConsoleLayout } from './components/session-gate'
+import { ActivityPage } from './routes/activity'
+import { AgentsPage } from './routes/agents'
+import { LoginPage } from './routes/login'
+import { OverviewPage } from './routes/overview'
+import { PoliciesPage } from './routes/policies'
+import { SecretsPage } from './routes/secrets'
+import { SetupPage } from './routes/setup'
+
+const rootRoute = createRootRoute({
+  notFoundComponent: () => (
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-2 bg-background px-6 text-sm text-muted-foreground">
+      <p>Page not found.</p>
+      <Link to="/" className="text-primary hover:underline">
+        Go to the console
+      </Link>
+    </main>
+  ),
+})
+
+const consoleRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'console',
+  component: ConsoleLayout,
+})
+
+const overviewRoute = createRoute({
+  getParentRoute: () => consoleRoute,
+  path: '/',
+  component: OverviewPage,
+})
+
+const secretsRoute = createRoute({
+  getParentRoute: () => consoleRoute,
+  path: '/secrets',
+  component: SecretsPage,
+})
+
+const agentsRoute = createRoute({
+  getParentRoute: () => consoleRoute,
+  path: '/agents',
+  component: AgentsPage,
+})
+
+const policiesRoute = createRoute({
+  getParentRoute: () => consoleRoute,
+  path: '/policies',
+  component: PoliciesPage,
+})
+
+const activityRoute = createRoute({
+  getParentRoute: () => consoleRoute,
+  path: '/activity',
+  component: ActivityPage,
+})
+
+const setupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/setup',
+  component: SetupPage,
+})
+
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login',
+  component: LoginPage,
+})
+
+const routeTree = rootRoute.addChildren([
+  consoleRoute.addChildren([overviewRoute, secretsRoute, policiesRoute, agentsRoute, activityRoute]),
+  setupRoute,
+  loginRoute,
+])
+
+const router = createRouter({ routeTree })
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: typeof router
+  }
+}
+
+export { router }

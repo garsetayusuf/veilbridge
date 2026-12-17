@@ -1,0 +1,125 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+:root {
+  color-scheme: dark;
+
+  /* Semantic tokens (source of truth) - DESIGN.md 2.4 */
+  --vb-background: #0a0b0e;
+  --vb-surface: #111318;
+  --vb-surface-raised: #171a21;
+  --vb-surface-hover: #1b1e26;
+  --vb-border: #23262f;
+  --vb-border-strong: #2e3340;
+  --vb-input: #5e6676;
+  --vb-text: #e7e9ef;
+  --vb-muted: #9aa0ac;
+  --vb-faint: #7c8391;
+  --vb-accent: #9d8cff;
+  --vb-accent-hover: #b0a3ff;
+  --vb-accent-pressed: #8877f0;
+  --vb-accent-subtle: #1d1a2e;
+  --vb-success: #3dd68c;
+  --vb-warning: #f5b94a;
+  --vb-danger: #ff6b6b;
+  --vb-danger-solid: #d93a3f;
+
+  /* shadcn/ui aliases - DESIGN.md 2.4 */
+  --background: var(--vb-background);
+  --foreground: var(--vb-text);
+  --card: var(--vb-surface);
+  --card-foreground: var(--vb-text);
+  --popover: var(--vb-surface-raised);
+  --popover-foreground: var(--vb-text);
+  --primary: var(--vb-accent);
+  --primary-foreground: var(--vb-background);
+  --secondary: var(--vb-surface-raised);
+  --secondary-foreground: var(--vb-text);
+  --muted: var(--vb-surface-raised);
+  --muted-foreground: var(--vb-muted);
+  --accent: var(--vb-surface-hover); /* shadcn --accent is a hover fill, not the brand accent */
+  --accent-foreground: var(--vb-text);
+  --destructive: var(--vb-danger-solid);
+  --destructive-foreground: #ffffff;
+  --border: var(--vb-border);
+  --input: var(--vb-input);
+  --ring: var(--vb-accent);
+  --radius: 8px;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Brand tokens exposed as utilities - DESIGN.md 2.4 */
+  --color-success: var(--vb-success);
+  --color-warning: var(--vb-warning);
+  --color-danger: var(--vb-danger);
+  --color-surface: var(--vb-surface);
+  --color-surface-raised: var(--vb-surface-raised);
+  --color-surface-hover: var(--vb-surface-hover);
+  --color-border-strong: var(--vb-border-strong);
+  --color-faint: var(--vb-faint);
+  --color-primary-hover: var(--vb-accent-hover);
+  --color-primary-pressed: var(--vb-accent-pressed);
+  --color-accent-subtle: var(--vb-accent-subtle);
+
+  /* Radius scale - DESIGN.md 4 */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+  :focus-visible:not([data-slot]) {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: #9d8cff33;
+  }
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  summary {
+    cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 120ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

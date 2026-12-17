@@ -215,7 +215,7 @@ Two of the "clean" results rest on narrow rules: a key split over adjacent strin
 | M1: Core | Detection, vault, secret discovery, daemon and CLI | Built, early: no OS keychain, no Windows support |
 | M2: Guard | Hooks and MCP tools on each agent | Built, early, and measured for seven agents (OpenCode 1.x and 2.x counted once); one known hole: a secret pasted into a Cursor prompt |
 | M3: Launch | `run`, `shell`, `hooks check`, system-wide installs | Built, early; Linux only so far |
-| M4: Gateway + broker | Local provider gateway sanitizing whole model requests; execution broker restoring placeholders only inside commands | Gateway built and measured (gateway-only clean on model-bound paths for six agents); broker built (`veilbridge exec`, MCP `exec`, hook rewriting for Claude Code, oh-my-pi and OpenCode); look-alike stand-ins built for reversible values (emails stay emails, UUIDs stay UUIDs); display-only restore not built |
+| M4: Gateway + broker | Local provider gateway sanitizing whole model requests; execution broker restoring placeholders only inside commands | Gateway built and measured (gateway-only clean on model-bound paths for six agents); broker built (`veilbridge exec`, MCP `exec`, hook rewriting for Claude Code, oh-my-pi and OpenCode); look-alike stand-ins built for reversible values (emails stay emails, UUIDs stay UUIDs); display-only restore built for Claude Code's MessageDisplay hook (off unless a project opts in) |
 | M5 to M6 | OS-level egress sealing, desktop surfaces, Windows | Not started |
 
 ## License

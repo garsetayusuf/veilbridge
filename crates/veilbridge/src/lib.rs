@@ -144,6 +144,9 @@ enum Command {
     /// The MCP server, and its registration with an agent.
     #[command(subcommand)]
     Mcp(McpCommand),
+    /// The local web dashboard's settings.
+    #[command(subcommand)]
+    Dashboard(DashboardCommand),
     /// Tell an agent to use the MCP `read_file` tool for files that may hold credentials.
     #[command(subcommand)]
     Skill(SkillCommand),
@@ -281,6 +284,14 @@ enum McpCommand {
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
     },
+}
+
+#[derive(Subcommand)]
+enum DashboardCommand {
+    /// Reset the dashboard account's password. The new password is read twice from
+    /// standard input, never from the command line; existing sessions end when the
+    /// dashboard restarts.
+    ResetPassword,
 }
 
 /// The instruction an agent is told to read, in the place that agent reads its standing
@@ -568,6 +579,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Dashboard(DashboardCommand::ResetPassword) => {
+            dashboard::reset_password(&home)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Skill(SkillCommand::Install { agent, config_dir }) => {
             install_skill(&agent, config_dir, false)?;
             Ok(ExitCode::SUCCESS)
@@ -847,7 +862,7 @@ fn active_scope(scope: Option<&str>, countries: Option<&str>) -> Result<std::col
 /// one of them: the agent's hooks have to connect to it.
 fn protected_files(home: &Path) -> Vec<PathBuf> {
     let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
-    ["root.key", "vault.db", "vault.db-wal", "vault.db-shm", vb_core::DISPLAY_POLICY_FILE].iter().map(|n| home.join(n)).collect()
+    ["root.key", "vault.db", "vault.db-wal", "vault.db-shm", vb_core::DISPLAY_POLICY_FILE, dashboard::ACCOUNT_FILE].iter().map(|n| home.join(n)).collect()
 }
 
 fn socket_path(home: &Path) -> PathBuf {

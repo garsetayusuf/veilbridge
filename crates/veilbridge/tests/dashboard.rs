@@ -26,15 +26,21 @@ impl Drop for Dashboard {
 }
 
 fn start_dashboard(home: &Path) -> Dashboard {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_veilbridge"))
-        .arg("--home")
+    start_dashboard_with(home, &[])
+}
+
+fn start_dashboard_with(home: &Path, envs: &[(&str, &str)]) -> Dashboard {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_veilbridge"));
+    cmd.arg("--home")
         .arg(home)
         .args(["serve", "dashboard", "--port", "0", "--no-open"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+        .stderr(Stdio::null());
+    for (name, value) in envs {
+        cmd.env(name, value);
+    }
+    let mut child = cmd.spawn().unwrap();
     let mut reader = BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
     reader.read_line(&mut line).unwrap();
@@ -70,10 +76,10 @@ fn fake_daemon(home: &Path) -> vb_ipc::Server {
 }
 
 /// One HTTP/1.1 request; returns the status, the raw header block and the body.
-fn request_raw(port: u16, path: &str, headers: &[(&str, &str)]) -> (u16, String, String) {
+fn send(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> (u16, String, String) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    let mut req = format!("GET {path} HTTP/1.1\r\n");
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut req = format!("{method} {path} HTTP/1.1\r\n");
     let mut has_host = false;
     for (name, value) in headers {
         has_host |= name.eq_ignore_ascii_case("host");
@@ -82,7 +88,11 @@ fn request_raw(port: u16, path: &str, headers: &[(&str, &str)]) -> (u16, String,
     if !has_host {
         req.push_str(&format!("host: 127.0.0.1:{port}\r\n"));
     }
+    if !body.is_empty() {
+        req.push_str(&format!("content-length: {}\r\n", body.len()));
+    }
     req.push_str("connection: close\r\n\r\n");
+    req.push_str(body);
     stream.write_all(req.as_bytes()).unwrap();
     let mut raw = Vec::new();
     stream.read_to_end(&mut raw).unwrap();
@@ -92,10 +102,39 @@ fn request_raw(port: u16, path: &str, headers: &[(&str, &str)]) -> (u16, String,
     (status, head.to_string(), body.to_string())
 }
 
+fn request_raw(port: u16, path: &str, headers: &[(&str, &str)]) -> (u16, String, String) {
+    send(port, "GET", path, headers, "")
+}
+
 /// One HTTP/1.1 request; returns the status and the body.
 fn request(port: u16, path: &str, headers: &[(&str, &str)]) -> (u16, String) {
     let (status, _, body) = request_raw(port, path, headers);
     (status, body)
+}
+
+/// A JSON POST; returns the status, the raw header block and the body.
+fn post_json(port: u16, path: &str, body: &str, headers: &[(&str, &str)]) -> (u16, String, String) {
+    let mut all = vec![("content-type", "application/json")];
+    all.extend_from_slice(headers);
+    send(port, "POST", path, &all, body)
+}
+
+fn setup_account(port: u16, name: &str, email: &str, password: &str) -> (u16, String, String) {
+    post_json(port, "/api/setup", &serde_json::json!({ "name": name, "email": email, "password": password }).to_string(), &[])
+}
+
+fn login(port: u16, email: &str, password: &str) -> (u16, String, String) {
+    post_json(port, "/api/login", &serde_json::json!({ "email": email, "password": password }).to_string(), &[])
+}
+
+/// The `vb_session` value a response set, if any.
+fn session_cookie(headers: &str) -> Option<String> {
+    headers
+        .lines()
+        .find(|l| l.to_ascii_lowercase().starts_with("set-cookie: vb_session="))
+        .and_then(|l| l.split_once('='))
+        .map(|(_, rest)| rest.split(';').next().unwrap().trim().to_string())
+        .filter(|v| !v.is_empty())
 }
 
 /// The built SPA, when the frontend lane has built it.
@@ -246,4 +285,203 @@ fn run_starts_the_dashboard_unless_asked_not_to() {
     let o = common::vb(&home).args(["run", "--no-dashboard", "sh", "--", "-c", "true"]).output().unwrap();
     assert!(o.status.success(), "{}", common::text(&o));
     assert!(!String::from_utf8_lossy(&o.stderr).contains("dashboard http://"), "{}", common::text(&o));
+}
+
+#[test]
+fn setup_validates_input_refuses_twice_and_writes_a_private_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    for (name, email, password) in [("", "ada@example.com", "password123"), ("Ada", "not-an-email", "password123"), ("Ada", "ada@example", "password123"), ("Ada", "ada@example.com", "short")] {
+        let (status, _, body) = setup_account(dashboard.port, name, email, password);
+        assert_eq!(status, 400, "{name:?} {email:?} {password:?}: {body}");
+    }
+    assert!(!home.join("dashboard-account.json").exists(), "a refused setup wrote the account");
+    let (status, _, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{body}");
+    let (status, _, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 409, "{body}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(home.join("dashboard-account.json")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    let file = std::fs::read_to_string(home.join("dashboard-account.json")).unwrap();
+    assert!(!file.contains("correct horse battery"), "the password must never be stored");
+}
+
+#[test]
+fn login_answers_the_same_for_a_wrong_password_and_an_unknown_email() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let (status, _, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{body}");
+    let (wrong_status, _, wrong) = login(dashboard.port, "ada@example.com", "wrong password");
+    let (unknown_status, _, unknown) = login(dashboard.port, "nobody@example.com", "wrong password");
+    assert_eq!(wrong_status, 401, "{wrong}");
+    assert_eq!(unknown_status, 401, "{unknown}");
+    assert_eq!(wrong, unknown, "the two cases must be indistinguishable");
+    assert!(wrong.contains("invalid email or password"), "{wrong}");
+}
+
+#[test]
+fn the_session_cookie_authenticates_and_the_bearer_token_still_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let _daemon = fake_daemon(&home);
+    let dashboard = start_dashboard(&home);
+    let (status, _, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{body}");
+    let (status, _) = request(dashboard.port, "/api/status", &[]);
+    assert_eq!(status, 401);
+    let (status, headers, body) = login(dashboard.port, "ada@example.com", "correct horse battery");
+    assert_eq!(status, 200, "{body}");
+    let cookie = session_cookie(&headers).expect("login sets the session cookie");
+    assert!(headers.to_ascii_lowercase().contains("httponly") && headers.to_ascii_lowercase().contains("samesite=strict"), "{headers}");
+    let cookie_header = format!("vb_session={cookie}");
+    let (status, body) = request(dashboard.port, "/api/status", &[("cookie", &cookie_header)]);
+    assert_eq!(status, 200, "{body}");
+    let bearer = bearer(&dashboard.token);
+    let (status, body) = request(dashboard.port, "/api/status", &[("authorization", &bearer)]);
+    assert_eq!(status, 200, "{body}");
+    // Logout clears the cookie, server-side too.
+    let (status, headers, _) = post_json(dashboard.port, "/api/logout", "", &[("cookie", &cookie_header)]);
+    assert_eq!(status, 200);
+    assert!(headers.to_ascii_lowercase().contains("max-age=0"), "{headers}");
+    let (status, _) = request(dashboard.port, "/api/status", &[("cookie", &cookie_header)]);
+    assert_eq!(status, 401);
+}
+
+#[test]
+fn session_reports_registered_and_authenticated() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let probe = |cookie: Option<&str>| -> serde_json::Value {
+        let header = cookie.map(|c| format!("vb_session={c}"));
+        let headers: Vec<(&str, &str)> = header.as_deref().map(|h| vec![("cookie", h)]).unwrap_or_default();
+        let (status, body) = request(dashboard.port, "/api/session", &headers);
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str(&body).unwrap()
+    };
+    assert_eq!(probe(None), serde_json::json!({ "registered": false, "authenticated": false, "name": null }));
+    setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(probe(None), serde_json::json!({ "registered": true, "authenticated": false, "name": null }));
+    let (_, headers, _) = login(dashboard.port, "ada@example.com", "correct horse battery");
+    let cookie = session_cookie(&headers).unwrap();
+    assert_eq!(probe(Some(&cookie)), serde_json::json!({ "registered": true, "authenticated": true, "name": "Ada" }));
+}
+
+/// `veilbridge --home HOME dashboard reset-password` with `input` on standard input.
+fn reset_password(home: &Path, input: &str) -> std::process::Output {
+    let mut child = common::vb(home).args(["dashboard", "reset-password"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn reset_password_refuses_bad_input_and_swaps_the_hash() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    // No account yet: a clear error, not a new file.
+    let o = reset_password(&home, "newpassword123\nnewpassword123\n");
+    assert_eq!(o.status.code(), Some(2), "{}", common::text(&o));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("no dashboard account"), "{}", common::text(&o));
+    let (status, _, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{body}");
+    let o = reset_password(&home, "short\nshort\n");
+    assert_eq!(o.status.code(), Some(2), "{}", common::text(&o));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("under 8 characters"), "{}", common::text(&o));
+    let o = reset_password(&home, "newpassword123\nnewpassword124\n");
+    assert_eq!(o.status.code(), Some(2), "{}", common::text(&o));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("differ"), "{}", common::text(&o));
+    let o = reset_password(&home, "newpassword123\nnewpassword123\n");
+    assert_eq!(o.status.code(), Some(0), "{}", common::text(&o));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(home.join("dashboard-account.json")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "the rewrite must keep the file private");
+    }
+    let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(home.join("dashboard-account.json")).unwrap()).unwrap();
+    assert_eq!(file["name"], "Ada");
+    assert_eq!(file["email"], "ada@example.com");
+    // The running dashboard reads the file per login: the old password no longer verifies.
+    let (status, _, _) = login(dashboard.port, "ada@example.com", "correct horse battery");
+    assert_eq!(status, 401);
+    let (status, _, body) = login(dashboard.port, "ada@example.com", "newpassword123");
+    assert_eq!(status, 200, "{body}");
+}
+
+#[test]
+fn agents_lists_all_seven_and_the_installed_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let cfg = dir.path().join("cfg");
+    std::fs::create_dir_all(&home).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_veilbridge")).arg("--home").arg(&home).args(["hooks", "install", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    // An empty HOME, so the other agents cannot find the real user's hooks.
+    let user_home = dir.path().join("user");
+    std::fs::create_dir_all(&user_home).unwrap();
+    let dashboard = start_dashboard_with(&home, &[("HOME", user_home.to_str().unwrap()), ("CLAUDE_CONFIG_DIR", cfg.to_str().unwrap())]);
+    let auth = bearer(&dashboard.token);
+    // The token and Host rules apply here too.
+    let (status, _) = request(dashboard.port, "/api/agents", &[]);
+    assert_eq!(status, 401);
+    let (status, _) = request(dashboard.port, "/api/agents", &[("host", "evil.example"), ("authorization", &auth)]);
+    assert_eq!(status, 403);
+    let (status, body) = request(dashboard.port, "/api/agents", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let agents = v["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 7, "{body}");
+    let names: Vec<&str> = agents.iter().map(|a| a["agent"].as_str().unwrap()).collect();
+    assert_eq!(names, ["claude-code", "codex", "gemini-cli", "copilot-cli", "cursor", "opencode", "omp"]);
+    let installed = &agents[0];
+    assert!(matches!(installed["layer"].as_str(), Some("user" | "managed")), "{installed}");
+    for other in &agents[1..] {
+        assert!(other["layer"].is_null(), "{other}");
+        assert!(!other["problems"].as_array().unwrap().is_empty(), "{other}");
+    }
+}
+
+#[test]
+fn activity_returns_the_log_tail_newest_first_and_is_empty_without_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+    // The token and Host rules apply here too.
+    let (status, _) = request(dashboard.port, "/api/activity", &[]);
+    assert_eq!(status, 401);
+    let (status, _) = request(dashboard.port, "/api/activity", &[("host", "evil.example"), ("authorization", &auth)]);
+    assert_eq!(status, 403);
+    // No log yet: an empty list.
+    let (status, body) = request(dashboard.port, "/api/activity", &[("authorization", &auth)]);
+    assert_eq!(status, 200);
+    assert_eq!(body, r#"{"lines":[]}"#);
+    // More than the byte window holds: only the newest 200 lines come back, newest first.
+    let log: String = (0..10_000).map(|i| format!("{i} claude-code PreToolUse reason-{i}\n")).collect();
+    std::fs::write(home.join("denials.log"), log).unwrap();
+    let (_, body) = request(dashboard.port, "/api/activity", &[("authorization", &auth)]);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let lines = v["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 200, "{}", lines.len());
+    assert_eq!(lines[0], "9999 claude-code PreToolUse reason-9999");
+    assert_eq!(lines[199], "9800 claude-code PreToolUse reason-9800");
+    // A single huge line is cut to the cap.
+    let mut f = std::fs::OpenOptions::new().append(true).open(home.join("denials.log")).unwrap();
+    f.write_all(format!("10000 codex Bash {}\n", "x".repeat(5000)).as_bytes()).unwrap();
+    let (_, body) = request(dashboard.port, "/api/activity", &[("authorization", &auth)]);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["lines"][0].as_str().unwrap().chars().count(), 512);
 }

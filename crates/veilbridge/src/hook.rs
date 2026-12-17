@@ -507,11 +507,19 @@ fn handle_cursor(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon, shim: 
             if let Some(command) = input.get("command").and_then(Value::as_str)
                 && (vb_core::broker::contains_alias_ref(command) || reads_credentials(command) || dumps_environment_text(command))
             {
-                if command.contains(" exec --session ") {
-                    return allow();
-                }
                 match shim {
                     Some(env) => {
+                        // Only our own wrapper counts, matched from the start: a command that
+                        // merely mentions the substring (in a comment, say) is still wrapped.
+                        let wrapper_prefix = format!(
+                            "{} --home {} exec --session {} -- /bin/sh -c ",
+                            crate::managed::sh_quote(&env.exe),
+                            crate::managed::sh_quote(&env.home),
+                            crate::managed::sh_quote(Path::new(&session))
+                        );
+                        if command.starts_with(&wrapper_prefix) {
+                            return allow();
+                        }
                         // The broker runs in the hook's own folder, so the tool's folder is
                         // entered inside the shell command (quoted as a whole below).
                         let dir = input.get("working_directory").or_else(|| input.get("cwd")).and_then(Value::as_str).filter(|d| !d.is_empty());
@@ -1085,6 +1093,26 @@ mod tests {
         let second = cursor_pre(&wrapped, Some(&env)).stdout.expect("an explicit answer");
         assert_eq!(second["permission"], "allow", "{second}");
         assert!(second.get("updated_input").is_none(), "a second pass must not wrap again: {second}");
+        // The wrapper prefix is built with the same quoting, so an odd session id still matches.
+        let event = json!({"cwd": "/work", "conversation_id": "c 1's", "tool_name": "Shell", "tool_input": {"command": "echo <S1>"}}).to_string();
+        let first = handle_for_with(Agent::Cursor, Some("preToolUse"), &event, &mut Echo, Some(&env)).stdout.expect("an explicit answer");
+        let wrapped = first["updated_input"]["command"].as_str().unwrap().to_string();
+        assert!(wrapped.contains(r#"--session 'c 1'\''s' -- /bin/sh -c "#), "{wrapped}");
+        let again = json!({"cwd": "/work", "conversation_id": "c 1's", "tool_name": "Shell", "tool_input": {"command": wrapped}}).to_string();
+        let second = handle_for_with(Agent::Cursor, Some("preToolUse"), &again, &mut Echo, Some(&env)).stdout.expect("an explicit answer");
+        assert!(second.get("updated_input").is_none(), "a second pass must not wrap again: {second}");
+    }
+
+    #[test]
+    fn cursor_wraps_a_command_that_only_mentions_the_wrapper() {
+        let env = cursor_shim();
+        for command in ["cat .env # exec --session", "echo <S1> # exec --session"] {
+            let out = cursor_pre_in(command, None, Some(&env)).stdout.expect("an explicit answer");
+            assert_eq!(out["permission"], "allow", "{command}: {out}");
+            let rewritten = out["updated_input"]["command"].as_str().unwrap_or_else(|| panic!("{command}: {out}"));
+            assert!(rewritten.starts_with("'/opt/vb/veilbridge' --home '/home/u/.veilbridge' exec --session 'c1' -- /bin/sh -c "), "{command}: {rewritten}");
+            assert!(rewritten.ends_with(&format!("'{command}'")), "{command}: {rewritten}");
+        }
     }
 
     #[test]

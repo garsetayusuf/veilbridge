@@ -72,6 +72,8 @@ fn shell_commands_that_would_print_secrets_are_rerouted_through_the_broker() {
         assert_eq!(r["permission"], "allow", "{command}");
         let rewritten = r["updated_input"]["command"].as_str().unwrap_or_else(|| panic!("{command}: {r}"));
         assert!(rewritten.contains(" --home ") && rewritten.contains(" exec --session 'c1' -- /bin/sh -c "), "{command}: {rewritten}");
+        let prefix = format!("'{}' --home '{}' exec --session 'c1' -- /bin/sh -c ", BIN, home.display());
+        assert!(rewritten.starts_with(&prefix), "{command}: the wrapper runs this binary with the hook's home: {rewritten}");
         assert!(rewritten.contains(r#"cd '\''/work/app'\'' && "#), "{command}: the command runs in the tool's folder: {rewritten}");
         assert!(rewritten.contains(command), "{command}: {rewritten}");
         assert_eq!(r["updated_input"]["working_directory"], "/work/app", "{command}: the rest of the tool input is kept");

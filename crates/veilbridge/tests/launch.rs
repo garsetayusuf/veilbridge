@@ -270,7 +270,7 @@ fn a_daemon_the_launcher_started_is_stopped_and_one_that_was_running_is_not() {
         std::thread::sleep(Duration::from_millis(50));
     }
     // A daemon someone else started is left alone.
-    let mut daemon = vb(&home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let mut daemon = vb(&home).args(["serve", "daemon"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
     while !home.join("daemon.sock").exists() {
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -305,7 +305,7 @@ fn the_shell_command_scrubs_too() {
 
 fn mcp_session(home: &Path, project: &Path, messages: &[serde_json::Value]) -> Vec<serde_json::Value> {
     use std::io::Write;
-    let mut child = vb(home).args(["mcp", "serve"]).current_dir(project).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child = vb(home).args(["serve", "mcp"]).current_dir(project).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     {
         let mut stdin = child.stdin.take().unwrap();
         for m in messages {
@@ -321,7 +321,7 @@ fn read_file_returns_the_file_with_secrets_replaced() {
     use serde_json::json;
     let d = tempfile::tempdir().unwrap();
     let home = d.path().join("h");
-    let mut daemon = vb(&home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let mut daemon = vb(&home).args(["serve", "daemon"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
     while !home.join("daemon.sock").exists() {
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -397,7 +397,7 @@ fn the_boot_service_can_be_written_inspected_and_removed() {
     let o = run(&["install", "--no-activate"]);
     assert!(o.status.success(), "{}", text(&o));
     let unit = std::fs::read_to_string(dir.join(if cfg!(target_os = "macos") { "dev.veilbridge.daemon.plist" } else { "veilbridge.service" })).unwrap();
-    assert!(unit.contains(BIN) && unit.contains("daemon"), "{unit}");
+    assert!(unit.contains(BIN) && unit.contains("serve") && unit.contains("daemon"), "{unit}");
     assert!(text(&run(&["status"])).contains("installed:"));
     assert!(run(&["uninstall", "--no-activate"]).status.success());
     assert!(text(&run(&["status"])).contains("not installed"));
@@ -429,7 +429,7 @@ fn mcp_registers_for_desktop_apps_too() {
 fn scan_scope_filters_national_kinds_but_keeps_global_ones() {
     let d = tempfile::tempdir().unwrap();
     let home = d.path().join("h");
-    let mut daemon = vb(&home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let mut daemon = vb(&home).args(["serve", "daemon"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
     while !home.join("daemon.sock").exists() {
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -461,8 +461,8 @@ fn doctor_fails_without_a_daemon_and_passes_with_one_and_names_the_fix() {
     let home = d.path().join("h");
     let o = vb(&home).arg("doctor").env("PATH", "/usr/bin:/bin").output().unwrap();
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));
-    assert!(text(&o).contains("FAIL") && text(&o).contains("veilbridge daemon"), "{}", text(&o));
-    let mut daemon = vb(&home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    assert!(text(&o).contains("FAIL") && text(&o).contains("veilbridge serve daemon"), "{}", text(&o));
+    let mut daemon = vb(&home).args(["serve", "daemon"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
     while !home.join("daemon.sock").exists() {
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -523,41 +523,30 @@ fn the_mcp_server_and_the_instructions_install_and_remove_for_every_agent() {
 }
 
 #[test]
-fn personal_data_is_found_and_replaced_unless_the_daemon_is_started_with_no_pii() {
+fn personal_data_is_found_and_replaced_by_default() {
     let d = tempfile::tempdir().unwrap();
     let text = "Contact jane.doe@acme-corp.io, IBAN DE89 3704 0044 0532 0130 00, CPF 529.982.247-25, phone +44 20 7946 0958.\n";
-    for (pii, home) in [(false, d.path().join("off")), (true, d.path().join("on"))] {
-        let mut cmd = vb(&home);
-        cmd.arg("daemon");
-        if !pii {
-            cmd.arg("--no-pii");
-        }
-        let mut daemon = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-        while !home.join("daemon.sock").exists() {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let run = |args: &[&str]| {
-            use std::io::Write;
-            let mut c = vb(&home).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-            c.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
-            c.wait_with_output().unwrap()
-        };
-        let scan = run(&["scan"]);
-        let sanitized = run(&["sanitize"]);
-        let out = String::from_utf8_lossy(&sanitized.stdout).to_string();
-        let _ = daemon.kill();
-        let _ = daemon.wait();
-        if pii {
-            assert_eq!(scan.status.code(), Some(1), "{}", text_of(&scan));
-            for original in ["jane.doe@acme-corp.io", "DE89 3704 0044 0532 0130 00", "529.982.247-25", "+44 20 7946 0958"] {
-                assert!(!out.contains(original), "{original} was not replaced: {out}");
-            }
-            assert!(out.contains("REDACTED") && out.contains("Contact"), "{out}");
-        } else {
-            assert_eq!(scan.status.code(), Some(0));
-            assert!(out.contains("jane.doe@acme-corp.io"), "personal data must be left alone with --no-pii");
-        }
+    let home = d.path().join("home");
+    let mut daemon = vb(&home).args(["serve", "daemon"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    while !home.join("daemon.sock").exists() {
+        std::thread::sleep(Duration::from_millis(20));
     }
+    let run = |args: &[&str]| {
+        use std::io::Write;
+        let mut c = vb(&home).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        c.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+        c.wait_with_output().unwrap()
+    };
+    let scan = run(&["scan"]);
+    let sanitized = run(&["sanitize"]);
+    let out = String::from_utf8_lossy(&sanitized.stdout).to_string();
+    let _ = daemon.kill();
+    let _ = daemon.wait();
+    assert_eq!(scan.status.code(), Some(1), "{}", text_of(&scan));
+    for original in ["jane.doe@acme-corp.io", "DE89 3704 0044 0532 0130 00", "529.982.247-25", "+44 20 7946 0958"] {
+        assert!(!out.contains(original), "{original} was not replaced: {out}");
+    }
+    assert!(out.contains("REDACTED") && out.contains("Contact"), "{out}");
 }
 
 fn text_of(o: &Output) -> String {

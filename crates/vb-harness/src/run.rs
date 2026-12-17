@@ -39,7 +39,7 @@ pub struct RunOptions {
     pub launch: Option<PathBuf>,
     /// Kill the daemon before the agent starts, to test that everything is refused.
     pub kill_daemon: bool,
-    /// Route model requests through `veilbridge gateway` (path to the binary):
+    /// Route model requests through `veilbridge serve gateway` (path to the binary):
     /// the capture endpoint becomes the gateway's upstream, so a run measures
     /// gateway-only protection when `--protect` is absent.
     pub gateway: Option<PathBuf>,
@@ -310,6 +310,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
             .arg("--home")
             .arg(&p.home)
             .args([
+                "serve",
                 "gateway",
                 "--port",
                 "0",

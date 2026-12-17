@@ -27,7 +27,7 @@ pub fn run(config: EgressConfig) -> Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async move {
         let listener = TcpListener::bind(("127.0.0.1", config.port)).await.context("binding egress proxy")?;
-        println!("veilbridge egress listening on {}", listener.local_addr()?);
+        println!("veilbridge serve egress listening on {}", listener.local_addr()?);
         let state = Arc::new(State { allow: config.allow, daemon: Mutex::new(None), home: config.home });
         loop {
             let (sock, _) = listener.accept().await?;

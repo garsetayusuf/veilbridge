@@ -59,7 +59,7 @@ docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR
 
 ## Personal data
 
-`PiiSet` finds personal data with a standard check, and `Engine::enable_pii()` (which `veilbridge daemon` calls unless given `--no-pii`) adds it to a scan. A hit carries its kind, its ISO 3166 region and a confidence.
+`PiiSet` finds personal data with a standard check, and `Engine::enable_pii()` (which `veilbridge daemon` calls) adds it to a scan. A hit carries its kind, its ISO 3166 region and a confidence.
 
 | Kind | Region | Checked against |
 | --- | --- | --- |

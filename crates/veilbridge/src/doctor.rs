@@ -65,7 +65,7 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
     let mut out = Vec::new();
     // The home folder and the key.
     match mode(home) {
-        None => out.push(line(Level::Warn, "home folder", format!("{} does not exist yet; the daemon creates it", home.display()), Some("veilbridge daemon"))),
+        None => out.push(line(Level::Warn, "home folder", format!("{} does not exist yet; the daemon creates it", home.display()), Some("veilbridge serve daemon"))),
         Some(m) if m & 0o077 != 0 => out.push(line(Level::Problem, "home folder", format!("{} is {m:o}; other users can read it", home.display()), Some(&format!("chmod 700 {}", home.display())))),
         Some(_) => out.push(line(Level::Ok, "home folder", format!("{} (owner only)", home.display()), None)),
     }
@@ -85,7 +85,7 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
                 out.push(line(Level::Ok, "secrets", format!("{n} registered"), None));
             }
         }
-        None => out.push(line(Level::Problem, "daemon", "not running; every hook blocks until it is", Some("veilbridge daemon   (or: veilbridge service install)"))),
+        None => out.push(line(Level::Problem, "daemon", "not running; every hook blocks until it is", Some("veilbridge serve daemon   (or: veilbridge service install)"))),
     }
     match service {
         None => {}

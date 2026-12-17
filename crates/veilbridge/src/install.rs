@@ -281,7 +281,7 @@ pub fn uninstall_mcp_json(file: &Path, path: &[&str]) -> Result<bool> {
 
 /// What each agent wants for a local server, and where in its file the map is.
 pub fn mcp_shape(agent: &str, opencode_major: u32, exe: &Path, home: &Path) -> Option<(Vec<&'static str>, Value)> {
-    let args = json!(["--home", home.display().to_string(), "mcp", "serve"]);
+    let args = json!(["--home", home.display().to_string(), "serve", "mcp"]);
     let command = exe.display().to_string();
     Some(match agent {
         "gemini-cli" | "cursor" | "omp" | "claude-desktop" => (vec!["mcpServers"], json!({ "command": command, "args": args })),
@@ -289,8 +289,8 @@ pub fn mcp_shape(agent: &str, opencode_major: u32, exe: &Path, home: &Path) -> O
         "vscode" => (vec!["servers"], json!({ "type": "stdio", "command": command, "args": args })),
         "copilot-cli" => (vec!["mcpServers"], json!({ "type": "local", "command": command, "args": args, "tools": ["*"] })),
         // OpenCode 1.x keeps servers directly under `mcp`; 2.x under `mcp.servers`.
-        "opencode" if opencode_major >= 2 => (vec!["mcp", "servers"], json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "mcp", "serve"] })),
-        "opencode" => (vec!["mcp"], json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "mcp", "serve"], "enabled": true })),
+        "opencode" if opencode_major >= 2 => (vec!["mcp", "servers"], json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "serve", "mcp"] })),
+        "opencode" => (vec!["mcp"], json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "serve", "mcp"], "enabled": true })),
         _ => return None,
     })
 }
@@ -298,13 +298,13 @@ pub fn mcp_shape(agent: &str, opencode_major: u32, exe: &Path, home: &Path) -> O
 /// The name the MCP server is registered under.
 const MCP_NAME: &str = "veilbridge";
 
-/// Register `veilbridge mcp serve` as an MCP server for Claude Code, in the JSON file that holds its
+/// Register `veilbridge serve mcp` as an MCP server for Claude Code, in the JSON file that holds its
 /// user-scope servers (`~/.claude.json`, or `.claude.json` in `CLAUDE_CONFIG_DIR`).
 pub fn install_mcp_claude(file: &Path, exe: &Path, home: &Path) -> Result<()> {
     let mut root = read_settings(file)?;
     let servers = root.as_object_mut().expect("checked to be an object").entry("mcpServers").or_insert_with(|| json!({}));
     let servers = servers.as_object_mut().context("\"mcpServers\" is not an object")?;
-    servers.insert(MCP_NAME.into(), json!({ "type": "stdio", "command": exe.display().to_string(), "args": ["--home", home.display().to_string(), "mcp", "serve"], "env": {} }));
+    servers.insert(MCP_NAME.into(), json!({ "type": "stdio", "command": exe.display().to_string(), "args": ["--home", home.display().to_string(), "serve", "mcp"], "env": {} }));
     write_settings(file, &root)
 }
 
@@ -320,7 +320,7 @@ pub fn uninstall_mcp_claude(file: &Path) -> Result<bool> {
     Ok(removed)
 }
 
-/// Register `veilbridge mcp serve` for Codex under `[mcp_servers.veilbridge]` in `config.toml`.
+/// Register `veilbridge serve mcp` for Codex under `[mcp_servers.veilbridge]` in `config.toml`.
 pub fn install_mcp_codex(config: &Path, exe: &Path, home: &Path) -> Result<()> {
     use toml_edit::{Array, DocumentMut, Item, Table, value};
     let text = if config.exists() { std::fs::read_to_string(config)? } else { String::new() };
@@ -331,7 +331,7 @@ pub fn install_mcp_codex(config: &Path, exe: &Path, home: &Path) -> Result<()> {
     let mut entry = Table::new();
     entry["command"] = value(exe.display().to_string());
     let mut args = Array::new();
-    for a in ["--home", &home.display().to_string(), "mcp", "serve"] {
+    for a in ["--home", &home.display().to_string(), "serve", "mcp"] {
         args.push(a);
     }
     entry["args"] = value(args);

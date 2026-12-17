@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 pub const UNIT_NAME: &str = "veilbridge.service";
 pub const PLIST_LABEL: &str = "dev.veilbridge.daemon";
 
-/// The systemd unit that runs `veilbridge daemon`.
+/// The systemd unit that runs `veilbridge serve daemon`.
 pub fn systemd_unit(exe: &Path, home: &Path) -> String {
     let quote = |p: &Path| format!("\"{}\"", p.display().to_string().replace('\\', "\\\\").replace('"', "\\\""));
     format!(
@@ -20,7 +20,7 @@ Documentation=https://github.com/garsetayusuf/veilbridge\n\
 \n\
 [Service]\n\
 Type=simple\n\
-ExecStart={exe} --home {home} daemon\n\
+ExecStart={exe} --home {home} serve daemon\n\
 Restart=on-failure\n\
 RestartSec=2\n\
 # The daemon holds the keys to the vault: keep its files private and its powers small.\n\
@@ -39,7 +39,7 @@ WantedBy=default.target\n",
     )
 }
 
-/// The launchd agent that runs `veilbridge daemon`.
+/// The launchd agent that runs `veilbridge serve daemon`.
 pub fn launchd_plist(exe: &Path, home: &Path, log: &Path) -> String {
     let esc = |p: &Path| p.display().to_string().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     format!(
@@ -53,6 +53,7 @@ pub fn launchd_plist(exe: &Path, home: &Path, log: &Path) -> String {
     <string>{exe}</string>\n\
     <string>--home</string>\n\
     <string>{home}</string>\n\
+    <string>serve</string>\n\
     <string>daemon</string>\n\
   </array>\n\
   <key>RunAtLoad</key><true/>\n\
@@ -211,7 +212,7 @@ mod tests {
     #[test]
     fn the_unit_runs_the_daemon_with_a_private_home_and_restarts_it() {
         let u = systemd_unit(Path::new("/usr/local/bin/veilbridge"), Path::new("/home/u/.veilbridge"));
-        assert!(u.contains("ExecStart=\"/usr/local/bin/veilbridge\" --home \"/home/u/.veilbridge\" daemon"));
+        assert!(u.contains("ExecStart=\"/usr/local/bin/veilbridge\" --home \"/home/u/.veilbridge\" serve daemon"));
         for must in ["Restart=on-failure", "UMask=0077", "NoNewPrivileges=yes", "WantedBy=default.target", "ReadWritePaths=\"/home/u/.veilbridge\""] {
             assert!(u.contains(must), "{must}");
         }
@@ -220,7 +221,7 @@ mod tests {
     #[test]
     fn paths_with_spaces_and_quotes_are_quoted() {
         let u = systemd_unit(Path::new("/opt/my apps/veilbridge"), Path::new("/home/a \"b\"/.vb"));
-        assert!(u.contains("ExecStart=\"/opt/my apps/veilbridge\" --home \"/home/a \\\"b\\\"/.vb\" daemon"), "{u}");
+        assert!(u.contains("ExecStart=\"/opt/my apps/veilbridge\" --home \"/home/a \\\"b\\\"/.vb\" serve daemon"), "{u}");
     }
 
     #[test]

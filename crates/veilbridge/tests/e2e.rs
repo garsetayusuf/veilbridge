@@ -17,7 +17,7 @@ struct Daemon {
 
 impl Daemon {
     fn start(home: &Path) -> Daemon {
-        let child = Command::new(BIN).arg("--home").arg(home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let child = Command::new(BIN).arg("--home").arg(home).args(["serve", "daemon"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
         let d = Daemon { child, home: home.to_path_buf() };
         let deadline = Instant::now() + Duration::from_secs(10);
         while !home.join("daemon.sock").exists() {
@@ -175,7 +175,7 @@ fn secrets_survive_stopping_and_restarting_the_daemon() {
 
     let down = cli(&home, &["scan"], KEY);
     assert_eq!(code(&down), 2);
-    assert!(err(&down).contains("daemon is not running") && err(&down).contains("veilbridge daemon"), "{}", err(&down));
+    assert!(err(&down).contains("daemon is not running") && err(&down).contains("veilbridge serve daemon"), "{}", err(&down));
 
     let _again = Daemon::start(&home);
     assert_eq!(out(&cli(&home, &["sanitize"], &format!("key {KEY}"))), "key <S1>");
@@ -197,7 +197,7 @@ fn every_command_says_plainly_when_there_is_no_daemon() {
 fn a_second_daemon_on_the_same_home_is_refused() {
     let (_d, home) = setup();
     let _first = Daemon::start(&home);
-    let second = Command::new(BIN).arg("--home").arg(&home).arg("daemon").stdin(Stdio::null()).output().unwrap();
+    let second = Command::new(BIN).arg("--home").arg(&home).args(["serve", "daemon"]).stdin(Stdio::null()).output().unwrap();
     assert_eq!(code(&second), 2);
     assert!(err(&second).contains("already running"), "{}", err(&second));
     assert!(cli(&home, &["status"], "").status.success(), "the first one is unaffected");

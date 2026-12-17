@@ -189,7 +189,7 @@ fn on_prompt(prompt: &str, project: &str, cwd: &str, daemon: &mut dyn Daemon) ->
 fn prompt_problem(prompt: &str, project: &str, cwd: &str, daemon: &mut dyn Daemon) -> Option<String> {
     let block = |reason: String| Some(reason);
     match scan(prompt, project, daemon) {
-        Err(why) => return block(format!("Veilbridge could not check this prompt for secrets ({why}), so it was not sent. Start the daemon with `veilbridge daemon` and try again.")),
+        Err(why) => return block(format!("Veilbridge could not check this prompt for secrets ({why}), so it was not sent. Start the daemon with `veilbridge serve daemon` and try again.")),
         Ok(found) if !found.is_empty() => {
             return block(format!(
                 "Veilbridge blocked this prompt: it contains {}. Nothing was sent to the model. Remove the value (refer to it by name instead) and resubmit.",

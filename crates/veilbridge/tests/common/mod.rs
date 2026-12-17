@@ -19,7 +19,7 @@ pub struct Daemon {
 
 impl Daemon {
     pub fn start(home: &Path) -> Daemon {
-        let child = Command::new(BIN).arg("--home").arg(home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let child = Command::new(BIN).arg("--home").arg(home).args(["serve", "daemon"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         while !home.join("daemon.sock").exists() {
             assert!(Instant::now() < deadline, "the daemon did not start");

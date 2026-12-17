@@ -39,7 +39,7 @@ pub fn run(config: GatewayConfig) -> Result<()> {
         let state = Arc::new(AppState { cfg: config, client, session, daemon: std::sync::Mutex::new(None) });
         let app = Router::new().fallback(handle).with_state(state);
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.context("binding gateway")?;
-        println!("veilbridge gateway listening on {}", listener.local_addr()?);
+        println!("veilbridge serve gateway listening on {}", listener.local_addr()?);
         axum::serve(listener, app).await?;
         Ok(())
     })

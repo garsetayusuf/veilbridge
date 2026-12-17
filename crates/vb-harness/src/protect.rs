@@ -38,7 +38,7 @@ impl ProtectionRun {
         let child = Command::new(veilbridge)
             .arg("--home")
             .arg(&home)
-            .arg("daemon")
+            .args(["serve", "daemon"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

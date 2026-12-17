@@ -173,7 +173,7 @@ fn with_no_daemon_a_prompt_is_blocked_a_call_denied_and_a_result_withheld() {
     let (out, _, code) = hook(&home, &prompt("hello there, plain text"));
     let out = out.unwrap();
     assert_eq!((code, out["decision"].as_str()), (0, Some("block")));
-    assert!(out["reason"].as_str().unwrap().contains("veilbridge daemon"), "{out}");
+    assert!(out["reason"].as_str().unwrap().contains("veilbridge serve daemon"), "{out}");
 
     let (out, _, _) = hook(&home, &pre("Bash", json!({"command": "ls -la /some/long/directory/name"})));
     assert_eq!(out.unwrap()["hookSpecificOutput"]["permissionDecision"], "deny");

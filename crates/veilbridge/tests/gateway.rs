@@ -50,6 +50,7 @@ fn start_gateway(upstream_port: u16, home: &std::path::Path) -> (Child, u16) {
         .args([
             "--home",
             &home.display().to_string(),
+            "serve",
             "gateway",
             "--port",
             "0",

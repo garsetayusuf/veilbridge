@@ -71,7 +71,7 @@ The agents were all at their latest release when the run was made (Claude Code 2
 docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm sh -c '
 cargo build --release -q -p veilbridge
 export PATH=/target/release:$PATH VEILBRIDGE_HOME=/tmp/vb
-veilbridge daemon 2>/dev/null &
+veilbridge serve daemon 2>/dev/null &
 sleep 1
 printf %s "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP" | veilbridge secret add OPENAI_API_KEY
 printf "export OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP\n" | veilbridge sanitize
@@ -141,7 +141,7 @@ Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_
 
 | Command | What it is for |
 | --- | --- |
-| `daemon [--no-pii]` | Runs the long-lived process that holds your secrets. Everything else talks to it over a private socket. Stop it with Ctrl-C. It also finds personal data unless you pass `--no-pii` |
+| `serve daemon` | Runs the long-lived process that holds your secrets. Everything else talks to it over a private socket. Stop it with Ctrl-C. It also finds personal data |
 | `status` | Says whether the daemon is running and how many secrets and tokens it holds |
 | `secret add NAME` | Adds a secret by hand. The value comes from standard input, never from the command line |
 | `secret import FILE...` | Reads credential files (`.env`, `.npmrc`, `.pypirc`, AWS, Docker, Kubernetes, git, Terraform) and records the secrets in them |
@@ -158,17 +158,17 @@ Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_
 | `skill install AGENT` | Tells an agent, in its own instructions file, to use that tool for files that may hold credentials. Optional: the hooks enforce, this only saves wasted turns |
 | `doctor` | Checks the whole setup (home folder, daemon, boot service, every agent's hooks) and prints the command that fixes each problem |
 | `service install\|uninstall\|status` | Starts the daemon at login or boot (systemd user service on Linux, launchd agent on macOS) |
-| `mcp serve` | The MCP server: `read_file` returns a file with secrets replaced, and `list_secrets` lists names without values. The agent starts it |
-| `gateway` | The provider gateway: sanitizes whole model requests (pasted text included), then forwards them upstream. `veilbridge run` starts one and points the agent at it; `--upstream-*` overrides where it forwards (for tests) |
+| `serve mcp` | The MCP server: `read_file` returns a file with secrets replaced, and `list_secrets` lists names without values. The agent starts it |
+| `serve gateway` | The provider gateway: sanitizes whole model requests (pasted text included), then forwards them upstream. `veilbridge run` starts one and points the agent at it; `--upstream-*` overrides where it forwards (for tests) |
 | `exec` | Broker exec: runs a command with placeholder arguments (`<S1>`, `$VB{<S1>}`) resolved to the real secret only inside that child process; output returns sanitized. Shell hooks rewrite placeholder-carrying commands into this form |
-| `egress` | The egress proxy: only allowlisted hosts may be reached directly, plain-HTTP bodies are scanned. `veilbridge run` starts one per run (`--egress-allow HOST` extends the list, `--no-egress` turns it off) |
+| `serve egress` | The egress proxy: only allowlisted hosts may be reached directly, plain-HTTP bodies are scanned. `veilbridge run` starts one per run (`--egress-allow HOST` extends the list, `--no-egress` turns it off) |
 | `hook AGENT [EVENT]` | What an agent runs for each event. You never run it yourself |
 
 `AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for the hook, MCP, instruction and check commands (`mcp install` also takes `claude-desktop` and `vscode`; `--managed` works for all seven); `run` also takes any other program, whose environment it scrubs. Exit codes: 0 success; 1 `scan` found secrets or `hooks check`/`doctor` found a problem; 2 any error, including `run` refusing to start because hooks are missing or a secret is in the agent's arguments; 3 `run` stopped the agent because its hooks changed. (The `hook` command itself is not in this table: it answers in each agent's own protocol, an allow, or a block by JSON decision or exit 2 depending on the agent.)
 
 ## Personal data
 
-Secrets are the main job. The daemon also finds personal data by default (turn it off with `veilbridge daemon --no-pii`) that has a checksum or a fixed shape: emails, payment cards, IBANs, phone numbers, public IP addresses and national identity numbers from 30 regions (US, UK, Canada, India, Brazil, Spain, France, Italy, Netherlands, Sweden, Norway, Finland, Germany, Poland, Turkey, China, Japan, South Korea, Singapore, Australia, Chile, Mexico, South Africa, Indonesia, Switzerland, Belgium, Portugal, Thailand, Taiwan, Israel), each against the standard it follows (ISO/IEC 7812, ISO 13616, ITU-T E.164, ISO 7064, and each country's own check). Tested on 40,000 generated samples, one set of independent generators per kind: all found, and a copy with one digit changed was rejected in every case the check can catch. On 560,000 lines of Rust source it raised 0.7 hits per 10,000 lines. **Names, postal addresses, free-text details and passport numbers are not covered** (they need entity recognition, which is not built), and a bare run of digits counts only when a word such as "tax id" or "card" is just before it. Details: [crates/vb-detect/README.md](crates/vb-detect/README.md#personal-data).
+Secrets are the main job. The daemon also finds personal data that has a checksum or a fixed shape: emails, payment cards, IBANs, phone numbers, public IP addresses and national identity numbers from 30 regions (US, UK, Canada, India, Brazil, Spain, France, Italy, Netherlands, Sweden, Norway, Finland, Germany, Poland, Turkey, China, Japan, South Korea, Singapore, Australia, Chile, Mexico, South Africa, Indonesia, Switzerland, Belgium, Portugal, Thailand, Taiwan, Israel), each against the standard it follows (ISO/IEC 7812, ISO 13616, ITU-T E.164, ISO 7064, and each country's own check). Tested on 40,000 generated samples, one set of independent generators per kind: all found, and a copy with one digit changed was rejected in every case the check can catch. On 560,000 lines of Rust source it raised 0.7 hits per 10,000 lines. **Names, postal addresses, free-text details and passport numbers are not covered** (they need entity recognition, which is not built), and a bare run of digits counts only when a word such as "tax id" or "card" is just before it. Details: [crates/vb-detect/README.md](crates/vb-detect/README.md#personal-data).
 
 ## How it is built
 

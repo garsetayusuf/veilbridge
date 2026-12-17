@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn an_agent_may_not_run_veilbridge_to_change_its_setup() {
-        for bad in ["sudo veilbridge hooks uninstall codex", "FOO=1 veilbridge secret list", "veilbridge hooks uninstall codex", "/usr/local/bin/veilbridge hooks install claude-code", "veilbridge --home /x secret add A", "veilbridge daemon", "veilbridge secret list"] {
+        for bad in ["sudo veilbridge hooks uninstall codex", "FOO=1 veilbridge secret list", "veilbridge hooks uninstall codex", "/usr/local/bin/veilbridge hooks install claude-code", "veilbridge --home /x secret add A", "veilbridge serve daemon", "veilbridge secret list"] {
             assert!(denied("Bash", json!({"command": bad})), "{bad}");
         }
         for fine in ["veilbridge status", "veilbridge scan notes.txt", "cat x | veilbridge sanitize", "veilbridge --version", "cargo build -p veilbridge", "git commit -m \"veilbridge hooks install notes\"", "grep -r veilbridge secret crates/"] {

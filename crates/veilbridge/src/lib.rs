@@ -1,7 +1,7 @@
 //! `veilbridge`: the daemon and its command line.
 //!
-//! `veilbridge daemon` runs the long-lived process that holds the secrets. Every other
-//! command is a client that connects to it over a private local socket.
+//! `veilbridge serve daemon` runs the long-lived process that holds the secrets. Every
+//! other command is a client that connects to it over a private local socket.
 //!
 //! Exit codes: 0 on success, 1 when `scan` finds secrets, 2 on any error (the launcher also uses 3
 //! when it stops an agent whose hooks changed).
@@ -51,29 +51,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run the daemon in the foreground. Stop it with Ctrl-C.
-    Daemon {
-        /// Do not look for personal data. By default the daemon also finds emails, card numbers,
-        /// IBANs, phone numbers and national identity numbers from 23 regions and replaces
-        /// them like a secret.
-        #[arg(long)]
-        no_pii: bool,
-    },
-    /// Run the provider gateway: sanitizes model requests, then forwards them upstream.
-    Gateway {
-        /// Port to listen on (0 = ephemeral; the chosen port is printed).
-        #[arg(long, default_value_t = 0)]
-        port: u16,
-        /// Anthropic upstream base URL.
-        #[arg(long)]
-        upstream_anthropic: Option<String>,
-        /// OpenAI upstream base URL.
-        #[arg(long)]
-        upstream_openai: Option<String>,
-        /// Google upstream base URL.
-        #[arg(long)]
-        upstream_google: Option<String>,
-    },
+    /// Run one of the long-lived processes: the daemon, the gateway, the egress proxy
+    /// or the MCP server.
+    #[command(subcommand)]
+    Serve(ServeCommand),
     /// Run a command in the broker: alias references in its arguments are resolved
     /// by the daemon for this session, and its output comes back sanitized.
     Exec {
@@ -86,16 +67,6 @@ enum Command {
         /// The command and its arguments, after `--`.
         #[arg(last = true, required = true)]
         argv: Vec<String>,
-    },
-    /// Run the egress proxy: only allowlisted hosts may be reached directly, and
-    /// plain-HTTP bodies are scanned for secrets. `veilbridge run` starts one per run.
-    Egress {
-        /// Port to listen on (0 = ephemeral; the chosen port is printed).
-        #[arg(long, default_value_t = 0)]
-        port: u16,
-        /// A host the agent may reach directly (repeatable; subdomains included).
-        #[arg(long = "allow", value_name = "HOST")]
-        allow: Vec<String>,
     },
     /// Internal: apply file sealing to this process, then exec the command.
     /// The launcher starts agents through it; not meant to be run by hand.
@@ -141,6 +112,7 @@ enum Command {
     #[command(subcommand)]
     Secret(SecretCommand),
     /// Handle one event from a coding agent's hooks. Not run by hand: the agent runs it.
+    #[command(hide = true)]
     Hook {
         /// The agent: claude-code, codex, gemini-cli, copilot-cli, cursor, or `shim` (the OpenCode and oh-my-pi plugins).
         agent: String,
@@ -249,10 +221,41 @@ enum HooksCommand {
 }
 
 #[derive(Subcommand)]
+enum ServeCommand {
+    /// Run the daemon in the foreground. Stop it with Ctrl-C.
+    Daemon,
+    /// Run the provider gateway: sanitizes model requests, then forwards them upstream.
+    Gateway {
+        /// Port to listen on (0 = ephemeral; the chosen port is printed).
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// Anthropic upstream base URL.
+        #[arg(long)]
+        upstream_anthropic: Option<String>,
+        /// OpenAI upstream base URL.
+        #[arg(long)]
+        upstream_openai: Option<String>,
+        /// Google upstream base URL.
+        #[arg(long)]
+        upstream_google: Option<String>,
+    },
+    /// Run the egress proxy: only allowlisted hosts may be reached directly, and
+    /// plain-HTTP bodies are scanned for secrets. `veilbridge run` starts one per run.
+    Egress {
+        /// Port to listen on (0 = ephemeral; the chosen port is printed).
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// A host the agent may reach directly (repeatable; subdomains included).
+        #[arg(long = "allow", value_name = "HOST")]
+        allow: Vec<String>,
+    },
+    /// Run the MCP server on stdio: tools that return files with secrets replaced by
+    /// placeholders. An agent starts this itself; see `mcp install`.
+    Mcp,
+}
+
+#[derive(Subcommand)]
 enum McpCommand {
-    /// Run the MCP server: tools that return files with secrets replaced by placeholders.
-    /// An agent starts this itself; see `mcp install`.
-    Serve,
     /// Register the MCP server with an agent, so it can read files with secrets replaced by placeholders.
     Install {
         /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
@@ -393,8 +396,8 @@ pub fn run_cli() -> ExitCode {
 fn run(cli: Cli) -> Result<ExitCode> {
     let home = home_dir(cli.home)?;
     match cli.command {
-        Command::Daemon { no_pii } => daemon(&home, !no_pii).map(|_| ExitCode::SUCCESS),
-        Command::Gateway { port, upstream_anthropic, upstream_openai, upstream_google } => gateway::run(gateway::GatewayConfig {
+        Command::Serve(ServeCommand::Daemon) => daemon(&home).map(|_| ExitCode::SUCCESS),
+        Command::Serve(ServeCommand::Gateway { port, upstream_anthropic, upstream_openai, upstream_google }) => gateway::run(gateway::GatewayConfig {
             port,
             home,
             upstream_anthropic: upstream_anthropic.unwrap_or_else(|| "https://api.anthropic.com".into()),
@@ -455,7 +458,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     Err(e) => println!("Codex does not run hooks it has not been told to trust, and trusting them failed ({e:#}). Open Codex, run /hooks and trust the Veilbridge entries."),
                 }
             }
-            println!("Start the daemon with `veilbridge daemon`. Until it runs, the hooks block prompts and withhold tool output, because they cannot check anything.");
+            println!("Start the daemon with `veilbridge serve daemon`. Until it runs, the hooks block prompts and withhold tool output, because they cannot check anything.");
             Ok(ExitCode::SUCCESS)
         }
         Command::Hooks(HooksCommand::Uninstall { agent, config_dir, .. }) => {
@@ -463,7 +466,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("removed {} hook entries from {}", install::uninstall_for(&agent, &settings)?, settings.display());
             Ok(ExitCode::SUCCESS)
         }
-        Command::Egress { port, allow } => egress::run(egress::EgressConfig { port, home, allow }).map(|_| ExitCode::SUCCESS),
+        Command::Serve(ServeCommand::Egress { port, allow }) => egress::run(egress::EgressConfig { port, home, allow }).map(|_| ExitCode::SUCCESS),
+        Command::Serve(ServeCommand::Mcp) => {
+            let socket = socket_path(&home);
+            let mut daemon = IpcDaemon { socket, client: None };
+            let project = std::env::current_dir().context("cannot find the current folder")?;
+            let session = std::env::var("VEILBRIDGE_SESSION").unwrap_or_else(|_| "mcp".into());
+            let mut server = mcp::Server { daemon: &mut daemon, project, session };
+            mcp::serve(std::io::stdin().lock(), std::io::stdout().lock(), &mut server)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::SealExec { argv } => {
             let protected = protected_files(&home);
             if let Err(e) = landlock::seal(&protected) {
@@ -480,15 +492,6 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Run { target, args, launch } => run_launcher(&home, target, args, launch),
         Command::Mcp(cmd) => {
             let (agent, config_dir, remove) = match cmd {
-                McpCommand::Serve => {
-                    let socket = socket_path(&home);
-                    let mut daemon = IpcDaemon { socket, client: None };
-                    let project = std::env::current_dir().context("cannot find the current folder")?;
-                    let session = std::env::var("VEILBRIDGE_SESSION").unwrap_or_else(|_| "mcp".into());
-                    let mut server = mcp::Server { daemon: &mut daemon, project, session };
-                    mcp::serve(std::io::stdin().lock(), std::io::stdout().lock(), &mut server)?;
-                    return Ok(ExitCode::SUCCESS);
-                }
                 McpCommand::Install { agent, config_dir } => (agent, config_dir, false),
                 McpCommand::Remove { agent, config_dir } => (agent, config_dir, true),
             };
@@ -738,11 +741,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
 }
 
-fn daemon(home: &Path, pii: bool) -> Result<()> {
+fn daemon(home: &Path) -> Result<()> {
     let mut core = Core::open(home).with_context(|| format!("cannot open {}", home.display()))?;
-    if pii {
-        core.enable_pii();
-    }
+    core.enable_pii();
     if core.load_failed() > 0 {
         eprintln!(
             "veilbridge: warning: {} stored secret(s) could not be opened. The root key in {} is not the one they were sealed with.",
@@ -775,7 +776,7 @@ fn daemon(home: &Path, pii: bool) -> Result<()> {
 fn call<T: for<'de> serde::Deserialize<'de>>(home: &Path, body: Body) -> Result<T> {
     let mut client = match Client::connect(&socket_path(home)) {
         Ok(c) => c,
-        Err(IpcError::DaemonNotRunning(p)) => bail!("the daemon is not running (nothing is listening at {}). Start it with `veilbridge daemon`.", p.display()),
+        Err(IpcError::DaemonNotRunning(p)) => bail!("the daemon is not running (nothing is listening at {}). Start it with `veilbridge serve daemon`.", p.display()),
         Err(e) => return Err(e.into()),
     };
     match client.call(body)? {

@@ -152,14 +152,14 @@ pub fn ensure_daemon(home: &Path, socket: &Path) -> Result<Option<u32>> {
         return Ok(None);
     }
     let exe = std::env::current_exe().context("cannot find this program's own path")?;
-    let child = Command::new(exe).arg("--home").arg(home).arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().context("cannot start the daemon")?;
+    let child = Command::new(exe).arg("--home").arg(home).args(["serve", "daemon"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().context("cannot start the daemon")?;
     for _ in 0..100 {
         if vb_ipc::Client::connect(socket).is_ok() {
             return Ok(Some(child.id()));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    bail!("the daemon did not start; run `veilbridge daemon` to see why")
+    bail!("the daemon did not start; run `veilbridge serve daemon` to see why")
 }
 
 pub struct RunOptions {
@@ -198,7 +198,7 @@ fn banner(session: &str, layer: Option<integrity::Layer>, plan: &Plan, gateway_p
 fn start_gateway(home: &Path) -> Result<(std::process::Child, u16)> {
     let exe = std::env::current_exe().context("cannot find this program's own path")?;
     let mut cmd = Command::new(exe);
-    cmd.arg("--home").arg(home).args(["gateway", "--port", "0"]);
+    cmd.arg("--home").arg(home).args(["serve", "gateway", "--port", "0"]);
     // Upstream overrides (regional endpoints; the harness uses them to stand
     // the capture endpoint in for the real providers during measurement).
     for (env_var, flag) in [
@@ -228,7 +228,7 @@ fn start_gateway(home: &Path) -> Result<(std::process::Child, u16)> {
 fn start_egress(home: &Path, allow: &[String]) -> Result<(std::process::Child, u16)> {
     let exe = std::env::current_exe().context("cannot find this program's own path")?;
     let mut cmd = Command::new(exe);
-    cmd.arg("--home").arg(home).args(["egress", "--port", "0"]);
+    cmd.arg("--home").arg(home).args(["serve", "egress", "--port", "0"]);
     for a in allow {
         cmd.arg("--allow").arg(a);
     }

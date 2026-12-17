@@ -62,7 +62,7 @@ enum Cmd {
         /// must then be refused.
         #[arg(long)]
         kill_daemon: bool,
-        /// Route model requests through `veilbridge gateway` (path to the binary): the capture
+        /// Route model requests through `veilbridge serve gateway` (path to the binary): the capture
         /// endpoint becomes the gateway's upstream. Without --protect this measures
         /// gateway-only protection (daemon and secrets, but no hooks).
         #[arg(long, value_name = "PATH")]

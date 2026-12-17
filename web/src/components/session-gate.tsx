@@ -1,4 +1,6 @@
-import { Navigate } from '@tanstack/react-router'
+import { useEffect, useRef } from 'react'
+
+import { useNavigate } from '@tanstack/react-router'
 
 import { useSession } from '@/lib/session'
 
@@ -32,15 +34,35 @@ function SessionError({ error, onRetry }: { error: unknown; onRetry: () => void 
   )
 }
 
+/**
+ * Navigates at most once per mount. The declarative <Navigate> re-fires on every
+ * render (its props object is new each time), which can spin forever when a
+ * navigation causes renders before it commits.
+ */
+function useRedirectOnce(when: boolean, to: string): void {
+  const navigate = useNavigate()
+  const done = useRef(false)
+
+  useEffect(() => {
+    if (!when || done.current) return
+    done.current = true
+    void navigate({ to, replace: true })
+  }, [when, to, navigate])
+}
+
 /** The console: a registered and authenticated account, or a bearer token, gets the shell. */
 function ConsoleLayout() {
   const session = useSession()
+  const registered = session.data?.registered
+  const authenticated = session.data?.authenticated
+
+  useRedirectOnce(registered === false, '/setup')
+  useRedirectOnce(registered === true && authenticated === false, '/login')
 
   if (session.isPending) return <LoadingScreen label="Connecting to the dashboard" />
   if (session.isError) return <SessionError error={session.error} onRetry={() => void session.refetch()} />
-  if (!session.data.registered) return <Navigate to="/setup" />
-  if (!session.data.authenticated) return <Navigate to="/login" />
+  if (registered !== true || authenticated !== true) return <LoadingScreen label="Redirecting" />
   return <Shell />
 }
 
-export { ConsoleLayout, LoadingScreen, SessionError }
+export { ConsoleLayout, LoadingScreen, SessionError, useRedirectOnce }

@@ -1,39 +1,40 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react'
 
-import { Navigate } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 import { AuthLayout } from '@/components/auth'
-import { failureMessage, failureTitle } from '@/components/query-states'
-import { LoadingScreen, SessionError } from '@/components/session-gate'
-import { Alert } from '@/components/ui/alert'
+import { LoadingScreen, SessionError, useRedirectOnce } from '@/components/session-gate'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Field } from '@/components/ui/field'
-import { ApiError, classifyError } from '@/lib/api'
 import { useSession, useSetupAccount } from '@/lib/session'
 
 const emailShape = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 function SetupPage() {
+  const { t } = useTranslation()
   const session = useSession()
   const setup = useSetupAccount()
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' })
   const [submitted, setSubmitted] = useState(false)
 
+  useRedirectOnce(session.data?.registered === true, '/')
+
   if (session.isPending) return <LoadingScreen label="Checking the session" />
   if (session.isError) return <SessionError error={session.error} onRetry={() => void session.refetch()} />
-  if (session.data.registered) return <Navigate to="/" />
+  if (session.data.registered) return <LoadingScreen label="Redirecting" />
 
   const errors = {
-    name: form.name.trim() ? '' : 'Your name is required.',
+    name: form.name.trim() ? '' : 'auth.requiredName',
     email: !form.email.trim()
-      ? 'Email is required.'
+      ? 'auth.requiredEmail'
       : emailShape.test(form.email.trim())
         ? ''
-        : 'Enter an email address like you@example.com.',
-    password: form.password.length >= 8 ? '' : 'Use at least 8 characters.',
-    confirm: form.confirm === form.password ? '' : 'Passwords do not match.',
+        : 'auth.invalidEmail',
+    password: form.password.length >= 8 ? '' : 'auth.shortPassword',
+    confirm: form.confirm === form.password ? '' : 'auth.passwordMismatch',
   }
+  const errorText = (key: string) => (key ? t(key) : '')
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -46,77 +47,57 @@ function SetupPage() {
     setForm((current) => ({ ...current, [key]: event.target.value }))
 
   return (
-    <AuthLayout
-      title="Set up the dashboard"
-      description="One local account protects this console. It never leaves this machine."
-    >
+    <AuthLayout title={t('auth.setupTitle')} description={t('auth.setupDescription')}>
       <Card>
         <CardContent>
           <form className="space-y-4" onSubmit={submit} noValidate>
             <Field
               id="name"
-              label="Name"
-              placeholder="Ada Lovelace"
+              label={t('auth.name')}
+              placeholder={t('auth.namePlaceholder')}
               autoComplete="name"
               value={form.name}
               onChange={set('name')}
-              error={submitted ? errors.name : ''}
+              error={submitted ? errorText(errors.name) : ''}
             />
             <Field
               id="email"
-              label="Email"
+              label={t('auth.email')}
               type="email"
-              placeholder="you@example.com"
+              placeholder={t('auth.emailPlaceholder')}
               autoComplete="username"
               value={form.email}
               onChange={set('email')}
-              error={submitted ? errors.email : ''}
+              error={submitted ? errorText(errors.email) : ''}
             />
             <Field
               id="password"
-              label="Password"
+              label={t('auth.password')}
               type="password"
-              placeholder="At least 8 characters"
+              placeholder={t('auth.passwordPlaceholder')}
               autoComplete="new-password"
               value={form.password}
               onChange={set('password')}
-              hint="At least 8 characters."
-              error={submitted ? errors.password : ''}
+              hint={t('auth.passwordHint')}
+              error={submitted ? errorText(errors.password) : ''}
             />
             <Field
               id="confirm"
-              label="Confirm password"
+              label={t('auth.confirmPassword')}
               type="password"
-              placeholder="Repeat the password"
+              placeholder={t('auth.confirmPlaceholder')}
               autoComplete="new-password"
               value={form.confirm}
               onChange={set('confirm')}
-              error={submitted ? errors.confirm : ''}
+              error={submitted ? errorText(errors.confirm) : ''}
             />
-            {setup.isError ? <SetupError error={setup.error} /> : null}
             <Button type="submit" className="w-full" loading={setup.isPending}>
-              {setup.isPending ? 'Creating account...' : 'Create account'}
+              {setup.isPending ? t('auth.creatingAccount') : t('auth.createAccount')}
             </Button>
           </form>
         </CardContent>
       </Card>
     </AuthLayout>
-  )
-}
-
-function SetupError({ error }: { error: unknown }) {
-  if (error instanceof ApiError && error.status === 409) {
-    return (
-      <Alert tone="warning" title="An account already exists">
-        This machine already has its one local account. Sign in instead.
-      </Alert>
-    )
-  }
-  const failure = classifyError(error)
-  return (
-    <Alert tone="danger" title={failureTitle(failure)}>
-      {failureMessage(failure, error)}
-    </Alert>
   )
 }
 

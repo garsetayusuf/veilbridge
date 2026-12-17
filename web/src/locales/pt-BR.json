@@ -1,0 +1,75 @@
+{
+  "shell": {
+    "nav": {
+      "console": "Console",
+      "system": "Sistema"
+    },
+    "logOut": "Sair",
+    "settings": "Configurações",
+    "language": "Idioma",
+    "localAccount": "conta local"
+  },
+  "connection": {
+    "connected": "Daemon em execução",
+    "offline": "Daemon parado",
+    "unauthorized": "Não autorizado"
+  },
+  "page": {
+    "overview": {
+      "title": "Visão geral"
+    },
+    "secrets": {
+      "title": "Segredos"
+    },
+    "policies": {
+      "title": "Políticas"
+    },
+    "agents": {
+      "title": "Agentes"
+    },
+    "activity": {
+      "title": "Atividade"
+    },
+    "playground": {
+      "title": "Playground"
+    },
+    "settings": {
+      "title": "Configurações"
+    },
+    "audit": {
+      "title": "Auditoria"
+    }
+  },
+  "auth": {
+    "loginTitle": "Entrar",
+    "signIn": "Entrar",
+    "createAccount": "Criar conta",
+    "email": "E-mail",
+    "password": "Senha",
+    "confirmPassword": "Confirmar senha",
+    "name": "Nome",
+    "shortPassword": "Use pelo menos 8 caracteres.",
+    "passwordMismatch": "As senhas não coincidem.",
+    "requiredEmail": "O e-mail é obrigatório."
+  },
+  "common": {
+    "retry": "Tentar de novo",
+    "cancel": "Cancelar",
+    "allAgents": "Todos os agentes",
+    "allEvents": "Todos os eventos",
+    "ofLines": "{{shown}} de {{total}} linhas",
+    "noMatch": "Nenhuma linha corresponde",
+    "noMatchBody": "Nada aqui corresponde aos filtros atuais.",
+    "clearFilters": "Limpar filtros",
+    "pageNumber": "Página {{number}}"
+  },
+  "errors": {
+    "sessionExpired": "Sua sessão expirou. Entre de novo.",
+    "daemonDown": "O daemon não está em execução.",
+    "unreachable": "Painel inacessível.",
+    "couldNotLoad": "Não foi possível carregar {{what}}",
+    "forbiddenHint": "Esta página não tem permissão para falar com a API do painel. Abra o endereço impresso pelo daemon; se persistir, saia e entre de novo.",
+    "daemonDownHint": "O painel não consegue alcançar o daemon. Inicie-o e tente de novo:",
+    "unreachableHint": "A API do painel não respondeu. Verifique se o painel ainda está em execução neste endereço e tente de novo."
+  }
+}

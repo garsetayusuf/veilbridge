@@ -41,6 +41,7 @@ function Dialog({
   return (
     <dialog
       ref={ref}
+      data-slot="dialog"
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onClose={onClose}
@@ -48,7 +49,7 @@ function Dialog({
         if (event.target === ref.current) onClose()
       }}
       className={cn(
-        'm-auto w-[calc(100%-2rem)] max-w-[480px] rounded-xl border border-border-strong bg-popover p-0 text-foreground backdrop:bg-[rgba(4,5,8,.72)]',
+        'm-auto w-[calc(100%-2rem)] max-w-[480px] rounded-xl border border-border-strong bg-popover p-0 text-foreground shadow-[0_24px_64px_rgba(0,0,0,.6)] backdrop:bg-[rgba(4,5,8,.72)]',
         className,
       )}
     >

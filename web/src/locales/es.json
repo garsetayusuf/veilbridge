@@ -1,0 +1,75 @@
+{
+  "shell": {
+    "nav": {
+      "console": "Consola",
+      "system": "Sistema"
+    },
+    "logOut": "Cerrar sesión",
+    "settings": "Ajustes",
+    "language": "Idioma",
+    "localAccount": "cuenta local"
+  },
+  "connection": {
+    "connected": "Daemon en ejecución",
+    "offline": "Daemon detenido",
+    "unauthorized": "No autorizado"
+  },
+  "page": {
+    "overview": {
+      "title": "Resumen"
+    },
+    "secrets": {
+      "title": "Secretos"
+    },
+    "policies": {
+      "title": "Políticas"
+    },
+    "agents": {
+      "title": "Agentes"
+    },
+    "activity": {
+      "title": "Actividad"
+    },
+    "playground": {
+      "title": "Zona de pruebas"
+    },
+    "settings": {
+      "title": "Ajustes"
+    },
+    "audit": {
+      "title": "Auditoría"
+    }
+  },
+  "auth": {
+    "loginTitle": "Iniciar sesión",
+    "signIn": "Iniciar sesión",
+    "createAccount": "Crear cuenta",
+    "email": "Correo electrónico",
+    "password": "Contraseña",
+    "confirmPassword": "Confirmar contraseña",
+    "name": "Nombre",
+    "shortPassword": "Usa al menos 8 caracteres.",
+    "passwordMismatch": "Las contraseñas no coinciden.",
+    "requiredEmail": "El correo es obligatorio."
+  },
+  "common": {
+    "retry": "Reintentar",
+    "cancel": "Cancelar",
+    "allAgents": "Todos los agentes",
+    "allEvents": "Todos los eventos",
+    "ofLines": "{{shown}} de {{total}} líneas",
+    "noMatch": "Ninguna línea coincide",
+    "noMatchBody": "Nada aquí coincide con los filtros actuales.",
+    "clearFilters": "Borrar filtros",
+    "pageNumber": "Página {{number}}"
+  },
+  "errors": {
+    "sessionExpired": "Tu sesión expiró. Inicia sesión de nuevo.",
+    "daemonDown": "El daemon no está en ejecución.",
+    "unreachable": "No se puede alcanzar el panel.",
+    "couldNotLoad": "No se pudo cargar {{what}}",
+    "forbiddenHint": "Esta página no puede acceder a la API del panel. Abre la dirección que imprimió el daemon; si persiste, cierra sesión y vuelve a entrar.",
+    "daemonDownHint": "El panel no puede alcanzar el daemon. Inícialo y reintenta:",
+    "unreachableHint": "La API del panel no respondió. Comprueba que el panel siga en ejecución en esta dirección y reintenta."
+  }
+}

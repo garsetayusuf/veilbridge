@@ -5,6 +5,7 @@ import { ActivityPage } from './routes/activity'
 import { AgentsPage } from './routes/agents'
 import { AuditPage } from './routes/audit'
 import { LoginPage } from './routes/login'
+import { NotFoundPage } from './routes/not-found'
 import { OverviewPage } from './routes/overview'
 import { PlaygroundPage } from './routes/playground'
 import { PoliciesPage } from './routes/policies'
@@ -89,6 +90,13 @@ const loginRoute = createRoute({
   component: LoginPage,
 })
 
+// Anything else renders inside the console shell (and its guard) with a real 404 page.
+const notFoundRoute = createRoute({
+  getParentRoute: () => consoleRoute,
+  path: '$',
+  component: NotFoundPage,
+})
+
 const routeTree = rootRoute.addChildren([
   consoleRoute.addChildren([
     overviewRoute,
@@ -99,6 +107,7 @@ const routeTree = rootRoute.addChildren([
     auditRoute,
     agentsRoute,
     activityRoute,
+    notFoundRoute,
   ]),
   setupRoute,
   loginRoute,

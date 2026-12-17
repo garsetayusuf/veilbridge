@@ -1,0 +1,75 @@
+{
+  "shell": {
+    "nav": {
+      "console": "Konsol",
+      "system": "Sistem"
+    },
+    "logOut": "Keluar",
+    "settings": "Pengaturan",
+    "language": "Bahasa",
+    "localAccount": "akun lokal"
+  },
+  "connection": {
+    "connected": "Daemon berjalan",
+    "offline": "Daemon tidak berjalan",
+    "unauthorized": "Tidak diizinkan"
+  },
+  "page": {
+    "overview": {
+      "title": "Ringkasan"
+    },
+    "secrets": {
+      "title": "Rahasia"
+    },
+    "policies": {
+      "title": "Kebijakan"
+    },
+    "agents": {
+      "title": "Agen"
+    },
+    "activity": {
+      "title": "Aktivitas"
+    },
+    "playground": {
+      "title": "Playground"
+    },
+    "settings": {
+      "title": "Pengaturan"
+    },
+    "audit": {
+      "title": "Audit"
+    }
+  },
+  "auth": {
+    "loginTitle": "Masuk",
+    "signIn": "Masuk",
+    "createAccount": "Buat akun",
+    "email": "Email",
+    "password": "Kata sandi",
+    "confirmPassword": "Konfirmasi kata sandi",
+    "name": "Nama",
+    "shortPassword": "Gunakan minimal 8 karakter.",
+    "passwordMismatch": "Kata sandi tidak cocok.",
+    "requiredEmail": "Email wajib diisi."
+  },
+  "common": {
+    "retry": "Coba lagi",
+    "cancel": "Batal",
+    "allAgents": "Semua agen",
+    "allEvents": "Semua peristiwa",
+    "ofLines": "{{shown}} dari {{total}} baris",
+    "noMatch": "Tidak ada baris yang cocok",
+    "noMatchBody": "Tidak ada yang cocok dengan filter saat ini.",
+    "clearFilters": "Hapus filter",
+    "pageNumber": "Halaman {{number}}"
+  },
+  "errors": {
+    "sessionExpired": "Sesi Anda berakhir. Masuk lagi.",
+    "daemonDown": "Daemon tidak berjalan.",
+    "unreachable": "Dasbor tidak dapat dijangkau.",
+    "couldNotLoad": "Tidak dapat memuat {{what}}",
+    "forbiddenHint": "Halaman ini tidak diizinkan mengakses API dasbor. Buka alamat yang dicetak daemon; jika masih terjadi, keluar lalu masuk lagi.",
+    "daemonDownHint": "Dasbor tidak dapat menjangkau daemon. Jalankan daemon lalu coba lagi:",
+    "unreachableHint": "API dasbor tidak merespons. Pastikan dasbor masih berjalan di alamat ini, lalu coba lagi."
+  }
+}

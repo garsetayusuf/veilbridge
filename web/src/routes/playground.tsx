@@ -1,15 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { useMutation } from '@tanstack/react-query'
-import { Check, Copy } from 'lucide-react'
+import { Check, Copy, Download, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 
-import { FailureAlert } from '@/components/query-states'
+import { PageHeader } from '@/components/page-header'
+import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { Label } from '@/components/ui/label'
+import { Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
-import { sanitizeText, scanText, type Detection, type SanitizeResponse } from '@/lib/api'
+import { sanitizeText, scanText, type Detection, type Replacement, type SanitizeResponse } from '@/lib/api'
+import { toastError } from '@/lib/toast'
+import { useLocalStorageState } from '@/lib/use-local-storage'
 import { cn } from '@/lib/utils'
 
 // Fake values on purpose, but well-formed: they exercise the detectors.
@@ -20,32 +25,112 @@ const example = [
   'EMAIL: jane.doe@example.com',
 ].join('\n')
 
+const examples = {
+  openai: { label: 'OpenAI key line', text: 'OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP' },
+  iban: { label: 'IBAN', text: 'IBAN: DE89 3704 0044 0532 0130 00' },
+  email: { label: 'Email', text: 'EMAIL: jane.doe@example.com' },
+  jwt: {
+    label: 'JWT',
+    text: 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJleGFtcGxlIn0.ZmFrZS1zaWduYXR1cmU',
+  },
+  pem: {
+    label: 'PEM private key',
+    text: '-----BEGIN PRIVATE KEY-----\nZXhhbXBsZS1ub3QtYS1yZWFsLWtleQ==\n-----END PRIVATE KEY-----',
+  },
+  env: {
+    label: '.env file',
+    text: [
+      '# fake values',
+      'OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP',
+      'IBAN=DE89 3704 0044 0532 0130 00',
+      'EMAIL=jane.doe@example.com',
+    ].join('\n'),
+  },
+} as const
+
 type Mode = 'scan' | 'sanitize'
+type ResultView = 'output' | 'diff'
+
+interface HistoryEntry {
+  id: string
+  mode: Mode
+  summary: string
+  at: number
+}
+
+interface Snippet {
+  id: string
+  name: string
+  text: string
+  at: number
+}
+
+const historyKey = 'vb-playground-history-v1'
+const snippetsKey = 'vb-playground-snippets-v1'
 
 const headClass = 'px-4 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
 
 function PlaygroundPage() {
   const [text, setText] = useState(example)
   const [mode, setMode] = useState<Mode>('scan')
+  const [sessionName, setSessionName] = useState('dashboard')
+  const [view, setView] = useState<ResultView>('output')
+  const [history, setHistory] = useLocalStorageState<HistoryEntry[]>(historyKey, [])
+  const [snippets, setSnippets] = useLocalStorageState<Snippet[]>(snippetsKey, [])
 
-  const scan = useMutation({ mutationFn: (text: string) => scanText(text) })
-  const sanitize = useMutation({ mutationFn: (text: string) => sanitizeText(text) })
+  const record = (entry: Omit<HistoryEntry, 'id' | 'at'>) => {
+    setHistory((current) => [{ ...entry, id: newId(), at: Date.now() }, ...current].slice(0, 20))
+  }
+
+  const scan = useMutation({
+    mutationFn: (text: string) => scanText(text),
+    onSuccess: (data) => {
+      record({
+        mode: 'scan',
+        summary: `${data.detections.length} detection${data.detections.length === 1 ? '' : 's'}`,
+      })
+    },
+    onError: (error, input) => toastError(error, () => scan.mutate(input)),
+  })
+
+  const sanitize = useMutation({
+    mutationFn: (input: { text: string; session: string }) => sanitizeText(input.text, input.session),
+    onSuccess: (data) => {
+      record({
+        mode: 'sanitize',
+        summary: `${data.replacements.length} replacement${data.replacements.length === 1 ? '' : 's'}`,
+      })
+    },
+    onError: (error, input) => toastError(error, () => sanitize.mutate(input)),
+  })
+
   const active = mode === 'scan' ? scan : sanitize
 
   const run = () => {
     if (!text.trim() || active.isPending) return
     if (mode === 'scan') scan.mutate(text)
-    else sanitize.mutate(text)
+    else sanitize.mutate({ text, session: sessionName.trim() || 'dashboard' })
+  }
+
+  const restore = (entry: HistoryEntry) => {
+    setMode(entry.mode)
+    setView('output')
+    scan.reset()
+    sanitize.reset()
   }
 
   const lines = text ? text.split('\n').length : 0
 
   return (
     <div className="space-y-6">
+      <PageHeader page="/playground" />
+
       <Card>
-        <div className="space-y-3 p-5 md:p-6">
+        <CardContent className="space-y-3">
           <div className="flex items-center justify-between gap-4">
-            <Label htmlFor="playground-text">Text</Label>
+            <label htmlFor="playground-text" className="text-[13px] leading-none font-medium">
+              Text
+            </label>
             <p className="font-mono text-xs text-faint">
               {lines} lines · {text.length} chars
             </p>
@@ -65,57 +150,134 @@ function PlaygroundPage() {
             spellCheck={false}
           />
           <p className="text-xs text-faint">The prefilled values are fake test data - replace them with your own text.</p>
+
           <div className="flex flex-wrap items-center gap-3">
-            <ModeToggle
-              mode={mode}
+            <Select
+              aria-label="Load an example"
+              className="h-9 w-auto min-w-44"
+              value=""
+              onChange={(event) => {
+                const key = event.target.value as keyof typeof examples
+                if (key) setText(examples[key].text)
+              }}
+            >
+              <option value="">Load an example...</option>
+              {(Object.keys(examples) as Array<keyof typeof examples>).map((key) => (
+                <option key={key} value={key}>
+                  {examples[key].label}
+                </option>
+              ))}
+            </Select>
+
+            <Segmented
+              label="Mode"
+              value={mode}
               onChange={(next) => {
                 setMode(next)
+                setView('output')
                 scan.reset()
                 sanitize.reset()
               }}
+              options={[
+                { value: 'scan', label: 'Scan' },
+                { value: 'sanitize', label: 'Sanitize' },
+              ]}
             />
+
             <Button onClick={run} disabled={!text.trim()} loading={active.isPending}>
               {active.isPending ? 'Running...' : 'Run'}
             </Button>
             <p className="text-xs text-faint">Ctrl/Cmd+Enter</p>
+
+            {mode === 'sanitize' ? (
+              <div className="flex items-center gap-2">
+                <label htmlFor="sanitize-session" className="text-[13px] text-muted-foreground">
+                  Session
+                </label>
+                <Input
+                  id="sanitize-session"
+                  className="h-8 w-40"
+                  value={sessionName}
+                  placeholder="dashboard"
+                  onChange={(event) => setSessionName(event.target.value)}
+                />
+              </div>
+            ) : null}
           </div>
-        </div>
+        </CardContent>
       </Card>
 
       {mode === 'scan' ? (
-        scan.isError ? (
-          <FailureAlert error={scan.error} />
-        ) : scan.data ? (
-          <ScanResults detections={scan.data.detections} />
+        scan.data ? (
+          <ScanResults
+            detections={scan.data.detections}
+            onSave={() =>
+              download(`veilbridge-scan-${stamp()}.txt`, JSON.stringify(scan.data?.detections ?? [], null, 2))
+            }
+          />
         ) : (
           <IdleState />
         )
-      ) : sanitize.isError ? (
-        <FailureAlert error={sanitize.error} />
       ) : sanitize.data ? (
-        <SanitizeResults result={sanitize.data} />
+        <SanitizeResults
+          result={sanitize.data}
+          original={sanitize.variables?.text ?? ''}
+          view={view}
+          onViewChange={setView}
+          onSave={() => download(`veilbridge-sanitize-${stamp()}.txt`, sanitize.data?.text ?? '')}
+        />
       ) : (
         <IdleState />
       )}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <HistoryPanel
+          entries={history}
+          onRestore={restore}
+          onDelete={(id) => setHistory((current) => current.filter((entry) => entry.id !== id))}
+          onClear={() => setHistory([])}
+        />
+        <SnippetsPanel
+          snippets={snippets}
+          canSave={text.trim().length > 0}
+          onSave={(name) => {
+            setSnippets((current) => [{ id: newId(), name, text, at: Date.now() }, ...current])
+            toast.success(`Snippet "${name}" saved.`)
+          }}
+          onLoad={(snippet) => setText(snippet.text)}
+          onDelete={(id) => setSnippets((current) => current.filter((snippet) => snippet.id !== id))}
+          onClear={() => setSnippets([])}
+        />
+      </div>
     </div>
   )
 }
 
-function ModeToggle({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => void }) {
+function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: T
+  options: Array<{ value: T; label: string }>
+  onChange: (value: T) => void
+}) {
   return (
-    <div role="group" aria-label="Mode" className="inline-flex rounded-md border border-border bg-surface p-0.5">
-      {(['scan', 'sanitize'] as const).map((option) => (
+    <div role="group" aria-label={label} className="inline-flex rounded-md border border-border bg-surface p-0.5">
+      {options.map((option) => (
         <button
-          key={option}
+          key={option.value}
           type="button"
-          aria-pressed={mode === option}
-          onClick={() => onChange(option)}
+          aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}
           className={cn(
             'h-7 rounded-sm px-3 text-[13px] font-medium transition-colors duration-150',
-            mode === option ? 'bg-surface-hover text-foreground' : 'text-muted-foreground hover:text-foreground',
+            value === option.value ? 'bg-surface-hover text-foreground' : 'text-muted-foreground hover:text-foreground',
           )}
         >
-          {option === 'scan' ? 'Scan' : 'Sanitize'}
+          {option.label}
         </button>
       ))}
     </div>
@@ -132,15 +294,19 @@ function IdleState() {
   )
 }
 
-function ScanResults({ detections }: { detections: Detection[] }) {
+function ScanResults({ detections, onSave }: { detections: Detection[]; onSave: () => void }) {
   if (detections.length === 0) {
     return (
       <Card>
-        <div className="px-6 py-10 text-center">
+        <div className="flex flex-col items-center px-6 py-10 text-center">
           <p className="text-sm font-semibold text-success">No detections</p>
           <p className="mt-1 text-[13px] text-muted-foreground">
             Nothing secret-shaped or personal was found. Values are never shown - found or not.
           </p>
+          <Button variant="outline" size="sm" className="mt-4" onClick={onSave}>
+            <Download aria-hidden="true" />
+            Save result
+          </Button>
         </div>
       </Card>
     )
@@ -149,10 +315,16 @@ function ScanResults({ detections }: { detections: Detection[] }) {
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <p className="text-[13px] font-medium">
-          {detections.length} {detections.length === 1 ? 'detection' : 'detections'}
-        </p>
-        <p className="text-xs text-faint">descriptions only - never a value</p>
+        <div className="flex items-center gap-3">
+          <p className="text-[13px] font-medium">
+            {detections.length} {detections.length === 1 ? 'detection' : 'detections'}
+          </p>
+          <p className="text-xs text-faint">descriptions only - never a value</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={onSave}>
+          <Download aria-hidden="true" />
+          Save result
+        </Button>
       </div>
       <Table className="min-w-[640px]">
         <TableHeader>
@@ -182,27 +354,100 @@ function ScanResults({ detections }: { detections: Detection[] }) {
   )
 }
 
-function SanitizeResults({ result }: { result: SanitizeResponse }) {
+function SanitizeResults({
+  result,
+  original,
+  view,
+  onViewChange,
+  onSave,
+}: {
+  result: SanitizeResponse
+  original: string
+  view: ResultView
+  onViewChange: (view: ResultView) => void
+  onSave: () => void
+}) {
   const count = result.replacements.length
 
   return (
     <div className="space-y-3">
-      <p className="text-[13px] font-medium">
-        {count} {count === 1 ? 'replacement' : 'replacements'}
-      </p>
-      <div className="relative rounded-lg border border-border bg-background">
-        <div className="absolute top-2 right-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <p className="text-[13px] font-medium">
+            {count} {count === 1 ? 'replacement' : 'replacements'}
+          </p>
+          <Segmented
+            label="Result view"
+            value={view}
+            onChange={onViewChange}
+            options={[
+              { value: 'output', label: 'Output' },
+              { value: 'diff', label: 'Diff' },
+            ]}
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={onSave}>
+            <Download aria-hidden="true" />
+            Save result
+          </Button>
           <CopyButton text={result.text} />
         </div>
-        <pre className="overflow-x-auto p-4 pr-28 font-mono text-[13px] leading-[22px] break-words whitespace-pre-wrap">
-          {result.text}
-        </pre>
       </div>
+
+      {view === 'diff' ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          <CodePanel label="Original (replaced spans marked)">
+            {original ? markedText(original, result.replacements) : <span className="text-faint">No original text.</span>}
+          </CodePanel>
+          <CodePanel label="Sanitized">{result.text}</CodePanel>
+        </div>
+      ) : (
+        <CodePanel label="Sanitized">{result.text}</CodePanel>
+      )}
+
       <p className="text-xs text-muted-foreground">
         Checked locally by the daemon - nothing leaves this machine.
       </p>
     </div>
   )
+}
+
+function CodePanel({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="rounded-lg border border-border bg-background">
+      <p className="border-b border-border px-3 py-1.5 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
+        {label}
+      </p>
+      <pre className="overflow-x-auto p-3 font-mono text-[13px] leading-[22px] break-words whitespace-pre-wrap">
+        {children}
+      </pre>
+    </div>
+  )
+}
+
+/** The original text with each replaced span shown as its placeholder - the value itself is never rendered. */
+function markedText(text: string, replacements: Replacement[]): ReactNode[] {
+  const parts: ReactNode[] = []
+  let cursor = 0
+
+  replacements.forEach((replacement, index) => {
+    if (replacement.start < cursor || replacement.end > text.length) return
+    if (replacement.start > cursor) parts.push(text.slice(cursor, replacement.start))
+    parts.push(
+      <mark
+        key={index}
+        title={`Replaced with ${replacement.placeholder}`}
+        className="rounded-sm border border-[#3B3266] bg-accent-subtle px-1 text-[#CFC7FF]"
+      >
+        {replacement.placeholder}
+      </mark>,
+    )
+    cursor = replacement.end
+  })
+
+  parts.push(text.slice(cursor))
+  return parts
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -228,16 +473,175 @@ function CopyButton({ text }: { text: string }) {
   }
 
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      onClick={() => void copy()}
-      aria-label={copied ? 'Copied' : 'Copy sanitized text'}
-    >
+    <Button variant="ghost" size="sm" onClick={() => void copy()} aria-label={copied ? 'Copied' : 'Copy sanitized text'}>
       {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
       {copied ? 'Copied' : 'Copy'}
     </Button>
   )
+}
+
+function HistoryPanel({
+  entries,
+  onRestore,
+  onDelete,
+  onClear,
+}: {
+  entries: HistoryEntry[]
+  onRestore: (entry: HistoryEntry) => void
+  onDelete: (id: string) => void
+  onClear: () => void
+}) {
+  return (
+    <Card className="h-full">
+      <CardContent className="flex h-full flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold">History</h2>
+          {entries.length > 0 ? (
+            <Button variant="ghost" size="sm" onClick={onClear}>
+              Clear history
+            </Button>
+          ) : null}
+        </div>
+        {entries.length === 0 ? (
+          <p className="text-[13px] text-muted-foreground">
+            Runs appear here, newest first - the last 20 are kept on this machine.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {entries.map((entry) => (
+              <li key={entry.id} className="flex items-center gap-1 py-1">
+                <button
+                  type="button"
+                  onClick={() => onRestore(entry)}
+                  className="min-w-0 flex-1 rounded-sm px-2 py-1.5 text-left hover:bg-surface-hover"
+                >
+                  <span className="flex items-center gap-2">
+                    <StatusBadge tone={entry.mode === 'scan' ? 'neutral' : 'warning'}>{entry.mode}</StatusBadge>
+                    <span className="truncate text-[13px]">{entry.summary}</span>
+                    <span className="ml-auto shrink-0 text-xs text-faint">{formatTime(entry.at)}</span>
+                  </span>
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Delete history entry from ${formatTime(entry.at)}`}
+                  onClick={() => onDelete(entry.id)}
+                >
+                  <Trash2 />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function SnippetsPanel({
+  snippets,
+  canSave,
+  onSave,
+  onLoad,
+  onDelete,
+  onClear,
+}: {
+  snippets: Snippet[]
+  canSave: boolean
+  onSave: (name: string) => void
+  onLoad: (snippet: Snippet) => void
+  onDelete: (id: string) => void
+  onClear: () => void
+}) {
+  const [name, setName] = useState('')
+
+  return (
+    <Card className="h-full">
+      <CardContent className="flex h-full flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold">Saved snippets</h2>
+          {snippets.length > 0 ? (
+            <Button variant="ghost" size="sm" onClick={onClear}>
+              Clear library
+            </Button>
+          ) : null}
+        </div>
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const trimmed = name.trim()
+            if (!trimmed || !canSave) return
+            onSave(trimmed)
+            setName('')
+          }}
+        >
+          <Input
+            aria-label="Snippet name"
+            placeholder="Snippet name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <Button type="submit" variant="outline" size="sm" disabled={!name.trim() || !canSave}>
+            Save snippet
+          </Button>
+        </form>
+        {snippets.length === 0 ? (
+          <p className="text-[13px] text-muted-foreground">
+            Name the current input and save it here - snippets stay on this machine.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {snippets.map((snippet) => (
+              <li key={snippet.id} className="flex items-center gap-1 py-1">
+                <div className="min-w-0 flex-1 px-2 py-1.5">
+                  <p className="truncate text-[13px] font-medium">{snippet.name}</p>
+                  <p className="truncate font-mono text-xs text-muted-foreground">{snippet.text.length} characters</p>
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => onLoad(snippet)}>
+                  Load
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Delete snippet ${snippet.name}`}
+                  onClick={() => onDelete(snippet.id)}
+                >
+                  <Trash2 />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function newId(): string {
+  return typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random())
+}
+
+function formatTime(at: number): string {
+  return new Date(at).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function stamp(): string {
+  return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+}
+
+function download(filename: string, content: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain' }))
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.click()
+  URL.revokeObjectURL(url)
 }
 
 export { PlaygroundPage }

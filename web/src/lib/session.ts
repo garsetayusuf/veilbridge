@@ -7,10 +7,12 @@ import {
   loginAccount,
   logoutAccount,
   setupAccount,
+  ApiError,
   type LoginInput,
   type SetupInput,
 } from './api'
-import { toastError } from './toast'
+import { toastError, toastMessage } from './toast'
+import i18n from './i18n'
 
 const sessionKey = ['session'] as const
 
@@ -25,7 +27,7 @@ export function useSetupAccount() {
     mutationFn: (input: SetupInput) => setupAccount(input),
     gcTime: 0,
     onSuccess: () => {
-      toast.success('Account created.')
+      toast.success(i18n.t('toast.accountCreated'))
       return client.invalidateQueries({ queryKey: sessionKey })
     },
     onError: (error) => toastError(error),
@@ -38,10 +40,14 @@ export function useLogin() {
     mutationFn: (input: LoginInput) => loginAccount(input),
     gcTime: 0,
     onSuccess: () => {
-      toast.success('Signed in.')
+      toast.success(i18n.t('toast.signedIn'))
       return client.invalidateQueries({ queryKey: sessionKey })
     },
-    onError: (error) => toastError(error),
+    onError: (error) => {
+      // One local account: never say which half was wrong.
+      if (error instanceof ApiError && error.status === 401) toastMessage('errors.wrongCredentials')
+      else toastError(error)
+    },
   })
 }
 
@@ -50,8 +56,14 @@ export function useLogout() {
   return useMutation({
     mutationFn: logoutAccount,
     onSuccess: () => {
-      toast.success('Signed out.')
+      toast.success(i18n.t('toast.signedOut'))
       clearToken()
+      try {
+        // Playground history must not outlive the session.
+        localStorage.removeItem('vb-playground-history-v1')
+      } catch {
+        // Private mode can deny storage.
+      }
       return client.invalidateQueries({ queryKey: sessionKey })
     },
     onError: (error) => toastError(error),

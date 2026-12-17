@@ -1,48 +1,37 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react'
 
-import { Navigate, useLocation } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 import { AuthLayout } from '@/components/auth'
-import { failureMessage, failureTitle } from '@/components/query-states'
-import { LoadingScreen, SessionError } from '@/components/session-gate'
-import { Alert } from '@/components/ui/alert'
+import { LoadingScreen, SessionError, useRedirectOnce } from '@/components/session-gate'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Field } from '@/components/ui/field'
-import { ApiError, classifyError } from '@/lib/api'
 import { useLogin, useSession } from '@/lib/session'
 
-declare module '@tanstack/history' {
-  interface HistoryState {
-    /** Set by /settings after a password change ended every session. */
-    passwordChanged?: boolean
-    /** Set when a call answered 401 and the session was gone. */
-    sessionExpired?: boolean
-  }
-}
-
 function LoginPage() {
+  const { t } = useTranslation()
   const session = useSession()
   const login = useLogin()
-  const location = useLocation()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [submitted, setSubmitted] = useState(false)
 
-  // Set when /settings changed the password: the server ended every session.
-  const passwordChanged = location.state.passwordChanged === true
-  // Set when an API call answered 401 and the handler sent us here.
-  const sessionExpired = location.state.sessionExpired === true
+  const registered = session.data?.registered
+  const authenticated = session.data?.authenticated
+
+  useRedirectOnce(registered === false, '/setup')
+  useRedirectOnce(authenticated === true, '/')
 
   if (session.isPending) return <LoadingScreen label="Checking the session" />
   if (session.isError) return <SessionError error={session.error} onRetry={() => void session.refetch()} />
-  if (!session.data.registered) return <Navigate to="/setup" />
-  if (session.data.authenticated) return <Navigate to="/" />
+  if (registered === false || authenticated === true) return <LoadingScreen label="Redirecting" />
 
   const errors = {
-    email: email.trim() ? '' : 'Email is required.',
-    password: password ? '' : 'Password is required.',
+    email: email.trim() ? '' : 'auth.requiredEmail',
+    password: password ? '' : 'auth.requiredPassword',
   }
+  const errorText = (key: string) => (key ? t(key) : '')
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -57,64 +46,37 @@ function LoginPage() {
   }
 
   return (
-    <AuthLayout title="Sign in" description="One local account. It never leaves this machine.">
+    <AuthLayout title={t('auth.loginTitle')} description={t('auth.loginDescription')}>
       <Card>
-        <CardContent className="space-y-4">
-          {sessionExpired ? (
-            <Alert tone="warning" title="Session expired">
-              Your session expired. Sign in again.
-            </Alert>
-          ) : null}
-          {passwordChanged ? (
-            <Alert tone="success" title="Password changed">
-              Every session ended - sign in with the new password.
-            </Alert>
-          ) : null}
+        <CardContent>
           <form className="space-y-4" onSubmit={submit} noValidate>
             <Field
               id="email"
-              label="Email"
+              label={t('auth.email')}
               type="email"
-              placeholder="you@example.com"
+              placeholder={t('auth.emailPlaceholder')}
               autoComplete="username"
               value={email}
               onChange={set('email')}
-              error={submitted ? errors.email : ''}
+              error={submitted ? errorText(errors.email) : ''}
             />
             <Field
               id="password"
-              label="Password"
+              label={t('auth.password')}
               type="password"
-              placeholder="Your password"
+              placeholder={t('auth.passwordPlaceholder')}
               autoComplete="current-password"
               value={password}
               onChange={set('password')}
-              error={submitted ? errors.password : ''}
+              error={submitted ? errorText(errors.password) : ''}
             />
-            {login.isError ? <LoginError error={login.error} /> : null}
             <Button type="submit" className="w-full" loading={login.isPending}>
-              {login.isPending ? 'Signing in...' : 'Sign in'}
+              {login.isPending ? t('auth.signingIn') : t('auth.signIn')}
             </Button>
           </form>
         </CardContent>
       </Card>
     </AuthLayout>
-  )
-}
-
-function LoginError({ error }: { error: unknown }) {
-  if (error instanceof ApiError && error.status === 401) {
-    return (
-      <Alert tone="danger" title="Sign in failed">
-        Email or password is incorrect.
-      </Alert>
-    )
-  }
-  const failure = classifyError(error)
-  return (
-    <Alert tone="danger" title={failureTitle(failure)}>
-      {failureMessage(failure, error)}
-    </Alert>
   )
 }
 

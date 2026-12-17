@@ -1,0 +1,75 @@
+{
+  "shell": {
+    "nav": {
+      "console": "控制台",
+      "system": "系统"
+    },
+    "logOut": "退出登录",
+    "settings": "设置",
+    "language": "语言",
+    "localAccount": "本地账户"
+  },
+  "connection": {
+    "connected": "守护进程运行中",
+    "offline": "守护进程未运行",
+    "unauthorized": "未授权"
+  },
+  "page": {
+    "overview": {
+      "title": "概览"
+    },
+    "secrets": {
+      "title": "密钥"
+    },
+    "policies": {
+      "title": "策略"
+    },
+    "agents": {
+      "title": "代理"
+    },
+    "activity": {
+      "title": "活动"
+    },
+    "playground": {
+      "title": "试验场"
+    },
+    "settings": {
+      "title": "设置"
+    },
+    "audit": {
+      "title": "审计"
+    }
+  },
+  "auth": {
+    "loginTitle": "登录",
+    "signIn": "登录",
+    "createAccount": "创建账户",
+    "email": "邮箱",
+    "password": "密码",
+    "confirmPassword": "确认密码",
+    "name": "姓名",
+    "shortPassword": "至少使用 8 个字符。",
+    "passwordMismatch": "两次输入的密码不一致。",
+    "requiredEmail": "请输入邮箱。"
+  },
+  "common": {
+    "retry": "重试",
+    "cancel": "取消",
+    "allAgents": "所有代理",
+    "allEvents": "所有事件",
+    "ofLines": "{{shown}} / {{total}} 行",
+    "noMatch": "没有匹配的行",
+    "noMatchBody": "此处没有内容匹配当前筛选条件。",
+    "clearFilters": "清除筛选",
+    "pageNumber": "第 {{number}} 页"
+  },
+  "errors": {
+    "sessionExpired": "会话已过期，请重新登录。",
+    "daemonDown": "守护进程未运行。",
+    "unreachable": "无法连接仪表板。",
+    "couldNotLoad": "无法加载 {{what}}",
+    "forbiddenHint": "此页面无权访问仪表板 API。请打开守护进程输出的地址；若仍然失败，请退出后重新登录。",
+    "daemonDownHint": "仪表板无法连接守护进程。请先启动它再重试：",
+    "unreachableHint": "仪表板 API 未响应。请确认仪表板仍在此地址运行，然后重试。"
+  }
+}

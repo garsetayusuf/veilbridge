@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ScrollText } from 'lucide-react'
 
 import { LinesList } from '@/components/lines-list'
+import { PageHeader } from '@/components/page-header'
 import { ErrorState, LoadingRows } from '@/components/query-states'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -17,28 +18,31 @@ function AuditPage() {
   })
 
   return (
-    <Card className="overflow-hidden">
-      {query.isPending ? (
-        <LoadingRows label="audit lines" />
-      ) : query.isError ? (
-        <ErrorState error={query.error} subject="the audit log" onRetry={() => void query.refetch()} />
-      ) : (
-        <LinesList
-          lines={query.data.lines}
-          listLabel="Audit lines"
-          filterLabel="Filter audit lines"
-          filterPlaceholder="Filter audit lines"
-          icon={<ScrollText className="size-5 text-muted-foreground" aria-hidden="true" />}
-          emptyTitle="No audit events yet"
-          emptyBody="Auth events and refusals appear here, newest first - names and reasons only, never a value."
-          emptyAction={
-            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-              Refresh
-            </Button>
-          }
-        />
-      )}
-    </Card>
+    <div className="space-y-6">
+      <PageHeader page="/audit" />
+
+      <Card className="overflow-hidden">
+        {query.isPending ? (
+          <LoadingRows label="audit lines" />
+        ) : query.data ? (
+          <LinesList
+            lines={query.data.lines}
+            listLabel="Audit lines"
+            searchPlaceholder="Search audit lines"
+            icon={<ScrollText className="size-5 text-muted-foreground" aria-hidden="true" />}
+            emptyTitle="No audit events yet"
+            emptyBody="Auth events and refusals appear here, newest first - names and reasons only, never a value."
+            emptyAction={
+              <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+                Refresh
+              </Button>
+            }
+          />
+        ) : (
+          <ErrorState error={query.error} subject="the audit log" onRetry={() => void query.refetch()} />
+        )}
+      </Card>
+    </div>
   )
 }
 

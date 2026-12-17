@@ -1,0 +1,75 @@
+{
+  "shell": {
+    "nav": {
+      "console": "コンソール",
+      "system": "システム"
+    },
+    "logOut": "ログアウト",
+    "settings": "設定",
+    "language": "言語",
+    "localAccount": "ローカルアカウント"
+  },
+  "connection": {
+    "connected": "デーモン稼働中",
+    "offline": "デーモン停止中",
+    "unauthorized": "未認証"
+  },
+  "page": {
+    "overview": {
+      "title": "概要"
+    },
+    "secrets": {
+      "title": "シークレット"
+    },
+    "policies": {
+      "title": "ポリシー"
+    },
+    "agents": {
+      "title": "エージェント"
+    },
+    "activity": {
+      "title": "アクティビティ"
+    },
+    "playground": {
+      "title": "プレイグラウンド"
+    },
+    "settings": {
+      "title": "設定"
+    },
+    "audit": {
+      "title": "監査"
+    }
+  },
+  "auth": {
+    "loginTitle": "サインイン",
+    "signIn": "サインイン",
+    "createAccount": "アカウントを作成",
+    "email": "メールアドレス",
+    "password": "パスワード",
+    "confirmPassword": "パスワード（確認）",
+    "name": "名前",
+    "shortPassword": "8 文字以上にしてください。",
+    "passwordMismatch": "パスワードが一致しません。",
+    "requiredEmail": "メールアドレスは必須です。"
+  },
+  "common": {
+    "retry": "再試行",
+    "cancel": "キャンセル",
+    "allAgents": "すべてのエージェント",
+    "allEvents": "すべてのイベント",
+    "ofLines": "{{shown}} / {{total}} 行",
+    "noMatch": "一致する行がありません",
+    "noMatchBody": "現在のフィルターに一致する項目はありません。",
+    "clearFilters": "フィルターをクリア",
+    "pageNumber": "{{number}} ページ"
+  },
+  "errors": {
+    "sessionExpired": "セッションの有効期限が切れました。再度サインインしてください。",
+    "daemonDown": "デーモンが起動していません。",
+    "unreachable": "ダッシュボードに接続できません。",
+    "couldNotLoad": "{{what}} を読み込めませんでした",
+    "forbiddenHint": "このページはダッシュボード API にアクセスできません。デーモンが出力したアドレスを開いてください。解決しない場合はサインアウトして再度サインインしてください。",
+    "daemonDownHint": "ダッシュボードからデーモンに接続できません。起動して再試行してください:",
+    "unreachableHint": "ダッシュボード API が応答しません。ダッシュボードがこのアドレスで実行中か確認して、再試行してください。"
+  }
+}

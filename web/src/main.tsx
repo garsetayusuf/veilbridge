@@ -5,18 +5,22 @@ import { RouterProvider } from '@tanstack/react-router'
 import { Toaster } from 'sonner'
 
 import { clearToken, initSession, setUnauthorizedHandler, type Session } from './lib/api'
+import { toastMessage } from './lib/toast'
 import { router } from './router'
+import './lib/i18n'
 import './styles.css'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } },
 })
 
-// Any session-authenticated call that answers 401 means the session is gone.
+// Any session-authenticated call that answers 401 means the session is gone:
+// one toast, then the redirect.
 setUnauthorizedHandler(() => {
   clearToken()
   queryClient.setQueryData<Session>(['session'], (old) => (old ? { ...old, authenticated: false } : old))
-  void router.navigate({ to: '/login', state: { sessionExpired: true } })
+  toastMessage('errors.sessionExpired')
+  void router.navigate({ to: '/login' })
 })
 
 // The fragment token is exchanged for a session cookie before the first render, so the
@@ -31,7 +35,17 @@ void initSession().then(() => {
           position="bottom-right"
           toastOptions={{
             duration: 4000,
-            className: 'rounded-md border border-border-strong bg-surface-raised text-sm text-foreground',
+            classNames: {
+              toast: 'text-sm text-foreground',
+              success: '!border-[#1F5C3E] !bg-[#0E2A1D]',
+              error: '!border-[#5C2430] !bg-[#2C1416]',
+              warning: '!border-[#5C431C] !bg-[#2A1F0E]',
+              info: '!border-[#3B3266] !bg-[#1D1A2E]',
+              title: 'font-medium',
+              description: 'text-muted-foreground',
+              actionButton:
+                '!h-7 !rounded-sm !border !border-border-strong !bg-surface-hover !px-2 !text-xs !font-medium !text-foreground',
+            },
           }}
         />
       </QueryClientProvider>

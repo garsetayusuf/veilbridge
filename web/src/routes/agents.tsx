@@ -1,18 +1,21 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { ErrorState, failureMessage, LoadingRows } from '@/components/query-states'
+import { PageHeader } from '@/components/page-header'
+import { ErrorState, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
 import { Alert } from '@/components/ui/alert'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Dialog } from '@/components/ui/dialog'
+import { EmptyState } from '@/components/ui/empty-state'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { ApiError, classifyError, getAgents, installHooks, repairHooks, uninstallHooks, type AgentEntry } from '@/lib/api'
-import { toastError } from '@/lib/toast'
+import { ApiError, getAgents, installHooks, repairHooks, uninstallHooks, type AgentEntry } from '@/lib/api'
+import { toastError, toastMessage } from '@/lib/toast'
+import i18n from '@/lib/i18n'
 
 const headClass = 'px-4 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
 
@@ -21,14 +24,7 @@ const layers: Record<'managed' | 'user', { tone: Tone; label: string }> = {
   user: { tone: 'warning', label: 'User-level' },
 }
 
-interface Feedback {
-  tone: 'success' | 'warning' | 'danger'
-  title: string
-  children?: ReactNode
-}
-
 function AgentsPage() {
-  const [feedback, setFeedback] = useState<Feedback | null>(null)
   const query = useQuery({
     queryKey: ['agents'],
     queryFn: getAgents,
@@ -40,25 +36,30 @@ function AgentsPage() {
 
   return (
     <div className="space-y-6">
+      <PageHeader page="/agents" />
+
       {agents.some((agent) => agent.layer === 'user') ? (
         <Alert tone="info" title="User-level hooks can be switched off by the agent">
           Install them system-wide instead: <code className="font-mono text-[13px]">sudo veilbridge hooks install &lt;agent&gt; --managed</code>
         </Alert>
       ) : null}
 
-      {feedback ? (
-        <Alert tone={feedback.tone} title={feedback.title}>
-          {feedback.children}
-        </Alert>
-      ) : null}
-
       <Card className="overflow-hidden">
         {query.isPending ? (
           <LoadingRows label="agents" />
-        ) : query.isError ? (
+        ) : !query.data ? (
           <ErrorState error={query.error} subject="agents" onRetry={() => void query.refetch()} />
         ) : agents.length === 0 ? (
-          <EmptyState />
+          <EmptyState
+            icon={<Bot className="size-5 text-muted-foreground" aria-hidden="true" />}
+            title="No agents reported"
+            body="Install hooks with veilbridge hooks install <agent> - each agent appears here with the layer its hooks live in."
+            action={
+              <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+                Refresh
+              </Button>
+            }
+          />
         ) : (
           <Table className="min-w-[720px]">
             <TableHeader>
@@ -71,7 +72,7 @@ function AgentsPage() {
             </TableHeader>
             <TableBody>
               {agents.map((agent) => (
-                <AgentRow key={agent.agent} agent={agent} onFeedback={setFeedback} />
+                <AgentRow key={agent.agent} agent={agent} />
               ))}
             </TableBody>
           </Table>
@@ -81,7 +82,7 @@ function AgentsPage() {
   )
 }
 
-function AgentRow({ agent, onFeedback }: { agent: AgentEntry; onFeedback: (feedback: Feedback) => void }) {
+function AgentRow({ agent }: { agent: AgentEntry }) {
   const layer = agent.layer ? layers[agent.layer] : { tone: 'neutral' as Tone, label: 'Not installed' }
 
   return (
@@ -91,69 +92,77 @@ function AgentRow({ agent, onFeedback }: { agent: AgentEntry; onFeedback: (feedb
         <StatusBadge tone={layer.tone}>{layer.label}</StatusBadge>
       </TableCell>
       <TableCell className="px-4 whitespace-normal">
-        {agent.problems.length === 0 ? (
+        {agent.layer === null ? (
+          // Nothing is installed, so there is nothing to be broken: no problem list.
+          <p className="text-[13px] text-muted-foreground">Hooks are not installed for this agent.</p>
+        ) : agent.problems.length === 0 ? (
           <StatusBadge tone="success">Healthy</StatusBadge>
         ) : (
-          <div className="space-y-1.5">
-            <StatusBadge tone="danger">
-              {agent.problems.length === 1 ? '1 problem' : `${agent.problems.length} problems`}
-            </StatusBadge>
-            <ul className="list-disc space-y-0.5 pl-4 text-[13px] text-danger">
-              {agent.problems.map((problem, index) => (
-                <li key={`${index}-${problem}`}>{problem}</li>
-              ))}
-            </ul>
-          </div>
+          <ProblemList problems={agent.problems} />
         )}
       </TableCell>
       <TableCell className="px-4 whitespace-normal">
-        <AgentActions agent={agent} onFeedback={onFeedback} />
+        <AgentActions agent={agent} />
       </TableCell>
     </TableRow>
   )
 }
 
-function AgentActions({ agent, onFeedback }: { agent: AgentEntry; onFeedback: (feedback: Feedback) => void }) {
+function ProblemList({ problems }: { problems: string[] }) {
+  const [expanded, setExpanded] = useState(false)
+  const visible = expanded ? problems : problems.slice(0, 2)
+
+  return (
+    <div className="space-y-1.5">
+      <StatusBadge tone="danger">{problems.length === 1 ? '1 problem' : `${problems.length} problems`}</StatusBadge>
+      <ul className="list-disc space-y-0.5 pl-4 text-[13px] text-danger">
+        {visible.map((problem, index) => (
+          <li key={`${index}-${problem}`}>{problem}</li>
+        ))}
+      </ul>
+      {problems.length > 2 ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="text-[13px] font-medium text-primary hover:underline"
+        >
+          {expanded ? 'Show fewer' : `Show all ${problems.length} problems`}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+function AgentActions({ agent }: { agent: AgentEntry }) {
   const client = useQueryClient()
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   const install = useMutation({
     mutationFn: () => installHooks(agent.agent),
     onSuccess: () => {
-      toast.success(`Hooks installed for ${agent.agent}.`)
-      onFeedback({ tone: 'success', title: `Hooks installed for ${agent.agent}.` })
+      toast.success(i18n.t('toast.hooksInstalled', { agent: agent.agent }))
       return client.invalidateQueries({ queryKey: ['agents'] })
     },
-    onError: (error) => {
-      toastError(error)
-      onFeedback(hookFailure('install', agent.agent, error))
-    },
+    onError: (error) => hookToast(agent.agent, error),
   })
 
   const uninstall = useMutation({
     mutationFn: () => uninstallHooks(agent.agent),
     onSuccess: () => {
-      toast.success(`Hooks removed from ${agent.agent}.`)
-      onFeedback({ tone: 'success', title: `Hooks removed from ${agent.agent}.` })
+      toast.success(i18n.t('toast.hooksRemoved', { agent: agent.agent }))
       return client.invalidateQueries({ queryKey: ['agents'] })
     },
-    onError: (error) => {
-      toastError(error)
-      onFeedback(hookFailure('uninstall', agent.agent, error))
-    },
+    onError: (error) => hookToast(agent.agent, error),
   })
 
   const repair = useMutation({
     mutationFn: () => repairHooks(agent.agent),
     onSuccess: () => {
-      toast.success(`Hooks repaired for ${agent.agent}.`)
-      onFeedback({ tone: 'success', title: `Hooks repaired for ${agent.agent}.` })
+      toast.success(i18n.t('toast.hooksRepaired', { agent: agent.agent }))
       return client.invalidateQueries({ queryKey: ['agents'] })
     },
-    onError: (error) => {
-      toastError(error)
-      onFeedback(hookFailure('repair', agent.agent, error))
-    },
+    onError: (error) => hookToast(agent.agent, error),
   })
 
   if (agent.layer === null) {
@@ -220,39 +229,13 @@ function AgentActions({ agent, onFeedback }: { agent: AgentEntry; onFeedback: (f
   )
 }
 
-function hookFailure(action: 'install' | 'uninstall' | 'repair', agent: string, error: unknown): Feedback {
+function hookToast(agent: string, error: unknown): void {
   // A 403 here is the daemon refusing a managed (root-owned) install, not the host guard.
   if (error instanceof ApiError && error.status === 403) {
-    return {
-      tone: 'warning',
-      title: 'Root needed',
-      children: (
-        <>
-          System-wide hooks for {agent} are installed as root: {error.message}
-        </>
-      ),
-    }
+    toastMessage('errors.rootNeeded', undefined, { agent, message: error.message })
+    return
   }
-
-  const failure = classifyError(error)
-  return {
-    tone: failure === 'unauthorized' ? 'warning' : 'danger',
-    title: `Could not ${action} hooks for ${agent}`,
-    children: failureMessage(failure, error),
-  }
-}
-
-function EmptyState() {
-  return (
-    <div className="flex flex-col items-center px-6 py-16 text-center">
-      <Bot className="size-5 text-muted-foreground" aria-hidden="true" />
-      <p className="mt-3 text-base font-semibold">No agents reported</p>
-      <p className="mt-1 max-w-sm text-[13px] text-muted-foreground">
-        Install hooks with <code className="font-mono">veilbridge hooks install &lt;agent&gt;</code> - each agent appears
-        here with the layer its hooks live in.
-      </p>
-    </div>
-  )
+  toastError(error)
 }
 
 export { AgentsPage }

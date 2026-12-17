@@ -1,16 +1,20 @@
 import { useState, type FormEvent } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileUp, KeyRound, Plus } from 'lucide-react'
+import { FileUp, KeyRound, Plus, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { ErrorState, FailureAlert, LoadingRows } from '@/components/query-states'
+import { PageHeader } from '@/components/page-header'
+import { PaginationBar } from '@/components/pagination-bar'
+import { ErrorState, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { EmptyState } from '@/components/ui/empty-state'
 import { Dialog } from '@/components/ui/dialog'
 import { Field } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
@@ -19,11 +23,15 @@ import {
   addSecret,
   discoverCandidates,
   getSecrets,
+  getTokens,
   importSecrets,
   type AddSecretInput,
   type SecretClass,
 } from '@/lib/api'
+import { usePagination } from '@/lib/pagination'
 import { toastError } from '@/lib/toast'
+import i18n from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 
 const headClass = 'px-4 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
 
@@ -33,9 +41,107 @@ const verdictTones: Record<string, Tone> = {
   withheld: 'warning',
 }
 
+type SecretsTab = 'registered' | 'stored'
+
 function SecretsPage() {
+  const [tab, setTab] = useState<SecretsTab>('registered')
   const [addOpen, setAddOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        page="/secrets"
+        actions={
+          tab === 'registered' ? (
+            <>
+              <Button variant="outline" onClick={() => setImportOpen(true)}>
+                <FileUp aria-hidden="true" />
+                Import from file
+              </Button>
+              <Button onClick={() => setAddOpen(true)}>
+                <Plus aria-hidden="true" />
+                Add secret
+              </Button>
+            </>
+          ) : undefined
+        }
+      />
+
+      <div className="space-y-3">
+        <TabList
+          label="Secret lists"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { value: 'registered', label: 'Registered' },
+            { value: 'stored', label: 'Stored' },
+          ]}
+        />
+        <p className="text-xs text-muted-foreground">
+          Values are never shown - only names and metadata. The daemon has no endpoint that returns a value.
+        </p>
+      </div>
+
+      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+        {tab === 'registered' ? <RegisteredPanel onAdd={() => setAddOpen(true)} /> : <StoredPanel />}
+      </div>
+
+      <AddSecretDialog open={addOpen} onClose={() => setAddOpen(false)} />
+      <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
+    </div>
+  )
+}
+
+function TabList<T extends string>({
+  label,
+  value,
+  tabs,
+  onChange,
+}: {
+  label: string
+  value: T
+  tabs: Array<{ value: T; label: string }>
+  onChange: (value: T) => void
+}) {
+  return (
+    <div role="tablist" aria-label={label} className="flex gap-1 border-b border-border">
+      {tabs.map((tab) => (
+        <button
+          key={tab.value}
+          type="button"
+          role="tab"
+          id={`tab-${tab.value}`}
+          aria-selected={value === tab.value}
+          aria-controls={`panel-${tab.value}`}
+          tabIndex={value === tab.value ? 0 : -1}
+          onClick={() => onChange(tab.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+            event.preventDefault()
+            const index = tabs.findIndex((item) => item.value === value)
+            const next = (index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length
+            onChange(tabs[next].value)
+            document.getElementById(`tab-${tabs[next].value}`)?.focus()
+          }}
+          className={cn(
+            '-mb-px h-9 border-b-2 px-3 text-sm font-medium transition-colors duration-150',
+            value === tab.value
+              ? 'border-primary text-foreground'
+              : 'border-transparent text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
+  const [search, setSearch] = useState('')
+  const [secretClass, setSecretClass] = useState('all')
+  const [pageSize, setPageSize] = useState(20)
 
   const query = useQuery({
     queryKey: ['secrets'],
@@ -44,65 +150,331 @@ function SecretsPage() {
     refetchInterval: 15_000,
   })
 
+  const secrets = query.data?.secrets ?? []
+  const classes = [...new Set(secrets.map((secret) => secret.class))].sort()
+  const needle = search.trim().toLowerCase()
+  const shown = secrets.filter((secret) => {
+    if (secretClass !== 'all' && secret.class !== secretClass) return false
+    if (!needle) return true
+    return [secret.name, secret.class, secret.reason, ...secret.sources].join(' ').toLowerCase().includes(needle)
+  })
+  const pagination = usePagination(shown.length, pageSize, `${search}|${secretClass}`)
+  const rows = shown.slice(pagination.start, pagination.end)
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button variant="outline" onClick={() => setImportOpen(true)}>
-          <FileUp aria-hidden="true" />
-          Import from file
-        </Button>
-        <Button onClick={() => setAddOpen(true)}>
-          <Plus aria-hidden="true" />
-          Add secret
-        </Button>
-      </div>
+    <Card className="overflow-hidden">
+      {query.isPending ? (
+        <LoadingRows label="secrets" />
+      ) : !query.data ? (
+        <ErrorState error={query.error} subject="secrets" onRetry={() => void query.refetch()} />
+      ) : secrets.length === 0 ? (
+        <EmptyState
+          icon={<KeyRound className="size-5 text-muted-foreground" aria-hidden="true" />}
+          title="No secrets yet"
+          body="Add one or import a .env file - secrets appear here by name, never by value."
+          action={<Button onClick={onAdd}>Add secret</Button>}
+        />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              label="Search registered secrets"
+              placeholder="Search secrets"
+            />
+            {classes.length > 0 ? (
+              <Select
+                aria-label="Filter by class"
+                className="h-9 w-auto min-w-32"
+                value={secretClass}
+                onChange={(event) => setSecretClass(event.target.value)}
+              >
+                <option value="all">All classes</option>
+                {classes.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </Select>
+            ) : null}
+            <p className="text-[13px] text-muted-foreground">
+              {shown.length} of {secrets.length}
+            </p>
+          </div>
 
-      <Card className="overflow-hidden">
-        {query.isPending ? (
-          <LoadingRows label="secrets" />
-        ) : query.isError ? (
-          <ErrorState error={query.error} subject="secrets" onRetry={() => void query.refetch()} />
-        ) : query.data.secrets.length === 0 ? (
-          <EmptyState onAdd={() => setAddOpen(true)} />
-        ) : (
-          <Table className="min-w-[720px]">
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>Name</TableHead>
-                <TableHead className={headClass}>Class</TableHead>
-                <TableHead className={headClass}>Verdict</TableHead>
-                <TableHead className={headClass}>Reason</TableHead>
-                <TableHead className={headClass}>Sources</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {query.data.secrets.map((secret) => (
-                <TableRow key={secret.name} className="group h-12 hover:bg-surface-raised">
-                  <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-[13px] group-hover:bg-surface-raised">
-                    {secret.name}
-                  </TableCell>
-                  <TableCell className="px-4 font-mono text-[13px] text-muted-foreground">{secret.class}</TableCell>
-                  <TableCell className="px-4">
-                    <StatusBadge tone={verdictTones[secret.verdict.toLowerCase()] ?? 'neutral'}>
-                      {secret.verdict}
-                    </StatusBadge>
-                  </TableCell>
-                  <TableCell className="max-w-72 px-4 text-[13px] whitespace-normal text-muted-foreground">
-                    {secret.reason}
-                  </TableCell>
-                  <TableCell className="px-4 font-mono text-[13px] text-muted-foreground">
-                    {secret.sources.length > 0 ? secret.sources.join(', ') : 'none'}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </Card>
+          {shown.length === 0 ? (
+            <PanelNoMatch
+              onClear={() => {
+                setSearch('')
+                setSecretClass('all')
+              }}
+            />
+          ) : (
+            <>
+              <Table className="min-w-[720px]">
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>Name</TableHead>
+                    <TableHead className={headClass}>Class</TableHead>
+                    <TableHead className={headClass}>Verdict</TableHead>
+                    <TableHead className={headClass}>Reason</TableHead>
+                    <TableHead className={headClass}>Sources</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((secret) => (
+                    <TableRow key={secret.name} className="group h-12 hover:bg-surface-raised">
+                      <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-[13px] group-hover:bg-surface-raised">
+                        {secret.name}
+                      </TableCell>
+                      <TableCell className="px-4 font-mono text-[13px] text-muted-foreground">{secret.class}</TableCell>
+                      <TableCell className="px-4">
+                        <StatusBadge tone={verdictTones[secret.verdict.toLowerCase()] ?? 'neutral'}>
+                          {secret.verdict}
+                        </StatusBadge>
+                      </TableCell>
+                      <TableCell className="max-w-72 px-4 text-[13px] whitespace-normal text-muted-foreground">
+                        {secret.reason}
+                      </TableCell>
+                      <TableCell className="px-4 font-mono text-[13px] text-muted-foreground">
+                        {secret.sources.length > 0 ? secret.sources.join(', ') : 'none'}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              <PaginationBar
+                total={shown.length}
+                pagination={pagination}
+                pageSize={pageSize}
+                onPageSizeChange={setPageSize}
+              />
+            </>
+          )}
+        </>
+      )}
+    </Card>
+  )
+}
 
-      <AddSecretDialog open={addOpen} onClose={() => setAddOpen(false)} />
-      <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
+function StoredPanel() {
+  const [project, setProject] = useState('all')
+  const [search, setSearch] = useState('')
+  const [tokenClass, setTokenClass] = useState('all')
+  const [status, setStatus] = useState('all')
+  const [pageSize, setPageSize] = useState(20)
+
+  const query = useQuery({
+    queryKey: ['tokens'],
+    queryFn: () => getTokens(),
+    retry: false,
+    refetchInterval: 15_000,
+  })
+
+  const tokens = query.data?.tokens ?? []
+  const projects = [...new Set(tokens.map((token) => token.project))].sort()
+  const classes = [...new Set(tokens.map((token) => token.class))].sort()
+  const needle = search.trim().toLowerCase()
+  const shown = tokens.filter((token) => {
+    if (project !== 'all' && token.project !== project) return false
+    if (tokenClass !== 'all' && token.class !== tokenClass) return false
+    if (status !== 'all' && (status === 'revoked') !== token.revoked) return false
+    if (!needle) return true
+    return [token.project, token.entity_type, token.class].join(' ').toLowerCase().includes(needle)
+  })
+  const pagination = usePagination(shown.length, pageSize, `${project}|${search}|${tokenClass}|${status}`)
+  const rows = shown.slice(pagination.start, pagination.end)
+
+  const clear = () => {
+    setProject('all')
+    setSearch('')
+    setTokenClass('all')
+    setStatus('all')
+  }
+
+  return (
+    <Card className="overflow-hidden">
+      {query.isPending ? (
+        <LoadingRows label="stored tokens" />
+      ) : !query.data ? (
+        <ErrorState error={query.error} subject="stored tokens" onRetry={() => void query.refetch()} />
+      ) : tokens.length === 0 ? (
+        <EmptyState
+          icon={<KeyRound className="size-5 text-muted-foreground" aria-hidden="true" />}
+          title="No stored tokens yet"
+          body="Tokens appear here after an agent runs through Veilbridge - metadata only, never a value."
+          action={
+            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+              Refresh
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+            <SearchInput value={search} onChange={setSearch} label="Search stored tokens" placeholder="Search tokens" />
+            {projects.length > 0 ? (
+              <Select
+                aria-label="Filter by project"
+                className="h-9 w-auto min-w-32"
+                value={project}
+                onChange={(event) => setProject(event.target.value)}
+              >
+                <option value="all">All projects</option>
+                {projects.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </Select>
+            ) : null}
+            {classes.length > 0 ? (
+              <Select
+                aria-label="Filter by class"
+                className="h-9 w-auto min-w-32"
+                value={tokenClass}
+                onChange={(event) => setTokenClass(event.target.value)}
+              >
+                <option value="all">All classes</option>
+                {classes.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </Select>
+            ) : null}
+            <Select
+              aria-label="Filter by status"
+              className="h-9 w-auto min-w-28"
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+            >
+              <option value="all">All statuses</option>
+              <option value="live">Live</option>
+              <option value="revoked">Revoked</option>
+            </Select>
+            <p className="text-[13px] text-muted-foreground">
+              {shown.length} of {tokens.length}
+            </p>
+          </div>
+
+              {shown.length === 0 ? (
+                <PanelNoMatch onClear={clear} />
+              ) : (
+                <>
+                  <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
+                    The daemon keeps the 10,000 newest rows. Use the project filter to narrow the list.
+                  </p>
+                  <Table className="min-w-[720px]">
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>Project</TableHead>
+                    <TableHead className={headClass}>Entity</TableHead>
+                    <TableHead className={headClass}>Class</TableHead>
+                    <TableHead className={headClass}>Created</TableHead>
+                    <TableHead className={headClass}>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((token, index) => (
+                    <TableRow key={`${token.project}-${token.entity_type}-${index}`} className="h-12 hover:bg-surface-raised">
+                      <TableCell className="px-4">
+                        {index === 0 || rows[index - 1]?.project !== token.project ? (
+                          <span className="rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-xs">
+                            {token.project}
+                          </span>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="px-4 font-mono text-[13px]">{token.entity_type}</TableCell>
+                      <TableCell className="px-4 font-mono text-[13px] text-muted-foreground">{token.class}</TableCell>
+                      <TableCell className="px-4">
+                        <CreatedAt unix={token.created_at} />
+                      </TableCell>
+                      <TableCell className="px-4">
+                        <StatusBadge tone={token.revoked ? 'danger' : 'success'}>
+                          {token.revoked ? 'revoked' : 'live'}
+                        </StatusBadge>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              <PaginationBar
+                total={shown.length}
+                pagination={pagination}
+                pageSize={pageSize}
+                onPageSizeChange={setPageSize}
+              />
+            </>
+          )}
+        </>
+      )}
+    </Card>
+  )
+}
+
+function SearchInput({
+  value,
+  onChange,
+  label,
+  placeholder,
+}: {
+  value: string
+  onChange: (value: string) => void
+  label: string
+  placeholder: string
+}) {
+  return (
+    <div className="relative w-full max-w-sm">
+      <Search
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint"
+      />
+      <Input
+        aria-label={label}
+        placeholder={placeholder}
+        className="pl-9"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
     </div>
+  )
+}
+
+function CreatedAt({ unix }: { unix: number }) {
+  const when = new Date(unix * 1000)
+
+  return (
+    <div className="leading-tight">
+      <p className="font-mono text-xs text-muted-foreground">{when.toLocaleString()}</p>
+      <p className="text-xs text-faint">{relativeTime(when)}</p>
+    </div>
+  )
+}
+
+function relativeTime(when: Date): string {
+  const seconds = Math.round((Date.now() - when.getTime()) / 1000)
+  if (seconds < 60) return 'just now'
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours} h ago`
+  return `${Math.round(hours / 24)} d ago`
+}
+
+function PanelNoMatch({ onClear }: { onClear: () => void }) {
+  return (
+    <EmptyState
+      icon={<Search className="size-5 text-muted-foreground" aria-hidden="true" />}
+      title="No matches"
+      body="Nothing here matches the current filters."
+      action={
+        <Button variant="outline" size="sm" onClick={onClear}>
+          Clear filters
+        </Button>
+      }
+    />
   )
 }
 
@@ -134,7 +506,7 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
     // The value must not outlive this dialog in the mutation cache either.
     gcTime: 0,
     onSuccess: () => {
-      toast.success('Secret added.')
+      toast.success(i18n.t('toast.secretAdded'))
       clear()
       onClose()
       return client.invalidateQueries({ queryKey: ['secrets'] })
@@ -204,7 +576,6 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
           hint="Read once and stored encrypted. It is never shown again."
           error={submitted ? errors.value : ''}
         />
-        {add.isError ? <FailureAlert error={add.error} /> : null}
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={close}>
             Cancel
@@ -227,12 +598,13 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
 
   const discover = useMutation({
     mutationFn: ({ dir, includeHome }: { dir: string; includeHome: boolean }) => discoverCandidates(dir, includeHome),
+    onError: (error) => toastError(error),
   })
 
   const importFile = useMutation({
     mutationFn: (path: string) => importSecrets(path),
     onSuccess: () => {
-      toast.success('Import finished.')
+      toast.success(i18n.t('toast.importFinished'))
       return client.invalidateQueries({ queryKey: ['secrets'] })
     },
     onError: (error) => toastError(error),
@@ -309,7 +681,6 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
             </Button>
           </div>
 
-          {discover.isError ? <FailureAlert error={discover.error} /> : null}
           {discover.data ? (
             discover.data.candidates.length === 0 ? (
               <p className="text-[13px] text-muted-foreground">
@@ -335,7 +706,6 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
           ) : null}
         </div>
 
-        {importFile.isError ? <FailureAlert error={importFile.error} /> : null}
         {importFile.data ? <ImportSummaryAlert summary={importFile.data} /> : null}
 
         <div className="flex justify-end gap-2 pt-2">
@@ -371,21 +741,6 @@ function ImportSummaryAlert({ summary }: { summary: Record<string, number | stri
         </dl>
       )}
     </Alert>
-  )
-}
-
-function EmptyState({ onAdd }: { onAdd: () => void }) {
-  return (
-    <div className="flex flex-col items-center px-6 py-16 text-center">
-      <KeyRound className="size-5 text-muted-foreground" aria-hidden="true" />
-      <p className="mt-3 text-base font-semibold">No secrets yet</p>
-      <p className="mt-1 max-w-sm text-[13px] text-muted-foreground">
-        Add one above or import a .env file - secrets appear here by name, never by value.
-      </p>
-      <Button variant="outline" size="sm" className="mt-4" onClick={onAdd}>
-        Add secret
-      </Button>
-    </div>
   )
 }
 

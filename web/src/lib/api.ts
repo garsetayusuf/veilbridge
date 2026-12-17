@@ -18,6 +18,20 @@ export interface SecretsResponse {
   secrets: SecretEntry[]
 }
 
+/** Metadata for a value the daemon holds - never the value itself. */
+export interface TokenEntry {
+  project: string
+  entity_type: string
+  class: string
+  /** UNIX seconds, not a date string. */
+  created_at: number
+  revoked: boolean
+}
+
+export interface TokensResponse {
+  tokens: TokenEntry[]
+}
+
 export type SecretClass = 'use_only' | 'reversible' | 'redact'
 
 export interface AddSecretInput {
@@ -106,8 +120,6 @@ export interface Session {
   name: string | null
   /** Sent by newer daemons; the card shows an honest dash when absent. */
   email?: string | null
-  /** If the server ever returns the CSRF token here, the SPA keeps it for writes. */
-  csrf?: string
 }
 
 export interface SetupInput {
@@ -153,8 +165,15 @@ export function classifyError(error: unknown): ApiFailure {
 let token: string | null =
   typeof window === 'undefined' ? null : new URLSearchParams(window.location.hash.slice(1)).get('token') || null
 
-/** The CSRF token from the exchange, kept in memory and sent on every write. */
+/** The CSRF token for cookie-authenticated writes; replaced whenever a response carries a new one. */
 let csrf: string | null = null
+
+/** Setup, login and the exchange each start a session with its own CSRF token. */
+function rememberCsrf(value: unknown): void {
+  if (typeof value !== 'object' || value === null || !('csrf' in value)) return
+  const candidate = (value as { csrf?: unknown }).csrf
+  if (typeof candidate === 'string' && candidate) csrf = candidate
+}
 
 /** Forget the credentials: the session cookie is the only one left. */
 export function clearToken(): void {
@@ -183,12 +202,11 @@ export async function initSession(): Promise<void> {
   // The exchange itself must not present the fragment token as a bearer.
   token = null
   try {
-    const result = await request<{ csrf: string }>('/api/session/exchange', {
+    await request<{ csrf: string }>('/api/session/exchange', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ token: fragmentToken }),
     })
-    csrf = result.csrf
     removeFragment()
   } catch (error) {
     const unavailable =
@@ -244,7 +262,10 @@ async function request<T>(
 
   if (!body) return undefined as T
   try {
-    return JSON.parse(body) as T
+    const parsed: unknown = JSON.parse(body)
+    // One place for the CSRF token: exchange, setup and login all hand out a fresh one.
+    rememberCsrf(parsed)
+    return parsed as T
   } catch {
     throw new Error('The daemon returned a response that is not JSON.')
   }
@@ -260,6 +281,8 @@ const writeJson = <T>(method: 'POST' | 'PUT', path: string, body?: unknown): Pro
 
 export const getStatus = (): Promise<Status> => getJson<Status>('/api/status')
 export const getSecrets = (): Promise<SecretsResponse> => getJson<SecretsResponse>('/api/secrets')
+export const getTokens = (project?: string): Promise<TokensResponse> =>
+  getJson<TokensResponse>(`/api/tokens${project ? `?project=${encodeURIComponent(project)}` : ''}`)
 export const getAgents = (): Promise<AgentsResponse> => getJson<AgentsResponse>('/api/agents')
 export const getActivity = (): Promise<LinesResponse> => getJson<LinesResponse>('/api/activity')
 export const getAudit = (): Promise<LinesResponse> => getJson<LinesResponse>('/api/audit?limit=200')
@@ -288,12 +311,7 @@ export const sanitizeText = (text: string, session?: string): Promise<SanitizeRe
 export const changePassword = (current: string, next: string): Promise<void> =>
   writeJson<void>('PUT', '/api/account/password', { current, new: next })
 
-export const getSession = async (): Promise<Session> => {
-  const session = await getJson<Session>('/api/session')
-  // The exchange is the documented source; keep a CSRF token if the session carries one.
-  if (session.csrf) csrf = session.csrf
-  return session
-}
+export const getSession = (): Promise<Session> => getJson<Session>('/api/session')
 export const setupAccount = (input: SetupInput): Promise<void> => writeJson<void>('POST', '/api/setup', input)
 export const loginAccount = (input: LoginInput): Promise<void> => writeJson<void>('POST', '/api/login', input)
 export const logoutAccount = (): Promise<void> => writeJson<void>('POST', '/api/logout')

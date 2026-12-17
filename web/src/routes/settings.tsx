@@ -4,14 +4,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 
-import { FailureAlert } from '@/components/query-states'
-import { Alert } from '@/components/ui/alert'
+import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Field } from '@/components/ui/field'
 import { ApiError, changePassword, getStatus, type Session } from '@/lib/api'
 import { useSession } from '@/lib/session'
-import { toastError } from '@/lib/toast'
+import { toastError, toastMessage } from '@/lib/toast'
+import i18n from '@/lib/i18n'
 
 function SettingsPage() {
   const session = useSession()
@@ -19,6 +19,7 @@ function SettingsPage() {
 
   return (
     <div className="space-y-6">
+      <PageHeader page="/settings" />
       <AccountCard name={session.data?.name} email={session.data?.email} version={status.data?.version} />
       <ChangePasswordCard />
     </div>
@@ -57,12 +58,16 @@ function ChangePasswordCard() {
     // The passwords must not outlive this card in the mutation cache.
     gcTime: 0,
     onSuccess: () => {
-      toast.success('Password changed.')
+      toast.success(i18n.t('toast.passwordChanged'))
       // The server ends every session; mark it here and send the user to sign in.
       client.setQueryData<Session>(['session'], (old) => (old ? { ...old, authenticated: false } : old))
-      void navigate({ to: '/login', state: { passwordChanged: true } })
+      void navigate({ to: '/login' })
     },
-    onError: (error) => toastError(error),
+    onError: (error) => {
+      // A 401 here is the wrong current password, not an expired session.
+      if (error instanceof ApiError && error.status === 401) toastMessage('errors.wrongCurrentPassword')
+      else toastError(error)
+    },
   })
 
   const errors = {
@@ -119,7 +124,6 @@ function ChangePasswordCard() {
             onChange={(event) => setConfirm(event.target.value)}
             error={submitted ? errors.confirm : ''}
           />
-          {change.isError ? <PasswordError error={change.error} /> : null}
           <Button type="submit" loading={change.isPending}>
             {change.isPending ? 'Changing...' : 'Change password'}
           </Button>
@@ -127,24 +131,6 @@ function ChangePasswordCard() {
       </CardContent>
     </Card>
   )
-}
-
-function PasswordError({ error }: { error: unknown }) {
-  if (error instanceof ApiError && error.status === 401) {
-    return (
-      <Alert tone="danger" title="Password not changed">
-        Current password is incorrect.
-      </Alert>
-    )
-  }
-  if (error instanceof ApiError && error.status === 400) {
-    return (
-      <Alert tone="danger" title="Password not changed">
-        {error.message}
-      </Alert>
-    )
-  }
-  return <FailureAlert error={error} />
 }
 
 export { SettingsPage }

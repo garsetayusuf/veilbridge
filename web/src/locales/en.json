@@ -1,0 +1,146 @@
+{
+  "common": {
+    "retry": "Retry",
+    "refresh": "Refresh",
+    "cancel": "Cancel",
+    "close": "Close",
+    "copy": "Copy",
+    "copied": "Copied",
+    "clearFilters": "Clear filters",
+    "previous": "Previous",
+    "next": "Next",
+    "morePages": "More pages",
+    "rowsPerPage": "Rows per page",
+    "pageOf": "Page {{page}} of {{count}}",
+    "showing": "Showing {{from}}-{{to}} of {{total}}",
+    "loading": "Loading {{what}}",
+    "allAgents": "All agents",
+    "allEvents": "All events",
+    "ofLines": "{{shown}} of {{total}} lines",
+    "noMatch": "No lines match",
+    "noMatchBody": "Nothing here matches the current filters.",
+    "pageNumber": "Page {{number}}"
+  },
+  "shell": {
+    "nav": {
+      "console": "Console",
+      "system": "System"
+    },
+    "openMenu": "Open menu",
+    "collapseSidebar": "Collapse sidebar",
+    "expandSidebar": "Expand sidebar",
+    "accountMenu": "Account menu",
+    "account": "Account",
+    "settings": "Settings",
+    "logOut": "Log out",
+    "signingOut": "Signing out...",
+    "localAccount": "local account",
+    "language": "Language",
+    "localOnly": "local only",
+    "skipToContent": "Skip to content"
+  },
+  "connection": {
+    "connecting": "Connecting",
+    "connected": "Daemon running",
+    "unauthorized": "Unauthorized",
+    "forbidden": "Forbidden",
+    "offline": "Daemon not running",
+    "unreachable": "Dashboard unreachable",
+    "error": "Connection error"
+  },
+  "page": {
+    "overview": {
+      "title": "Overview",
+      "description": "Daemon status at a glance."
+    },
+    "secrets": {
+      "title": "Secrets",
+      "description": "Names and sources only. Values are never shown."
+    },
+    "policies": {
+      "title": "Policies",
+      "description": "What the daemon restores, and where."
+    },
+    "agents": {
+      "title": "Agents",
+      "description": "Hook health per agent, as the daemon reports it."
+    },
+    "activity": {
+      "title": "Activity",
+      "description": "Recent refusals. Lines are sanitized by the daemon."
+    },
+    "playground": {
+      "title": "Playground",
+      "description": "Scan or sanitize text locally - nothing leaves the machine."
+    },
+    "settings": {
+      "title": "Settings",
+      "description": "Account, password and the dashboard itself."
+    },
+    "audit": {
+      "title": "Audit",
+      "description": "Auth events and refusals. Lines are sanitized by the daemon."
+    },
+    "notFound": "Page not found"
+  },
+  "auth": {
+    "setupTitle": "Set up the dashboard",
+    "setupDescription": "One local account protects this console. It never leaves this machine.",
+    "loginTitle": "Sign in",
+    "loginDescription": "One local account. It never leaves this machine.",
+    "name": "Name",
+    "email": "Email",
+    "password": "Password",
+    "confirmPassword": "Confirm password",
+    "namePlaceholder": "Ada Lovelace",
+    "emailPlaceholder": "you@example.com",
+    "passwordPlaceholder": "At least 8 characters",
+    "confirmPlaceholder": "Repeat the password",
+    "passwordHint": "At least 8 characters.",
+    "createAccount": "Create account",
+    "creatingAccount": "Creating account...",
+    "signIn": "Sign in",
+    "signingIn": "Signing in...",
+    "sessionExpiredTitle": "Session expired",
+    "sessionExpiredBody": "Your session expired. Sign in again.",
+    "passwordChangedTitle": "Password changed",
+    "passwordChangedBody": "Every session ended - sign in with the new password.",
+    "checkingSession": "Checking the session",
+    "redirecting": "Redirecting",
+    "requiredName": "Your name is required.",
+    "requiredEmail": "Email is required.",
+    "invalidEmail": "Enter an email address like you@example.com.",
+    "requiredPassword": "Password is required.",
+    "shortPassword": "Use at least 8 characters.",
+    "passwordMismatch": "Passwords do not match."
+  },
+  "errors": {
+    "sessionExpired": "Your session expired. Sign in again.",
+    "wrongCredentials": "Email or password is incorrect.",
+    "wrongCurrentPassword": "Current password is incorrect.",
+    "forbidden": "Refused by the dashboard (403).",
+    "daemonDown": "Daemon not running.",
+    "unreachable": "Dashboard unreachable.",
+    "internal": "The dashboard had an internal error.",
+    "invalidInput": "The dashboard rejected the input.",
+    "alreadyExists": "An account already exists on this machine.",
+    "requestFailed": "The request failed.",
+    "rootNeeded": "Root is needed for system-wide hooks ({{agent}}): {{message}}",
+    "couldNotLoad": "Could not load {{what}}",
+    "forbiddenHint": "This page is not allowed to talk to the dashboard API. Open the address the daemon printed; if it persists, sign out and in again.",
+    "daemonDownHint": "The dashboard cannot reach the daemon. Start it and retry:",
+    "unreachableHint": "The dashboard API did not answer. Check that the dashboard is still running at this address, then retry."
+  },
+  "toast": {
+    "hooksInstalled": "Hooks installed for {{agent}}.",
+    "hooksRemoved": "Hooks removed from {{agent}}.",
+    "hooksRepaired": "Hooks repaired for {{agent}}.",
+    "signedIn": "Signed in.",
+    "signedOut": "Signed out.",
+    "accountCreated": "Account created.",
+    "passwordChanged": "Password changed.",
+    "displayPolicySaved": "Display policy saved.",
+    "secretAdded": "Secret added.",
+    "importFinished": "Import finished."
+  }
+}

@@ -1,58 +1,32 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-import { Link, Outlet, useRouterState } from '@tanstack/react-router'
-import {
-  Activity,
-  Bot,
-  FlaskConical,
-  Gauge,
-  KeyRound,
-  Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
-  ScrollText,
-  Settings,
-  SlidersHorizontal,
-} from 'lucide-react'
+import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, Settings, UserRound } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
+import { pageMeta, type PageMeta } from '@/lib/pages'
 import { useLogout, useSession } from '@/lib/session'
 import { cn } from '@/lib/utils'
 
 import { ConnectionBadge, DaemonRow } from './connection'
+import { LanguageSwitcher } from './language-switcher'
+import { Avatar, AvatarFallback } from './ui/avatar'
 import { Button } from './ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu'
+import { Spinner } from './ui/spinner'
 import { Wordmark } from './wordmark'
 
 const navGroups = [
-  {
-    label: 'Console',
-    items: [
-      { to: '/', label: 'Overview', icon: Gauge },
-      { to: '/secrets', label: 'Secrets', icon: KeyRound },
-      { to: '/policies', label: 'Policies', icon: SlidersHorizontal },
-      { to: '/agents', label: 'Agents', icon: Bot },
-      { to: '/activity', label: 'Activity', icon: Activity },
-      { to: '/playground', label: 'Playground', icon: FlaskConical },
-    ],
-  },
-  {
-    label: 'System',
-    items: [
-      { to: '/settings', label: 'Settings', icon: Settings },
-      { to: '/audit', label: 'Audit', icon: ScrollText },
-    ],
-  },
+  { section: 'console', paths: ['/', '/secrets', '/policies', '/agents', '/activity', '/playground'] },
+  { section: 'system', paths: ['/settings', '/audit'] },
 ] as const
-
-const pages: Record<string, { title: string; description: string }> = {
-  '/': { title: 'Overview', description: 'Daemon status at a glance.' },
-  '/secrets': { title: 'Secrets', description: 'Names and sources only. Values are never shown.' },
-  '/policies': { title: 'Policies', description: 'What the daemon restores, and where.' },
-  '/agents': { title: 'Agents', description: 'Hook health per agent, as the daemon reports it.' },
-  '/activity': { title: 'Activity', description: 'Recent refusals. Lines are sanitized by the daemon.' },
-  '/playground': { title: 'Playground', description: 'Scan or sanitize text locally - nothing leaves the machine.' },
-  '/settings': { title: 'Settings', description: 'Account, password and the dashboard itself.' },
-  '/audit': { title: 'Audit', description: 'Auth events and refusals. Lines are sanitized by the daemon.' },
-}
 
 const sidebarKey = 'vb-sidebar'
 
@@ -66,12 +40,16 @@ function readCollapsed(): boolean {
 
 function Shell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
-  const page = pages[pathname]
-  const section = navGroups.find((group) => group.items.some((item) => item.to === pathname))?.label ?? 'Console'
+  const meta = (pageMeta as Record<string, PageMeta | undefined>)[pathname]
+  const { t } = useTranslation()
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [menuOpen, setMenuOpen] = useState(false)
 
   useEffect(() => setMenuOpen(false), [pathname])
+
+  useEffect(() => {
+    document.title = meta ? `${t(meta.titleKey)} - veilbridge` : 'veilbridge'
+  }, [meta, t])
 
   const toggleCollapsed = () => {
     setCollapsed((current) => {
@@ -91,7 +69,7 @@ function Shell() {
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:border focus:border-border-strong focus:bg-surface-raised focus:px-3 focus:py-2 focus:text-sm"
       >
-        Skip to content
+        {t('shell.skipToContent')}
       </a>
 
       <aside
@@ -104,41 +82,37 @@ function Shell() {
       </aside>
 
       <SidebarSheet open={menuOpen} onClose={() => setMenuOpen(false)}>
-        <SidebarContent pathname={pathname} collapsed={false} />
+        <SidebarContent pathname={pathname} collapsed={false} onClose={() => setMenuOpen(false)} />
       </SidebarSheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border px-4 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2">
             <Button
               variant="ghost"
               size="icon"
-              className="lg:hidden"
-              aria-label="Open menu"
+              className="-ml-2 lg:hidden"
+              aria-label={t('shell.openMenu')}
+              title={t('shell.openMenu')}
               onClick={() => setMenuOpen(true)}
             >
               <Menu />
             </Button>
-            <div className="flex min-w-0 items-baseline gap-3">
-              <span className="hidden text-[13px] text-faint md:inline">{section} /</span>
-              <h1 className="truncate text-xl leading-7 font-semibold">{page?.title ?? 'Not found'}</h1>
-              {page ? (
-                <p className="hidden truncate text-[13px] text-muted-foreground xl:block">{page.description}</p>
-              ) : null}
-            </div>
+            <p className="truncate text-[13px] text-muted-foreground">
+              <span className="text-faint">{t(`shell.nav.${meta?.section ?? 'console'}`)}</span>
+              <span aria-hidden="true" className="px-1.5 text-faint">
+                /
+              </span>
+              <span>{meta ? t(meta.titleKey) : t('page.notFound')}</span>
+            </p>
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            <LocalOnlyChip />
-            <span className="hidden sm:block">
-              <ConnectionBadge />
-            </span>
+            <ConnectionBadge />
+            <LanguageSwitcher />
             <AccountMenu />
           </div>
         </header>
-        <main
-          id="main"
-          className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
-        >
+        <main id="main" className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <Outlet />
         </main>
       </div>
@@ -150,62 +124,67 @@ function SidebarContent({
   pathname,
   collapsed,
   onToggleCollapsed,
+  onClose,
 }: {
   pathname: string
   collapsed: boolean
   onToggleCollapsed?: () => void
+  onClose?: () => void
 }) {
+  const { t } = useTranslation()
+
   return (
     <>
-      <div
-        className={cn(
-          'flex h-14 shrink-0 items-center',
-          collapsed ? 'justify-center px-2' : 'justify-between px-4',
-        )}
-      >
+      <div className={cn('flex h-14 shrink-0 items-center', collapsed ? 'justify-center px-2' : 'justify-between px-4')}>
         {collapsed ? null : <Wordmark className="text-[15px]" />}
         {onToggleCollapsed ? (
           <Button
             variant="ghost"
             size="icon"
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? t('shell.expandSidebar') : t('shell.collapseSidebar')}
             aria-expanded={!collapsed}
             onClick={onToggleCollapsed}
           >
             {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
           </Button>
         ) : null}
+        {onClose ? (
+          <Button variant="ghost" size="icon" aria-label={t('common.close')} onClick={onClose}>
+            <PanelLeftClose />
+          </Button>
+        ) : null}
       </div>
 
       <nav aria-label="Dashboard" className="flex-1 overflow-x-hidden overflow-y-auto px-2 py-4">
         {navGroups.map((group, index) => (
-          <div
-            key={group.label}
-            className={cn(index > 0 && (collapsed ? 'mt-2 border-t border-border pt-2' : 'mt-6'))}
-          >
+          <div key={group.section} className={cn(index > 0 && (collapsed ? 'mt-2 border-t border-border pt-2' : 'mt-6'))}>
             {collapsed ? null : (
               <p className="px-3 pb-2 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
-                {group.label}
+                {t(`shell.nav.${group.section}`)}
               </p>
             )}
             <ul className="space-y-1">
-              {group.items.map((item) => (
-                <li key={item.to}>
-                  <Link
-                    to={item.to}
-                    title={collapsed ? item.label : undefined}
-                    className={cn(
-                      'relative flex h-9 items-center gap-2 rounded-md text-sm text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-foreground',
-                      collapsed ? 'justify-center' : 'px-3',
-                      pathname === item.to &&
-                        'bg-surface-hover font-medium text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary',
-                    )}
-                  >
-                    <item.icon className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
-                    <span className={collapsed ? 'sr-only' : undefined}>{item.label}</span>
-                  </Link>
-                </li>
-              ))}
+              {group.paths.map((path) => {
+                const { titleKey, icon: Icon } = pageMeta[path]
+                const title = t(titleKey)
+                return (
+                  <li key={path}>
+                    <Link
+                      to={path}
+                      title={collapsed ? title : undefined}
+                      className={cn(
+                        'relative flex h-9 items-center gap-2 rounded-md text-sm font-normal text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-foreground',
+                        collapsed ? 'justify-center' : 'px-3',
+                        pathname === path &&
+                          'bg-surface-hover font-medium text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary',
+                      )}
+                    >
+                      <Icon className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+                      <span className={collapsed ? 'sr-only' : undefined}>{title}</span>
+                    </Link>
+                  </li>
+                )
+              })}
             </ul>
           </div>
         ))}
@@ -242,32 +221,53 @@ function SidebarSheet({ open, onClose, children }: { open: boolean; onClose: () 
   )
 }
 
-function LocalOnlyChip() {
-  return (
-    <span className="hidden items-center gap-2 sm:flex">
-      <span className="flex items-center gap-1.5 rounded-sm border border-border bg-surface px-2 py-1 font-mono text-xs text-muted-foreground">
-        <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-        127.0.0.1
-      </span>
-      <span className="text-xs font-medium tracking-[0.04em] text-faint uppercase">local only</span>
-    </span>
-  )
-}
-
 function AccountMenu() {
   const session = useSession()
   const logout = useLogout()
+  const navigate = useNavigate()
+  const { t } = useTranslation()
+
+  const name = session.data?.name
+  const email = session.data?.email
 
   return (
-    <div className="flex items-center gap-2">
-      {session.data?.name ? (
-        <span className="hidden max-w-40 truncate text-[13px] text-muted-foreground md:inline">{session.data.name}</span>
-      ) : null}
-      <Button variant="ghost" size="sm" onClick={() => logout.mutate()} loading={logout.isPending}>
-        {logout.isPending ? 'Signing out...' : 'Log out'}
-      </Button>
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="rounded-full" aria-label={t('shell.accountMenu')}>
+          <Avatar className="size-8">
+            <AvatarFallback className="border border-border-strong bg-surface-raised text-xs font-semibold">
+              {initials(name) ?? <UserRound className="size-4" aria-hidden="true" />}
+            </AvatarFallback>
+          </Avatar>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel className="font-normal">
+          <p className="truncate text-[13px] font-medium">{name ?? t('shell.localAccount')}</p>
+          {email ? <p className="truncate text-xs text-muted-foreground">{email}</p> : null}
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => void navigate({ to: '/settings' })}>
+          <Settings className="size-3.5" aria-hidden="true" />
+          {t('shell.settings')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => logout.mutate()} disabled={logout.isPending}>
+          {logout.isPending ? <Spinner className="size-3.5" /> : <LogOut className="size-3.5" aria-hidden="true" />}
+          {logout.isPending ? t('shell.signingOut') : t('shell.logOut')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
+}
+
+function initials(name?: string | null): string | null {
+  if (!name) return null
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('')
 }
 
 export { Shell }

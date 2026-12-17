@@ -1,0 +1,75 @@
+{
+  "shell": {
+    "nav": {
+      "console": "Konsole",
+      "system": "System"
+    },
+    "logOut": "Abmelden",
+    "settings": "Einstellungen",
+    "language": "Sprache",
+    "localAccount": "lokales Konto"
+  },
+  "connection": {
+    "connected": "Daemon läuft",
+    "offline": "Daemon läuft nicht",
+    "unauthorized": "Nicht autorisiert"
+  },
+  "page": {
+    "overview": {
+      "title": "Übersicht"
+    },
+    "secrets": {
+      "title": "Geheimnisse"
+    },
+    "policies": {
+      "title": "Richtlinien"
+    },
+    "agents": {
+      "title": "Agenten"
+    },
+    "activity": {
+      "title": "Aktivität"
+    },
+    "playground": {
+      "title": "Spielwiese"
+    },
+    "settings": {
+      "title": "Einstellungen"
+    },
+    "audit": {
+      "title": "Audit"
+    }
+  },
+  "auth": {
+    "loginTitle": "Anmelden",
+    "signIn": "Anmelden",
+    "createAccount": "Konto erstellen",
+    "email": "E-Mail",
+    "password": "Passwort",
+    "confirmPassword": "Passwort bestätigen",
+    "name": "Name",
+    "shortPassword": "Mindestens 8 Zeichen verwenden.",
+    "passwordMismatch": "Die Passwörter stimmen nicht überein.",
+    "requiredEmail": "E-Mail ist erforderlich."
+  },
+  "common": {
+    "retry": "Erneut versuchen",
+    "cancel": "Abbrechen",
+    "allAgents": "Alle Agenten",
+    "allEvents": "Alle Ereignisse",
+    "ofLines": "{{shown}} von {{total}} Zeilen",
+    "noMatch": "Keine Zeile passt",
+    "noMatchBody": "Hier passt nichts zu den aktuellen Filtern.",
+    "clearFilters": "Filter löschen",
+    "pageNumber": "Seite {{number}}"
+  },
+  "errors": {
+    "sessionExpired": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
+    "daemonDown": "Daemon läuft nicht.",
+    "unreachable": "Dashboard nicht erreichbar.",
+    "couldNotLoad": "{{what}} konnte nicht geladen werden",
+    "forbiddenHint": "Diese Seite darf nicht mit der Dashboard-API sprechen. Öffne die Adresse, die der Daemon ausgegeben hat; wenn es weiterhin scheitert, melde dich ab und wieder an.",
+    "daemonDownHint": "Das Dashboard erreicht den Daemon nicht. Starte ihn und versuche es erneut:",
+    "unreachableHint": "Die Dashboard-API hat nicht geantwortet. Prüfe, ob das Dashboard unter dieser Adresse läuft, und versuche es erneut."
+  }
+}

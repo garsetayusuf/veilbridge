@@ -1,0 +1,75 @@
+{
+  "shell": {
+    "nav": {
+      "console": "Console",
+      "system": "Système"
+    },
+    "logOut": "Se déconnecter",
+    "settings": "Paramètres",
+    "language": "Langue",
+    "localAccount": "compte local"
+  },
+  "connection": {
+    "connected": "Démon en cours d'exécution",
+    "offline": "Démon arrêté",
+    "unauthorized": "Non autorisé"
+  },
+  "page": {
+    "overview": {
+      "title": "Vue d'ensemble"
+    },
+    "secrets": {
+      "title": "Secrets"
+    },
+    "policies": {
+      "title": "Politiques"
+    },
+    "agents": {
+      "title": "Agents"
+    },
+    "activity": {
+      "title": "Activité"
+    },
+    "playground": {
+      "title": "Aire de jeux"
+    },
+    "settings": {
+      "title": "Paramètres"
+    },
+    "audit": {
+      "title": "Audit"
+    }
+  },
+  "auth": {
+    "loginTitle": "Connexion",
+    "signIn": "Se connecter",
+    "createAccount": "Créer un compte",
+    "email": "E-mail",
+    "password": "Mot de passe",
+    "confirmPassword": "Confirmer le mot de passe",
+    "name": "Nom",
+    "shortPassword": "Utilisez au moins 8 caractères.",
+    "passwordMismatch": "Les mots de passe ne correspondent pas.",
+    "requiredEmail": "L'e-mail est requis."
+  },
+  "common": {
+    "retry": "Réessayer",
+    "cancel": "Annuler",
+    "allAgents": "Tous les agents",
+    "allEvents": "Tous les événements",
+    "ofLines": "{{shown}} sur {{total}} lignes",
+    "noMatch": "Aucune ligne ne correspond",
+    "noMatchBody": "Rien ici ne correspond aux filtres actuels.",
+    "clearFilters": "Effacer les filtres",
+    "pageNumber": "Page {{number}}"
+  },
+  "errors": {
+    "sessionExpired": "Votre session a expiré. Reconnectez-vous.",
+    "daemonDown": "Le démon n'est pas démarré.",
+    "unreachable": "Tableau de bord injoignable.",
+    "couldNotLoad": "Impossible de charger {{what}}",
+    "forbiddenHint": "Cette page n'est pas autorisée à joindre l'API du tableau de bord. Ouvrez l'adresse imprimée par le démon ; si le problème persiste, déconnectez-vous puis reconnectez-vous.",
+    "daemonDownHint": "Le tableau de bord ne peut pas joindre le démon. Démarrez-le et réessayez :",
+    "unreachableHint": "L'API du tableau de bord n'a pas répondu. Vérifiez qu'il tourne toujours à cette adresse, puis réessayez."
+  }
+}

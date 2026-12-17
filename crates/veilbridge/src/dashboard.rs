@@ -17,15 +17,15 @@ use anyhow::{Context, Result, bail};
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use axum::body::Bytes;
-use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use axum::extract::{Query, Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use vb_ipc::{Body as IpcBody, Client, SecretListData, StatusData};
+use vb_ipc::{Body as IpcBody, Client, DiscoverData, SecretAddData, SecretImportData, SecretListData, StatusData};
 
 pub struct DashboardConfig {
     pub port: u16,
@@ -87,6 +87,10 @@ pub fn run(config: DashboardConfig) -> Result<()> {
             .route("/api/login", post(api_login))
             .route("/api/logout", post(api_logout))
             .route("/api/session", get(api_session))
+            .route("/api/secrets/add", post(api_secret_add))
+            .route("/api/secrets/import", post(api_secret_import))
+            .route("/api/discover", get(api_discover))
+            .route("/api/display-policy", get(api_display_policy).put(api_set_display_policy))
             .fallback(index)
             .layer(middleware::from_fn_with_state(state.clone(), guard))
             .with_state(state);
@@ -127,11 +131,31 @@ async fn guard(State(state): State<Arc<AppState>>, req: Request, next: Next) -> 
     if host != format!("127.0.0.1:{}", state.port) && host != format!("localhost:{}", state.port) {
         return error(StatusCode::FORBIDDEN, "forbidden");
     }
-    let open = matches!(req.uri().path(), "/api/setup" | "/api/login" | "/api/session");
-    if req.uri().path().starts_with("/api/") && !open && !bearer_matches(req.headers(), &state.token) && !session_matches(req.headers(), &state) {
-        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    if req.uri().path().starts_with("/api/") {
+        let open = matches!(req.uri().path(), "/api/setup" | "/api/login" | "/api/session");
+        let bearer = bearer_matches(req.headers(), &state.token);
+        let session = session_matches(req.headers(), &state);
+        if !open && !bearer && !session {
+            return error(StatusCode::UNAUTHORIZED, "unauthorized");
+        }
+        // A browser attaches the session cookie by itself, so a cookie-authenticated
+        // write must prove it came from our own page. The bearer token is never
+        // attached automatically, so it needs no such proof.
+        let write = req.method() == Method::POST || req.method() == Method::PUT;
+        if write && !bearer && session && !same_origin(req.headers(), state.port) {
+            return error(StatusCode::FORBIDDEN, "cross-origin request refused");
+        }
     }
     next.run(req).await
+}
+
+/// The request came from the dashboard's own page: an Origin naming this server or,
+/// when the browser sent none, a Sec-Fetch-Site that cannot be another site.
+fn same_origin(headers: &HeaderMap, port: u16) -> bool {
+    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+        return origin == format!("http://127.0.0.1:{port}") || origin == format!("http://localhost:{port}");
+    }
+    matches!(headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()), Some("same-origin" | "none"))
 }
 
 fn bearer_matches(headers: &HeaderMap, token: &str) -> bool {
@@ -204,9 +228,16 @@ fn load_account(home: &Path) -> Option<Account> {
 
 /// Write the account file atomically: a temp file with the final mode, then a rename.
 fn save_account(home: &Path, account: &Account) -> Result<()> {
+    write_private(&account_path(home), &serde_json::to_vec_pretty(account)?)
+}
+
+/// Write `contents` to `path` atomically and privately: a temp file with mode 0600, then
+/// a rename. A failure leaves the old file in place.
+fn write_private(path: &Path, contents: &[u8]) -> Result<()> {
     use std::io::Write;
-    std::fs::create_dir_all(home)?;
-    let path = account_path(home);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
     let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -216,10 +247,10 @@ fn save_account(home: &Path, account: &Account) -> Result<()> {
         options.mode(0o600);
     }
     let mut file = options.open(&tmp)?;
-    file.write_all(&serde_json::to_vec_pretty(account)?)?;
+    file.write_all(contents)?;
     file.sync_all()?;
     drop(file);
-    std::fs::rename(&tmp, &path)?;
+    std::fs::rename(&tmp, path)?;
     Ok(())
 }
 
@@ -356,6 +387,137 @@ async fn api_session(State(state): State<Arc<AppState>>, headers: HeaderMap) -> 
     Json(serde_json::json!({ "registered": account.is_some(), "authenticated": authenticated, "name": name })).into_response()
 }
 
+#[derive(Deserialize)]
+struct AddSecretRequest {
+    name: String,
+    class: String,
+    value: String,
+}
+
+#[derive(Deserialize)]
+struct ImportSecretRequest {
+    path: String,
+}
+
+#[derive(Deserialize)]
+struct DiscoverQuery {
+    dir: Option<String>,
+    include_home: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct DisplayPolicyRequest {
+    restore_in_responses: String,
+}
+
+/// Add a secret by value. The value goes to the daemon and is never echoed or logged.
+async fn api_secret_add(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json(&headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
+    }
+    let Ok(req) = serde_json::from_slice::<AddSecretRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
+    if req.name.trim().is_empty() {
+        return error(StatusCode::BAD_REQUEST, "name must not be empty");
+    }
+    if req.value.is_empty() {
+        return error(StatusCode::BAD_REQUEST, "value must not be empty");
+    }
+    if !matches!(req.class.as_str(), "use_only" | "reversible" | "redact") {
+        return error(StatusCode::BAD_REQUEST, "class must be use_only, reversible or redact");
+    }
+    match daemon_reply::<SecretAddData>(state, IpcBody::SecretAdd { name: req.name, value: req.value, class: req.class }).await {
+        Ok(data) => Json(data).into_response(),
+        Err(response) => response,
+    }
+}
+
+/// Import one credential file the user named. The daemon reads it and never returns its
+/// contents; a missing file is a 404 and a non-credential one a 400, from its own codes.
+async fn api_secret_import(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json(&headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
+    }
+    let Ok(req) = serde_json::from_slice::<ImportSecretRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
+    if req.path.trim().is_empty() {
+        return error(StatusCode::BAD_REQUEST, "path must not be empty");
+    }
+    match daemon_reply::<SecretImportData>(state, IpcBody::SecretImport { path: req.path }).await {
+        Ok(data) => Json(data).into_response(),
+        Err(response) => response,
+    }
+}
+
+/// List credential files under a folder (the process's own by default) without reading
+/// them. `include_home` also looks in the user's home folder.
+async fn api_discover(State(state): State<Arc<AppState>>, Query(q): Query<DiscoverQuery>) -> Response {
+    let include_home = match q.include_home.as_deref() {
+        None | Some("" | "0" | "false") => false,
+        Some("1" | "true") => true,
+        Some(other) => return error(StatusCode::BAD_REQUEST, &format!("include_home must be true or false, not {other:?}")),
+    };
+    let dir = match q.dir {
+        Some(d) => d,
+        None => match std::env::current_dir() {
+            Ok(d) => d.display().to_string(),
+            Err(e) => return error(StatusCode::BAD_REQUEST, &format!("cannot find the current folder: {e}")),
+        },
+    };
+    let Ok(root) = std::fs::canonicalize(&dir) else { return error(StatusCode::BAD_REQUEST, &format!("cannot find {dir}")) };
+    let home = if include_home { std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|h| h.to_string_lossy().into_owned()) } else { None };
+    match daemon_reply::<DiscoverData>(state, IpcBody::Discover { root: root.display().to_string(), home }).await {
+        Ok(data) => Json(data).into_response(),
+        Err(response) => response,
+    }
+}
+
+/// The effective policy, read the way the daemon reads it: a missing, invalid or
+/// not-private file means never.
+fn read_display_policy(home: &Path) -> &'static str {
+    let file = home.join(vb_core::DISPLAY_POLICY_FILE);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        match std::fs::metadata(&file) {
+            Ok(m) if m.permissions().mode() & 0o077 == 0 => {}
+            _ => return "never",
+        }
+    }
+    match std::fs::read_to_string(&file).ok().and_then(|t| t.parse::<toml_edit::DocumentMut>().ok()) {
+        Some(doc) if doc.get("restore_in_responses").and_then(|i| i.as_str()) == Some("display_only") => "display_only",
+        _ => "never",
+    }
+}
+
+async fn api_display_policy(State(state): State<Arc<AppState>>) -> Response {
+    Json(serde_json::json!({ "restore_in_responses": read_display_policy(&state.home) })).into_response()
+}
+
+/// Change the one policy key, keeping anything else the file holds, in a private atomic
+/// rewrite: the daemon reads it on its next display.
+async fn api_set_display_policy(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json(&headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
+    }
+    let Ok(req) = serde_json::from_slice::<DisplayPolicyRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
+    if !matches!(req.restore_in_responses.as_str(), "never" | "display_only") {
+        return error(StatusCode::BAD_REQUEST, "restore_in_responses must be never or display_only");
+    }
+    let file = state.home.join(vb_core::DISPLAY_POLICY_FILE);
+    let mut doc = match std::fs::read_to_string(&file) {
+        Ok(text) => match text.parse::<toml_edit::DocumentMut>() {
+            Ok(doc) => doc,
+            Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "the display policy file is not valid TOML"),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml_edit::DocumentMut::new(),
+        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "cannot read the display policy file"),
+    };
+    doc["restore_in_responses"] = toml_edit::value(req.restore_in_responses.clone());
+    if write_private(&file, doc.to_string().as_bytes()).is_err() {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "cannot write the display policy file");
+    }
+    Json(serde_json::json!({ "restore_in_responses": req.restore_in_responses })).into_response()
+}
+
 /// `veilbridge dashboard reset-password`: the new password comes from standard input
 /// (twice), never from the command line, and only the argon2 hash in the account file
 /// changes. Sessions live in the dashboard's memory, so they end at its next restart.
@@ -467,31 +629,54 @@ async fn proxy<T>(state: Arc<AppState>, body: IpcBody) -> Response
 where
     T: DeserializeOwned + Serialize + Send + 'static,
 {
-    match tokio::task::spawn_blocking(move || daemon_call::<T>(&state, body)).await {
-        Ok(Ok(data)) => Json(data).into_response(),
-        Ok(Err(response)) => response,
-        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
+    match daemon_reply::<T>(state, body).await {
+        Ok(data) => Json(data).into_response(),
+        Err(response) => response,
     }
 }
 
-fn daemon_call<T: DeserializeOwned>(state: &AppState, body: IpcBody) -> Result<T, Response> {
+/// Like [`proxy`], but gives the handler the daemon's refusal so it can map its code to
+/// an HTTP status (an import's missing file is a 404, for one).
+async fn daemon_reply<T>(state: Arc<AppState>, body: IpcBody) -> Result<T, Response>
+where
+    T: DeserializeOwned + Send + 'static,
+{
+    match tokio::task::spawn_blocking(move || daemon_exchange::<T>(&state, body)).await {
+        Ok(Ok(data)) => Ok(data),
+        Ok(Err(DaemonError::Down)) => Err(error(StatusCode::SERVICE_UNAVAILABLE, "daemon not running")),
+        Ok(Err(DaemonError::Refused { code, message })) => Err(match code.as_str() {
+            "bad_request" => error(StatusCode::BAD_REQUEST, &message),
+            "not_found" => error(StatusCode::NOT_FOUND, &message),
+            "not_permitted" => error(StatusCode::FORBIDDEN, &message),
+            _ => error(StatusCode::BAD_GATEWAY, "daemon error"),
+        }),
+        Err(_) => Err(error(StatusCode::INTERNAL_SERVER_ERROR, "internal error")),
+    }
+}
+
+enum DaemonError {
+    Down,
+    Refused { code: String, message: String },
+}
+
+fn daemon_exchange<T: DeserializeOwned>(state: &AppState, body: IpcBody) -> Result<T, DaemonError> {
     let mut daemon = state.daemon.lock().unwrap_or_else(|e| e.into_inner());
     for attempt in 0..2 {
         if daemon.is_none() {
             match Client::connect(&crate::socket_path(&state.home)) {
                 Ok(client) => *daemon = Some(client),
-                Err(_) => return Err(error(StatusCode::SERVICE_UNAVAILABLE, "daemon not running")),
+                Err(_) => return Err(DaemonError::Down),
             }
         }
         let reply = daemon.as_mut().expect("just connected").call(body.clone());
         match reply {
-            Ok(outcome) => return outcome.into_data::<T>().map_err(|_| error(StatusCode::BAD_GATEWAY, "daemon error")),
+            Ok(outcome) => return outcome.into_data::<T>().map_err(|(code, message)| DaemonError::Refused { code, message }),
             Err(_) => {
                 // The daemon closes connections it has not heard from in a while, so the
                 // cached one can be stale: drop it and retry once on a fresh connection.
                 *daemon = None;
                 if attempt == 1 {
-                    return Err(error(StatusCode::SERVICE_UNAVAILABLE, "daemon not running"));
+                    return Err(DaemonError::Down);
                 }
             }
         }

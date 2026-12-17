@@ -69,6 +69,29 @@ fn fake_daemon(home: &Path) -> vb_ipc::Server {
                     sources: vec!["test".into()],
                 }],
             }),
+            vb_ipc::Body::SecretAdd { name, value, .. } => {
+                if name == "REFUSED" {
+                    vb_ipc::Outcome::err("bad_request", "name must be 1 to 64 bytes")
+                } else {
+                    vb_ipc::Outcome::ok(&vb_ipc::SecretAddData { name, indexed: value.len() >= 12 })
+                }
+            }
+            vb_ipc::Body::SecretImport { path } => {
+                if path.ends_with("missing.env") {
+                    vb_ipc::Outcome::err("not_found", "no such file")
+                } else if path.ends_with(".env") {
+                    vb_ipc::Outcome::ok(&vb_ipc::SecretImportData { entries: 2, secrets: 1, uncertain: 0, ignored: 1, indexed: 1, unindexable: vec![] })
+                } else {
+                    vb_ipc::Outcome::err("bad_request", "not a known credential file name (.env, .npmrc, .pypirc, .git-credentials, ...)")
+                }
+            }
+            vb_ipc::Body::Discover { root, home } => {
+                let mut candidates = vec![vb_ipc::CandidateView { path: root, kind: "Env".into() }];
+                if let Some(home) = home {
+                    candidates.push(vb_ipc::CandidateView { path: home, kind: "Home".into() });
+                }
+                vb_ipc::Outcome::ok(&vb_ipc::DiscoverData { candidates })
+            }
             _ => vb_ipc::Outcome::err("not_supported", "the dashboard only asks for status and the secret list"),
         },
     })
@@ -114,9 +137,18 @@ fn request(port: u16, path: &str, headers: &[(&str, &str)]) -> (u16, String) {
 
 /// A JSON POST; returns the status, the raw header block and the body.
 fn post_json(port: u16, path: &str, body: &str, headers: &[(&str, &str)]) -> (u16, String, String) {
+    json(port, "POST", path, body, headers)
+}
+
+/// A JSON PUT; returns the status, the raw header block and the body.
+fn put_json(port: u16, path: &str, body: &str, headers: &[(&str, &str)]) -> (u16, String, String) {
+    json(port, "PUT", path, body, headers)
+}
+
+fn json(port: u16, method: &str, path: &str, body: &str, headers: &[(&str, &str)]) -> (u16, String, String) {
     let mut all = vec![("content-type", "application/json")];
     all.extend_from_slice(headers);
-    send(port, "POST", path, &all, body)
+    send(port, method, path, &all, body)
 }
 
 fn setup_account(port: u16, name: &str, email: &str, password: &str) -> (u16, String, String) {
@@ -217,11 +249,15 @@ fn a_down_daemon_is_a_503() {
     std::fs::create_dir_all(&home).unwrap();
     let dashboard = start_dashboard(&home);
     let auth = bearer(&dashboard.token);
-    for path in ["/api/status", "/api/secrets"] {
+    for path in ["/api/status", "/api/secrets", "/api/discover"] {
         let (status, body) = request(dashboard.port, path, &[("authorization", &auth)]);
         assert_eq!(status, 503, "{path}: {body}");
         assert!(body.contains("daemon not running"), "{path}: {body}");
     }
+    let add = serde_json::json!({ "name": "K", "class": "use_only", "value": "value-123456789" }).to_string();
+    let (status, _, body) = post_json(dashboard.port, "/api/secrets/add", &add, &[("authorization", &auth)]);
+    assert_eq!(status, 503, "{body}");
+    assert!(body.contains("daemon not running"), "{body}");
 }
 
 #[test]
@@ -395,8 +431,9 @@ fn the_session_cookie_authenticates_and_the_bearer_token_still_does() {
     let bearer = bearer(&dashboard.token);
     let (status, body) = request(dashboard.port, "/api/status", &[("authorization", &bearer)]);
     assert_eq!(status, 200, "{body}");
-    // Logout clears the cookie, server-side too.
-    let (status, headers, _) = post_json(dashboard.port, "/api/logout", "", &[("cookie", &cookie_header)]);
+    // Logout clears the cookie, server-side too; a browser sends its Origin.
+    let origin = format!("http://127.0.0.1:{}", dashboard.port);
+    let (status, headers, _) = post_json(dashboard.port, "/api/logout", "", &[("cookie", &cookie_header), ("origin", &origin)]);
     assert_eq!(status, 200);
     assert!(headers.to_ascii_lowercase().contains("max-age=0"), "{headers}");
     let (status, _) = request(dashboard.port, "/api/status", &[("cookie", &cookie_header)]);
@@ -465,6 +502,164 @@ fn reset_password_refuses_bad_input_and_swaps_the_hash() {
     assert_eq!(status, 401);
     let (status, _, body) = login(dashboard.port, "ada@example.com", "newpassword123");
     assert_eq!(status, 200, "{body}");
+}
+
+#[test]
+fn secrets_add_and_import_go_through_the_daemon_without_echoing_the_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let _daemon = fake_daemon(&home);
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+    let value = "sk-test-super-secret-value-1234";
+    let (status, _, reply) = post_json(
+        dashboard.port,
+        "/api/secrets/add",
+        &serde_json::json!({ "name": "OPENAI_API_KEY", "class": "use_only", "value": value }).to_string(),
+        &[("authorization", &auth)],
+    );
+    assert_eq!(status, 200, "{reply}");
+    let v: serde_json::Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(v["name"], "OPENAI_API_KEY");
+    assert_eq!(v["indexed"], true);
+    assert!(!reply.contains(value), "the value came back: {reply}");
+    // An empty name, an empty value and an unknown class are refused here.
+    for bad in [
+        serde_json::json!({ "name": "", "class": "use_only", "value": value }),
+        serde_json::json!({ "name": "K", "class": "use_only", "value": "" }),
+        serde_json::json!({ "name": "K", "class": "show", "value": value }),
+    ] {
+        let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &bad.to_string(), &[("authorization", &auth)]);
+        assert_eq!(status, 400, "{bad}: {reply}");
+        assert!(!reply.contains(value), "{bad}: the value came back: {reply}");
+    }
+    // A daemon refusal keeps its code's status and message, and still no value.
+    let refused = serde_json::json!({ "name": "REFUSED", "class": "use_only", "value": value }).to_string();
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &refused, &[("authorization", &auth)]);
+    assert_eq!(status, 400, "{reply}");
+    assert!(!reply.contains(value), "{reply}");
+    // Import: the summary, a missing file and a file that is not a credential file.
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/import", &serde_json::json!({ "path": "/tmp/creds.env" }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{reply}");
+    let v: serde_json::Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(v["entries"], 2);
+    assert_eq!(v["secrets"], 1);
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/import", &serde_json::json!({ "path": "/tmp/missing.env" }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 404, "{reply}");
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/import", &serde_json::json!({ "path": "/tmp/notes.txt" }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 400, "{reply}");
+}
+
+#[test]
+fn discover_lists_candidates_for_a_folder_and_the_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let user_home = dir.path().join("user-home");
+    std::fs::create_dir_all(&user_home).unwrap();
+    let _daemon = fake_daemon(&home);
+    let dashboard = start_dashboard_with(&home, &[("HOME", user_home.to_str().unwrap())]);
+    let auth = bearer(&dashboard.token);
+    let cwd = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
+    // No dir: the dashboard process's own folder, and no home unless asked.
+    let (status, body) = request(dashboard.port, "/api/discover", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["candidates"][0]["path"], cwd.display().to_string());
+    assert_eq!(v["candidates"][0]["kind"], "Env");
+    assert_eq!(v["candidates"].as_array().unwrap().len(), 1);
+    let workdir = std::fs::canonicalize(dir.path()).unwrap();
+    let (status, body) = request(dashboard.port, &format!("/api/discover?dir={}&include_home=true", workdir.display()), &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["candidates"][0]["path"], workdir.display().to_string());
+    assert_eq!(v["candidates"][1]["path"], user_home.display().to_string());
+    assert_eq!(v["candidates"][1]["kind"], "Home");
+    // A bad bool and a folder that does not exist are refused.
+    let (status, _) = request(dashboard.port, "/api/discover?include_home=perhaps", &[("authorization", &auth)]);
+    assert_eq!(status, 400);
+    let (status, _) = request(dashboard.port, "/api/discover?dir=/definitely/not/here", &[("authorization", &auth)]);
+    assert_eq!(status, 400);
+}
+
+#[test]
+fn display_policy_round_trips_and_stays_private() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+    let file = home.join("display-policy.toml");
+    let get = || request(dashboard.port, "/api/display-policy", &[("authorization", &auth)]);
+    let put = |body: &str| put_json(dashboard.port, "/api/display-policy", body, &[("authorization", &auth)]);
+    // A missing file means never.
+    let (status, body) = get();
+    assert_eq!(status, 200);
+    assert_eq!(body, r#"{"restore_in_responses":"never"}"#);
+    // An unknown value is refused and writes nothing.
+    let (status, _, _) = put(&serde_json::json!({ "restore_in_responses": "always" }).to_string());
+    assert_eq!(status, 400);
+    assert!(!file.exists());
+    // Turn it on.
+    let (status, _, body) = put(&serde_json::json!({ "restore_in_responses": "display_only" }).to_string());
+    assert_eq!(status, 200, "{body}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    let (_, body) = get();
+    assert_eq!(body, r#"{"restore_in_responses":"display_only"}"#);
+    // A key the dashboard does not own survives the next write.
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{text}future_key = \"kept\"\n")).unwrap();
+    let (status, _, _) = put(&serde_json::json!({ "restore_in_responses": "never" }).to_string());
+    assert_eq!(status, 200);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("future_key = \"kept\""), "{text}");
+    assert!(text.contains("restore_in_responses = \"never\""), "{text}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+}
+
+#[test]
+fn cookie_writes_need_a_same_origin_signal_but_bearer_writes_do_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let _daemon = fake_daemon(&home);
+    let dashboard = start_dashboard(&home);
+    let (status, headers, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{body}");
+    let cookie = session_cookie(&headers).unwrap();
+    let cookie_header = format!("vb_session={cookie}");
+    let origin = format!("http://127.0.0.1:{}", dashboard.port);
+    let secret = serde_json::json!({ "name": "K", "class": "use_only", "value": "value-123456789" }).to_string();
+    // A cookie-authenticated write from another site is refused...
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("origin", "https://evil.example")]);
+    assert_eq!(status, 403, "{reply}");
+    assert!(reply.contains("cross-origin request refused"), "{reply}");
+    // ...with no Origin but a cross-site Sec-Fetch-Site too...
+    let (status, _, _) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("sec-fetch-site", "cross-site")]);
+    assert_eq!(status, 403);
+    // ...while our own page's signals are allowed.
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("origin", &origin)]);
+    assert_eq!(status, 200, "{reply}");
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("sec-fetch-site", "same-origin")]);
+    assert_eq!(status, 200, "{reply}");
+    // The bearer token is never attached by a browser, so it needs no origin.
+    let auth = bearer(&dashboard.token);
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{reply}");
+    // PUT is guarded the same way.
+    let policy = serde_json::json!({ "restore_in_responses": "display_only" }).to_string();
+    let (status, _, _) = put_json(dashboard.port, "/api/display-policy", &policy, &[("cookie", &cookie_header), ("origin", "https://evil.example")]);
+    assert_eq!(status, 403);
+    let (status, _, reply) = put_json(dashboard.port, "/api/display-policy", &policy, &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{reply}");
 }
 
 #[test]

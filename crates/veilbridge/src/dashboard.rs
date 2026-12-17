@@ -5,13 +5,13 @@
 //! so a page that rebinds DNS to 127.0.0.1 cannot reach the API. Secret values never
 //! pass through here: the daemon does not return them.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::fmt;
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use argon2::Argon2;
@@ -38,10 +38,29 @@ struct AppState {
     port: u16,
     home: PathBuf,
     daemon: Mutex<Option<Client>>,
-    /// Live session tokens, in memory only: a restart logs everyone out.
-    sessions: Mutex<HashSet<String>>,
+    /// Live sessions by cookie token, in memory only: a restart logs everyone out.
+    sessions: Mutex<HashMap<String, Session>>,
+    /// The one-time launch token from the printed URL, stored only as a hash.
+    launch: Mutex<Option<Launch>>,
     /// Failed logins since the last success, for the growing delay.
     login_failures: Mutex<u32>,
+    /// Failed launch-token exchanges since the last success.
+    exchange_failures: Mutex<u32>,
+    /// How long a session may sit idle, and how long it may live at all.
+    idle: Duration,
+    max: Duration,
+}
+
+struct Session {
+    /// The per-session CSRF token a cookie-authenticated write must send.
+    csrf: String,
+    created: Instant,
+    last_seen: Instant,
+}
+
+struct Launch {
+    hash: String,
+    expires: Instant,
 }
 
 impl fmt::Debug for AppState {
@@ -52,41 +71,58 @@ impl fmt::Debug for AppState {
             .field("home", &self.home)
             .field("daemon", &"[hidden]")
             .field("sessions", &"[hidden]")
+            .field("launch", &"[hidden]")
             .field("login_failures", &self.login_failures.lock().map(|n| *n).unwrap_or(0))
+            .field("exchange_failures", &self.exchange_failures.lock().map(|n| *n).unwrap_or(0))
+            .field("idle", &self.idle)
+            .field("max", &self.max)
             .finish()
     }
 }
 
 pub fn run(config: DashboardConfig) -> Result<()> {
     let token = random_token()?;
+    let launch = random_token()?;
+    let launch_hash = token_hash(&launch);
+    let idle = env_secs("VEILBRIDGE_DASHBOARD_IDLE_SECS", 15 * 60);
+    let max = env_secs("VEILBRIDGE_DASHBOARD_MAX_SECS", 8 * 60 * 60);
+    let launch_ttl = env_secs("VEILBRIDGE_DASHBOARD_LAUNCH_SECS", 60);
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async move {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port)).await.context("binding the dashboard")?;
         let port = listener.local_addr()?.port();
-        let url = format!("http://127.0.0.1:{port}/#token={token}");
-        // The token is printed here, in the URL, and nowhere else: never in a log or an error.
+        // The URL's token is one-time: the page exchanges it for a session cookie. The
+        // long-lived bearer stays accepted for API tooling and is printed on its own
+        // line; neither token ever goes to a log or an error message.
         println!("veilbridge serve dashboard listening on 127.0.0.1:{port}");
-        println!("{url}");
+        println!("http://127.0.0.1:{port}/#token={launch}");
+        println!("veilbridge dashboard api bearer: {token}");
         if config.open {
-            open_browser(&url);
+            open_browser(&format!("http://127.0.0.1:{port}/#token={launch}"));
         }
         let state = Arc::new(AppState {
             token,
             port,
             home: config.home,
             daemon: Mutex::new(None),
-            sessions: Mutex::new(HashSet::new()),
+            sessions: Mutex::new(HashMap::new()),
+            launch: Mutex::new(Some(Launch { hash: launch_hash, expires: Instant::now() + launch_ttl })),
             login_failures: Mutex::new(0),
+            exchange_failures: Mutex::new(0),
+            idle,
+            max,
         });
         let app = Router::new()
             .route("/api/status", get(api_status))
             .route("/api/secrets", get(api_secrets))
             .route("/api/activity", get(api_activity))
+            .route("/api/audit", get(api_audit))
             .route("/api/agents", get(api_agents))
             .route("/api/setup", post(api_setup))
             .route("/api/login", post(api_login))
             .route("/api/logout", post(api_logout))
             .route("/api/session", get(api_session))
+            .route("/api/session/exchange", post(api_exchange))
             .route("/api/secrets/add", post(api_secret_add))
             .route("/api/secrets/import", post(api_secret_import))
             .route("/api/discover", get(api_discover))
@@ -96,12 +132,19 @@ pub fn run(config: DashboardConfig) -> Result<()> {
             .route("/api/account/password", put(api_change_password))
             .route("/api/hooks/install", post(api_hooks_install))
             .route("/api/hooks/uninstall", post(api_hooks_uninstall))
+            .route("/api/hooks/repair", post(api_hooks_repair))
             .fallback(index)
             .layer(middleware::from_fn_with_state(state.clone(), guard))
             .with_state(state);
         axum::serve(listener, app).await?;
         Ok(())
     })
+}
+
+/// Test knob: the real timeouts run from a minute to hours, so the tests shorten them
+/// through the environment of the dashboard process they start.
+fn env_secs(name: &str, default: u64) -> Duration {
+    Duration::from_secs(std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default))
 }
 
 /// `n` random bytes from the OS.
@@ -117,6 +160,13 @@ fn random_token() -> Result<String> {
     Ok(random_bytes(32)?.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// The launch token is 256 bits of randomness, so a fast hash is enough; only this
+/// hash is kept.
+fn token_hash(token: &str) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Open `url` in the browser, best effort: `open` on macOS, `xdg-open` elsewhere. Only
 /// from a terminal, so a piped run (tests, scripts) never pops one up, and with no
 /// opener installed it just prints.
@@ -128,30 +178,60 @@ pub fn open_browser(url: &str) {
     let _ = Command::new(opener).arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }
 
-/// Refuse any Host but this machine's (a DNS-rebinding guard), then require either the
-/// bearer token or a session cookie on the API. First setup, login and the session probe
-/// are open: they exist precisely for callers who have no credential yet.
+/// Every response leaves with the hardening headers, errors included.
 async fn guard(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
+    with_security_headers(guard_inner(state, req, next).await)
+}
+
+/// Refuse any Host but this machine's (a DNS-rebinding guard), then require either the
+/// bearer token or a live session cookie on the API. First setup, login, the session
+/// probe and the launch-token exchange are open: they exist for callers with no
+/// credential yet.
+async fn guard_inner(state: Arc<AppState>, req: Request, next: Next) -> Response {
     let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
     if host != format!("127.0.0.1:{}", state.port) && host != format!("localhost:{}", state.port) {
         return error(StatusCode::FORBIDDEN, "forbidden");
     }
+    let session = match check_session(&state, req.headers(), Instant::now()) {
+        SessionCheck::Expired => return cleared_session(),
+        SessionCheck::Valid(csrf) => Some(csrf),
+        SessionCheck::Absent => None,
+    };
     if req.uri().path().starts_with("/api/") {
-        let open = matches!(req.uri().path(), "/api/setup" | "/api/login" | "/api/session");
+        let open = matches!(req.uri().path(), "/api/setup" | "/api/login" | "/api/session" | "/api/session/exchange");
         let bearer = bearer_matches(req.headers(), &state.token);
-        let session = session_matches(req.headers(), &state);
-        if !open && !bearer && !session {
+        if !open && !bearer && session.is_none() {
             return error(StatusCode::UNAUTHORIZED, "unauthorized");
         }
         // A browser attaches the session cookie by itself, so a cookie-authenticated
         // write must prove it came from our own page. The bearer token is never
         // attached automatically, so it needs no such proof.
         let write = req.method() == Method::POST || req.method() == Method::PUT;
-        if write && !bearer && session && !same_origin(req.headers(), state.port) {
-            return error(StatusCode::FORBIDDEN, "cross-origin request refused");
+        if write && !bearer && session.is_some() {
+            if !same_origin(req.headers(), state.port) {
+                return error(StatusCode::FORBIDDEN, "cross-origin request refused");
+            }
+            if !open {
+                let csrf = session.as_deref().unwrap_or("");
+                let given = req.headers().get("x-vb-csrf").and_then(|v| v.to_str().ok()).unwrap_or("");
+                if !token_matches(given, csrf) {
+                    return error(StatusCode::FORBIDDEN, "missing or wrong CSRF token");
+                }
+            }
         }
     }
     next.run(req).await
+}
+
+/// The dashboard's own CSP: no inline scripts, nothing from outside this origin.
+const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
+fn with_security_headers(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert("content-security-policy", HeaderValue::from_static(CSP));
+    headers.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    response
 }
 
 /// The request came from the dashboard's own page: an Origin naming this server or,
@@ -192,9 +272,56 @@ fn session_cookie(headers: &HeaderMap) -> Option<&str> {
         .map(|(_, value)| value)
 }
 
-fn session_matches(headers: &HeaderMap, state: &AppState) -> bool {
-    let Some(token) = session_cookie(headers) else { return false };
-    state.sessions.lock().map(|s| s.contains(token)).unwrap_or(false)
+const CLEAR_COOKIE: &str = "vb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0";
+
+enum SessionCheck {
+    Absent,
+    Expired,
+    /// The session is live (and its idle clock was just reset); here is its CSRF token.
+    Valid(String),
+}
+
+fn session_expired(session: &Session, now: Instant, idle: Duration, max: Duration) -> bool {
+    now.duration_since(session.last_seen) > idle || now.duration_since(session.created) > max
+}
+
+/// Check the session cookie, sliding its idle clock when it is still good.
+fn check_session(state: &AppState, headers: &HeaderMap, now: Instant) -> SessionCheck {
+    let Some(token) = session_cookie(headers) else { return SessionCheck::Absent };
+    let mut sessions = state.sessions.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(session) = sessions.get_mut(token) else { return SessionCheck::Absent };
+    if session_expired(session, now, state.idle, state.max) {
+        sessions.remove(token);
+        return SessionCheck::Expired;
+    }
+    session.last_seen = now;
+    SessionCheck::Valid(session.csrf.clone())
+}
+
+fn cleared_session() -> Response {
+    let mut response = error(StatusCode::UNAUTHORIZED, "session expired");
+    response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static(CLEAR_COOKIE));
+    response
+}
+
+/// A new session cookie token and its CSRF token.
+fn new_session(state: &AppState) -> Option<(String, String)> {
+    let token = random_token().ok()?;
+    let csrf = random_token().ok()?;
+    let now = Instant::now();
+    state.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(token.clone(), Session { csrf: csrf.clone(), created: now, last_seen: now });
+    Some((token, csrf))
+}
+
+/// Respond with a new session: the JSON body gets the CSRF token, and the cookie goes out.
+fn start_session(state: &AppState, status: StatusCode, body: impl FnOnce(&str) -> serde_json::Value) -> Response {
+    let Some((token, csrf)) = new_session(state) else { return error(StatusCode::INTERNAL_SERVER_ERROR, "internal error") };
+    let mut response = (status, Json(body(&csrf))).into_response();
+    let cookie = format!("{SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/");
+    if let Ok(value) = HeaderValue::from_str(&cookie) {
+        response.headers_mut().insert(header::SET_COOKIE, value);
+    }
+    response
 }
 
 fn error(status: StatusCode, message: &str) -> Response {
@@ -329,7 +456,8 @@ async fn api_setup(State(state): State<Arc<AppState>>, headers: HeaderMap, body:
     if save_account(&state.home, &account).is_err() {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "could not save the account");
     }
-    session_response(&state, &account, StatusCode::CREATED)
+    append_auth(&state.home, "setup");
+    start_session(&state, StatusCode::CREATED, |csrf| serde_json::json!({ "registered": true, "authenticated": true, "name": account.name, "csrf": csrf }))
 }
 
 /// Log in and set the session cookie. Unknown email and wrong password look the same.
@@ -355,45 +483,82 @@ async fn api_login(State(state): State<Arc<AppState>>, headers: HeaderMap, body:
             *f = f.saturating_add(1);
             *f
         };
+        append_auth(&state.home, "login fail");
+        if failures >= 5 {
+            append_auth(&state.home, "rate limited");
+        }
         // A light, growing delay on top of argon2, capped so a user is not locked out long.
         tokio::time::sleep(Duration::from_millis(200 * u64::from(failures.min(5)))).await;
         return error(StatusCode::UNAUTHORIZED, "invalid email or password");
     }
     *state.login_failures.lock().unwrap_or_else(|e| e.into_inner()) = 0;
-    session_response(&state, account.as_ref().expect("verified only with an account"), StatusCode::OK)
-}
-
-/// The body and the session cookie shared by login and first setup.
-fn session_response(state: &AppState, account: &Account, status: StatusCode) -> Response {
-    let Ok(token) = random_token() else { return error(StatusCode::INTERNAL_SERVER_ERROR, "internal error") };
-    state.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(token.clone());
-    let mut response = (status, Json(serde_json::json!({ "registered": true, "authenticated": true, "name": account.name }))).into_response();
-    // No `Secure`: the dashboard is plain HTTP on loopback, and a Secure cookie would
-    // never be sent back. SameSite=Strict keeps other sites from riding the session.
-    let cookie = format!("{SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/");
-    if let Ok(value) = HeaderValue::from_str(&cookie) {
-        response.headers_mut().insert(header::SET_COOKIE, value);
-    }
-    response
+    append_auth(&state.home, "login ok");
+    let account = account.expect("verified only with an account");
+    start_session(&state, StatusCode::OK, |csrf| serde_json::json!({ "registered": true, "authenticated": true, "name": account.name, "csrf": csrf }))
 }
 
 async fn api_logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     if let Some(token) = session_cookie(&headers) {
         state.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(token);
     }
+    append_auth(&state.home, "logout");
     let mut response = Json(serde_json::json!({ "ok": true })).into_response();
-    response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static("vb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"));
+    response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static(CLEAR_COOKIE));
     response
 }
 
-/// The SPA's probe. `authenticated` means a session cookie: the bearer token is a
-/// credential for tools and the launcher URL, not a signed-in person.
+/// The SPA's probe. `authenticated` means a live session cookie: the bearer token is a
+/// credential for tools and the launcher, not a signed-in person.
 async fn api_session(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     let account = load_account(&state.home);
-    let authenticated = session_matches(&headers, &state);
+    // The guard just checked and slid this session, so a plain lookup is enough here.
+    let authenticated = session_cookie(&headers).is_some_and(|t| state.sessions.lock().map(|s| s.contains_key(t)).unwrap_or(false));
     let name = if authenticated { account.as_ref().map(|a| a.name.clone()) } else { None };
     let email = if authenticated { account.as_ref().map(|a| a.email.clone()) } else { None };
     Json(serde_json::json!({ "registered": account.is_some(), "authenticated": authenticated, "name": name, "email": email })).into_response()
+}
+
+#[derive(Deserialize)]
+struct ExchangeRequest {
+    token: String,
+}
+
+/// Burn the one-time launch token from the URL fragment and start a session. The
+/// long-lived bearer is for API tooling; the page never sends the fragment token as one.
+async fn api_exchange(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json(&headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
+    }
+    let Ok(req) = serde_json::from_slice::<ExchangeRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
+    let now = Instant::now();
+    let ok = {
+        let mut launch = state.launch.lock().unwrap_or_else(|e| e.into_inner());
+        if launch.as_ref().is_some_and(|l| now >= l.expires) {
+            *launch = None;
+        }
+        let ok = launch.as_ref().is_some_and(|l| token_matches(&token_hash(&req.token), &l.hash));
+        if ok {
+            // Single use.
+            *launch = None;
+        }
+        ok
+    };
+    if !ok {
+        let failures = {
+            let mut f = state.exchange_failures.lock().unwrap_or_else(|e| e.into_inner());
+            *f = f.saturating_add(1);
+            *f
+        };
+        append_auth(&state.home, "exchange fail");
+        if failures >= 5 {
+            append_auth(&state.home, "rate limited");
+        }
+        tokio::time::sleep(Duration::from_millis(200 * u64::from(failures.min(5)))).await;
+        return error(StatusCode::UNAUTHORIZED, "invalid or expired token");
+    }
+    *state.exchange_failures.lock().unwrap_or_else(|e| e.into_inner()) = 0;
+    append_auth(&state.home, "exchange ok");
+    start_session(&state, StatusCode::OK, |csrf| serde_json::json!({ "csrf": csrf }))
 }
 
 #[derive(Deserialize)]
@@ -603,8 +768,9 @@ async fn api_change_password(State(state): State<Arc<AppState>>, headers: Header
         return error(StatusCode::INTERNAL_SERVER_ERROR, "could not save the account");
     }
     state.sessions.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    append_auth(&state.home, "password change");
     let mut response = Json(serde_json::json!({ "ok": true })).into_response();
-    response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static("vb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"));
+    response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static(CLEAR_COOKIE));
     response
 }
 
@@ -658,6 +824,25 @@ async fn api_hooks_uninstall(headers: HeaderMap, body: Bytes) -> Response {
     };
     match crate::agent_settings(&req.agent, None).and_then(|settings| crate::install::uninstall_for(&req.agent, &settings)) {
         Ok(n) => Json(serde_json::json!({ "removed": n })).into_response(),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}")),
+    }
+}
+
+/// Remove and reinstall the agent's user-level hooks, for an install that drifted.
+async fn api_hooks_repair(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    let req = match hook_request(&headers, &body) {
+        Ok(req) => req,
+        Err(response) => return response,
+    };
+    let result = (|| -> Result<usize> {
+        let settings = crate::agent_settings(&req.agent, None)?;
+        crate::install::uninstall_for(&req.agent, &settings)?;
+        let exe = std::env::current_exe().context("cannot find this program's own path")?;
+        let home = std::fs::canonicalize(&state.home).unwrap_or_else(|_| state.home.clone());
+        crate::install::install_for(&req.agent, &settings, &exe, &home)
+    })();
+    match result {
+        Ok(n) => Json(serde_json::json!({ "hooked": n })).into_response(),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}")),
     }
 }
@@ -737,21 +922,57 @@ async fn api_activity(State(state): State<Arc<AppState>>) -> Response {
     Json(serde_json::json!({ "lines": activity_lines(&state.home) })).into_response()
 }
 
+#[derive(Deserialize)]
+struct AuditQuery {
+    limit: Option<String>,
+}
+
+/// The auth audit and the hook denials, merged, newest first.
+async fn api_audit(State(state): State<Arc<AppState>>, Query(q): Query<AuditQuery>) -> Response {
+    let limit = match q.limit.as_deref() {
+        None => 200,
+        Some(s) => match s.parse::<usize>() {
+            Ok(n) if (1..=1000).contains(&n) => n,
+            _ => return error(StatusCode::BAD_REQUEST, "limit must be 1 to 1000"),
+        },
+    };
+    Json(serde_json::json!({ "lines": audit_lines(&state.home, limit) })).into_response()
+}
+
 const MAX_ACTIVITY_BYTES: u64 = 256 * 1024;
 const MAX_ACTIVITY_LINES: usize = 200;
 const MAX_ACTIVITY_LINE: usize = 512;
 
-/// Read only the end of the log, so a huge one costs no more than a small one.
 fn activity_lines(home: &Path) -> Vec<String> {
+    let mut lines = log_tail(&home.join("denials.log"), MAX_ACTIVITY_BYTES, MAX_ACTIVITY_LINES, MAX_ACTIVITY_LINE);
+    lines.reverse();
+    lines
+}
+
+fn audit_lines(home: &Path, limit: usize) -> Vec<String> {
+    let mut lines = log_tail(&home.join(AUTH_LOG), MAX_ACTIVITY_BYTES, limit, MAX_ACTIVITY_LINE);
+    lines.extend(log_tail(&home.join("denials.log"), MAX_ACTIVITY_BYTES, limit, MAX_ACTIVITY_LINE));
+    lines.sort_by_key(|line| std::cmp::Reverse(timestamp_of(line)));
+    lines.truncate(limit);
+    lines
+}
+
+fn timestamp_of(line: &str) -> u64 {
+    line.split_whitespace().next().and_then(|t| t.parse().ok()).unwrap_or(0)
+}
+
+/// Read only the end of a log, so a huge one costs no more than a small one: at most
+/// `max_bytes` from the end, `max_lines` lines, each cut to `max_line` characters.
+fn log_tail(path: &Path, max_bytes: u64, max_lines: usize, max_line: usize) -> Vec<String> {
     use std::io::{Seek, SeekFrom};
-    let Ok(mut file) = std::fs::File::open(home.join("denials.log")) else { return Vec::new() };
+    let Ok(mut file) = std::fs::File::open(path) else { return Vec::new() };
     let Ok(len) = file.metadata().map(|m| m.len()) else { return Vec::new() };
-    let start = len.saturating_sub(MAX_ACTIVITY_BYTES);
+    let start = len.saturating_sub(max_bytes);
     if start > 0 && file.seek(SeekFrom::Start(start)).is_err() {
         return Vec::new();
     }
     let mut raw = Vec::new();
-    if file.take(MAX_ACTIVITY_BYTES).read_to_end(&mut raw).is_err() {
+    if file.take(max_bytes).read_to_end(&mut raw).is_err() {
         return Vec::new();
     }
     let text = String::from_utf8_lossy(&raw);
@@ -764,7 +985,28 @@ fn activity_lines(home: &Path) -> Vec<String> {
         // The writer may be halfway through appending one.
         lines.pop();
     }
-    lines.iter().rev().take(MAX_ACTIVITY_LINES).map(|l| l.chars().take(MAX_ACTIVITY_LINE).collect()).collect()
+    let from = lines.len().saturating_sub(max_lines);
+    lines.split_off(from).into_iter().map(|l| l.chars().take(max_line).collect()).collect()
+}
+
+const AUTH_LOG: &str = "auth.log";
+
+/// Append one line to <home>/auth.log (0600). Events say what happened, never a
+/// secret, a token, a password or a hash.
+fn append_auth(home: &Path, event: &str) {
+    use std::io::Write;
+    let _ = std::fs::create_dir_all(home);
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    if let Ok(mut file) = options.open(home.join(AUTH_LOG)) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let _ = writeln!(file, "{now} {event}");
+    }
 }
 
 /// Ask the daemon over its socket and return the reply's data as JSON.
@@ -860,6 +1102,21 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
 mod tests {
     use super::*;
 
+    fn test_state() -> AppState {
+        AppState {
+            token: "SECRETSECRETSECRET".into(),
+            port: 1,
+            home: PathBuf::from("/h"),
+            daemon: Mutex::new(None),
+            sessions: Mutex::new(HashMap::new()),
+            launch: Mutex::new(None),
+            login_failures: Mutex::new(0),
+            exchange_failures: Mutex::new(0),
+            idle: Duration::from_secs(900),
+            max: Duration::from_secs(8 * 3600),
+        }
+    }
+
     #[test]
     fn tokens_match_only_exactly() {
         assert!(token_matches("abcd", "abcd"));
@@ -870,7 +1127,16 @@ mod tests {
 
     #[test]
     fn debug_never_shows_the_token() {
-        let state = AppState { token: "SECRETSECRETSECRET".into(), port: 1, home: PathBuf::from("/h"), daemon: Mutex::new(None), sessions: Mutex::new(HashSet::new()), login_failures: Mutex::new(0) };
-        assert!(!format!("{state:?}").contains("SECRET"));
+        assert!(!format!("{:?}", test_state()).contains("SECRET"));
+    }
+
+    #[test]
+    fn sessions_expire_on_idle_or_absolute_age() {
+        let now = Instant::now();
+        let session = |idle: u64, age: u64| Session { csrf: "c".into(), created: now - Duration::from_secs(age), last_seen: now - Duration::from_secs(idle) };
+        let (idle, max) = (Duration::from_secs(900), Duration::from_secs(8 * 3600));
+        assert!(!session_expired(&session(10, 100), now, idle, max));
+        assert!(session_expired(&session(901, 100), now, idle, max));
+        assert!(session_expired(&session(10, 8 * 3600 + 1), now, idle, max), "the absolute maximum wins even when active");
     }
 }

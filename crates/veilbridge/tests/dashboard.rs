@@ -15,7 +15,10 @@ use std::time::Duration;
 struct Dashboard {
     child: Child,
     port: u16,
+    /// The long-lived bearer token, for API tooling.
     token: String,
+    /// The one-time launch token from the printed URL.
+    launch: String,
 }
 
 impl Drop for Dashboard {
@@ -47,8 +50,11 @@ fn start_dashboard_with(home: &Path, envs: &[(&str, &str)]) -> Dashboard {
     let port: u16 = line.rsplit(':').next().unwrap().trim().parse().unwrap();
     let mut url = String::new();
     reader.read_line(&mut url).unwrap();
-    let token = url.trim().split("#token=").nth(1).unwrap().to_string();
-    Dashboard { child, port, token }
+    let launch = url.trim().split("#token=").nth(1).unwrap().to_string();
+    let mut bearer_line = String::new();
+    reader.read_line(&mut bearer_line).unwrap();
+    let token = bearer_line.trim().rsplit(' ').next().unwrap().to_string();
+    Dashboard { child, port, token, launch }
 }
 
 /// A fake daemon on `home`'s socket, answering status and the secret list.
@@ -188,6 +194,12 @@ fn dist_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
 
 fn bearer(token: &str) -> String {
     format!("Bearer {token}")
+}
+
+/// The CSRF token a setup, login or exchange response body carries.
+fn csrf_of(body: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(body).unwrap();
+    v["csrf"].as_str().unwrap().to_string()
 }
 
 #[test]
@@ -549,15 +561,16 @@ fn the_session_cookie_authenticates_and_the_bearer_token_still_does() {
     assert_eq!(status, 200, "{body}");
     let cookie = session_cookie(&headers).expect("login sets the session cookie");
     assert!(headers.to_ascii_lowercase().contains("httponly") && headers.to_ascii_lowercase().contains("samesite=strict"), "{headers}");
+    let csrf = csrf_of(&body);
     let cookie_header = format!("vb_session={cookie}");
     let (status, body) = request(dashboard.port, "/api/status", &[("cookie", &cookie_header)]);
     assert_eq!(status, 200, "{body}");
     let bearer = bearer(&dashboard.token);
     let (status, body) = request(dashboard.port, "/api/status", &[("authorization", &bearer)]);
     assert_eq!(status, 200, "{body}");
-    // Logout clears the cookie, server-side too; a browser sends its Origin.
+    // Logout clears the cookie, server-side too; a browser sends its Origin and CSRF token.
     let origin = format!("http://127.0.0.1:{}", dashboard.port);
-    let (status, headers, _) = post_json(dashboard.port, "/api/logout", "", &[("cookie", &cookie_header), ("origin", &origin)]);
+    let (status, headers, _) = post_json(dashboard.port, "/api/logout", "", &[("cookie", &cookie_header), ("origin", &origin), ("x-vb-csrf", &csrf)]);
     assert_eq!(status, 200);
     assert!(headers.to_ascii_lowercase().contains("max-age=0"), "{headers}");
     let (status, _) = request(dashboard.port, "/api/status", &[("cookie", &cookie_header)]);
@@ -759,34 +772,45 @@ fn cookie_writes_need_a_same_origin_signal_but_bearer_writes_do_not() {
     let (status, headers, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{body}");
     let cookie = session_cookie(&headers).unwrap();
+    let csrf = csrf_of(&body);
     let cookie_header = format!("vb_session={cookie}");
     let origin = format!("http://127.0.0.1:{}", dashboard.port);
     let secret = serde_json::json!({ "name": "K", "class": "use_only", "value": "value-123456789" }).to_string();
     // A cookie-authenticated write from another site is refused...
-    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("origin", "https://evil.example")]);
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("origin", "https://evil.example"), ("x-vb-csrf", &csrf)]);
     assert_eq!(status, 403, "{reply}");
     assert!(reply.contains("cross-origin request refused"), "{reply}");
     // ...with no Origin but a cross-site Sec-Fetch-Site too...
-    let (status, _, _) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("sec-fetch-site", "cross-site")]);
+    let (status, _, _) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("sec-fetch-site", "cross-site"), ("x-vb-csrf", &csrf)]);
+    assert_eq!(status, 403);
+    // ...and our own origin without the session's CSRF token is refused...
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("origin", &origin)]);
+    assert_eq!(status, 403, "{reply}");
+    assert!(reply.contains("CSRF"), "{reply}");
+    let (status, _, _) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("origin", &origin), ("x-vb-csrf", &"0".repeat(64))]);
     assert_eq!(status, 403);
     // ...while our own page's signals are allowed.
-    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("origin", &origin)]);
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("origin", &origin), ("x-vb-csrf", &csrf)]);
     assert_eq!(status, 200, "{reply}");
-    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("sec-fetch-site", "same-origin")]);
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("cookie", &cookie_header), ("sec-fetch-site", "same-origin"), ("x-vb-csrf", &csrf)]);
     assert_eq!(status, 200, "{reply}");
-    // The bearer token is never attached by a browser, so it needs no origin.
+    // The bearer token is never attached by a browser, so it needs no origin or CSRF token.
     let auth = bearer(&dashboard.token);
     let (status, _, reply) = post_json(dashboard.port, "/api/secrets/add", &secret, &[("authorization", &auth)]);
     assert_eq!(status, 200, "{reply}");
     // PUT is guarded the same way.
     let policy = serde_json::json!({ "restore_in_responses": "display_only" }).to_string();
-    let (status, _, _) = put_json(dashboard.port, "/api/display-policy", &policy, &[("cookie", &cookie_header), ("origin", "https://evil.example")]);
+    let (status, _, _) = put_json(dashboard.port, "/api/display-policy", &policy, &[("cookie", &cookie_header), ("origin", "https://evil.example"), ("x-vb-csrf", &csrf)]);
     assert_eq!(status, 403);
+    let (status, _, _) = put_json(dashboard.port, "/api/display-policy", &policy, &[("cookie", &cookie_header), ("origin", &origin)]);
+    assert_eq!(status, 403);
+    let (status, _, reply) = put_json(dashboard.port, "/api/display-policy", &policy, &[("cookie", &cookie_header), ("origin", &origin), ("x-vb-csrf", &csrf)]);
+    assert_eq!(status, 200, "{reply}");
     let (status, _, reply) = put_json(dashboard.port, "/api/display-policy", &policy, &[("authorization", &auth)]);
     assert_eq!(status, 200, "{reply}");
     // The hook endpoints too.
     let hooks = serde_json::json!({ "agent": "claude-code" }).to_string();
-    let (status, _, _) = post_json(dashboard.port, "/api/hooks/install", &hooks, &[("cookie", &cookie_header), ("origin", "https://evil.example")]);
+    let (status, _, _) = post_json(dashboard.port, "/api/hooks/install", &hooks, &[("cookie", &cookie_header), ("origin", "https://evil.example"), ("x-vb-csrf", &csrf)]);
     assert_eq!(status, 403);
 }
 
@@ -854,4 +878,172 @@ fn activity_returns_the_log_tail_newest_first_and_is_empty_without_one() {
     let (_, body) = request(dashboard.port, "/api/activity", &[("authorization", &auth)]);
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v["lines"][0].as_str().unwrap().chars().count(), 512);
+}
+
+#[test]
+fn security_headers_are_on_every_response() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+    for (path, headers) in [("/", vec![]), ("/api/status", vec![("authorization", auth.as_str())]), ("/api/status", vec![]), ("/api/nope", vec![])] {
+        let (_, response_headers, _) = request_raw(dashboard.port, path, &headers);
+        let h = response_headers.to_ascii_lowercase();
+        assert!(h.contains("content-security-policy: default-src 'self'; script-src 'self'"), "{path}: {response_headers}");
+        assert!(h.contains("frame-ancestors 'none'"), "{path}: {response_headers}");
+        assert!(h.contains("x-content-type-options: nosniff"), "{path}: {response_headers}");
+        assert!(h.contains("referrer-policy: no-referrer"), "{path}: {response_headers}");
+    }
+    // The Host refusal leaves with them too.
+    let (status, headers, _) = request_raw(dashboard.port, "/", &[("host", "evil.example")]);
+    assert_eq!(status, 403);
+    assert!(headers.to_ascii_lowercase().contains("x-content-type-options: nosniff"), "{headers}");
+}
+
+#[test]
+fn an_idle_session_expires_and_clears_the_cookie() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard_with(&home, &[("VEILBRIDGE_DASHBOARD_IDLE_SECS", "2")]);
+    let (status, headers, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{body}");
+    let cookie = format!("vb_session={}", session_cookie(&headers).unwrap());
+    // Each authenticated request slides the idle window: the second one is past the
+    // original deadline and must still work.
+    std::thread::sleep(Duration::from_millis(1200));
+    let (status, _) = request(dashboard.port, "/api/session", &[("cookie", &cookie)]);
+    assert_eq!(status, 200);
+    std::thread::sleep(Duration::from_millis(1200));
+    let (status, _) = request(dashboard.port, "/api/session", &[("cookie", &cookie)]);
+    assert_eq!(status, 200, "the idle window must slide");
+    // Idle past the window: 401, and the cookie is cleared.
+    std::thread::sleep(Duration::from_millis(2200));
+    let (status, headers, body) = request_raw(dashboard.port, "/api/session", &[("cookie", &cookie)]);
+    assert_eq!(status, 401, "{body}");
+    let h = headers.to_ascii_lowercase();
+    assert!(h.contains("set-cookie: vb_session=;") && h.contains("max-age=0"), "{headers}");
+}
+
+#[test]
+fn a_session_ends_at_its_absolute_lifetime() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard_with(&home, &[("VEILBRIDGE_DASHBOARD_MAX_SECS", "2")]);
+    let (status, headers, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{body}");
+    let cookie = format!("vb_session={}", session_cookie(&headers).unwrap());
+    std::thread::sleep(Duration::from_millis(1200));
+    let (status, _) = request(dashboard.port, "/api/session", &[("cookie", &cookie)]);
+    assert_eq!(status, 200);
+    // Active a moment ago, but past the absolute maximum since creation.
+    std::thread::sleep(Duration::from_millis(1200));
+    let (status, _, body) = request_raw(dashboard.port, "/api/session", &[("cookie", &cookie)]);
+    assert_eq!(status, 401, "{body}");
+}
+
+#[test]
+fn the_launch_token_exchanges_once_and_expires() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let exchange = |port: u16, token: &str| post_json(port, "/api/session/exchange", &serde_json::json!({ "token": token }).to_string(), &[]);
+    // The launch token is not a bearer: the page exchanges it instead.
+    let launch_bearer = bearer(&dashboard.launch);
+    let (status, _) = request(dashboard.port, "/api/status", &[("authorization", &launch_bearer)]);
+    assert_eq!(status, 401);
+    // A wrong token is refused without burning the real one.
+    let (status, _, _) = exchange(dashboard.port, &"0".repeat(64));
+    assert_eq!(status, 401);
+    let (status, headers, body) = exchange(dashboard.port, &dashboard.launch);
+    assert_eq!(status, 200, "{body}");
+    let csrf = csrf_of(&body);
+    assert_eq!(csrf.len(), 64);
+    let cookie = format!("vb_session={}", session_cookie(&headers).expect("exchange sets the session cookie"));
+    let (status, _) = request(dashboard.port, "/api/session", &[("cookie", &cookie)]);
+    assert_eq!(status, 200);
+    // Single use.
+    let (status, _, _) = exchange(dashboard.port, &dashboard.launch);
+    assert_eq!(status, 401);
+    // And it expires: a fresh dashboard with a one-second launch token.
+    let second = start_dashboard_with(&home, &[("VEILBRIDGE_DASHBOARD_LAUNCH_SECS", "1")]);
+    std::thread::sleep(Duration::from_millis(1300));
+    let (status, _, _) = exchange(second.port, &second.launch);
+    assert_eq!(status, 401);
+}
+
+#[test]
+fn audit_merges_the_auth_and_denial_logs_newest_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+    let audit = |query: &str| request(dashboard.port, &format!("/api/audit{query}"), &[("authorization", &auth)]);
+    let (status, body) = audit("");
+    assert_eq!(status, 200);
+    assert_eq!(body, r#"{"lines":[]}"#);
+    // Real auth events land in the log, without a password or a token.
+    let (status, headers, setup_body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{setup_body}");
+    let cookie = format!("vb_session={}", session_cookie(&headers).unwrap());
+    let csrf = csrf_of(&setup_body);
+    let origin = format!("http://127.0.0.1:{}", dashboard.port);
+    let (status, _, _) = login(dashboard.port, "ada@example.com", "correct horse battery");
+    assert_eq!(status, 200);
+    let (status, _, _) = post_json(dashboard.port, "/api/logout", "", &[("cookie", &cookie), ("origin", &origin), ("x-vb-csrf", &csrf)]);
+    assert_eq!(status, 200);
+    let log = std::fs::read_to_string(home.join("auth.log")).unwrap();
+    for event in ["setup", "login ok", "logout"] {
+        assert!(log.lines().any(|l| l.ends_with(event)), "{event} missing: {log}");
+    }
+    assert!(!log.contains("correct horse battery") && !log.contains(&dashboard.token) && !log.contains(&cookie[10..]), "the audit log holds a secret: {log}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(home.join("auth.log")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    // A merged view of both logs, newest first, cut to the limit.
+    std::fs::write(home.join("auth.log"), "1000 setup\n3000 logout\n").unwrap();
+    std::fs::write(home.join("denials.log"), "2000 claude-code PreToolUse blocked a tool\n").unwrap();
+    let (_, body) = audit("");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["lines"], serde_json::json!(["3000 logout", "2000 claude-code PreToolUse blocked a tool", "1000 setup"]));
+    let (_, body) = audit("?limit=2");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["lines"], serde_json::json!(["3000 logout", "2000 claude-code PreToolUse blocked a tool"]));
+    let (status, _) = audit("?limit=0");
+    assert_eq!(status, 400);
+}
+
+#[test]
+fn hooks_repair_reinstalls_the_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let cfg = dir.path().join("cfg");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard_with(&home, &[("CLAUDE_CONFIG_DIR", cfg.to_str().unwrap())]);
+    let auth = bearer(&dashboard.token);
+    let (status, _, body) = post_json(dashboard.port, "/api/hooks/install", &serde_json::json!({ "agent": "claude-code" }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    // Break one event's entry, as a drifting install would.
+    let file = cfg.join("settings.json");
+    let mut settings: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    settings["hooks"].as_object_mut().unwrap().remove("PostToolUse");
+    std::fs::write(&file, settings.to_string()).unwrap();
+    let (status, _, body) = post_json(dashboard.port, "/api/hooks/repair", &serde_json::json!({ "agent": "claude-code" }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(v["hooked"].as_u64().unwrap() > 0, "{body}");
+    let repaired: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert!(repaired["hooks"]["PostToolUse"].is_array(), "the missing event was not restored");
+    // The same refusals as install.
+    let (status, _, _) = post_json(dashboard.port, "/api/hooks/repair", &serde_json::json!({ "agent": "bogus" }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 400);
+    let (status, _, _) = post_json(dashboard.port, "/api/hooks/repair", &serde_json::json!({ "agent": "claude-code", "managed": true }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 403);
 }

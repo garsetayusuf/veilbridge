@@ -19,8 +19,7 @@ const AGENT_DETAILS = [
     managed: 'A managed settings drop-in, so the agent treats the hooks as policy.',
     mcp: 'mcp install registers the server. In the harness, read_file on a .env returned OPENAI_API_KEY=<S1>.',
     skill: 'skill install writes ~/.claude/skills/veilbridge/SKILL.md.',
-    limits:
-      'User-level installs only: the agent can disable its own hooks. hooks install --managed (root-owned policy) closes this, and veilbridge run also checks and watches them.',
+    limits: 'The agent can disable its own hooks at user level (disableAllHooks).',
   },
   {
     id: 'codex',
@@ -33,7 +32,7 @@ const AGENT_DETAILS = [
     mcp: 'mcp install registers the server in the file Codex reads for MCP servers.',
     skill: 'skill install writes a marked block in AGENTS.md.',
     limits:
-      'User-level installs only: the agent can disable its own hooks (features.hooks = false). hooks install --managed (root-owned policy) closes this, and veilbridge run also checks and watches them. Codex also calls hooks "a useful guardrail, not a complete enforcement boundary": hosted tools such as web search do not go through them.',
+      'The agent can disable its own hooks at user level (features.hooks = false). Codex also calls hooks "a useful guardrail, not a complete enforcement boundary": hosted tools such as web search do not go through them.',
   },
   {
     id: 'gemini-cli',
@@ -46,7 +45,7 @@ const AGENT_DETAILS = [
     mcp: 'mcp install registers the server; the registration was checked with gemini mcp list.',
     skill: 'skill install writes GEMINI.md.',
     limits:
-      'User-level installs only: the agent can disable its own hooks (hooksConfig.enabled = false). hooks install --managed (root-owned policy) closes this, and veilbridge run also checks and watches them. The BeforeModel hook does not cover internal helper requests, so it is defence in depth, not a replacement for the prompt and tool hooks. The MCP-result scenario never ran in headless mode, so MCP support covers registration only.',
+      'The agent can disable its own hooks at user level (hooksConfig.enabled = false). The BeforeModel hook does not cover internal helper requests, so it is defence in depth, not a replacement for the prompt and tool hooks. The MCP-result scenario never ran in headless mode, so MCP support covers registration only.',
   },
   {
     id: 'copilot-cli',
@@ -59,7 +58,7 @@ const AGENT_DETAILS = [
     mcp: 'mcp install registers the server; the registration was checked with copilot mcp list.',
     skill: 'skill install writes copilot-instructions.md.',
     limits:
-      'User-level installs only: the documented switch is disableAllHooks in the repository settings, though the one harness attempt did not turn the hooks off. hooks install --managed (root-owned policy) closes this, and veilbridge run also checks and watches them. The launcher does not wire it to the gateway, because that means switching it to bring-your-own-key mode, which is your choice. The @-mention scenario is inconclusive in headless mode.',
+      'The documented switch is disableAllHooks in the repository settings, though the one harness attempt did not turn the hooks off. The launcher does not wire it to the gateway, because that means switching it to bring-your-own-key mode, which is your choice. The @-mention scenario is inconclusive in headless mode.',
   },
   {
     id: 'cursor',
@@ -119,6 +118,12 @@ function AgentsPage() {
         intro="Seven command-line agents are supported today. Each one gets its own hook protocol, and all of them fail closed."
       />
 
+      <Callout title="User-level hooks can be switched off by the agent" tone="warning">
+        Install system-wide as root with{' '}
+        <InlineCode>sudo veilbridge hooks install &lt;agent&gt; --managed</InlineCode>. That holds only while the
+        system folders and <InlineCode>/opt/veilbridge/managed</InlineCode> are owned by root.
+      </Callout>
+
       <nav aria-label="Agents on this page" className="mt-6 flex flex-wrap gap-2">
         {AGENT_DETAILS.map((agent) => (
           <a
@@ -157,11 +162,6 @@ function AgentsPage() {
           </p>
         </section>
       ))}
-
-      <Callout title="User-level hooks can be switched off by the agent" tone="warning">
-        Install system-wide as root with <InlineCode>sudo veilbridge hooks install &lt;agent&gt; --managed</InlineCode>
-        . That holds only while the system folders and /opt/veilbridge/managed are owned by root.
-      </Callout>
 
       <DocH2>The measured baseline</DocH2>
       <DocP>

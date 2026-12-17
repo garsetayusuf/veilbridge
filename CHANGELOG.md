@@ -13,7 +13,7 @@ All notable changes to this project are documented here. The format is [Keep a C
 - The execution broker (`veilbridge exec`, the MCP `exec` tool): restores aliases inside one command only and sanitizes its output.
 - The egress proxy: host allowlist and plain-HTTP body scanning.
 - Landlock file sealing for the daemon's key and vault.
-- The MCP server (`veilbridge mcp serve`): `read_file`, `list_secrets` and `exec`.
+- The MCP server (`veilbridge serve mcp`): `read_file`, `list_secrets` and `exec`.
 - Display-only restoration on Claude Code's `MessageDisplay` hook, for projects that opt in.
 - `veilbridge run` and `shell`: launch an agent with a scrubbed environment, gateway, egress proxy, and continuous hook checks.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.

@@ -6,17 +6,17 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-base64 = "0.23.1"
-serde_json = "1.0.157"
-sha2 = "0.11.3"
-thiserror = "2.0.21"
+base64.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
 vb-detect = { version = "0.1.0", path = "../vb-detect" }
 vb-vault = { version = "0.1.0", path = "../vb-vault" }
-zeroize = "1.9.2"
+zeroize.workspace = true
 
 [dev-dependencies]
-hex = "0.4.3"
-tempfile = "3.27.0"
+hex.workspace = true
+tempfile.workspace = true
 vb-canary = { path = "../vb-canary" }
 
 [[bench]]

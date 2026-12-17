@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The same Docker image developers use, so a change that passes here passes there.
+      # vb-harness is left out: it runs inside the harness image, which installs the agents.
+      - name: Test and lint
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v veilbridge-cargo:/target \
+            -e CARGO_TARGET_DIR=/target -e CARGO_NET_RETRY=3 -e CARGO_HTTP_TIMEOUT=30 -w /src rust:1-bookworm bash -c '
+              rustup component add clippy &&
+              cargo test -p vb-ipc -p vb-vault -p vb-core -p vb-detect -p vb-registry -p vb-canary -p veilbridge &&
+              cargo clippy -p vb-ipc -p vb-vault -p vb-core -p vb-detect -p vb-registry -p vb-canary -p veilbridge --all-targets -- -D warnings'

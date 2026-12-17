@@ -6,22 +6,22 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-anyhow = "1.0.105"
-axum = "0.8.9"
+anyhow.workspace = true
+axum.workspace = true
 bytes = "1.12.2"
-clap = { version = "4.6.10", features = ["derive"] }
+clap.workspace = true
 flate2 = "1.1.11"
 futures-util = "0.3.34"
-memchr = "2.8.4"
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
-serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
-tokio = { version = "1.54.2", features = ["full"] }
+memchr.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
 toml = "1.2.3"
 vb-canary = { version = "0.1.0", path = "../vb-canary" }
 
 [dev-dependencies]
-tempfile = "3.27.0"
+tempfile.workspace = true
 
 [lints]
 workspace = true

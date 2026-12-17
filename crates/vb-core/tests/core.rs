@@ -33,6 +33,10 @@ fn err_code(o: Outcome) -> String {
     }
 }
 
+fn display(core: &mut Core, project: &str, session: &str, text: &str) -> vb_ipc::DisplayData {
+    core.handle(Body::Display { project: project.into(), session: session.into(), text: text.into() }).into_data().unwrap()
+}
+
 
 #[test]
 fn opening_creates_a_private_home_with_a_key_and_a_vault() {
@@ -69,6 +73,42 @@ fn a_secret_added_by_hand_is_found_and_replaced_in_text() {
     let s = sanitize(&mut core, "s1", &format!("export OPENAI_API_KEY={KEY}\ncurl -H 'x-api-key: {KEY}'"));
     assert_eq!(s.text, "export OPENAI_API_KEY=<S1>\ncurl -H 'x-api-key: <S1>'", "the same secret has the same alias");
     assert_eq!(s.replacements.len(), 2);
+}
+
+#[test]
+fn display_restores_reversible_stand_ins_and_markers_only_under_display_only_policy() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let p = project.to_str().unwrap();
+    let mut core = open(dir.path());
+    add(&mut core, "KEY", KEY, "use_only");
+    add(&mut core, "EMAIL", "ada.lovelace@example.com", "reversible");
+    add(&mut core, "CUSTOMER_ID", "1234567890123", "reversible");
+    let text = format!("mail ada.lovelace@example.com id 1234567890123 key {KEY}");
+    let clean = core.handle(Body::Sanitize { project: p.into(), session: "s1".into(), text }).into_data::<SanitizeData>().unwrap().text;
+    let words: Vec<&str> = clean.split_whitespace().collect();
+    let (mail, id) = (words[1], words[3]);
+    assert!(mail.ends_with("@vb.invalid") && id.starts_with('9') && words[5] == "<S1>", "{clean}");
+
+    let unchanged = display(&mut core, p, "s1", &clean);
+    assert_eq!((unchanged.restored, unchanged.text.as_str()), (0, clean.as_str()), "never by default");
+
+    std::fs::write(project.join(".veilbridge.toml"), "restore_in_responses = \"display_only\"\n").unwrap();
+    let shown = display(&mut core, p, "s1", &clean);
+    assert_eq!(shown.restored, 2);
+    assert_eq!(shown.text, "mail ada.lovelace@example.com id 1234567890123 key <S1>");
+    assert!(!shown.text.contains(KEY));
+
+    assert_eq!(display(&mut core, p, "s2", &clean).restored, 0, "another session");
+    let other = dir.path().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join(".veilbridge.toml"), "restore_in_responses = \"display_only\"\n").unwrap();
+    assert_eq!(display(&mut core, other.to_str().unwrap(), "s1", &clean).restored, 0, "another project");
+
+    // A numeric stand-in is not restored inside a longer number.
+    let longer = format!("id 1{id} tail");
+    assert_eq!(display(&mut core, p, "s1", &longer).restored, 0);
 }
 
 #[test]

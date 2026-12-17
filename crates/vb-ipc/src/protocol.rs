@@ -3,8 +3,8 @@
 //! "code": "...", "message": "..."}`.
 //!
 //! Request bodies hold text and secret values, so their `Debug` output shows only the
-//! operation and sizes. Replies never carry a secret value: the daemon has no operation
-//! that returns one.
+//! operation and sizes. Replies do not carry secret values: `display` is the one operation
+//! that returns originals, and only reversible values, for a user-facing display path.
 
 use std::fmt;
 
@@ -30,6 +30,10 @@ pub enum Body {
     Scan { project: String, text: String },
     /// Replace every secret in `text` with its placeholder for `session`.
     Sanitize { project: String, session: String, text: String },
+    /// Restore reversible session aliases in `text` for a user-facing display path:
+    /// only reversible values, and only when the project policy allows display-only
+    /// restoration. The reply is for the screen and must never enter the agent's context.
+    Display { project: String, session: String, text: String },
     /// Add a secret by hand. `class` is `use_only`, `reversible` or `redact`.
     SecretAdd { name: String, value: String, class: String },
     /// Read one credential file the user named, and record its secrets.
@@ -57,6 +61,9 @@ impl fmt::Debug for Body {
             Body::Scan { project, text } => write!(f, "Scan {{ project: {project:?}, text: [{} bytes] }}", text.len()),
             Body::Sanitize { project, session, text } => {
                 write!(f, "Sanitize {{ project: {project:?}, session: {session:?}, text: [{} bytes] }}", text.len())
+            }
+            Body::Display { project, session, text } => {
+                write!(f, "Display {{ project: {project:?}, session: {session:?}, text: [{} bytes] }}", text.len())
             }
             Body::SecretAdd { name, class, .. } => write!(f, "SecretAdd {{ name: {name:?}, class: {class:?}, value: [hidden] }}"),
             Body::SecretImport { path } => write!(f, "SecretImport {{ path: {path:?} }}"),
@@ -161,6 +168,12 @@ pub struct ExecData {
 pub struct SanitizeData {
     pub text: String,
     pub replacements: Vec<ReplacementView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DisplayData {
+    pub text: String,
+    pub restored: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

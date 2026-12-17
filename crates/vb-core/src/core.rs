@@ -124,6 +124,10 @@ impl Core {
                     Err(outcome) => outcome,
                 }
             }
+            Body::Display { project, session, text } => match self.display(&project, &session, &text) {
+                Ok(data) => Outcome::ok(&data),
+                Err(outcome) => outcome,
+            },
             Body::SecretAdd { name, value, class } => self.secret_add(&name, &value, &class),
             Body::SecretImport { path } => self.secret_import(&path),
             Body::SecretList => Outcome::ok(&SecretListData {

@@ -9,9 +9,12 @@ use std::time::{Duration, Instant};
 use vb_ipc::*;
 
 struct Fixture {
-    _dir: tempfile::TempDir,
-    path: PathBuf,
     server: Option<Server>,
+    path: PathBuf,
+    // Last, so the socket file outlives the server: shutdown wakes the accept loop by
+    // connecting to it, and a dropped directory first would make that connect fail and
+    // the join hang.
+    _dir: tempfile::TempDir,
 }
 
 fn echo(req: Request) -> Response {

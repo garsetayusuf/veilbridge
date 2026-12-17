@@ -5,6 +5,7 @@
 
 pub mod broker;
 mod core;
+mod display;
 mod error;
 mod keyfile;
 mod sanitize;

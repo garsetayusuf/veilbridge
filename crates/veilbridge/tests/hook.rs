@@ -257,19 +257,74 @@ fn the_install_and_uninstall_commands_edit_claude_codes_settings() {
 
     let o = run(&home, &["install-hooks", "claude-code", "--config-dir", cfg.to_str().unwrap()], "");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(String::from_utf8_lossy(&o.stdout).contains("hooked 3 events"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("hooked 4 events"));
     let settings: Value = serde_json::from_str(&std::fs::read_to_string(cfg.join("settings.json")).unwrap()).unwrap();
     assert_eq!(settings["model"], "opus");
     let command = settings["hooks"]["PostToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
     assert!(command.ends_with("hook claude-code") && command.contains(BIN), "{command}");
 
     let o = run(&home, &["uninstall-hooks", "claude-code", "--config-dir", cfg.to_str().unwrap()], "");
-    assert!(String::from_utf8_lossy(&o.stdout).contains("removed 3 hook entries"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("removed 4 hook entries"));
     assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(cfg.join("settings.json")).unwrap()).unwrap(), json!({"model": "opus"}));
 
     assert_eq!(run(&home, &["install-hooks", "gemini", "--config-dir", cfg.to_str().unwrap()], "").status.code(), Some(2));
 }
 
+
+#[test]
+fn message_display_restores_reversible_values_on_screen_only_when_policy_allows() {
+    let (dir, home, _daemon) = setup();
+    assert!(run(&home, &["secret", "add", "EMAIL", "--class", "reversible"], "ada.lovelace@example.com").status.success());
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let base = |name: &str, session: &str| json!({"hook_event_name": name, "session_id": session, "cwd": project, "transcript_path": "/t", "permission_mode": "default"});
+
+    // A tool result first gives the session its aliases: a stand-in email and <S1>.
+    let mut post_event = base("PostToolUse", "sess-d");
+    post_event["tool_name"] = json!("Read");
+    post_event["tool_input"] = json!({});
+    post_event["tool_use_id"] = json!("tu1");
+    post_event["tool_response"] = read_response(&format!("mail ada.lovelace@example.com key {KEY}"));
+    let (out, _, _) = hook(&home, &post_event);
+    let delta = updated(&out.unwrap())["file"]["content"].as_str().unwrap().to_string();
+    assert!(delta.contains("@vb.invalid") && delta.contains("<S1>") && !delta.contains("ada.lovelace") && !delta.contains(KEY), "{delta}");
+
+    let display = |session: &str, delta: &str| {
+        let mut ev = base("MessageDisplay", session);
+        ev["turn_id"] = json!("turn-1");
+        ev["message_id"] = json!("msg-1");
+        ev["index"] = json!(0);
+        ev["final"] = json!(false);
+        ev["delta"] = json!(delta);
+        hook(&home, &ev)
+    };
+
+    // Default policy (never): the screen keeps the aliases.
+    assert_eq!(display("sess-d", &delta).0, None);
+
+    std::fs::write(project.join(".veilbridge.toml"), "project_id = \"vb_test\"\nrestore_in_responses = \"display_only\"\n").unwrap();
+    let (out, _, code) = display("sess-d", &delta);
+    let out = out.expect("displayContent replaces the delta");
+    assert_eq!(code, 0);
+    assert_eq!(out["hookSpecificOutput"]["hookEventName"], "MessageDisplay");
+    let shown = out["hookSpecificOutput"]["displayContent"].as_str().unwrap();
+    assert_eq!(shown, "mail ada.lovelace@example.com key <S1>", "only reversible values are restored");
+    assert!(!shown.contains(KEY) && !out.to_string().contains(KEY));
+
+    // Another session or project never gets this session's original.
+    assert_eq!(display("other-session", &delta).0, None);
+    let other = dir.path().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join(".veilbridge.toml"), "restore_in_responses = \"display_only\"\n").unwrap();
+    let mut ev = base("MessageDisplay", "sess-d");
+    ev["cwd"] = json!(other);
+    ev["delta"] = json!(delta);
+    ev["turn_id"] = json!("t");
+    ev["message_id"] = json!("m");
+    ev["index"] = json!(0);
+    ev["final"] = json!(true);
+    assert_eq!(hook(&home, &ev).0, None);
+}
 
 #[test]
 fn a_prompt_that_mentions_a_file_with_secrets_is_blocked_by_the_real_hook() {

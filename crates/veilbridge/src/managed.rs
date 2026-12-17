@@ -167,20 +167,21 @@ pub fn install_claude(paths: &Paths, exe: &Path) -> Result<usize> {
     std::fs::create_dir_all(&dropin).with_context(|| format!("cannot create {} (run with sudo?)", dropin.display()))?;
     let command = wrapper.display().to_string();
     let entry = serde_json::json!({ "type": "command", "command": command, "timeout": 10, "onFailure": "block" });
+    let events = crate::install::events_for("claude-code");
     let mut hooks = serde_json::Map::new();
-    for (event, takes_matcher) in EVENTS {
+    for (event, takes_matcher) in &events {
         let mut group = serde_json::json!({ "hooks": [entry.clone()] });
-        if takes_matcher {
+        if takes_matcher.is_some() {
             group["matcher"] = serde_json::json!("*");
         }
-        hooks.insert(event.into(), serde_json::json!([group]));
+        hooks.insert((*event).into(), serde_json::json!([group]));
     }
     let file = dropin.join(CLAUDE_DROP_IN);
     let tmp = dropin.join(format!("{CLAUDE_DROP_IN}.tmp"));
     std::fs::write(&tmp, serde_json::to_string_pretty(&serde_json::json!({ "hooks": hooks }))? + "\n")?;
     std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644))?;
     std::fs::rename(&tmp, &file)?;
-    Ok(EVENTS.len())
+    Ok(events.len())
 }
 
 /// Install for Gemini CLI in its system settings file, which Gemini CLI applies over the
@@ -460,7 +461,7 @@ pub const COPILOT_POLICY: &str = "50-veilbridge.json";
 
 pub fn uninstall_claude(paths: &Paths) -> Result<usize> {
     let file = paths.system_dir.join("managed-settings.d").join(CLAUDE_DROP_IN);
-    let removed = if file.exists() { std::fs::remove_file(&file)?; EVENTS.len() } else { 0 };
+    let removed = if file.exists() { std::fs::remove_file(&file)?; crate::install::events_for("claude-code").len() } else { 0 };
     remove_program(paths, "claude-code");
     Ok(removed)
 }
@@ -655,7 +656,7 @@ mod tests {
         let p = paths(d.path());
         std::fs::create_dir_all(&p.system_dir).unwrap();
         std::fs::write(p.system_dir.join("managed-settings.json"), "{\"model\":\"x\"}").unwrap();
-        assert_eq!(install_claude(&p, Path::new("/bin/sh")).unwrap(), 3);
+        assert_eq!(install_claude(&p, Path::new("/bin/sh")).unwrap(), 4);
         assert_eq!(std::fs::read_to_string(p.system_dir.join("managed-settings.json")).unwrap(), "{\"model\":\"x\"}");
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p.system_dir.join("managed-settings.d").join(CLAUDE_DROP_IN)).unwrap()).unwrap();
         let hook = &v["hooks"]["PreToolUse"][0]["hooks"][0];
@@ -664,7 +665,7 @@ mod tests {
         assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "*");
         // Both agents share one program; removing one keeps it for the other.
         install_codex(&p, Path::new("/bin/sh")).unwrap();
-        assert_eq!(uninstall_claude(&p).unwrap(), 3);
+        assert_eq!(uninstall_claude(&p).unwrap(), 4);
         assert!(p.managed_dir.join(BINARY).exists() && p.wrapper("codex").exists());
         assert!(!p.wrapper("claude-code").exists());
         uninstall_codex(&p).unwrap();

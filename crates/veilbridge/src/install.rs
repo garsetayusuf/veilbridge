@@ -17,6 +17,7 @@ pub fn events_for(agent: &str) -> Vec<(&'static str, Option<&'static str>)> {
         "cursor" => vec![("beforeSubmitPrompt", None), ("preToolUse", None), ("beforeReadFile", None), ("postToolUse", None)],
         "copilot-cli" => vec![("userPromptTransformed", None), ("preToolUse", None), ("postToolUse", None)],
         "gemini-cli" => vec![("BeforeAgent", None), ("BeforeTool", Some(".*")), ("AfterTool", Some(".*")), ("BeforeModel", None)],
+        "claude-code" => vec![("UserPromptSubmit", None), ("PreToolUse", Some("*")), ("PostToolUse", Some("*")), ("MessageDisplay", None)],
         _ => vec![("UserPromptSubmit", None), ("PreToolUse", Some("*")), ("PostToolUse", Some("*"))],
     }
 }
@@ -372,11 +373,11 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_install_hooks_the_three_events() {
+    fn a_fresh_install_hooks_the_four_events() {
         let (_d, settings) = paths();
-        assert_eq!(install(&settings, Path::new("/usr/bin/veilbridge"), Path::new("/home/u/.veilbridge")).unwrap(), 3);
+        assert_eq!(install(&settings, Path::new("/usr/bin/veilbridge"), Path::new("/home/u/.veilbridge")).unwrap(), 4);
         let v = read(&settings);
-        for (event, matcher) in [("UserPromptSubmit", false), ("PreToolUse", true), ("PostToolUse", true)] {
+        for (event, matcher) in [("UserPromptSubmit", false), ("PreToolUse", true), ("PostToolUse", true), ("MessageDisplay", false)] {
             let group = &v["hooks"][event][0];
             assert_eq!(group.get("matcher").is_some(), matcher, "{event}");
             let hook = &group["hooks"][0];
@@ -424,11 +425,11 @@ mod tests {
         std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
         std::fs::write(&settings, r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/my/lint.sh"}]}]},"model":"x"}"#).unwrap();
         install(&settings, Path::new("/v"), Path::new("/h")).unwrap();
-        assert_eq!(uninstall(&settings).unwrap(), 3);
+        assert_eq!(uninstall(&settings).unwrap(), 4);
         let v = read(&settings);
         assert_eq!(v["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
         assert_eq!(v["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "/my/lint.sh");
-        assert!(v["hooks"].get("UserPromptSubmit").is_none() && v["hooks"].get("PostToolUse").is_none());
+        assert!(v["hooks"].get("UserPromptSubmit").is_none() && v["hooks"].get("PostToolUse").is_none() && v["hooks"].get("MessageDisplay").is_none());
         assert_eq!(v["model"], "x");
 
         // With nothing else hooked, the whole hooks object goes.

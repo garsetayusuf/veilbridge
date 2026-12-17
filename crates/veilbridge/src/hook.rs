@@ -4,7 +4,8 @@
 //! output. Three places matter: `UserPromptSubmit` blocks a prompt holding a secret
 //! or `@`-mentioning a file that does; `PostToolUse` replaces a tool result with its
 //! sanitized copy (`<S1>`), covering file reads, shell output and MCP results;
-//! `PreToolUse` denies a tool call whose input carries a secret.
+//! `PreToolUse` denies a tool call whose input carries a secret; Claude Code's
+//! `MessageDisplay` shows reversible values restored on screen only.
 //!
 //! **It fails closed.** If the daemon is down, slow or unreachable, the prompt is
 //! blocked, the tool call denied, the result withheld; an event it cannot decode ends
@@ -13,7 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use vb_ipc::{Body, DetectionView, Outcome, SanitizeData, ScanData};
+use vb_ipc::{Body, DetectionView, DisplayData, Outcome, SanitizeData, ScanData};
 
 /// The largest file the hook reads to check an `@`-mention: what one daemon message holds.
 const MAX_MENTIONED_FILE: u64 = 3 * 1024 * 1024;
@@ -147,6 +148,11 @@ pub fn handle_for_with(agent: Agent, event_hint: Option<&str>, raw: &str, daemon
         Some("PostToolUse" | "AfterTool") => match event.get("tool_response") {
             Some(response) => on_post_tool(agent, response.clone(), event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, daemon),
             None => undecodable(agent, event_hint, "a tool result event had no tool_response"),
+        },
+        // Claude Code's display-only event: show reversible values restored on screen.
+        Some("MessageDisplay") => match event.get("delta").and_then(Value::as_str) {
+            Some(delta) => on_display(delta, &project, &session, daemon),
+            None => undecodable(agent, event_hint, "a display event had no delta"),
         },
         // An event this hook was not installed for: nothing to decide.
         _ => HookResult::approve(),
@@ -412,6 +418,22 @@ fn on_post_tool(agent: Agent, mut response: Value, tool: &str, project: &str, se
     HookResult::json(json!({
         "systemMessage": format!("Veilbridge replaced {replaced} secret{} in the {tool} output before the model saw it.", if replaced == 1 { "" } else { "s" }),
         "hookSpecificOutput": { "hookEventName": "PostToolUse", "updatedToolOutput": response }
+    }))
+}
+
+/// Claude Code's `MessageDisplay`: replace the text shown on screen with reversible
+/// values restored. Display-only: neither the transcript nor what the model sees changes.
+/// Any failure leaves the delta as it was (placeholders), never blocks the message.
+fn on_display(delta: &str, project: &str, session: &str, daemon: &mut dyn Daemon) -> HookResult {
+    let Ok(outcome) = daemon.call(Body::Display { project: project.into(), session: session.into(), text: delta.into() }) else {
+        return HookResult::approve();
+    };
+    let Ok(data) = outcome.into_data::<DisplayData>() else { return HookResult::approve() };
+    if data.restored == 0 {
+        return HookResult::approve();
+    }
+    HookResult::json(json!({
+        "hookSpecificOutput": { "hookEventName": "MessageDisplay", "displayContent": data.text }
     }))
 }
 
@@ -919,7 +941,7 @@ mod tests {
     #[test]
     fn random_events_never_make_any_agents_hook_panic_or_stay_silent_on_failure() {
         let mut r = Rng(0xDEADBEEFCAFE);
-        let events = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "BeforeAgent", "BeforeTool", "AfterTool", "BeforeModel", "userPromptTransformed", "preToolUse", "postToolUse", "beforeSubmitPrompt", "beforeReadFile", "prompt", "preTool", "postTool", "context", "nonsense"];
+        let events = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "MessageDisplay", "BeforeAgent", "BeforeTool", "AfterTool", "BeforeModel", "userPromptTransformed", "preToolUse", "postToolUse", "beforeSubmitPrompt", "beforeReadFile", "prompt", "preTool", "postTool", "context", "nonsense"];
         for agent in [Agent::ClaudeCode, Agent::Codex, Agent::Gemini, Agent::Copilot, Agent::Shim, Agent::Cursor] {
             for _ in 0..1_500 {
                 let mut ev = random_json(&mut r, 0);

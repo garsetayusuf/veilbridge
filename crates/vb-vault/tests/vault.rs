@@ -354,3 +354,22 @@ fn reversible_values_get_format_valid_stand_ins_that_resolve_back() {
     let alias = v.alias("s1", &token).unwrap();
     assert!(alias.starts_with("<S") && alias.ends_with('>'), "{alias}");
 }
+
+#[test]
+fn reversible_aliases_lists_only_live_reversible_aliases_of_the_session_and_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let v = Vault::open(&dir.path().join("vault.db"), keys()).unwrap();
+    let email = v.tokenize("p", "t", "email", "jane@corp.example", ValueClass::Reversible).unwrap();
+    let alias = v.alias("s1", &email).unwrap();
+    let secret = v.tokenize("p", "t", "key", "sk-proj-testvalue1234567890abcd", ValueClass::UseOnly).unwrap();
+    v.alias("s1", &secret).unwrap();
+    let elsewhere = v.tokenize("p2", "t", "email", "bob@corp.example", ValueClass::Reversible).unwrap();
+    v.alias("s1", &elsewhere).unwrap();
+
+    let list = v.reversible_aliases("s1", "p").unwrap();
+    assert_eq!(list.len(), 1, "use-only and other projects are left out");
+    assert_eq!((list[0].0.as_str(), list[0].1.as_str()), (alias.as_str(), "jane@corp.example"));
+    assert!(v.reversible_aliases("s2", "p").unwrap().is_empty());
+    v.revoke(&email, "test").unwrap();
+    assert!(v.reversible_aliases("s1", "p").unwrap().is_empty());
+}

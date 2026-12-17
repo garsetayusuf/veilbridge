@@ -81,9 +81,9 @@ fn managed_files(agent: &str, paths: &Paths, problems: &mut Vec<String>) {
 }
 
 /// An entry of ours in a JSON settings document, event by event. Returns the command it runs.
-fn our_json_commands(settings: &Value, suffix: &str) -> Vec<(String, Option<String>, bool)> {
+fn our_json_commands(settings: &Value, suffix: &str, events: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>, bool)> {
     let mut out = Vec::new();
-    for (event, _) in managed::EVENTS {
+    for (event, _) in events {
         let found = settings["hooks"][event].as_array().into_iter().flatten().flat_map(|g| g["hooks"].as_array().into_iter().flatten()).find(|h| h["command"].as_str().is_some_and(|c| c.trim_end().ends_with(suffix)));
         match found {
             Some(h) => out.push((event.to_string(), h["command"].as_str().map(String::from), h["onFailure"] == "block")),
@@ -109,13 +109,14 @@ fn read_json(p: &Path) -> Option<Value> {
 
 fn claude(w: &Where) -> Verdict {
     let mut problems = Vec::new();
+    let claude_events = crate::install::events_for("claude-code");
     let dropin = w.paths.system_dir.join("managed-settings.d").join(managed::CLAUDE_DROP_IN);
     if dropin.exists() {
         match read_json(&dropin) {
             None => problems.push(format!("{} is not valid JSON", dropin.display())),
             Some(v) => {
                 let wrapper = w.paths.wrapper("claude-code").display().to_string();
-                for (event, command, blocks) in our_json_commands(&v, "claude-code-hook") {
+                for (event, command, blocks) in our_json_commands(&v, "claude-code-hook", &claude_events) {
                     if command.as_deref() != Some(wrapper.as_str()) {
                         problems.push(format!("the managed {event} hook is missing or points elsewhere"));
                     } else if !blocks {
@@ -133,7 +134,7 @@ fn claude(w: &Where) -> Verdict {
         return Verdict { layer: None, problems: vec![format!("no Veilbridge hooks: {} is missing or not valid JSON", settings_path.display())] };
     };
     let mut any = false;
-    for (event, command, blocks) in our_json_commands(&v, "hook claude-code") {
+    for (event, command, blocks) in our_json_commands(&v, "hook claude-code", &claude_events) {
         match command {
             None => problems.push(format!("the {event} hook is not installed")),
             Some(c) => {
@@ -366,7 +367,7 @@ fn codex(w: &Where) -> Verdict {
         return Verdict { layer: None, problems: vec![format!("no Veilbridge hooks: {} is missing or not valid JSON", hooks_path.display())] };
     };
     let mut any = false;
-    for (event, command, blocks) in our_json_commands(&Value::Object([("hooks".to_string(), v["hooks"].clone())].into_iter().collect()), "hook codex") {
+    for (event, command, blocks) in our_json_commands(&Value::Object([("hooks".to_string(), v["hooks"].clone())].into_iter().collect()), "hook codex", &crate::install::events_for("codex")) {
         match command {
             None => problems.push(format!("the {event} hook is not installed")),
             Some(c) => {

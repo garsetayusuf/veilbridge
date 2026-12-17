@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react'
 
-import { Navigate } from '@tanstack/react-router'
+import { Navigate, useLocation } from '@tanstack/react-router'
 
 import { AuthLayout } from '@/components/auth'
 import { failureMessage, failureTitle } from '@/components/query-states'
@@ -12,12 +12,23 @@ import { Field } from '@/components/ui/field'
 import { ApiError, classifyError } from '@/lib/api'
 import { useLogin, useSession } from '@/lib/session'
 
+declare module '@tanstack/history' {
+  interface HistoryState {
+    /** Set by /settings after a password change ended every session. */
+    passwordChanged?: boolean
+  }
+}
+
 function LoginPage() {
   const session = useSession()
   const login = useLogin()
+  const location = useLocation()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [submitted, setSubmitted] = useState(false)
+
+  // Set when /settings changed the password: the server ended every session.
+  const passwordChanged = location.state.passwordChanged === true
 
   if (session.isPending) return <LoadingScreen label="Checking the session" />
   if (session.isError) return <SessionError error={session.error} onRetry={() => void session.refetch()} />
@@ -44,7 +55,12 @@ function LoginPage() {
   return (
     <AuthLayout title="Sign in" description="One local account. It never leaves this machine.">
       <Card>
-        <CardContent>
+        <CardContent className="space-y-4">
+          {passwordChanged ? (
+            <Alert tone="success" title="Password changed">
+              Every session ended - sign in with the new password.
+            </Alert>
+          ) : null}
           <form className="space-y-4" onSubmit={submit} noValidate>
             <Field
               id="email"

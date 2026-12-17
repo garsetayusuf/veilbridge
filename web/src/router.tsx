@@ -5,8 +5,10 @@ import { ActivityPage } from './routes/activity'
 import { AgentsPage } from './routes/agents'
 import { LoginPage } from './routes/login'
 import { OverviewPage } from './routes/overview'
+import { PlaygroundPage } from './routes/playground'
 import { PoliciesPage } from './routes/policies'
 import { SecretsPage } from './routes/secrets'
+import { SettingsPage } from './routes/settings'
 import { SetupPage } from './routes/setup'
 
 const rootRoute = createRootRoute({
@@ -50,6 +52,18 @@ const policiesRoute = createRoute({
   component: PoliciesPage,
 })
 
+const playgroundRoute = createRoute({
+  getParentRoute: () => consoleRoute,
+  path: '/playground',
+  component: PlaygroundPage,
+})
+
+const settingsRoute = createRoute({
+  getParentRoute: () => consoleRoute,
+  path: '/settings',
+  component: SettingsPage,
+})
+
 const activityRoute = createRoute({
   getParentRoute: () => consoleRoute,
   path: '/activity',
@@ -69,7 +83,15 @@ const loginRoute = createRoute({
 })
 
 const routeTree = rootRoute.addChildren([
-  consoleRoute.addChildren([overviewRoute, secretsRoute, policiesRoute, agentsRoute, activityRoute]),
+  consoleRoute.addChildren([
+    overviewRoute,
+    secretsRoute,
+    policiesRoute,
+    playgroundRoute,
+    settingsRoute,
+    agentsRoute,
+    activityRoute,
+  ]),
   setupRoute,
   loginRoute,
 ])

@@ -49,6 +49,33 @@ export interface DisplayPolicy {
   restore_in_responses: RestoreInResponses
 }
 
+export interface Detection {
+  start: number
+  end: number
+  /** known, pattern, high_entropy or pii. */
+  kind: string
+  /** The secret's name, the pattern id or the entropy rule - never a value. */
+  detail: string
+  confidence: number
+  /** ISO 3166-1 alpha-2 for national personal data, "--" otherwise. */
+  region: string
+}
+
+export interface ScanResponse {
+  detections: Detection[]
+}
+
+export interface Replacement {
+  start: number
+  end: number
+  placeholder: string
+}
+
+export interface SanitizeResponse {
+  text: string
+  replacements: Replacement[]
+}
+
 export interface AgentEntry {
   agent: string
   layer: 'managed' | 'user' | null
@@ -68,6 +95,8 @@ export interface Session {
   registered: boolean
   authenticated: boolean
   name: string | null
+  /** Sent by newer daemons; the card shows an honest dash when absent. */
+  email?: string | null
 }
 
 export interface SetupInput {
@@ -173,6 +202,12 @@ export const discoverCandidates = (dir: string, includeHome: boolean): Promise<D
 export const getDisplayPolicy = (): Promise<DisplayPolicy> => getJson<DisplayPolicy>('/api/display-policy')
 export const updateDisplayPolicy = (restore: RestoreInResponses): Promise<void> =>
   writeJson<void>('PUT', '/api/display-policy', { restore_in_responses: restore })
+
+export const scanText = (text: string): Promise<ScanResponse> => writeJson<ScanResponse>('POST', '/api/scan', { text })
+export const sanitizeText = (text: string, session?: string): Promise<SanitizeResponse> =>
+  writeJson<SanitizeResponse>('POST', '/api/sanitize', { text, ...(session ? { session } : {}) })
+export const changePassword = (current: string, next: string): Promise<void> =>
+  writeJson<void>('PUT', '/api/account/password', { current, new: next })
 
 export const getSession = (): Promise<Session> => getJson<Session>('/api/session')
 export const setupAccount = (input: SetupInput): Promise<void> => writeJson<void>('POST', '/api/setup', input)

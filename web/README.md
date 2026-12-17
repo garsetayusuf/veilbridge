@@ -19,12 +19,14 @@ The bearer token path still works: `veilbridge run` opens `http://127.0.0.1:<por
 - **Policies** - the display policy: whether reversible values are restored in responses (`never` / `display only`). Display-only restoration only puts reversible values on screen, never into the agent's context. The switch updates after the server answers, not optimistically.
 - **Agents** - one row per agent: hook layer (system-wide / user-level / not installed) and the problems the daemon reports.
 - **Activity** - recent refusals as sanitized `<unix> <agent> <event> <reason>` lines, newest first, at most 200. Refreshes every 5s while the tab is visible, with a text filter.
+- **Playground** - paste text, choose Scan or Sanitize, and run (Ctrl/Cmd+Enter). Scan lists detections (kind, detail, region, confidence), never values; Sanitize shows the masked output with a copy button and the replacement count. Everything is checked locally by the daemon.
+- **Settings** - the local account (name, email when the daemon reports it), the dashboard version, and a change-password card. A password change ends every session and sends you back to `/login`.
 
 Every list has loading, empty and error states. Errors are named honestly: a 401 is "Unauthorized (token missing or wrong)", a 403 is "Forbidden" (the cross-origin Host guard), a 503 is "Daemon not running", and a network failure is "Dashboard unreachable" - never the other way around.
 
 ## API used
 
-`GET /api/status`, `GET /api/secrets`, `GET /api/agents`, `GET /api/activity`, `GET /api/session`, `GET /api/discover?dir=<path>&include_home=<bool>`, `GET /api/display-policy`; `POST /api/secrets/add`, `POST /api/secrets/import`, `POST /api/setup`, `POST /api/login`, `POST /api/logout`; `PUT /api/display-policy`.
+`GET /api/status`, `GET /api/secrets`, `GET /api/agents`, `GET /api/activity`, `GET /api/session`, `GET /api/discover?dir=<path>&include_home=<bool>`, `GET /api/display-policy`; `POST /api/secrets/add`, `POST /api/secrets/import`, `POST /api/scan`, `POST /api/sanitize`, `POST /api/setup`, `POST /api/login`, `POST /api/logout`; `PUT /api/display-policy`, `PUT /api/account/password`.
 
 ## Build
 

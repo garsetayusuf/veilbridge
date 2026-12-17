@@ -1,5 +1,5 @@
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
-import { Activity, Bot, Gauge, KeyRound, SlidersHorizontal } from 'lucide-react'
+import { Activity, Bot, FlaskConical, Gauge, KeyRound, Settings, SlidersHorizontal } from 'lucide-react'
 
 import { useLogout, useSession } from '@/lib/session'
 import { cn } from '@/lib/utils'
@@ -8,12 +8,22 @@ import { ConnectionBadge, DaemonRow } from './connection'
 import { Button } from './ui/button'
 import { Wordmark } from './wordmark'
 
-const nav = [
-  { to: '/', label: 'Overview', icon: Gauge },
-  { to: '/secrets', label: 'Secrets', icon: KeyRound },
-  { to: '/policies', label: 'Policies', icon: SlidersHorizontal },
-  { to: '/agents', label: 'Agents', icon: Bot },
-  { to: '/activity', label: 'Activity', icon: Activity },
+const navGroups = [
+  {
+    label: 'Console',
+    items: [
+      { to: '/', label: 'Overview', icon: Gauge },
+      { to: '/secrets', label: 'Secrets', icon: KeyRound },
+      { to: '/policies', label: 'Policies', icon: SlidersHorizontal },
+      { to: '/agents', label: 'Agents', icon: Bot },
+      { to: '/activity', label: 'Activity', icon: Activity },
+      { to: '/playground', label: 'Playground', icon: FlaskConical },
+    ],
+  },
+  {
+    label: 'System',
+    items: [{ to: '/settings', label: 'Settings', icon: Settings }],
+  },
 ] as const
 
 const pages: Record<string, { title: string; description: string }> = {
@@ -22,6 +32,8 @@ const pages: Record<string, { title: string; description: string }> = {
   '/policies': { title: 'Policies', description: 'What the daemon restores, and where.' },
   '/agents': { title: 'Agents', description: 'Hook health per agent, as the daemon reports it.' },
   '/activity': { title: 'Activity', description: 'Recent refusals. Lines are sanitized by the daemon.' },
+  '/playground': { title: 'Playground', description: 'Scan or sanitize text locally - nothing leaves the machine.' },
+  '/settings': { title: 'Settings', description: 'Account, password and the dashboard itself.' },
 }
 
 function Shell() {
@@ -43,24 +55,30 @@ function Shell() {
           <Wordmark className="text-[15px]" />
         </div>
         <nav aria-label="Dashboard" className="flex-1 overflow-y-auto px-3 py-4">
-          <p className="px-3 pb-2 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">Console</p>
-          <ul className="space-y-1">
-            {nav.map((item) => (
-              <li key={item.to}>
-                <Link
-                  to={item.to}
-                  className={cn(
-                    'relative flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-foreground',
-                    pathname === item.to &&
-                      'bg-surface-hover text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary',
-                  )}
-                >
-                  <item.icon className="size-4" aria-hidden="true" />
-                  {item.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {navGroups.map((group, index) => (
+            <div key={group.label} className={index > 0 ? 'mt-6' : undefined}>
+              <p className="px-3 pb-2 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
+                {group.label}
+              </p>
+              <ul className="space-y-1">
+                {group.items.map((item) => (
+                  <li key={item.to}>
+                    <Link
+                      to={item.to}
+                      className={cn(
+                        'relative flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-foreground',
+                        pathname === item.to &&
+                          'bg-surface-hover text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary',
+                      )}
+                    >
+                      <item.icon className="size-4" aria-hidden="true" />
+                      {item.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </nav>
         <DaemonRow />
       </aside>

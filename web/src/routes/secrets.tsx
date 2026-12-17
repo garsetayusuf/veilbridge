@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type DragEvent, type FormEvent } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileUp, KeyRound, Plus, Search } from 'lucide-react'
@@ -14,9 +14,9 @@ import { Card } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Dialog } from '@/components/ui/dialog'
 import { Field } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select } from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { SearchInput } from '@/components/ui/search-input'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import {
@@ -25,6 +25,7 @@ import {
   getSecrets,
   getTokens,
   importSecrets,
+  importSecretsContent,
   type AddSecretInput,
   type SecretClass,
 } from '@/lib/api'
@@ -184,18 +185,18 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
               placeholder={i18n.t('secrets.searchPlaceholder')}
             />
             {classes.length > 0 ? (
-              <Select
-                aria-label={i18n.t('common.filterByClass')}
-                className="h-9 w-auto min-w-32"
-                value={secretClass}
-                onChange={(event) => setSecretClass(event.target.value)}
-              >
-                <option value="all">{i18n.t('secrets.allClasses')}</option>
-                {classes.map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
+              <Select value={secretClass} onValueChange={setSecretClass}>
+                <SelectTrigger aria-label={i18n.t('common.filterByClass')} className="w-40">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{i18n.t('secrets.allClasses')}</SelectItem>
+                  {classes.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {value}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
               </Select>
             ) : null}
             <p className="text-[13px] text-muted-foreground">
@@ -315,44 +316,44 @@ function StoredPanel() {
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
             <SearchInput value={search} onChange={setSearch} label={i18n.t('secrets.searchTokens')} placeholder={i18n.t('secrets.searchTokensPlaceholder')} />
             {projects.length > 0 ? (
-              <Select
-                aria-label={i18n.t('common.filterByProject')}
-                className="h-9 w-auto min-w-32"
-                value={project}
-                onChange={(event) => setProject(event.target.value)}
-              >
-                <option value="all">{i18n.t('secrets.allProjects')}</option>
-                {projects.map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
+              <Select value={project} onValueChange={setProject}>
+                <SelectTrigger aria-label={i18n.t('common.filterByProject')} className="w-40">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{i18n.t('secrets.allProjects')}</SelectItem>
+                  {projects.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {value}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
               </Select>
             ) : null}
             {classes.length > 0 ? (
-              <Select
-                aria-label={i18n.t('common.filterByClass')}
-                className="h-9 w-auto min-w-32"
-                value={tokenClass}
-                onChange={(event) => setTokenClass(event.target.value)}
-              >
-                <option value="all">{i18n.t('secrets.allClasses')}</option>
-                {classes.map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
+              <Select value={tokenClass} onValueChange={setTokenClass}>
+                <SelectTrigger aria-label={i18n.t('common.filterByClass')} className="w-40">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{i18n.t('secrets.allClasses')}</SelectItem>
+                  {classes.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {value}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
               </Select>
             ) : null}
-            <Select
-              aria-label={i18n.t('common.filterByStatus')}
-              className="h-9 w-auto min-w-28"
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-            >
-              <option value="all">{i18n.t('secrets.allStatuses')}</option>
-              <option value="live">{i18n.t('secrets.live')}</option>
-              <option value="revoked">{i18n.t('secrets.revoked')}</option>
+            <Select value={status} onValueChange={setStatus}>
+              <SelectTrigger aria-label={i18n.t('common.filterByStatus')} className="w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{i18n.t('secrets.allStatuses')}</SelectItem>
+                <SelectItem value="live">{i18n.t('secrets.live')}</SelectItem>
+                <SelectItem value="revoked">{i18n.t('secrets.revoked')}</SelectItem>
+              </SelectContent>
             </Select>
             <p className="text-[13px] text-muted-foreground">
               {shown.length} of {tokens.length}
@@ -411,34 +412,6 @@ function StoredPanel() {
         </>
       )}
     </Card>
-  )
-}
-
-function SearchInput({
-  value,
-  onChange,
-  label,
-  placeholder,
-}: {
-  value: string
-  onChange: (value: string) => void
-  label: string
-  placeholder: string
-}) {
-  return (
-    <div className="relative w-full max-w-sm">
-      <Search
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint"
-      />
-      <Input
-        aria-label={label}
-        placeholder={placeholder}
-        className="pl-9"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </div>
   )
 }
 
@@ -552,16 +525,17 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
         />
         <div className="space-y-1.5">
           <Label htmlFor="secret-class">{i18n.t('secrets.class')}</Label>
-          <Select
-            id="secret-class"
-            value={secretClass}
-            onChange={(event) => setSecretClass(event.target.value as SecretClass)}
-          >
-            {(Object.keys(secretClasses) as SecretClass[]).map((key) => (
-              <option key={key} value={key}>
-                {secretClasses[key].label}
-              </option>
-            ))}
+          <Select value={secretClass} onValueChange={(value) => setSecretClass(value as SecretClass)}>
+            <SelectTrigger id="secret-class" aria-label={i18n.t('secrets.class')} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(Object.keys(secretClasses) as SecretClass[]).map((key) => (
+                <SelectItem key={key} value={key}>
+                  {secretClasses[key].label}
+                </SelectItem>
+              ))}
+            </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">{secretClasses[secretClass].explanation}</p>
         </div>
@@ -591,17 +565,22 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
 
 function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const client = useQueryClient()
+  const fileInput = useRef<HTMLInputElement>(null)
+  // The content lives in a ref, never in render state, and is cleared after submit.
+  const content = useRef<string | null>(null)
+  const [picked, setPicked] = useState<{ name: string; size: number } | null>(null)
+  const [fileError, setFileError] = useState('')
+  const [dragging, setDragging] = useState(false)
   const [path, setPath] = useState('')
   const [dir, setDir] = useState('')
   const [includeHome, setIncludeHome] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
 
   const discover = useMutation({
     mutationFn: ({ dir, includeHome }: { dir: string; includeHome: boolean }) => discoverCandidates(dir, includeHome),
     onError: (error) => toastError(error),
   })
 
-  const importFile = useMutation({
+  const importPath = useMutation({
     mutationFn: (path: string) => importSecrets(path),
     onSuccess: () => {
       toast.success(i18n.t('toast.importFinished'))
@@ -610,117 +589,212 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
     onError: (error) => toastError(error),
   })
 
-  const clear = () => {
-    setPath('')
-    setDir('')
-    setIncludeHome(false)
-    setSubmitted(false)
+  const importContent = useMutation({
+    mutationFn: () => importSecretsContent(picked?.name ?? 'credential-file', content.current ?? ''),
+    onSuccess: () => {
+      toast.success(i18n.t('toast.importFinished'))
+      clearFile()
+      return client.invalidateQueries({ queryKey: ['secrets'] })
+    },
+    onError: (error) => toastError(error),
+  })
+
+  const clearFile = () => {
+    content.current = null
+    setPicked(null)
+    setFileError('')
+    if (fileInput.current) fileInput.current.value = ''
   }
 
   const close = () => {
-    clear()
+    clearFile()
+    setPath('')
+    setDir('')
+    setIncludeHome(false)
     discover.reset()
-    importFile.reset()
+    importPath.reset()
+    importContent.reset()
     onClose()
+  }
+
+  const readFile = (file: File) => {
+    setFileError('')
+    const reader = new FileReader()
+    reader.onload = () => {
+      content.current = typeof reader.result === 'string' ? reader.result : ''
+      setPicked({ name: file.name, size: file.size })
+    }
+    reader.onerror = () => setFileError('secrets.fileReadError')
+    reader.readAsText(file)
+  }
+
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    setDragging(false)
+    const file = event.dataTransfer.files?.[0]
+    if (file) readFile(file)
   }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    setSubmitted(true)
-    if (!path.trim()) return
-    importFile.mutate(path.trim())
+    if (!picked || content.current === null) {
+      setFileError('secrets.fileRequired')
+      return
+    }
+    importContent.mutate()
   }
+
+  const summary = importContent.data ?? importPath.data
 
   return (
     <Dialog
       open={open}
       onClose={close}
       title={i18n.t('secrets.importTitle')}
-      description="Read a .env or credential file into the vault. Values are stored, never displayed."
+      description={i18n.t('secrets.importDescription')}
       className="max-w-[640px]"
     >
       <form className="space-y-4" onSubmit={submit} noValidate>
-        <Field
-          id="import-path"
-          label="Path"
-          className="font-mono"
-          placeholder="~/project/.env"
-          autoComplete="off"
-          value={path}
-          onChange={(event) => setPath(event.target.value)}
-          error={submitted && !path.trim() ? 'Path is required.' : ''}
-        />
-
-        <div className="space-y-3 rounded-md border border-border p-3">
-          <p className="text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
-            Discover credential files
-          </p>
-          <Field
-            id="discover-dir"
-            label="Directory"
-            className="font-mono"
-            placeholder="~/project"
-            autoComplete="off"
-            value={dir}
-            onChange={(event) => setDir(event.target.value)}
+        <div
+          onDragOver={(event) => {
+            event.preventDefault()
+            setDragging(true)
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={onDrop}
+          className={cn(
+            'flex flex-col items-center gap-2 rounded-md border border-dashed border-border px-4 py-8 text-center transition-colors duration-150',
+            dragging && 'border-primary bg-accent-subtle',
+          )}
+        >
+          <FileUp className="size-5 text-muted-foreground" aria-hidden="true" />
+          <p className="text-[13px] text-muted-foreground">{i18n.t('secrets.dropZone')}</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => fileInput.current?.click()}>
+            {i18n.t('secrets.chooseFile')}
+          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            className="sr-only"
+            accept=".env,.npmrc,.pypirc,.git-credentials,.tfvars,.pem,text/plain"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (file) readFile(file)
+            }}
           />
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Switch id="include-home" checked={includeHome} onCheckedChange={setIncludeHome} />
-              <Label htmlFor="include-home">{i18n.t('secrets.includeHome')}</Label>
+          <p className="font-mono text-xs text-faint">.env · .npmrc · .pypirc · .git-credentials · .tfvars · .pem · .txt</p>
+        </div>
+
+        {picked ? (
+          <div className="flex items-center justify-between gap-3 rounded-sm border border-border bg-surface-raised px-3 py-2 text-[13px]">
+            <span className="truncate font-mono">{picked.name}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(picked.size)}</span>
+          </div>
+        ) : null}
+        {fileError ? <p className="text-xs text-danger">{i18n.t(fileError)}</p> : null}
+
+        <details className="rounded-md border border-border p-3">
+          <summary className="cursor-pointer text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
+            {i18n.t('secrets.advancedPath')}
+          </summary>
+          <div className="mt-3 space-y-3">
+            <Field
+              id="import-path"
+              label="Path"
+              className="font-mono"
+              placeholder="~/project/.env"
+              autoComplete="off"
+              value={path}
+              onChange={(event) => setPath(event.target.value)}
+            />
+
+            <div className="space-y-3 rounded-md border border-border p-3">
+              <p className="text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
+                Discover credential files
+              </p>
+              <Field
+                id="discover-dir"
+                label="Directory"
+                className="font-mono"
+                placeholder="~/project"
+                autoComplete="off"
+                value={dir}
+                onChange={(event) => setDir(event.target.value)}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Switch id="include-home" checked={includeHome} onCheckedChange={setIncludeHome} />
+                  <Label htmlFor="include-home">{i18n.t('secrets.includeHome')}</Label>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => discover.mutate({ dir: dir.trim(), includeHome })}
+                  disabled={!dir.trim()}
+                  loading={discover.isPending}
+                >
+                  {discover.isPending ? 'Discovering...' : 'Discover'}
+                </Button>
+              </div>
+
+              {discover.data ? (
+                discover.data.candidates.length === 0 ? (
+                  <p className="text-[13px] text-muted-foreground">
+                    No candidate credential files under {discover.variables?.dir}.
+                  </p>
+                ) : (
+                  <ul className="max-h-52 space-y-1 overflow-y-auto rounded-md border border-border bg-background p-1">
+                    {discover.data.candidates.map((candidate) => (
+                      <li key={`${candidate.path}-${candidate.kind}`}>
+                        <button
+                          type="button"
+                          title={candidate.path}
+                          onClick={() => setPath(candidate.path)}
+                          className="flex w-full items-center justify-between gap-3 rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-surface-hover"
+                        >
+                          <span className="truncate font-mono text-xs text-foreground">{candidate.path}</span>
+                          <StatusBadge tone="neutral">{candidate.kind}</StatusBadge>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )
+              ) : null}
             </div>
+
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => discover.mutate({ dir: dir.trim(), includeHome })}
-              disabled={!dir.trim()}
-              loading={discover.isPending}
+              onClick={() => importPath.mutate(path.trim())}
+              disabled={!path.trim()}
+              loading={importPath.isPending}
             >
-              {discover.isPending ? 'Discovering...' : 'Discover'}
+              {importPath.isPending ? i18n.t('secrets.importing') : i18n.t('secrets.importPath')}
             </Button>
           </div>
+        </details>
 
-          {discover.data ? (
-            discover.data.candidates.length === 0 ? (
-              <p className="text-[13px] text-muted-foreground">
-                No candidate credential files under {discover.variables?.dir}.
-              </p>
-            ) : (
-              <ul className="max-h-52 space-y-1 overflow-y-auto rounded-md border border-border bg-background p-1">
-                {discover.data.candidates.map((candidate) => (
-                  <li key={`${candidate.path}-${candidate.kind}`}>
-                    <button
-                      type="button"
-                      title={candidate.path}
-                      onClick={() => setPath(candidate.path)}
-                      className="flex w-full items-center justify-between gap-3 rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-surface-hover"
-                    >
-                      <span className="truncate font-mono text-xs text-foreground">{candidate.path}</span>
-                      <StatusBadge tone="neutral">{candidate.kind}</StatusBadge>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )
-          ) : null}
-        </div>
-
-        {importFile.data ? <ImportSummaryAlert summary={importFile.data} /> : null}
+        {summary ? <ImportSummaryAlert summary={summary} /> : null}
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={close}>
-            {importFile.isSuccess ? 'Done' : 'Cancel'}
+            {summary ? i18n.t('common.close') : i18n.t('common.cancel')}
           </Button>
-          {importFile.isSuccess ? null : (
-            <Button type="submit" loading={importFile.isPending}>
-              {importFile.isPending ? 'Importing...' : 'Import'}
-            </Button>
-          )}
+          <Button type="submit" loading={importContent.isPending}>
+            {importContent.isPending ? i18n.t('secrets.importing') : i18n.t('common.import')}
+          </Button>
         </div>
       </form>
     </Dialog>
   )
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 function ImportSummaryAlert({ summary }: { summary: Record<string, number | string> }) {

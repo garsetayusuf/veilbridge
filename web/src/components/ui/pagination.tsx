@@ -43,7 +43,7 @@ function PaginationLink({ className, isActive, ...props }: PaginationLinkProps) 
       className={cn(
         buttonVariants({ variant: isActive ? 'outline' : 'ghost', size: 'icon' }),
         'size-8',
-        isActive && 'border-border-strong bg-surface-hover font-semibold text-foreground',
+        isActive && 'border-primary/50 bg-accent-subtle font-semibold text-[#CFC7FF]',
         className,
       )}
       {...props}

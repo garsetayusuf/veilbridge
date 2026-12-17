@@ -28,7 +28,12 @@
     "filterByClass": "Filter by class",
     "filterByProject": "Filter by project",
     "filterByStatus": "Filter by status",
-    "noMatches": "No matches"
+    "noMatches": "No matches",
+    "clearSearch": "Clear search",
+    "import": "Import",
+    "protected": "Protected",
+    "blocked": "Blocked",
+    "withheld": "Withheld"
   },
   "shell": {
     "nav": {
@@ -92,7 +97,11 @@
       "title": "Audit",
       "description": "Auth events and refusals. Lines are sanitized by the daemon."
     },
-    "notFound": "Page not found"
+    "notFound": "Page not found",
+    "status": {
+      "title": "Status",
+      "description": "Daemon metrics as they arrive."
+    }
   },
   "auth": {
     "setupTitle": "Set up the dashboard",
@@ -152,7 +161,9 @@
     "passwordChanged": "Password changed.",
     "displayPolicySaved": "Display policy saved.",
     "secretAdded": "Secret added.",
-    "importFinished": "Import finished."
+    "importFinished": "Import finished.",
+    "exampleLoaded": "Example loaded",
+    "snippetLoaded": "Snippet loaded"
   },
   "settings": {
     "account": "Account",
@@ -171,7 +182,10 @@
     "notInstalledLine": "Hooks are not installed for this agent.",
     "healthy": "Healthy",
     "userLevelTitle": "User-level hooks can be switched off by the agent",
-    "emptyTitle": "No agents reported"
+    "emptyTitle": "No agents reported",
+    "managed": "System-wide",
+    "user": "User-level",
+    "notInstalled": "Not installed"
   },
   "overview": {
     "agentsProtected": "Agents protected",
@@ -182,7 +196,36 @@
     "recentRefusals": "Recent refusals",
     "agentCoverage": "Agent coverage",
     "getStarted": "Get started",
-    "quickActions": "Quick actions"
+    "quickActions": "Quick actions",
+    "daemon": "Daemon",
+    "running": "Running",
+    "offline": "Offline",
+    "uptimeHint": "since last restart",
+    "secretsKnown": "Secrets known",
+    "namesOnly": "names only",
+    "vaultTokens": "Vault tokens",
+    "vaultTokensHint": "issued by the daemon",
+    "agentsOf": "{{done}} of {{total}}",
+    "hooksHint": "hooks in place",
+    "offlineBody": "Start the local daemon and this page reconnects on its own:",
+    "recentActivity": "Recent activity",
+    "time": "Time",
+    "agent": "Agent",
+    "event": "Event",
+    "decision": "Decision",
+    "noActivity": "No activity yet",
+    "noActivityBody": "Prompts, files and tool results appear here as the daemon records them.",
+    "viewActivity": "View activity",
+    "setup": "Setup",
+    "hooksInstalled": "Hooks installed",
+    "bootService": "Boot service",
+    "daemonReachable": "Daemon reachable",
+    "notReported": "Not reported",
+    "runDoctor": "Run doctor",
+    "doctorHint": "The dashboard has no doctor endpoint yet - run veilbridge doctor in a terminal.",
+    "importEnv": "Import .env",
+    "installHooks": "Install hooks",
+    "requestSeries": "requests since this page opened"
   },
   "playground": {
     "fakeCaption": "The prefilled values are fake test data - replace them with your own text.",
@@ -224,12 +267,49 @@
     "searchTokens": "Search stored tokens",
     "searchTokensPlaceholder": "Search tokens",
     "valuePlaceholder": "Paste the value",
-    "importTitle": "Import from file"
+    "importTitle": "Import from file",
+    "importDescription": "Read a .env or credential file into the vault. Values are stored, never displayed.",
+    "dropZone": "Drop a credential file here",
+    "chooseFile": "Choose file",
+    "fileReadError": "Could not read the file.",
+    "fileRequired": "Choose a file first.",
+    "advancedPath": "Advanced: import by path",
+    "importPath": "Import by path",
+    "importing": "Importing..."
   },
   "activity": {
-    "searchPlaceholder": "Search refusals"
+    "searchPlaceholder": "Search refusals",
+    "live": "Live",
+    "updated": "Updated {{time}}"
   },
   "audit": {
     "searchPlaceholder": "Search audit lines"
+  },
+  "status": {
+    "metrics": "Daemon metrics",
+    "requests": "Requests",
+    "failed": "Failed requests",
+    "latencyP50": "Latency p50",
+    "latencyP99": "Latency p99",
+    "memory": "Memory RSS",
+    "vault": "Vault size",
+    "projects": "Projects",
+    "secrets": "Secrets",
+    "tokens": "Tokens",
+    "sparkline": "Requests since this page opened",
+    "latencyChart": "Latency since this page opened",
+    "samples": "{{count}} samples",
+    "collecting": "Collecting samples...",
+    "agents": "Agents",
+    "viewAgents": "Open agents",
+    "agent": "Agent",
+    "hooksLayer": "Hooks layer",
+    "mcp": "MCP registered",
+    "problems": "Problems",
+    "registered": "Registered",
+    "notRegistered": "Not registered",
+    "noteRuntime": "Gateway and egress are only active while an agent runs - not tracked here yet.",
+    "noteMemory": "Memory is unavailable on non-Linux systems (shown as 0).",
+    "refreshNote": "Refreshes every 5s"
   }
 }

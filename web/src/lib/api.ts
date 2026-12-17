@@ -4,6 +4,13 @@ export interface Status {
   secrets: number
   tokens: number
   requests: number
+  /** Optional: newer daemons report these. */
+  memory_rss_bytes?: number
+  requests_failed?: number
+  latency_ms_p50?: number
+  latency_ms_p99?: number
+  projects?: number
+  vault_bytes?: number
 }
 
 export interface SecretEntry {
@@ -103,6 +110,8 @@ export interface AgentEntry {
   agent: string
   layer: 'managed' | 'user' | null
   problems: string[]
+  /** Whether the agent's MCP server entry is registered; newer daemons report it. */
+  mcp?: boolean
 }
 
 export interface AgentsResponse {
@@ -298,6 +307,8 @@ export const addSecret = (input: AddSecretInput): Promise<AddSecretResponse> =>
   writeJson<AddSecretResponse>('POST', '/api/secrets/add', input)
 export const importSecrets = (path: string): Promise<ImportSummary> =>
   writeJson<ImportSummary>('POST', '/api/secrets/import', { path })
+export const importSecretsContent = (name: string, content: string): Promise<ImportSummary> =>
+  writeJson<ImportSummary>('POST', '/api/secrets/import-content', { name, content })
 export const discoverCandidates = (dir: string, includeHome: boolean): Promise<DiscoverResponse> =>
   getJson<DiscoverResponse>(`/api/discover?dir=${encodeURIComponent(dir)}&include_home=${includeHome}`)
 

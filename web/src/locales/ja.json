@@ -61,7 +61,11 @@
       "title": "監査",
       "description": "認証イベントと拒否。行はデーモンによってサニタイズ済みです。"
     },
-    "notFound": "ページが見つかりません"
+    "notFound": "ページが見つかりません",
+    "status": {
+      "title": "ステータス",
+      "description": "デーモンの指標を随時表示。"
+    }
   },
   "auth": {
     "loginTitle": "サインイン",
@@ -123,7 +127,12 @@
     "filterByClass": "クラスで絞り込む",
     "filterByProject": "プロジェクトで絞り込む",
     "filterByStatus": "ステータスで絞り込む",
-    "noMatches": "一致する項目がありません"
+    "noMatches": "一致する項目がありません",
+    "clearSearch": "検索をクリア",
+    "import": "インポート",
+    "protected": "保護済み",
+    "blocked": "ブロック",
+    "withheld": "保留"
   },
   "errors": {
     "sessionExpired": "セッションの有効期限が切れました。再度サインインしてください。",
@@ -152,7 +161,9 @@
     "passwordChanged": "パスワードを変更しました。",
     "displayPolicySaved": "表示ポリシーを保存しました。",
     "secretAdded": "シークレットを追加しました。",
-    "importFinished": "インポートが完了しました。"
+    "importFinished": "インポートが完了しました。",
+    "exampleLoaded": "例を読み込みました",
+    "snippetLoaded": "スニペットを読み込みました"
   },
   "settings": {
     "account": "アカウント",
@@ -171,7 +182,10 @@
     "notInstalledLine": "このエージェントにはフックがインストールされていません。",
     "healthy": "正常",
     "userLevelTitle": "ユーザーレベルのフックはエージェントが無効にできます",
-    "emptyTitle": "報告されたエージェントはありません"
+    "emptyTitle": "報告されたエージェントはありません",
+    "managed": "システム全体",
+    "user": "ユーザーレベル",
+    "notInstalled": "未インストール"
   },
   "overview": {
     "agentsProtected": "保護済みエージェント",
@@ -182,7 +196,36 @@
     "recentRefusals": "最近の拒否",
     "agentCoverage": "エージェントのカバレッジ",
     "getStarted": "はじめに",
-    "quickActions": "クイック操作"
+    "quickActions": "クイック操作",
+    "daemon": "デーモン",
+    "running": "稼働中",
+    "offline": "オフライン",
+    "uptimeHint": "前回の再起動から",
+    "secretsKnown": "登録シークレット",
+    "namesOnly": "名前のみ",
+    "vaultTokens": "ボールトのトークン",
+    "vaultTokensHint": "デーモンが発行",
+    "agentsOf": "{{done}} / {{total}}",
+    "hooksHint": "フック導入済み",
+    "offlineBody": "ローカルデーモンを起動すると、このページは自動で再接続します:",
+    "recentActivity": "最近のアクティビティ",
+    "time": "時刻",
+    "agent": "エージェント",
+    "event": "イベント",
+    "decision": "判定",
+    "noActivity": "まだアクティビティはありません",
+    "noActivityBody": "デーモンが記録したプロンプト、ファイル、ツール結果がここに表示されます。",
+    "viewActivity": "アクティビティを見る",
+    "setup": "セットアップ",
+    "hooksInstalled": "フックのインストール",
+    "bootService": "起動サービス",
+    "daemonReachable": "デーモンへの到達",
+    "notReported": "未報告",
+    "runDoctor": "doctor を実行",
+    "doctorHint": "ダッシュボードにはまだ doctor エンドポイントがありません - ターミナルで veilbridge doctor を実行してください。",
+    "importEnv": ".env をインポート",
+    "installHooks": "フックをインストール",
+    "requestSeries": "このページを開いてからのリクエスト"
   },
   "playground": {
     "fakeCaption": "プリセット値は偽のテストデータです - 自分のテキストに置き換えてください。",
@@ -224,12 +267,49 @@
     "searchTokens": "保存済みトークンを検索",
     "searchTokensPlaceholder": "トークンを検索",
     "valuePlaceholder": "値を貼り付け",
-    "importTitle": "ファイルからインポート"
+    "importTitle": "ファイルからインポート",
+    "importDescription": ".env や認証情報ファイルをボールトに読み込みます。値は保存されますが表示されません。",
+    "dropZone": "認証情報ファイルをここにドロップ",
+    "chooseFile": "ファイルを選択",
+    "fileReadError": "ファイルを読み込めませんでした。",
+    "fileRequired": "先にファイルを選択してください。",
+    "advancedPath": "詳細: パスからインポート",
+    "importPath": "パスからインポート",
+    "importing": "インポート中..."
   },
   "activity": {
-    "searchPlaceholder": "拒否を検索"
+    "searchPlaceholder": "拒否を検索",
+    "live": "ライブ",
+    "updated": "{{time}} に更新"
   },
   "audit": {
     "searchPlaceholder": "監査行を検索"
+  },
+  "status": {
+    "metrics": "デーモンの指標",
+    "requests": "リクエスト",
+    "failed": "失敗したリクエスト",
+    "latencyP50": "レイテンシ p50",
+    "latencyP99": "レイテンシ p99",
+    "memory": "メモリ RSS",
+    "vault": "ボールト容量",
+    "projects": "プロジェクト",
+    "secrets": "シークレット",
+    "tokens": "トークン",
+    "sparkline": "このページを開いてからのリクエスト",
+    "latencyChart": "このページを開いてからのレイテンシ",
+    "samples": "{{count}} サンプル",
+    "collecting": "サンプルを収集中...",
+    "agents": "エージェント",
+    "viewAgents": "エージェントを開く",
+    "agent": "エージェント",
+    "hooksLayer": "フックのレイヤー",
+    "mcp": "MCP 登録済み",
+    "problems": "問題",
+    "registered": "登録済み",
+    "notRegistered": "未登録",
+    "noteRuntime": "ゲートウェイと外向き通信はエージェント実行中のみ有効です - ここではまだ追跡していません。",
+    "noteMemory": "メモリは Linux 以外では取得できません（0 と表示）。",
+    "refreshNote": "5 秒ごとに更新"
   }
 }

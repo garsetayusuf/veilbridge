@@ -25,7 +25,7 @@ import { Wordmark } from './wordmark'
 
 const navGroups = [
   { section: 'console', paths: ['/', '/secrets', '/policies', '/agents', '/activity', '/playground'] },
-  { section: 'system', paths: ['/settings', '/audit'] },
+  { section: 'system', paths: ['/settings', '/audit', '/status'] },
 ] as const
 
 const sidebarKey = 'vb-sidebar'
@@ -136,7 +136,7 @@ function SidebarContent({
   return (
     <>
       <div className={cn('flex h-14 shrink-0 items-center', collapsed ? 'justify-center px-2' : 'justify-between px-4')}>
-        {collapsed ? null : <Wordmark className="text-[15px]" />}
+        {collapsed ? null : <Wordmark className="text-base" />}
         {onToggleCollapsed ? (
           <Button
             variant="ghost"

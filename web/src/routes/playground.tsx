@@ -9,7 +9,7 @@ import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Select } from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { sanitizeText, scanText, type Detection, type Replacement, type SanitizeResponse } from '@/lib/api'
@@ -74,6 +74,7 @@ const headClass = 'px-4 text-xs font-medium tracking-[0.04em] text-muted-foregro
 function PlaygroundPage() {
   const [text, setText] = useState(example)
   const [mode, setMode] = useState<Mode>('scan')
+  const [exampleKey, setExampleKey] = useState<keyof typeof examples | ''>('')
   const [sessionName, setSessionName] = useState('dashboard')
   const [view, setView] = useState<ResultView>('output')
   const [history, setHistory] = useLocalStorageState<HistoryEntry[]>(historyKey, [])
@@ -154,20 +155,24 @@ function PlaygroundPage() {
 
           <div className="flex flex-wrap items-center gap-3">
             <Select
-              aria-label={i18n.t('playground.loadExampleLabel')}
-              className="h-9 w-auto min-w-44"
-              value=""
-              onChange={(event) => {
-                const key = event.target.value as keyof typeof examples
-                if (key) setText(examples[key].text)
+              value={exampleKey || undefined}
+              onValueChange={(value) => {
+                const key = value as keyof typeof examples
+                setExampleKey(key)
+                setText(examples[key].text)
+                toast.success(i18n.t('toast.exampleLoaded'))
               }}
             >
-              <option value="">{i18n.t('playground.loadExample')}</option>
-              {(Object.keys(examples) as Array<keyof typeof examples>).map((key) => (
-                <option key={key} value={key}>
-                  {examples[key].label}
-                </option>
-              ))}
+              <SelectTrigger aria-label={i18n.t('playground.loadExampleLabel')} className="h-9 w-auto min-w-44">
+                <SelectValue placeholder={i18n.t('playground.loadExample')} />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(examples) as Array<keyof typeof examples>).map((key) => (
+                  <SelectItem key={key} value={key}>
+                    {examples[key].label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
 
             <Segmented
@@ -245,7 +250,10 @@ function PlaygroundPage() {
             setSnippets((current) => [{ id: newId(), name, text, at: Date.now() }, ...current])
             toast.success(`Snippet "${name}" saved.`)
           }}
-          onLoad={(snippet) => setText(snippet.text)}
+          onLoad={(snippet) => {
+            setText(snippet.text)
+            toast.success(i18n.t('toast.snippetLoaded'))
+          }}
           onDelete={(id) => setSnippets((current) => current.filter((snippet) => snippet.id !== id))}
           onClear={() => setSnippets([])}
         />
@@ -274,8 +282,10 @@ function Segmented<T extends string>({
           aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}
           className={cn(
-            'h-7 rounded-sm px-3 text-[13px] font-medium transition-colors duration-150',
-            value === option.value ? 'bg-surface-hover text-foreground' : 'text-muted-foreground hover:text-foreground',
+            'h-7 rounded-sm border border-transparent px-3 text-[13px] font-medium transition-colors duration-150',
+            value === option.value
+              ? 'border-border-strong bg-surface-hover text-foreground'
+              : 'text-muted-foreground hover:text-foreground',
           )}
         >
           {option.label}

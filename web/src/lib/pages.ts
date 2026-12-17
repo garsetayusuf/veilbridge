@@ -5,6 +5,7 @@ import {
   Gauge,
   KeyRound,
   ScrollText,
+  Server,
   Settings,
   SlidersHorizontal,
   type LucideIcon,
@@ -65,6 +66,12 @@ export const pageMeta = {
     titleKey: 'page.audit.title',
     descriptionKey: 'page.audit.description',
     icon: ScrollText,
+    section: 'system',
+  },
+  '/status': {
+    titleKey: 'page.status.title',
+    descriptionKey: 'page.status.description',
+    icon: Server,
     section: 'system',
   },
 } satisfies Record<string, PageMeta>

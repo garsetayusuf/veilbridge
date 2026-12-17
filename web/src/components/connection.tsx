@@ -56,20 +56,17 @@ function DaemonRow({ collapsed = false }: { collapsed?: boolean }) {
   }
 
   return (
-    <div className="shrink-0 space-y-2 border-t border-border px-4 py-3">
+    <div className="shrink-0 space-y-1.5 border-t border-border px-4 py-3">
       <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
         <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', dots[tones[state]])} />
         <span className="truncate">{label}</span>
       </div>
-      <div className="flex items-center justify-between gap-2 pl-3.5 text-xs text-faint">
-        <span className="truncate">{session.data?.name ?? t('shell.localAccount')}</span>
-        {status ? <span className="shrink-0 font-mono">v{status.version}</span> : null}
-      </div>
-      <div className="flex items-center gap-1.5 pl-3.5 font-mono text-xs text-faint">
-        <span aria-hidden="true" className="size-1 rounded-full bg-success" />
-        <span>127.0.0.1</span>
-        <span className="font-sans font-medium tracking-[0.04em] uppercase">{t('shell.localOnly')}</span>
-      </div>
+      <p className="truncate pl-3.5 font-mono text-xs text-faint">
+        {session.data?.name ?? t('shell.localAccount')}
+        <span aria-hidden="true" className="px-1">·</span>
+        127.0.0.1
+        {status ? <><span aria-hidden="true" className="px-1">·</span>v{status.version}</> : null}
+      </p>
     </div>
   )
 }

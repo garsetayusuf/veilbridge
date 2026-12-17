@@ -14,6 +14,7 @@ import { PoliciesPage } from './routes/policies'
 import { SecretsPage } from './routes/secrets'
 import { SettingsPage } from './routes/settings'
 import { SetupPage } from './routes/setup'
+import { StatusPage } from './routes/status'
 
 const rootRoute = createRootRoute({
   notFoundComponent: () => (
@@ -74,6 +75,12 @@ const auditRoute = createRoute({
   component: AuditPage,
 })
 
+const statusRoute = createRoute({
+  getParentRoute: () => consoleRoute,
+  path: '/status',
+  component: StatusPage,
+})
+
 const activityRoute = createRoute({
   getParentRoute: () => consoleRoute,
   path: '/activity',
@@ -107,6 +114,7 @@ const routeTree = rootRoute.addChildren([
     playgroundRoute,
     settingsRoute,
     auditRoute,
+    statusRoute,
     agentsRoute,
     activityRoute,
     notFoundRoute,

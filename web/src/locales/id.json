@@ -61,7 +61,11 @@
       "title": "Audit",
       "description": "Peristiwa autentikasi dan penolakan. Baris disanitasi oleh daemon."
     },
-    "notFound": "Halaman tidak ditemukan"
+    "notFound": "Halaman tidak ditemukan",
+    "status": {
+      "title": "Status",
+      "description": "Metrik daemon saat tiba."
+    }
   },
   "auth": {
     "loginTitle": "Masuk",
@@ -123,7 +127,12 @@
     "filterByClass": "Filter berdasarkan kelas",
     "filterByProject": "Filter berdasarkan proyek",
     "filterByStatus": "Filter berdasarkan status",
-    "noMatches": "Tidak ada yang cocok"
+    "noMatches": "Tidak ada yang cocok",
+    "clearSearch": "Hapus pencarian",
+    "import": "Impor",
+    "protected": "Terlindungi",
+    "blocked": "Diblokir",
+    "withheld": "Ditahan"
   },
   "errors": {
     "sessionExpired": "Sesi Anda berakhir. Masuk lagi.",
@@ -152,7 +161,9 @@
     "passwordChanged": "Kata sandi diubah.",
     "displayPolicySaved": "Kebijakan tampilan disimpan.",
     "secretAdded": "Rahasia ditambahkan.",
-    "importFinished": "Impor selesai."
+    "importFinished": "Impor selesai.",
+    "exampleLoaded": "Contoh dimuat",
+    "snippetLoaded": "Cuplikan dimuat"
   },
   "settings": {
     "account": "Akun",
@@ -171,7 +182,10 @@
     "notInstalledLine": "Hook belum dipasang untuk agen ini.",
     "healthy": "Sehat",
     "userLevelTitle": "Hook tingkat pengguna dapat dimatikan oleh agen",
-    "emptyTitle": "Tidak ada agen yang dilaporkan"
+    "emptyTitle": "Tidak ada agen yang dilaporkan",
+    "managed": "System-wide",
+    "user": "Tingkat pengguna",
+    "notInstalled": "Belum terpasang"
   },
   "overview": {
     "agentsProtected": "Agen terlindungi",
@@ -182,7 +196,36 @@
     "recentRefusals": "Penolakan terbaru",
     "agentCoverage": "Cakupan agen",
     "getStarted": "Mulai",
-    "quickActions": "Tindakan cepat"
+    "quickActions": "Tindakan cepat",
+    "daemon": "Daemon",
+    "running": "Berjalan",
+    "offline": "Mati",
+    "uptimeHint": "sejak mulai ulang terakhir",
+    "secretsKnown": "Rahasia diketahui",
+    "namesOnly": "hanya nama",
+    "vaultTokens": "Token vault",
+    "vaultTokensHint": "diterbitkan oleh daemon",
+    "agentsOf": "{{done}} dari {{total}}",
+    "hooksHint": "hook terpasang",
+    "offlineBody": "Jalankan daemon lokal dan halaman ini menyambung sendiri:",
+    "recentActivity": "Aktivitas terbaru",
+    "time": "Waktu",
+    "agent": "Agen",
+    "event": "Peristiwa",
+    "decision": "Keputusan",
+    "noActivity": "Belum ada aktivitas",
+    "noActivityBody": "Prompt, berkas, dan hasil alat muncul di sini saat daemon mencatatnya.",
+    "viewActivity": "Lihat aktivitas",
+    "setup": "Penyiapan",
+    "hooksInstalled": "Hook terpasang",
+    "bootService": "Layanan boot",
+    "daemonReachable": "Daemon dapat dijangkau",
+    "notReported": "Tidak dilaporkan",
+    "runDoctor": "Jalankan doctor",
+    "doctorHint": "Dasbor belum punya endpoint doctor - jalankan veilbridge doctor di terminal.",
+    "importEnv": "Impor .env",
+    "installHooks": "Pasang hook",
+    "requestSeries": "permintaan sejak halaman ini dibuka"
   },
   "playground": {
     "fakeCaption": "Nilai contoh adalah data uji palsu - ganti dengan teks Anda sendiri.",
@@ -224,12 +267,49 @@
     "searchTokens": "Cari token tersimpan",
     "searchTokensPlaceholder": "Cari token",
     "valuePlaceholder": "Tempelkan nilai",
-    "importTitle": "Impor dari berkas"
+    "importTitle": "Impor dari berkas",
+    "importDescription": "Baca berkas .env atau kredensial ke dalam vault. Nilai disimpan, tidak pernah ditampilkan.",
+    "dropZone": "Letakkan berkas kredensial di sini",
+    "chooseFile": "Pilih berkas",
+    "fileReadError": "Tidak dapat membaca berkas.",
+    "fileRequired": "Pilih berkas terlebih dahulu.",
+    "advancedPath": "Lanjutan: impor lewat jalur",
+    "importPath": "Impor lewat jalur",
+    "importing": "Mengimpor..."
   },
   "activity": {
-    "searchPlaceholder": "Cari penolakan"
+    "searchPlaceholder": "Cari penolakan",
+    "live": "Langsung",
+    "updated": "Diperbarui {{time}}"
   },
   "audit": {
     "searchPlaceholder": "Cari baris audit"
+  },
+  "status": {
+    "metrics": "Metrik daemon",
+    "requests": "Permintaan",
+    "failed": "Permintaan gagal",
+    "latencyP50": "Latensi p50",
+    "latencyP99": "Latensi p99",
+    "memory": "Memori RSS",
+    "vault": "Ukuran vault",
+    "projects": "Proyek",
+    "secrets": "Rahasia",
+    "tokens": "Token",
+    "sparkline": "Permintaan sejak halaman ini dibuka",
+    "latencyChart": "Latensi sejak halaman ini dibuka",
+    "samples": "{{count}} sampel",
+    "collecting": "Mengumpulkan sampel...",
+    "agents": "Agen",
+    "viewAgents": "Buka agen",
+    "agent": "Agen",
+    "hooksLayer": "Lapisan hook",
+    "mcp": "MCP terdaftar",
+    "problems": "Masalah",
+    "registered": "Terdaftar",
+    "notRegistered": "Belum terdaftar",
+    "noteRuntime": "Gateway dan egress hanya aktif saat agen berjalan - belum dilacak di sini.",
+    "noteMemory": "Memori tidak tersedia di sistem non-Linux (ditampilkan 0).",
+    "refreshNote": "Muat ulang setiap 5 dtk"
   }
 }

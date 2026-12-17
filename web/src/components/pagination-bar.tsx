@@ -11,7 +11,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from './ui/pagination'
-import { Select } from './ui/select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 
 /** Counts, rows-per-page and the page controls under a long list. */
 function PaginationBar({
@@ -34,21 +34,21 @@ function PaginationBar({
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
       <div className="flex items-center gap-3 text-[13px] text-muted-foreground">
         <span>{t('common.showing', { from: start + 1, to: end, total })}</span>
-        <label className="flex items-center gap-1.5">
+        <span className="flex items-center gap-1.5">
           <span className="sr-only">{t('common.rowsPerPage')}</span>
-          <Select
-            aria-label={t('common.rowsPerPage')}
-            className="h-7 w-16 px-2 text-xs"
-            value={String(pageSize)}
-            onChange={(event) => onPageSizeChange(Number(event.target.value))}
-          >
-            {[10, 20, 50].map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
+          <Select value={String(pageSize)} onValueChange={(value) => onPageSizeChange(Number(value))}>
+            <SelectTrigger aria-label={t('common.rowsPerPage')} className="h-7 w-16 px-2 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[10, 20, 50].map((size) => (
+                <SelectItem key={size} value={String(size)}>
+                  {size}
+                </SelectItem>
+              ))}
+            </SelectContent>
           </Select>
-        </label>
+        </span>
       </div>
 
       <PaginationRoot className="mx-0 w-auto">

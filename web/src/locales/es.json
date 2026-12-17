@@ -61,7 +61,11 @@
       "title": "Auditoría",
       "description": "Eventos de autenticación y rechazos. Líneas saneadas por el daemon."
     },
-    "notFound": "Página no encontrada"
+    "notFound": "Página no encontrada",
+    "status": {
+      "title": "Estado",
+      "description": "Métricas del daemon a medida que llegan."
+    }
   },
   "auth": {
     "loginTitle": "Iniciar sesión",
@@ -123,7 +127,12 @@
     "filterByClass": "Filtrar por clase",
     "filterByProject": "Filtrar por proyecto",
     "filterByStatus": "Filtrar por estado",
-    "noMatches": "Sin coincidencias"
+    "noMatches": "Sin coincidencias",
+    "clearSearch": "Borrar búsqueda",
+    "import": "Importar",
+    "protected": "Protegido",
+    "blocked": "Bloqueado",
+    "withheld": "Retenido"
   },
   "errors": {
     "sessionExpired": "Tu sesión expiró. Inicia sesión de nuevo.",
@@ -152,7 +161,9 @@
     "passwordChanged": "Contraseña cambiada.",
     "displayPolicySaved": "Política de visualización guardada.",
     "secretAdded": "Secreto añadido.",
-    "importFinished": "Importación terminada."
+    "importFinished": "Importación terminada.",
+    "exampleLoaded": "Ejemplo cargado",
+    "snippetLoaded": "Fragmento cargado"
   },
   "settings": {
     "account": "Cuenta",
@@ -171,7 +182,10 @@
     "notInstalledLine": "No hay hooks instalados para este agente.",
     "healthy": "Correcto",
     "userLevelTitle": "El agente puede desactivar los hooks de usuario",
-    "emptyTitle": "Ningún agente reportado"
+    "emptyTitle": "Ningún agente reportado",
+    "managed": "Todo el sistema",
+    "user": "Nivel de usuario",
+    "notInstalled": "No instalado"
   },
   "overview": {
     "agentsProtected": "Agentes protegidos",
@@ -182,7 +196,36 @@
     "recentRefusals": "Rechazos recientes",
     "agentCoverage": "Cobertura de agentes",
     "getStarted": "Primeros pasos",
-    "quickActions": "Acciones rápidas"
+    "quickActions": "Acciones rápidas",
+    "daemon": "Daemon",
+    "running": "En ejecución",
+    "offline": "Detenido",
+    "uptimeHint": "desde el último reinicio",
+    "secretsKnown": "Secretos conocidos",
+    "namesOnly": "solo nombres",
+    "vaultTokens": "Tokens de la bóveda",
+    "vaultTokensHint": "emitidos por el daemon",
+    "agentsOf": "{{done}} de {{total}}",
+    "hooksHint": "hooks colocados",
+    "offlineBody": "Inicia el daemon local y esta página se reconecta sola:",
+    "recentActivity": "Actividad reciente",
+    "time": "Hora",
+    "agent": "Agente",
+    "event": "Evento",
+    "decision": "Decisión",
+    "noActivity": "Aún no hay actividad",
+    "noActivityBody": "Los prompts, archivos y resultados de herramientas aparecen aquí según los registra el daemon.",
+    "viewActivity": "Ver actividad",
+    "setup": "Configuración",
+    "hooksInstalled": "Hooks instalados",
+    "bootService": "Servicio de arranque",
+    "daemonReachable": "Daemon accesible",
+    "notReported": "No reportado",
+    "runDoctor": "Ejecutar doctor",
+    "doctorHint": "El panel aún no tiene un endpoint doctor - ejecuta veilbridge doctor en una terminal.",
+    "importEnv": "Importar .env",
+    "installHooks": "Instalar hooks",
+    "requestSeries": "peticiones desde que se abrió esta página"
   },
   "playground": {
     "fakeCaption": "Los valores precargados son datos de prueba falsos - sustitúyelos por tu propio texto.",
@@ -224,12 +267,49 @@
     "searchTokens": "Buscar tokens almacenados",
     "searchTokensPlaceholder": "Buscar tokens",
     "valuePlaceholder": "Pega el valor",
-    "importTitle": "Importar desde archivo"
+    "importTitle": "Importar desde archivo",
+    "importDescription": "Lee un archivo .env o de credenciales en la bóveda. Los valores se guardan y nunca se muestran.",
+    "dropZone": "Suelta un archivo de credenciales aquí",
+    "chooseFile": "Elegir archivo",
+    "fileReadError": "No se pudo leer el archivo.",
+    "fileRequired": "Elige un archivo primero.",
+    "advancedPath": "Avanzado: importar por ruta",
+    "importPath": "Importar por ruta",
+    "importing": "Importando..."
   },
   "activity": {
-    "searchPlaceholder": "Buscar rechazos"
+    "searchPlaceholder": "Buscar rechazos",
+    "live": "En vivo",
+    "updated": "Actualizado {{time}}"
   },
   "audit": {
     "searchPlaceholder": "Buscar líneas de auditoría"
+  },
+  "status": {
+    "metrics": "Métricas del daemon",
+    "requests": "Peticiones",
+    "failed": "Peticiones fallidas",
+    "latencyP50": "Latencia p50",
+    "latencyP99": "Latencia p99",
+    "memory": "Memoria RSS",
+    "vault": "Tamaño de la bóveda",
+    "projects": "Proyectos",
+    "secrets": "Secretos",
+    "tokens": "Tokens",
+    "sparkline": "Peticiones desde que se abrió esta página",
+    "latencyChart": "Latencia desde que se abrió esta página",
+    "samples": "{{count}} muestras",
+    "collecting": "Recogiendo muestras...",
+    "agents": "Agentes",
+    "viewAgents": "Abrir agentes",
+    "agent": "Agente",
+    "hooksLayer": "Capa de hooks",
+    "mcp": "MCP registrado",
+    "problems": "Problemas",
+    "registered": "Registrado",
+    "notRegistered": "No registrado",
+    "noteRuntime": "La puerta de enlace y la salida solo están activas mientras corre un agente - aún no se rastrean aquí.",
+    "noteMemory": "La memoria no está disponible en sistemas que no son Linux (se muestra 0).",
+    "refreshNote": "Se actualiza cada 5 s"
   }
 }

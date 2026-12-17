@@ -61,7 +61,11 @@
       "title": "审计",
       "description": "认证事件和拒绝记录。行内容已由守护进程脱敏。"
     },
-    "notFound": "页面未找到"
+    "notFound": "页面未找到",
+    "status": {
+      "title": "状态",
+      "description": "守护进程指标实时呈现。"
+    }
   },
   "auth": {
     "loginTitle": "登录",
@@ -123,7 +127,12 @@
     "filterByClass": "按类别筛选",
     "filterByProject": "按项目筛选",
     "filterByStatus": "按状态筛选",
-    "noMatches": "没有匹配项"
+    "noMatches": "没有匹配项",
+    "clearSearch": "清除搜索",
+    "import": "导入",
+    "protected": "已保护",
+    "blocked": "已阻止",
+    "withheld": "已保留"
   },
   "errors": {
     "sessionExpired": "会话已过期，请重新登录。",
@@ -152,7 +161,9 @@
     "passwordChanged": "密码已更改。",
     "displayPolicySaved": "显示策略已保存。",
     "secretAdded": "密钥已添加。",
-    "importFinished": "导入完成。"
+    "importFinished": "导入完成。",
+    "exampleLoaded": "示例已加载",
+    "snippetLoaded": "片段已加载"
   },
   "settings": {
     "account": "账户",
@@ -171,7 +182,10 @@
     "notInstalledLine": "此代理尚未安装钩子。",
     "healthy": "健康",
     "userLevelTitle": "代理可以关闭用户级钩子",
-    "emptyTitle": "没有代理报告"
+    "emptyTitle": "没有代理报告",
+    "managed": "系统级",
+    "user": "用户级",
+    "notInstalled": "未安装"
   },
   "overview": {
     "agentsProtected": "受保护的代理",
@@ -182,7 +196,36 @@
     "recentRefusals": "最近的拒绝",
     "agentCoverage": "代理覆盖",
     "getStarted": "开始使用",
-    "quickActions": "快捷操作"
+    "quickActions": "快捷操作",
+    "daemon": "守护进程",
+    "running": "运行中",
+    "offline": "离线",
+    "uptimeHint": "自上次重启",
+    "secretsKnown": "已知密钥",
+    "namesOnly": "仅名称",
+    "vaultTokens": "保险库令牌",
+    "vaultTokensHint": "由守护进程签发",
+    "agentsOf": "{{done}} / {{total}}",
+    "hooksHint": "钩子已就位",
+    "offlineBody": "启动本地守护进程，本页面会自动重连：",
+    "recentActivity": "最近活动",
+    "time": "时间",
+    "agent": "代理",
+    "event": "事件",
+    "decision": "判定",
+    "noActivity": "尚无活动",
+    "noActivityBody": "守护进程记录后，提示词、文件和工具结果会显示在这里。",
+    "viewActivity": "查看活动",
+    "setup": "设置",
+    "hooksInstalled": "钩子已安装",
+    "bootService": "开机服务",
+    "daemonReachable": "守护进程可达",
+    "notReported": "未报告",
+    "runDoctor": "运行 doctor",
+    "doctorHint": "仪表板尚无 doctor 接口 - 请在终端运行 veilbridge doctor。",
+    "importEnv": "导入 .env",
+    "installHooks": "安装钩子",
+    "requestSeries": "自本页打开以来的请求"
   },
   "playground": {
     "fakeCaption": "预填值是假测试数据 - 请替换为您自己的文本。",
@@ -224,12 +267,49 @@
     "searchTokens": "搜索已存储的令牌",
     "searchTokensPlaceholder": "搜索令牌",
     "valuePlaceholder": "粘贴值",
-    "importTitle": "从文件导入"
+    "importTitle": "从文件导入",
+    "importDescription": "将 .env 或凭据文件读入保险库。值会被存储，但从不显示。",
+    "dropZone": "将凭据文件拖到此处",
+    "chooseFile": "选择文件",
+    "fileReadError": "无法读取文件。",
+    "fileRequired": "请先选择文件。",
+    "advancedPath": "高级：按路径导入",
+    "importPath": "按路径导入",
+    "importing": "正在导入..."
   },
   "activity": {
-    "searchPlaceholder": "搜索拒绝记录"
+    "searchPlaceholder": "搜索拒绝记录",
+    "live": "实时",
+    "updated": "更新于 {{time}}"
   },
   "audit": {
     "searchPlaceholder": "搜索审计行"
+  },
+  "status": {
+    "metrics": "守护进程指标",
+    "requests": "请求",
+    "failed": "失败的请求",
+    "latencyP50": "延迟 p50",
+    "latencyP99": "延迟 p99",
+    "memory": "内存 RSS",
+    "vault": "保险库大小",
+    "projects": "项目",
+    "secrets": "密钥",
+    "tokens": "令牌",
+    "sparkline": "自本页打开以来的请求",
+    "latencyChart": "自本页打开以来的延迟",
+    "samples": "{{count}} 个样本",
+    "collecting": "正在采集样本...",
+    "agents": "代理",
+    "viewAgents": "打开代理",
+    "agent": "代理",
+    "hooksLayer": "钩子层级",
+    "mcp": "MCP 已注册",
+    "problems": "问题",
+    "registered": "已注册",
+    "notRegistered": "未注册",
+    "noteRuntime": "网关和出口仅在代理运行时生效 - 此处尚未跟踪。",
+    "noteMemory": "非 Linux 系统无法获取内存信息（显示为 0）。",
+    "refreshNote": "每 5 秒刷新"
   }
 }

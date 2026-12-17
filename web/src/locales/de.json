@@ -61,7 +61,11 @@
       "title": "Audit",
       "description": "Authentifizierungsereignisse und Ablehnungen. Zeilen sind vom Daemon bereinigt."
     },
-    "notFound": "Seite nicht gefunden"
+    "notFound": "Seite nicht gefunden",
+    "status": {
+      "title": "Status",
+      "description": "Daemon-Metriken, so wie sie eintreffen."
+    }
   },
   "auth": {
     "loginTitle": "Anmelden",
@@ -123,7 +127,12 @@
     "filterByClass": "Nach Klasse filtern",
     "filterByProject": "Nach Projekt filtern",
     "filterByStatus": "Nach Status filtern",
-    "noMatches": "Keine Treffer"
+    "noMatches": "Keine Treffer",
+    "clearSearch": "Suche löschen",
+    "import": "Importieren",
+    "protected": "Geschützt",
+    "blocked": "Blockiert",
+    "withheld": "Zurückgehalten"
   },
   "errors": {
     "sessionExpired": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
@@ -152,7 +161,9 @@
     "passwordChanged": "Passwort geändert.",
     "displayPolicySaved": "Anzeigerichtlinie gespeichert.",
     "secretAdded": "Geheimnis hinzugefügt.",
-    "importFinished": "Import abgeschlossen."
+    "importFinished": "Import abgeschlossen.",
+    "exampleLoaded": "Beispiel geladen",
+    "snippetLoaded": "Schnipsel geladen"
   },
   "settings": {
     "account": "Konto",
@@ -171,7 +182,10 @@
     "notInstalledLine": "Für diesen Agenten sind keine Hooks installiert.",
     "healthy": "In Ordnung",
     "userLevelTitle": "Hooks auf Benutzerebene kann der Agent abschalten",
-    "emptyTitle": "Keine Agenten gemeldet"
+    "emptyTitle": "Keine Agenten gemeldet",
+    "managed": "Systemweit",
+    "user": "Benutzerebene",
+    "notInstalled": "Nicht installiert"
   },
   "overview": {
     "agentsProtected": "Geschützte Agenten",
@@ -182,7 +196,36 @@
     "recentRefusals": "Letzte Ablehnungen",
     "agentCoverage": "Agenten-Abdeckung",
     "getStarted": "Erste Schritte",
-    "quickActions": "Schnellaktionen"
+    "quickActions": "Schnellaktionen",
+    "daemon": "Daemon",
+    "running": "Läuft",
+    "offline": "Offline",
+    "uptimeHint": "seit dem letzten Neustart",
+    "secretsKnown": "Bekannte Geheimnisse",
+    "namesOnly": "nur Namen",
+    "vaultTokens": "Tresor-Tokens",
+    "vaultTokensHint": "vom Daemon ausgegeben",
+    "agentsOf": "{{done}} von {{total}}",
+    "hooksHint": "Hooks vorhanden",
+    "offlineBody": "Starte den lokalen Daemon, dann verbindet sich diese Seite von selbst:",
+    "recentActivity": "Letzte Aktivität",
+    "time": "Zeit",
+    "agent": "Agent",
+    "event": "Ereignis",
+    "decision": "Entscheidung",
+    "noActivity": "Noch keine Aktivität",
+    "noActivityBody": "Prompts, Dateien und Tool-Ergebnisse erscheinen hier, sobald der Daemon sie erfasst.",
+    "viewActivity": "Aktivität ansehen",
+    "setup": "Einrichtung",
+    "hooksInstalled": "Hooks installiert",
+    "bootService": "Startdienst",
+    "daemonReachable": "Daemon erreichbar",
+    "notReported": "Nicht gemeldet",
+    "runDoctor": "Doctor ausführen",
+    "doctorHint": "Das Dashboard hat noch keinen Doctor-Endpunkt - führe veilbridge doctor in einem Terminal aus.",
+    "importEnv": ".env importieren",
+    "installHooks": "Hooks installieren",
+    "requestSeries": "Anfragen seit Öffnen dieser Seite"
   },
   "playground": {
     "fakeCaption": "Die vorausgefüllten Werte sind falsche Testdaten - ersetze sie durch deinen eigenen Text.",
@@ -224,12 +267,49 @@
     "searchTokens": "Gespeicherte Tokens durchsuchen",
     "searchTokensPlaceholder": "Tokens durchsuchen",
     "valuePlaceholder": "Wert einfügen",
-    "importTitle": "Aus Datei importieren"
+    "importTitle": "Aus Datei importieren",
+    "importDescription": "Liest eine .env- oder Zugangsdatei in den Tresor. Werte werden gespeichert, nie angezeigt.",
+    "dropZone": "Zugangsdatei hier ablegen",
+    "chooseFile": "Datei auswählen",
+    "fileReadError": "Die Datei konnte nicht gelesen werden.",
+    "fileRequired": "Wähle zuerst eine Datei.",
+    "advancedPath": "Erweitert: per Pfad importieren",
+    "importPath": "Per Pfad importieren",
+    "importing": "Wird importiert..."
   },
   "activity": {
-    "searchPlaceholder": "Ablehnungen durchsuchen"
+    "searchPlaceholder": "Ablehnungen durchsuchen",
+    "live": "Live",
+    "updated": "Aktualisiert {{time}}"
   },
   "audit": {
     "searchPlaceholder": "Audit-Zeilen durchsuchen"
+  },
+  "status": {
+    "metrics": "Daemon-Metriken",
+    "requests": "Anfragen",
+    "failed": "Fehlgeschlagene Anfragen",
+    "latencyP50": "Latenz p50",
+    "latencyP99": "Latenz p99",
+    "memory": "Speicher (RSS)",
+    "vault": "Tresorgröße",
+    "projects": "Projekte",
+    "secrets": "Geheimnisse",
+    "tokens": "Tokens",
+    "sparkline": "Anfragen seit Öffnen dieser Seite",
+    "latencyChart": "Latenz seit Öffnen dieser Seite",
+    "samples": "{{count}} Messwerte",
+    "collecting": "Messwerte werden gesammelt...",
+    "agents": "Agenten",
+    "viewAgents": "Agenten öffnen",
+    "agent": "Agent",
+    "hooksLayer": "Hook-Ebene",
+    "mcp": "MCP registriert",
+    "problems": "Probleme",
+    "registered": "Registriert",
+    "notRegistered": "Nicht registriert",
+    "noteRuntime": "Gateway und Egress sind nur aktiv, während ein Agent läuft - hier noch nicht erfasst.",
+    "noteMemory": "Speicher ist auf Nicht-Linux-Systemen nicht verfügbar (als 0 angezeigt).",
+    "refreshNote": "Aktualisiert alle 5 s"
   }
 }

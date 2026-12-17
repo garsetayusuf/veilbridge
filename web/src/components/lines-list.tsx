@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -9,8 +9,8 @@ import { PaginationBar } from './pagination-bar'
 import { StatusBadge, type Tone } from './status-badge'
 import { Button } from './ui/button'
 import { EmptyState } from './ui/empty-state'
-import { Input } from './ui/input'
-import { Select } from './ui/select'
+import { SearchInput } from './ui/search-input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 
 interface ParsedLine {
   line: string
@@ -44,8 +44,8 @@ function LinesList({
   searchPlaceholder: string
   emptyTitle: string
   emptyBody: string
-  emptyAction?: React.ReactNode
-  icon: React.ReactNode
+  emptyAction?: ReactNode
+  icon: ReactNode
 }) {
   const { t } = useTranslation()
   const [text, setText] = useState('')
@@ -79,47 +79,40 @@ function LinesList({
     <>
       {lines.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-          <div className="relative w-full max-w-sm">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint"
-            />
-            <Input
-              aria-label={searchPlaceholder}
-              placeholder={searchPlaceholder}
-              className="pl-9"
-              value={text}
-              onChange={(changeEvent) => setText(changeEvent.target.value)}
-            />
-          </div>
+          <SearchInput
+            value={text}
+            onChange={setText}
+            label={searchPlaceholder}
+            placeholder={searchPlaceholder}
+          />
           {agents.length > 0 ? (
-            <Select
-              aria-label={t('common.filterByAgent')}
-              className="h-9 w-auto min-w-32"
-              value={agent}
-              onChange={(changeEvent) => setAgent(changeEvent.target.value)}
-            >
-              <option value="all">{t('common.allAgents')}</option>
-              {agents.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
+            <Select value={agent} onValueChange={setAgent}>
+              <SelectTrigger aria-label={t('common.filterByAgent')} className="w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t('common.allAgents')}</SelectItem>
+                {agents.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {value}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           ) : null}
           {events.length > 0 ? (
-            <Select
-              aria-label={t('common.filterByEvent')}
-              className="h-9 w-auto min-w-32"
-              value={event}
-              onChange={(changeEvent) => setEvent(changeEvent.target.value)}
-            >
-              <option value="all">{t('common.allEvents')}</option>
-              {events.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
+            <Select value={event} onValueChange={setEvent}>
+              <SelectTrigger aria-label={t('common.filterByEvent')} className="w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t('common.allEvents')}</SelectItem>
+                {events.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {value}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           ) : null}
           <p className="text-[13px] text-muted-foreground">

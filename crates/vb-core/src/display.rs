@@ -1,9 +1,13 @@
 //! Display-only restoration: reversible values restored on the user's screen.
 //!
 //! A display path that is separate from the agent's context (Claude Code's MessageDisplay
-//! hook) may show originals for reversible values when the project policy allows it. The
+//! hook) may show originals for reversible values when the user's policy allows it. The
 //! stored message and what the model sees are untouched. Secrets and redactions are never
 //! restored here.
+//!
+//! The policy is the user's, not the project's: it is read from `display-policy.toml` in the
+//! daemon home, a file the agent cannot write (and cannot read, once sealed). A project
+//! folder is agent-writable, so nothing there can opt itself in.
 
 use std::path::Path;
 
@@ -11,13 +15,16 @@ use vb_ipc::{DisplayData, Outcome, code};
 
 use crate::core::Core;
 
+/// The user-owned policy file in the daemon home. It must be private (0600).
+pub const DISPLAY_POLICY_FILE: &str = "display-policy.toml";
+
 impl Core {
     pub(crate) fn display(&self, project: &str, session: &str, text: &str) -> Result<DisplayData, Outcome> {
         if project.is_empty() || session.is_empty() || session.len() > 128 {
             return Err(Outcome::err(code::BAD_REQUEST, "project and session must be set (session at most 128 bytes)"));
         }
         let unchanged = || DisplayData { text: text.to_string(), restored: 0 };
-        if !display_policy_allows(project) {
+        if !display_policy_allows(&self.home) {
             return Ok(unchanged());
         }
         let aliases = self
@@ -71,11 +78,23 @@ fn bounded(text: &str, start: usize, end: usize) -> bool {
         && !after.is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '@'))
 }
 
-/// True when the project's `.veilbridge.toml` opts in to display-only restoration: the
-/// top-level `restore_in_responses` key is `"display_only"`. A missing or invalid file
-/// means `never`.
-fn display_policy_allows(project: &str) -> bool {
-    let Ok(text) = std::fs::read_to_string(Path::new(project).join(".veilbridge.toml")) else {
+/// True when the user's `display-policy.toml` in the daemon home opts in to display-only
+/// restoration: the top-level `restore_in_responses` key is `"display_only"`. A missing,
+/// invalid or not-private file means `never`.
+fn display_policy_allows(home: &Path) -> bool {
+    let file = home.join(DISPLAY_POLICY_FILE);
+    // The file says what may be shown on screen, so only its owner may be able to change it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let Ok(meta) = std::fs::metadata(&file) else {
+            return false;
+        };
+        if meta.permissions().mode() & 0o077 != 0 {
+            return false;
+        }
+    }
+    let Ok(text) = std::fs::read_to_string(&file) else {
         return false;
     };
     for raw in text.lines() {
@@ -100,11 +119,23 @@ fn display_policy_allows(project: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    fn write_policy(dir: &Path, text: &str, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        let file = dir.join(DISPLAY_POLICY_FILE);
+        std::fs::write(&file, text).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[cfg(not(unix))]
+    fn write_policy(dir: &Path, text: &str, _mode: u32) {
+        std::fs::write(dir.join(DISPLAY_POLICY_FILE), text).unwrap();
+    }
+
     #[test]
-    fn policy_allows_only_an_explicit_top_level_display_only() {
+    fn policy_allows_only_an_explicit_top_level_display_only_in_a_private_file() {
         let d = tempfile::tempdir().unwrap();
-        let p = d.path().to_str().unwrap();
-        assert!(!display_policy_allows(p), "no file");
+        assert!(!display_policy_allows(d.path()), "no file");
         for (text, want) in [
             ("restore_in_responses = \"display_only\"\n", true),
             ("restore_in_responses = 'display_only' # comment\n", true),
@@ -113,8 +144,16 @@ mod tests {
             ("[providers]\nrestore_in_responses = \"display_only\"\n", false),
             ("not toml at all\n", false),
         ] {
-            std::fs::write(d.path().join(".veilbridge.toml"), text).unwrap();
-            assert_eq!(display_policy_allows(p), want, "{text:?}");
+            write_policy(d.path(), text, 0o600);
+            assert_eq!(display_policy_allows(d.path()), want, "{text:?}");
+        }
+        #[cfg(unix)]
+        {
+            // A file others can read or write is not the user's decision alone.
+            for mode in [0o644, 0o620, 0o666] {
+                write_policy(d.path(), "restore_in_responses = \"display_only\"\n", mode);
+                assert!(!display_policy_allows(d.path()), "{mode:o}");
+            }
         }
     }
 }

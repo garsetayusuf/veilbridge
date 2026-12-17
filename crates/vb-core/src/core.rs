@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use vb_detect::{DetectionKind, Engine, KnownSecrets};
@@ -25,6 +25,8 @@ pub struct Core {
     pub(crate) engine: Engine,
     pub(crate) registry: Registry,
     pub(crate) vault: Vault,
+    /// The daemon home: where the user's own policy files live, out of the agent's reach.
+    pub(crate) home: PathBuf,
     /// For each secret the engine was given, the index of its item in the registry.
     pub(crate) indexed_items: Vec<usize>,
     started: Instant,
@@ -49,6 +51,7 @@ impl Core {
             engine: Engine::default(),
             registry,
             vault,
+            home: home.to_path_buf(),
             indexed_items: Vec::new(),
             started: Instant::now(),
             requests: 0,

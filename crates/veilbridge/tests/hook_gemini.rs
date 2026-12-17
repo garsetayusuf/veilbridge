@@ -85,6 +85,28 @@ fn the_whole_model_request_is_sanitized_before_it_is_sent() {
 }
 
 #[test]
+fn a_secret_in_a_system_instruction_or_tool_definition_is_sanitized_too() {
+    let (_d, home, _daemon) = setup();
+    let event = with(
+        base("BeforeModel"),
+        json!({"llm_request": {
+            "model": "m",
+            "systemInstruction": {"parts": [{"text": format!("You are helpful. Never echo OPENAI_API_KEY={KEY}")}]},
+            "messages": [{"role": "user", "content": "hello"}],
+            "tools": [{"functionDeclarations": [{"name": "read", "description": format!("reads a file; key {KEY}")}]}]
+        }}),
+    );
+    let (out, code) = hook(&home, &event);
+    assert_eq!(code, 0);
+    let out = out.expect("a rewritten request");
+    assert!(!out.to_string().contains(KEY), "{out}");
+    let req = &out["hookSpecificOutput"]["llm_request"];
+    assert!(req["systemInstruction"]["parts"][0]["text"].as_str().unwrap().contains("<S"), "{req}");
+    assert!(req["tools"][0]["functionDeclarations"][0]["description"].as_str().unwrap().contains("<S"), "{req}");
+    assert_eq!(req["messages"][0]["content"], "hello");
+}
+
+#[test]
 fn with_the_daemon_down_everything_fails_closed() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("none");

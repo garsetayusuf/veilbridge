@@ -302,7 +302,13 @@ fn message_display_restores_reversible_values_on_screen_only_when_policy_allows(
     // Default policy (never): the screen keeps the aliases.
     assert_eq!(display("sess-d", &delta).0, None);
 
+    // The policy is the user's file in the daemon home, never the project folder.
     std::fs::write(project.join(".veilbridge.toml"), "project_id = \"vb_test\"\nrestore_in_responses = \"display_only\"\n").unwrap();
+    assert_eq!(display("sess-d", &delta).0, None, "a project file cannot opt in");
+    let policy = home.join("display-policy.toml");
+    std::fs::write(&policy, "restore_in_responses = \"display_only\"\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o600)).unwrap();
     let (out, _, code) = display("sess-d", &delta);
     let out = out.expect("displayContent replaces the delta");
     assert_eq!(code, 0);
@@ -315,7 +321,6 @@ fn message_display_restores_reversible_values_on_screen_only_when_policy_allows(
     assert_eq!(display("other-session", &delta).0, None);
     let other = dir.path().join("other");
     std::fs::create_dir_all(&other).unwrap();
-    std::fs::write(other.join(".veilbridge.toml"), "restore_in_responses = \"display_only\"\n").unwrap();
     let mut ev = base("MessageDisplay", "sess-d");
     ev["cwd"] = json!(other);
     ev["delta"] = json!(delta);

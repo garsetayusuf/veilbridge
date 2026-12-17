@@ -11,5 +11,6 @@ mod keyfile;
 mod sanitize;
 
 pub use core::Core;
+pub use display::DISPLAY_POLICY_FILE;
 pub use error::CoreError;
 pub use keyfile::load_or_create_root_key;

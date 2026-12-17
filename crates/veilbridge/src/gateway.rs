@@ -53,8 +53,25 @@ async fn handle(State(st): State<Arc<AppState>>, req: Request) -> Response<Body>
 }
 
 async fn handle_inner(st: Arc<AppState>, req: Request) -> Result<Response<Body>> {
-    let (parts, body) = req.into_parts();
+    let (mut parts, body) = req.into_parts();
     let body = axum::body::to_bytes(body, MAX_BODY).await.context("reading request body")?;
+    // A compressed body would otherwise reach the sanitizer as bytes it cannot parse,
+    // and be forwarded unscanned text. Decode what we can; refuse the rest.
+    let body = match content_encoding(&parts.headers) {
+        None => body,
+        Some(enc) if enc == "gzip" => match gunzip(&body) {
+            Ok(decoded) => decoded,
+            Err(why) => return Ok(problem_response(axum::http::StatusCode::BAD_REQUEST, &format!("Veilbridge could not decode this gzip request body ({why}), so it was not forwarded."))),
+        },
+        Some(other) => {
+            return Ok(problem_response(
+                axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                &format!("Veilbridge cannot read a request compressed with {other}, so it was not forwarded. Send it uncompressed or with gzip."),
+            ));
+        }
+    };
+    // The body is now plain: the upstream must not be told to decode it again.
+    parts.headers.remove(header::CONTENT_ENCODING);
     let path = parts.uri.path().to_string();
     let query = parts.uri.query().unwrap_or("").to_string();
     let mut segments = path.trim_start_matches('/').splitn(2, '/');
@@ -102,6 +119,44 @@ async fn handle_inner(st: Arc<AppState>, req: Request) -> Result<Response<Body>>
 fn block_response(reason: &str) -> Response<Body> {
     let body = serde_json::json!({ "error": { "type": "veilbridge_blocked", "message": reason } }).to_string();
     Response::builder().status(403).header(header::CONTENT_TYPE, "application/json").body(Body::from(body)).expect("response builds")
+}
+
+/// A request the gateway refuses to forward, in the same JSON shape as a block.
+fn problem_response(status: axum::http::StatusCode, reason: &str) -> Response<Body> {
+    let body = serde_json::json!({ "error": { "type": "veilbridge_blocked", "message": reason } }).to_string();
+    Response::builder().status(status).header(header::CONTENT_TYPE, "application/json").body(Body::from(body)).expect("response builds")
+}
+
+/// The single content coding of the request, if any: `identity` and empty values mean
+/// none, and a list of codings is returned as written so the caller refuses it.
+fn content_encoding(headers: &axum::http::HeaderMap) -> Option<String> {
+    let all: Vec<String> = headers
+        .get_all(header::CONTENT_ENCODING)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(|t| t.trim().to_ascii_lowercase())
+        .filter(|t| !t.is_empty() && t != "identity")
+        .collect();
+    match all.len() {
+        0 => None,
+        1 => all.into_iter().next(),
+        _ => Some(all.join(", ")),
+    }
+}
+
+/// Decode a gzip body, refusing one that expands past the request limit.
+fn gunzip(body: &[u8]) -> Result<Bytes, String> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    flate2::read::MultiGzDecoder::new(body)
+        .take(MAX_BODY as u64 + 1)
+        .read_to_end(&mut out)
+        .map_err(|e| e.to_string())?;
+    if out.len() > MAX_BODY {
+        return Err("it expands past the request size limit".into());
+    }
+    Ok(Bytes::from(out))
 }
 
 const SEP: &str = "\n\u{0}veilbridge-sep\u{0}\n";

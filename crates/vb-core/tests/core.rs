@@ -94,7 +94,18 @@ fn display_restores_reversible_stand_ins_and_markers_only_under_display_only_pol
     let unchanged = display(&mut core, p, "s1", &clean);
     assert_eq!((unchanged.restored, unchanged.text.as_str()), (0, clean.as_str()), "never by default");
 
+    // The project folder is agent-writable, so nothing there can opt itself in.
     std::fs::write(project.join(".veilbridge.toml"), "restore_in_responses = \"display_only\"\n").unwrap();
+    assert_eq!(display(&mut core, p, "s1", &clean).restored, 0, "the policy is never read from the project");
+
+    // The user's own file in the daemon home is what enables it.
+    let policy = dir.path().join("home").join(vb_core::DISPLAY_POLICY_FILE);
+    std::fs::write(&policy, "restore_in_responses = \"display_only\"\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
     let shown = display(&mut core, p, "s1", &clean);
     assert_eq!(shown.restored, 2);
     assert_eq!(shown.text, "mail ada.lovelace@example.com id 1234567890123 key <S1>");
@@ -103,8 +114,7 @@ fn display_restores_reversible_stand_ins_and_markers_only_under_display_only_pol
     assert_eq!(display(&mut core, p, "s2", &clean).restored, 0, "another session");
     let other = dir.path().join("other");
     std::fs::create_dir_all(&other).unwrap();
-    std::fs::write(other.join(".veilbridge.toml"), "restore_in_responses = \"display_only\"\n").unwrap();
-    assert_eq!(display(&mut core, other.to_str().unwrap(), "s1", &clean).restored, 0, "another project");
+    assert_eq!(display(&mut core, other.to_str().unwrap(), "s1", &clean).restored, 0, "another project's aliases are not this project's");
 
     // A numeric stand-in is not restored inside a longer number.
     let longer = format!("id 1{id} tail");

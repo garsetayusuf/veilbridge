@@ -832,7 +832,7 @@ fn active_scope(scope: Option<&str>, countries: Option<&str>) -> Result<std::col
 /// one of them: the agent's hooks have to connect to it.
 fn protected_files(home: &Path) -> Vec<PathBuf> {
     let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
-    ["root.key", "vault.db", "vault.db-wal", "vault.db-shm"].iter().map(|n| home.join(n)).collect()
+    ["root.key", "vault.db", "vault.db-wal", "vault.db-shm", vb_core::DISPLAY_POLICY_FILE].iter().map(|n| home.join(n)).collect()
 }
 
 fn socket_path(home: &Path) -> PathBuf {

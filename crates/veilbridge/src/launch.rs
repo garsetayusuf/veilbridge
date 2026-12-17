@@ -195,10 +195,15 @@ fn banner(session: &str, layer: Option<integrity::Layer>, plan: &Plan, gateway_p
 }
 
 /// Start the gateway sibling process; its first stdout line names the chosen port.
-fn start_gateway(home: &Path) -> Result<(std::process::Child, u16)> {
+/// `anthropic_upstream` overrides the Anthropic upstream for this run (a Copilot
+/// bring-your-own-key provider, whose traffic the gateway fronts).
+fn start_gateway(home: &Path, anthropic_upstream: Option<&str>) -> Result<(std::process::Child, u16)> {
     let exe = std::env::current_exe().context("cannot find this program's own path")?;
     let mut cmd = Command::new(exe);
     cmd.arg("--home").arg(home).args(["serve", "gateway", "--port", "0"]);
+    if let Some(url) = anthropic_upstream {
+        cmd.arg("--upstream-anthropic").arg(url);
+    }
     // Upstream overrides (regional endpoints; the harness uses them to stand
     // the capture endpoint in for the real providers during measurement).
     for (env_var, flag) in [
@@ -206,6 +211,9 @@ fn start_gateway(home: &Path) -> Result<(std::process::Child, u16)> {
         ("VEILBRIDGE_GATEWAY_UPSTREAM_OPENAI", "--upstream-openai"),
         ("VEILBRIDGE_GATEWAY_UPSTREAM_GOOGLE", "--upstream-google"),
     ] {
+        if env_var == "VEILBRIDGE_GATEWAY_UPSTREAM_ANTHROPIC" && anthropic_upstream.is_some() {
+            continue;
+        }
         if let Ok(url) = std::env::var(env_var)
             && !url.is_empty()
         {
@@ -249,6 +257,13 @@ fn stop_gateway(child: &mut Option<std::process::Child>) {
 
 pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<ExitCode> {
     let t = target(&opts.target);
+    // These flags strip the plugin or extension that carries Veilbridge's hooks, so the
+    // agent would start unprotected: refuse rather than run with no checks.
+    let strips_plugin = if t.agent == Some("opencode") { "--pure" } else if t.agent == Some("omp") { "--no-extensions" } else { "" };
+    if !strips_plugin.is_empty() && opts.args.iter().any(|a| a == strips_plugin || a.starts_with(&format!("{strips_plugin}="))) {
+        eprintln!("veilbridge: not starting {}: {strips_plugin} disables the plugin that carries Veilbridge's hooks. Drop it to run under Veilbridge.", opts.target);
+        return Ok(ExitCode::from(2));
+    }
     let project = opts.where_.project.display().to_string();
     let session = session_id();
 
@@ -298,12 +313,15 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         }
     }
     let plan = plan_env(&env, t.keep, &opts.keep, opts.remove_only, &project, &session, daemon)?;
+    // Copilot CLI in bring-your-own-key mode also has a base URL that the gateway can
+    // front, like the other agents' provider settings.
+    let copilot_byok: Option<String> = (t.agent == Some("copilot-cli")).then(|| std::env::var("COPILOT_PROVIDER_BASE_URL").ok().filter(|u| !u.trim().is_empty())).flatten();
     // The gateway only applies to agents with a base-URL setting that reaches a
     // standard-format provider; Cursor's private backend and unknown programs skip it.
-    let gateway_wanted = opts.gateway && matches!(t.agent, Some("claude-code" | "codex" | "gemini-cli" | "opencode" | "omp"));
+    let gateway_wanted = opts.gateway && (matches!(t.agent, Some("claude-code" | "codex" | "gemini-cli" | "opencode" | "omp")) || copilot_byok.is_some());
     let mut gateway_child: Option<std::process::Child> = None;
     let gateway_port: Option<u16> = if gateway_wanted {
-        match start_gateway(&opts.home) {
+        match start_gateway(&opts.home, copilot_byok.as_deref()) {
             Ok((child, port)) => {
                 gateway_child = Some(child);
                 Some(port)
@@ -319,23 +337,8 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let egress_wanted = opts.egress && t.agent != Some("cursor");
     let mut egress_child: Option<std::process::Child> = None;
     let egress_port: Option<u16> = if egress_wanted {
-        let mut allow: Vec<String> = t.egress.iter().map(|h| h.to_string()).collect();
-        allow.extend(opts.egress_allow.iter().cloned());
-        if gateway_port.is_some() {
-            // Model traffic goes through the gateway; a direct provider connection
-            // would bypass its sanitizing, so the provider hosts are not allowed.
-            const PROVIDER_HOSTS: [&str; 3] = ["api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com"];
-            allow.retain(|h| !PROVIDER_HOSTS.contains(&h.as_str()));
-        }
-        if t.agent == Some("copilot-cli")
-            && let Ok(url) = std::env::var("COPILOT_PROVIDER_BASE_URL")
-            && let Some(host) = url.split("://").nth(1).and_then(|r| r.split(['/', ':']).next())
-            && !host.is_empty()
-            && !allow.iter().any(|a| a == host)
-        {
-            // A bring-your-own-key provider host must stay reachable.
-            allow.push(host.to_string());
-        }
+        let byok_host = copilot_byok.as_deref().and_then(host_of);
+        let allow = egress_allowlist(&t, &opts.egress_allow, gateway_port.is_some(), byok_host.as_deref());
         match start_egress(&opts.home, &allow) {
             Ok((child, port)) => {
                 egress_child = Some(child);
@@ -421,6 +424,9 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
                 options.as_object_mut().expect("options is an object").insert("baseURL".into(), serde_json::json!(format!("{base}/anthropic/v1")));
                 cmd.env("OPENCODE_CONFIG_CONTENT", content.to_string());
             }
+            Some("copilot-cli") if copilot_byok.is_some() => {
+                cmd.env("COPILOT_PROVIDER_BASE_URL", format!("{base}/anthropic"));
+            }
             _ => {}
         }
     }
@@ -495,6 +501,32 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     Ok(code)
 }
 
+/// The host of a URL, as the egress allowlist names it.
+fn host_of(url: &str) -> Option<String> {
+    url.split("://").nth(1).and_then(|r| r.split(['/', ':']).next()).filter(|h| !h.is_empty()).map(str::to_string)
+}
+
+/// The hosts an agent may reach directly: its own list, the user's extras, and a
+/// bring-your-own-key provider host. Provider hosts the gateway fronts are dropped.
+fn egress_allowlist(t: &Target, extra: &[String], gateway: bool, byok_host: Option<&str>) -> Vec<String> {
+    let mut allow: Vec<String> = t.egress.iter().map(|h| h.to_string()).collect();
+    allow.extend(extra.iter().cloned());
+    if gateway {
+        // Model traffic goes through the gateway; a direct provider connection would
+        // bypass its sanitizing, so the provider hosts are not allowed.
+        const PROVIDER_HOSTS: [&str; 3] = ["api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com"];
+        allow.retain(|h| !PROVIDER_HOSTS.contains(&h.as_str()));
+    }
+    if let Some(host) = byok_host
+        && !host.is_empty()
+        && !allow.iter().any(|a| a == host)
+    {
+        // A bring-your-own-key provider host must stay reachable.
+        allow.push(host.to_string());
+    }
+    allow
+}
+
 /// Signal a whole process group (`kill(2)` with a negative pid; no memory effects).
 #[allow(unsafe_code)]
 fn signal_group(pgid: i32, signal: i32) {
@@ -567,6 +599,16 @@ mod tests {
         assert!(kept("MY_TOKEN_2", &[], &["MY_*".to_string()]));
         assert_eq!(target("claude-code").agent, Some("claude-code"));
         assert_eq!(target("fish").agent, None);
+    }
+
+    #[test]
+    fn the_egress_allowlist_keeps_a_byok_provider_and_drops_gateway_fronted_hosts() {
+        let t = target("claude");
+        let fronted = egress_allowlist(&t, &[], true, Some("api.byok.example"));
+        assert!(fronted.contains(&"api.byok.example".to_string()), "{fronted:?}");
+        assert!(!fronted.contains(&"api.anthropic.com".to_string()), "the gateway fronts it: {fronted:?}");
+        let direct = egress_allowlist(&t, &["extra.example".to_string()], false, None);
+        assert!(direct.contains(&"api.anthropic.com".to_string()) && direct.contains(&"extra.example".to_string()), "{direct:?}");
     }
 
     #[test]

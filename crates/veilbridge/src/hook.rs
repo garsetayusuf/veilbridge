@@ -350,16 +350,20 @@ fn on_pre_tool(agent: Agent, input: &Value, tool: &str, project: &str, session: 
     };
     match reason {
         None => {
-            // A shell command carrying placeholders runs through the broker instead:
-            // the daemon restores the values inside that one command, never in shell text.
+            // A tool call carrying placeholders runs through the broker instead: the
+            // daemon restores the values inside that one command, never in shell text.
+            // Any tool with a shell-like `command` counts, not only Bash.
             if agent == Agent::ClaudeCode
-                && tool == "Bash"
                 && let Some(command) = input.get("command").and_then(Value::as_str)
                 && vb_core::broker::contains_alias_ref(command)
                 && let Ok(exe) = std::env::current_exe()
             {
                 let rewritten = format!("{} exec --session {} -- /bin/sh -c {}", crate::managed::sh_quote(&exe), crate::managed::sh_quote(Path::new(session)), crate::managed::sh_quote(Path::new(command)));
-                return HookResult::json(json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": { "command": rewritten } } }));
+                let mut updated = input.clone();
+                if let Some(obj) = updated.as_object_mut() {
+                    obj.insert("command".into(), Value::String(rewritten));
+                    return HookResult::json(json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": updated } }));
+                }
             }
             HookResult::approve()
         }
@@ -731,21 +735,31 @@ fn handle_copilot(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> Ho
         },
         Some("postToolUse") => {
             let tool = v.get("toolName").and_then(Value::as_str).unwrap_or("a tool");
-            let Some(text) = v.pointer("/toolResult/textResultForLlm").and_then(Value::as_str) else {
-                // A result with no text (an image, say) has nothing to check.
+            let Some(mut result) = v.get("toolResult").cloned() else {
+                // A result with no toolResult has nothing to check.
                 return HookResult::approve();
             };
-            if text.len() < MIN_CHECKED {
+            // Every string in the result reaches the model, not just the LLM-facing text.
+            let mut replaced = 0usize;
+            for s in strings_mut(&mut result) {
+                if s.len() < MIN_CHECKED {
+                    continue;
+                }
+                match sanitize(s, daemon) {
+                    Ok((clean, n)) => {
+                        replaced += n;
+                        *s = clean;
+                    }
+                    Err(why) => return closed(agent, event, &format!("could not check the {tool} output for secrets ({why})")),
+                }
+            }
+            if replaced == 0 {
                 return HookResult::approve();
             }
-            match sanitize(text, daemon) {
-                Ok((_, 0)) => HookResult::approve(),
-                Ok((clean, n)) => HookResult::json(json!({
-                    "modifiedResult": { "resultType": "success", "textResultForLlm": clean },
-                    "additionalContext": format!("Veilbridge replaced {n} secret{} in this {tool} output with placeholders.", if n == 1 { "" } else { "s" })
-                })),
-                Err(why) => closed(agent, event, &format!("could not check the {tool} output for secrets ({why})")),
-            }
+            HookResult::json(json!({
+                "modifiedResult": result,
+                "additionalContext": format!("Veilbridge replaced {replaced} secret{} in this {tool} output with placeholders.", if replaced == 1 { "" } else { "s" })
+            }))
         }
         // An event this hook was not installed for.
         _ => HookResult::approve(),
@@ -753,14 +767,16 @@ fn handle_copilot(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> Ho
 }
 
 /// Gemini CLI's `BeforeModel`: every request to the model passes through here, so the
-/// hook sanitizes the whole of it (the prompt, the history, tool results, attached files)
-/// and hands back the messages with placeholders. This is the one place in the agent
-/// where nothing can go around the check.
+/// hook sanitizes the whole of it (the prompt, the history, system instructions, tool
+/// definitions, tool results, attached files) and hands it back with placeholders. This is
+/// the one place in the agent where nothing can go around the check.
 fn on_before_model(mut request: Value, project: &str, session: &str, daemon: &mut dyn Daemon) -> HookResult {
     let deny = |why: String| HookResult::json(json!({ "decision": "deny", "reason": format!("Veilbridge could not check this request for secrets ({why}), so it was not sent.") }));
+    if !request.is_object() {
+        return deny("the request was not a JSON object".into());
+    }
     let mut replaced = 0usize;
-    let Some(messages) = request.get_mut("messages") else { return HookResult::approve() };
-    for s in strings_mut(messages) {
+    for s in strings_mut(&mut request) {
         if s.len() < MIN_CHECKED {
             continue;
         }
@@ -780,7 +796,7 @@ fn on_before_model(mut request: Value, project: &str, session: &str, daemon: &mu
     }
     HookResult::json(json!({
         "systemMessage": format!("Veilbridge replaced {replaced} secret{} in the request before the model saw {}.", if replaced == 1 { "" } else { "s" }, if replaced == 1 { "it" } else { "them" }),
-        "hookSpecificOutput": { "hookEventName": "BeforeModel", "llm_request": { "messages": messages.clone() } }
+        "hookSpecificOutput": { "hookEventName": "BeforeModel", "llm_request": request }
     }))
 }
 
@@ -1063,20 +1079,24 @@ mod mention_tests {
     }
 
     #[test]
-    fn a_bash_call_with_a_placeholder_is_rewritten_through_the_broker() {
+    fn a_shell_like_call_with_a_placeholder_is_rewritten_through_the_broker_for_any_tool() {
         let dir = tempfile::tempdir().unwrap();
         let mut d = daemon(dir.path());
         // Mint <S1> for this session so the alias is real.
         let clean = d.0.handle(Body::Sanitize { project: "/work".into(), session: "s".into(), text: format!("key is {KEY}") });
         assert!(matches!(clean, Outcome::Ok { .. }));
-        let event = json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/work", "tool_name": "Bash", "tool_input": {"command": "echo <S1>"}}).to_string();
-        let out = handle(&event, &mut d).stdout.expect("a rewritten input");
-        let rewritten = out["hookSpecificOutput"]["updatedInput"]["command"].as_str().expect("updatedInput command");
-        assert!(rewritten.contains(" exec --session 's' -- /bin/sh -c "), "{rewritten}");
-        assert!(rewritten.contains("echo <S1>"), "{rewritten}");
-        // No placeholder, no rewrite.
-        let event = json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/work", "tool_name": "Bash", "tool_input": {"command": "echo hello"}}).to_string();
-        assert_eq!(handle(&event, &mut d), HookResult::approve());
+        for tool in ["Bash", "mcp__shell__run_command"] {
+            let event = json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/work", "tool_name": tool, "tool_input": {"command": "echo <S1>", "timeout": 30}}).to_string();
+            let out = handle(&event, &mut d).stdout.expect("a rewritten input");
+            let updated = &out["hookSpecificOutput"]["updatedInput"];
+            let rewritten = updated["command"].as_str().expect("updatedInput command");
+            assert!(rewritten.contains(" exec --session 's' -- /bin/sh -c "), "{tool}: {rewritten}");
+            assert!(rewritten.contains("echo <S1>"), "{tool}: {rewritten}");
+            assert_eq!(updated["timeout"], 30, "{tool}: the rest of the tool input is kept");
+            // No placeholder, no rewrite.
+            let event = json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/work", "tool_name": tool, "tool_input": {"command": "echo hello"}}).to_string();
+            assert_eq!(handle(&event, &mut d), HookResult::approve(), "{tool}");
+        }
     }
 
     #[test]

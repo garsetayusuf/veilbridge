@@ -2190,6 +2190,7 @@ dependencies = [
  "axum",
  "clap",
  "ctrlc",
+ "flate2",
  "libc",
  "reqwest",
  "serde",

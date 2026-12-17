@@ -97,6 +97,19 @@ fn post(port: u16, path: &str, body: &str) -> String {
     read_response(&mut s)
 }
 
+fn post_bytes(port: u16, path: &str, headers: &str, body: &[u8]) -> String {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.write_all(format!("POST {path} HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\n{headers}content-length: {}\r\n\r\n", body.len()).as_bytes()).unwrap();
+    s.write_all(body).unwrap();
+    read_response(&mut s)
+}
+
+fn gzip(text: &str) -> Vec<u8> {
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    e.write_all(text.as_bytes()).unwrap();
+    e.finish().unwrap()
+}
+
 #[test]
 fn gateway_forwards_body_and_returns_upstream_reply() {
     let (up_port, rx) = stub_upstream();
@@ -189,4 +202,34 @@ fn raw_text_with_a_known_secret_is_blocked_by_the_residual_scan() {
     let _ = gw.kill();
     assert!(resp.contains("403") && resp.contains("veilbridge_blocked"), "{resp}");
     assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "upstream received the raw secret");
+}
+
+#[test]
+fn a_gzip_request_body_is_decoded_sanitized_and_forwarded_plain() {
+    let (up_port, rx) = stub_upstream();
+    let (_dir, home, _daemon) = common::setup();
+    let (mut gw, port) = start_gateway(up_port, &home);
+    let body = format!(r#"{{"messages":[{{"role":"user","content":"key {KEY}"}}]}}"#);
+    let resp = post_bytes(port, "/anthropic/v1/messages", "content-encoding: gzip\r\n", &gzip(&body));
+    let _ = gw.kill();
+    assert!(resp.contains("\"ok\":true}"), "{resp}");
+    let seen = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(!seen.contains(KEY), "the secret reached upstream compressed or raw: {seen}");
+    assert!(seen.contains("<S1>"), "the body was not sanitized: {seen}");
+    assert!(!seen.to_ascii_lowercase().contains("content-encoding"), "the upstream would decode it twice: {seen}");
+}
+
+#[test]
+fn a_content_encoding_it_cannot_decode_is_refused_and_not_forwarded() {
+    let (up_port, rx) = stub_upstream();
+    let (_dir, home, _daemon) = common::setup();
+    let (mut gw, port) = start_gateway(up_port, &home);
+    let body = format!(r#"{{"messages":[{{"role":"user","content":"key {KEY}"}}]}}"#);
+    for enc in ["br", "zstd"] {
+        let resp = post_bytes(port, "/anthropic/v1/messages", &format!("content-encoding: {enc}\r\n"), body.as_bytes());
+        assert!(resp.contains("415") && resp.contains(enc), "{enc}: {resp}");
+        assert!(resp.contains("not forwarded"), "{enc}: {resp}");
+    }
+    let _ = gw.kill();
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "upstream received a body the gateway could not scan");
 }

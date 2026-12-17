@@ -455,6 +455,20 @@ mod tests {
     }
 
     #[test]
+    fn opencode_mcp_layout_follows_the_installed_major() {
+        let exe = Path::new("/usr/bin/veilbridge");
+        let home = Path::new("/home/u/.veilbridge");
+        let (path, entry) = mcp_shape("opencode", 1, exe, home).unwrap();
+        assert_eq!(path, vec!["mcp"], "1.x keeps servers directly under `mcp`");
+        assert_eq!(entry["type"], "local");
+        assert_eq!(entry["enabled"], true);
+        let (path, entry) = mcp_shape("opencode", 2, exe, home).unwrap();
+        assert_eq!(path, vec!["mcp", "servers"], "2.x keeps them under `mcp.servers`");
+        assert!(entry.get("enabled").is_none());
+        assert_eq!(entry["command"][0], "/usr/bin/veilbridge");
+    }
+
+    #[test]
     fn paths_with_quotes_and_spaces_are_quoted_safely() {
         assert_eq!(quote(Path::new("/a b/it's")), "'/a b/it'\\''s'");
     }

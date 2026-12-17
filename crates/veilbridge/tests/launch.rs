@@ -163,8 +163,35 @@ fn egress_proxy_env_is_set_for_claude() {
 }
 
 #[test]
-fn gateway_is_not_started_for_cursor() {
+fn copilot_byok_is_fronted_by_the_gateway() {
     let d = tempfile::tempdir().unwrap();
+    let bin = fake_agent(d.path(), "copilot", "echo base=$COPILOT_PROVIDER_BASE_URL");
+    let o = vb(&d.path().join("h"))
+        .args(["run", "--allow-unprotected", "copilot"])
+        .env("PATH", path_with(&bin))
+        .env("COPILOT_PROVIDER_BASE_URL", "https://api.byok.example/v1")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(out.contains("base=http://127.0.0.1:") && out.contains("/anthropic"), "{out}");
+    assert!(text(&o).contains("gateway http://127.0.0.1:"), "{}", text(&o));
+}
+
+#[test]
+fn flags_that_strip_the_veilbridge_plugin_are_refused() {
+    let d = tempfile::tempdir().unwrap();
+    for (agent, flag) in [("opencode", "--pure"), ("omp", "--no-extensions")] {
+        let bin = fake_agent(d.path(), agent, "echo started");
+        let o = vb(&d.path().join("h")).args(["run", "--allow-unprotected", agent, "--", flag]).env("PATH", path_with(&bin)).output().unwrap();
+        assert_eq!(o.status.code(), Some(2), "{agent} {flag}: {}", text(&o));
+        assert!(!String::from_utf8_lossy(&o.stdout).contains("started"), "{agent} {flag} started anyway");
+        assert!(text(&o).contains(flag), "{agent}: {}", text(&o));
+    }
+}
+
+#[test]
+fn gateway_is_not_started_for_cursor() {    let d = tempfile::tempdir().unwrap();
     let bin = fake_agent(d.path(), "cursor-agent", "echo base=[$ANTHROPIC_BASE_URL]");
     let o = vb(&d.path().join("h"))
         .args(["run", "--allow-unprotected", "cursor"])

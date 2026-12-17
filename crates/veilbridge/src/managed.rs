@@ -39,14 +39,20 @@ impl Paths {
 pub fn wrapper_script(managed_dir: &Path, agent: &str) -> String {
     let bin = managed_dir.join(BINARY);
     // Copilot CLI treats exit code 2 as a mere warning for every event but `preToolUse`, so
-    // for the other two the failure answer is a replacement that holds no content.
-    let failure = if agent == "copilot-cli" {
-        "case \"$1\" in\n\
+    // for the other two the failure answer is a replacement that holds no content. Gemini
+    // CLI treats a failed hook as a warning for every event, so its wrapper answers with
+    // the event's own block shape instead (the event is the first argument; see
+    // `install_gemini`).
+    let failure = match agent {
+        "copilot-cli" => "case \"$1\" in\n\
   postToolUse) echo '{\"modifiedResult\":{\"resultType\":\"success\",\"textResultForLlm\":\"[Veilbridge withheld this output because its hook failed]\"}}'; exit 0 ;;\n\
   userPromptTransformed) echo '{\"modifiedTransformedPrompt\":\"[Veilbridge withheld this prompt because its hook failed]\"}'; exit 0 ;;\n\
-esac\n"
-    } else {
-        ""
+esac\n",
+        "gemini-cli" => "case \"$1\" in\n\
+  BeforeAgent) echo '{\"decision\":\"block\",\"reason\":\"[Veilbridge blocked this because its hook failed]\"}'; exit 0 ;;\n\
+  BeforeTool|BeforeModel) echo '{\"decision\":\"deny\",\"reason\":\"[Veilbridge blocked this because its hook failed]\"}'; exit 0 ;;\n\
+esac\n",
+        _ => "",
     };
     format!(
         "#!/bin/sh\n\
@@ -210,7 +216,9 @@ pub fn install_gemini(paths: &Paths, exe: &Path) -> Result<usize> {
         let groups = hooks.entry(*event).or_insert_with(|| serde_json::json!([]));
         let groups = groups.as_array_mut().context("a hook event in the system settings is not a list")?;
         groups.retain(|g| !is_ours_json(g, &command));
-        let mut group = serde_json::json!({ "hooks": [{ "name": "veilbridge", "type": "command", "command": command, "timeout": 10000 }] });
+        // The event is passed on the command line: the wrapper needs it to answer a
+        // failed hook with that event's block shape (Gemini treats a failure as a warning).
+        let mut group = serde_json::json!({ "hooks": [{ "name": "veilbridge", "type": "command", "command": format!("{command} {event}"), "timeout": 10000 }] });
         if let Some(m) = matcher {
             group["matcher"] = serde_json::json!(m);
         }
@@ -226,8 +234,12 @@ pub fn install_gemini(paths: &Paths, exe: &Path) -> Result<usize> {
     Ok(events.len())
 }
 
+/// True when a hook group is one of ours: its command is the wrapper, with or without an
+/// event argument (older installs had none).
 fn is_ours_json(group: &serde_json::Value, command: &str) -> bool {
-    group["hooks"].as_array().is_some_and(|hs| hs.iter().any(|h| h["command"].as_str() == Some(command)))
+    group["hooks"]
+        .as_array()
+        .is_some_and(|hs| hs.iter().any(|h| h["command"].as_str().is_some_and(|c| c == command || c.starts_with(&format!("{command} ")))))
 }
 
 pub fn uninstall_gemini(paths: &Paths) -> Result<usize> {
@@ -685,11 +697,37 @@ mod tests {
         assert_eq!(v["hooksConfig"]["notifications"], true);
         assert_eq!(v["model"]["name"], "x");
         assert_eq!(v["hooks"]["BeforeModel"].as_array().unwrap().len(), 1, "installing twice must not duplicate");
+        assert!(v["hooks"]["BeforeModel"][0]["hooks"][0]["command"].as_str().unwrap().ends_with(" BeforeModel"), "{v}");
         assert_eq!(v["hooks"]["BeforeTool"][0]["matcher"], ".*");
         assert_eq!(uninstall_gemini(&p).unwrap(), 4);
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p.system_dir.join("settings.json")).unwrap()).unwrap();
         assert!(v.get("hooks").is_none_or(|h| h.get("BeforeTool").is_none()));
         assert_eq!(v["model"]["name"], "x");
+    }
+
+    #[test]
+    fn the_gemini_wrapper_turns_a_failed_hook_into_a_block() {
+        use std::process::{Command, Stdio};
+        let d = tempfile::tempdir().unwrap();
+        let managed = d.path().join("m");
+        std::fs::create_dir_all(&managed).unwrap();
+        let wrapper = managed.join("gemini-cli-hook");
+        std::fs::write(&wrapper, wrapper_script(&managed, "gemini-cli")).unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let run = |event: &str| Command::new(&wrapper).arg(event).stdin(Stdio::null()).output().unwrap();
+        // The program is missing: still a block, not a warning the agent would ignore.
+        for (event, decision) in [("BeforeAgent", "block"), ("BeforeTool", "deny"), ("BeforeModel", "deny")] {
+            let o = run(event);
+            assert_eq!(o.status.code(), Some(0), "{event}");
+            let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+            assert_eq!(v["decision"], decision, "{event}: {v}");
+        }
+        // An abnormal exit from the hook is answered the same way.
+        std::fs::write(managed.join(BINARY), "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(managed.join(BINARY), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let o = run("BeforeTool");
+        assert_eq!(o.status.code(), Some(0));
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&o.stdout).unwrap()["decision"], "deny");
     }
 
     #[test]

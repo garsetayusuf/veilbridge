@@ -105,7 +105,7 @@ fn install_writes_four_events_into_the_gemini_settings_and_uninstall_removes_onl
     let gem = dir.path().join("gemini");
     std::fs::create_dir_all(&gem).unwrap();
     std::fs::write(gem.join("settings.json"), r#"{"security":{"auth":{"selectedType":"gemini-api-key"}},"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/bin/other"}]}]}}"#).unwrap();
-    let o = run(&home, &["install-hooks", "gemini-cli", "--config-dir", gem.to_str().unwrap()], "");
+    let o = run(&home, &["hooks", "install", "gemini-cli", "--config-dir", gem.to_str().unwrap()], "");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(String::from_utf8_lossy(&o.stdout).contains("hooked 4 events"));
     let v: Value = serde_json::from_str(&std::fs::read_to_string(gem.join("settings.json")).unwrap()).unwrap();
@@ -115,7 +115,7 @@ fn install_writes_four_events_into_the_gemini_settings_and_uninstall_removes_onl
         assert_eq!(h["timeout"], 10000);
     }
     assert_eq!(v["security"]["auth"]["selectedType"], "gemini-api-key");
-    let o = run(&home, &["uninstall-hooks", "gemini-cli", "--config-dir", gem.to_str().unwrap()], "");
+    let o = run(&home, &["hooks", "uninstall", "gemini-cli", "--config-dir", gem.to_str().unwrap()], "");
     assert!(String::from_utf8_lossy(&o.stdout).contains("removed 4 hook entries"));
     let v: Value = serde_json::from_str(&std::fs::read_to_string(gem.join("settings.json")).unwrap()).unwrap();
     assert_eq!(v["hooks"]["SessionStart"][0]["hooks"][0]["command"], "/bin/other");

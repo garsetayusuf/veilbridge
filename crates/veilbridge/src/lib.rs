@@ -147,8 +147,62 @@ enum Command {
         /// The event, for an agent whose payloads do not name it (copilot-cli, cursor, shim).
         event: Option<String>,
     },
+    /// Install, remove or check Veilbridge's hooks in a coding agent's settings.
+    #[command(subcommand)]
+    Hooks(HooksCommand),
+    /// Start a coding agent with the secrets taken out of its environment, after checking
+    /// that its hooks are in place, and keep checking while it runs.
+    Run {
+        /// claude, codex, gemini, copilot, opencode, omp or cursor (hooks are checked), or any
+        /// other program (only its environment is scrubbed).
+        target: String,
+        /// Arguments for the agent, after `--`.
+        #[arg(last = true)]
+        args: Vec<String>,
+        #[command(flatten)]
+        launch: LaunchArgs,
+    },
+    /// Start a shell with the secrets taken out of its environment, for agents Veilbridge
+    /// has no hooks for.
+    Shell {
+        #[command(flatten)]
+        launch: LaunchArgs,
+    },
+    /// The MCP server, and its registration with an agent.
+    #[command(subcommand)]
+    Mcp(McpCommand),
+    /// Tell an agent to use the MCP `read_file` tool for files that may hold credentials.
+    #[command(subcommand)]
+    Skill(SkillCommand),
+    /// Check the whole setup (home folder, daemon, boot service, every agent) and say how to fix
+    /// what is wrong. Exits 1 if something is.
+    Doctor,
+    /// Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS.
+    Service {
+        /// What to do: install, uninstall or status.
+        #[arg(value_enum)]
+        action: ServiceAction,
+        /// Write the service file here instead of the usual folder (for tests and packaging).
+        #[arg(long, value_name = "DIR")]
+        dir: Option<PathBuf>,
+        /// Write the file but do not tell systemd or launchd about it.
+        #[arg(long)]
+        no_activate: bool,
+    },
+    /// List credential files (.env, .npmrc, ...) without reading them.
+    Discover {
+        /// The folder to look in (default: the current directory).
+        dir: Option<PathBuf>,
+        /// Also look for the usual credential files in your home folder.
+        #[arg(long)]
+        include_home: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum HooksCommand {
     /// Install Veilbridge's hooks into a coding agent's settings.
-    InstallHooks {
+    Install {
         /// The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
         agent: String,
         /// The agent's config folder (default: its own variable, such as $CLAUDE_CONFIG_DIR or $CODEX_HOME, else its folder under your home).
@@ -168,7 +222,7 @@ enum Command {
         managed_dir: PathBuf,
     },
     /// Remove Veilbridge's hooks from a coding agent's settings, leaving everything else.
-    UninstallHooks {
+    Uninstall {
         /// The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
         agent: String,
         #[arg(long, value_name = "DIR")]
@@ -181,66 +235,8 @@ enum Command {
         #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed")]
         managed_dir: PathBuf,
     },
-    /// Start a coding agent with the secrets taken out of its environment, after checking
-    /// that its hooks are in place, and keep checking while it runs.
-    Run {
-        /// claude, codex, gemini, copilot, opencode, omp or cursor (hooks are checked), or any
-        /// other program (only its environment is scrubbed).
-        target: String,
-        /// Arguments for the agent, after `--`.
-        #[arg(last = true)]
-        args: Vec<String>,
-        #[command(flatten)]
-        launch: LaunchArgs,
-    },
-    /// Start a shell with the secrets taken out of its environment, for agents Veilbridge
-    /// has no hooks for.
-    Shell {
-        #[command(flatten)]
-        launch: LaunchArgs,
-    },
-    /// Register the MCP server (`veilbridge mcp`) with an agent, so it can read files with
-    /// secrets replaced by placeholders.
-    InstallMcp {
-        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
-        agent: String,
-        #[arg(long, value_name = "DIR")]
-        config_dir: Option<PathBuf>,
-        /// Remove it instead.
-        #[arg(long)]
-        remove: bool,
-    },
-    /// Tell an agent to use the MCP `read_file` tool for files that may hold credentials: a skill
-    /// for Claude Code, a rule for Cursor, and a marked block in the instructions file of the
-    /// others. This asks the agent; the hooks are what enforce.
-    InstallSkill {
-        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
-        agent: String,
-        #[arg(long, value_name = "DIR")]
-        config_dir: Option<PathBuf>,
-        /// Remove it instead.
-        #[arg(long)]
-        remove: bool,
-    },
-    /// Run the MCP server: tools that return files with secrets replaced by placeholders.
-    /// An agent starts this itself; see `install-mcp`.
-    Mcp,
-    /// Check the whole setup (home folder, daemon, boot service, every agent) and say how to fix
-    /// what is wrong. Exits 1 if something is.
-    Doctor,
-    /// Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS.
-    Service {
-        /// install, uninstall or status.
-        action: String,
-        /// Write the service file here instead of the usual folder (for tests and packaging).
-        #[arg(long, value_name = "DIR")]
-        dir: Option<PathBuf>,
-        /// Write the file but do not tell systemd or launchd about it.
-        #[arg(long)]
-        no_activate: bool,
-    },
     /// Check that an agent's hooks are installed, intact and not switched off.
-    Integrity {
+    Check {
         /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
         agent: String,
         #[arg(long, value_name = "DIR")]
@@ -250,14 +246,60 @@ enum Command {
         #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed")]
         managed_dir: PathBuf,
     },
-    /// List credential files (.env, .npmrc, ...) without reading them.
-    Discover {
-        /// The folder to look in (default: the current directory).
-        dir: Option<PathBuf>,
-        /// Also look for the usual credential files in your home folder.
-        #[arg(long)]
-        include_home: bool,
+}
+
+#[derive(Subcommand)]
+enum McpCommand {
+    /// Run the MCP server: tools that return files with secrets replaced by placeholders.
+    /// An agent starts this itself; see `mcp install`.
+    Serve,
+    /// Register the MCP server with an agent, so it can read files with secrets replaced by placeholders.
+    Install {
+        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
+        agent: String,
+        #[arg(long, value_name = "DIR")]
+        config_dir: Option<PathBuf>,
     },
+    /// Remove the MCP server from an agent, leaving everything else in its file.
+    Remove {
+        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
+        agent: String,
+        #[arg(long, value_name = "DIR")]
+        config_dir: Option<PathBuf>,
+    },
+}
+
+/// The instruction an agent is told to read, in the place that agent reads its standing
+/// instructions: a skill for Claude Code, a rule for Cursor, and a marked block in the
+/// instructions file of the others. This asks the agent; the hooks are what enforce.
+#[derive(Subcommand)]
+enum SkillCommand {
+    /// Write the instructions for an agent.
+    Install {
+        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp, cursor, agents (the
+        /// shared ~/.agents folder) or all.
+        agent: String,
+        #[arg(long, value_name = "DIR")]
+        config_dir: Option<PathBuf>,
+    },
+    /// Remove the instructions from an agent.
+    Remove {
+        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp, cursor, agents or all.
+        agent: String,
+        #[arg(long, value_name = "DIR")]
+        config_dir: Option<PathBuf>,
+    },
+}
+
+/// What to do with the boot service.
+#[derive(clap::ValueEnum, Clone, Copy)]
+enum ServiceAction {
+    /// Write the service file and start it now and at every login.
+    Install,
+    /// Stop it and remove the service file.
+    Uninstall,
+    /// Say whether the service file is there and what the service manager thinks of it.
+    Status,
 }
 
 /// Options shared by `run` and `shell`.
@@ -266,7 +308,7 @@ struct LaunchArgs {
     /// The agent's config folder (default: $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex).
     #[arg(long, value_name = "DIR")]
     config_dir: Option<PathBuf>,
-    /// Where system-wide hooks are installed (default as for `install-hooks --managed`).
+    /// Where system-wide hooks are installed (default as for `hooks install --managed`).
     #[arg(long, value_name = "DIR")]
     system_dir: Option<PathBuf>,
     #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed")]
@@ -362,7 +404,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         .map(|_| ExitCode::SUCCESS),
         Command::Hook { .. } => unreachable!("handled in main"),
         #[cfg(unix)]
-        Command::InstallHooks { agent, managed: true, system_dir, managed_dir, .. } => {
+        Command::Hooks(HooksCommand::Install { agent, managed: true, system_dir, managed_dir, .. }) => {
             let paths = managed::Paths { system_dir: system_dir_for(&agent, system_dir)?, managed_dir };
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
             let n = match agent.as_str() {
@@ -386,7 +428,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(unix)]
-        Command::UninstallHooks { agent, managed: true, system_dir, managed_dir, .. } => {
+        Command::Hooks(HooksCommand::Uninstall { agent, managed: true, system_dir, managed_dir, .. }) => {
             let paths = managed::Paths { system_dir: system_dir_for(&agent, system_dir)?, managed_dir };
             let n = match agent.as_str() {
                 "codex" => managed::uninstall_codex(&paths)?,
@@ -401,7 +443,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("removed {n} managed hook entries");
             Ok(ExitCode::SUCCESS)
         }
-        Command::InstallHooks { agent, config_dir, .. } => {
+        Command::Hooks(HooksCommand::Install { agent, config_dir, .. }) => {
             let settings = agent_settings(&agent, config_dir)?;
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
             let n = install::install_for(&agent, &settings, &exe, &std::fs::canonicalize(&home).unwrap_or(home.clone()))?;
@@ -416,7 +458,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("Start the daemon with `veilbridge daemon`. Until it runs, the hooks block prompts and withhold tool output, because they cannot check anything.");
             Ok(ExitCode::SUCCESS)
         }
-        Command::UninstallHooks { agent, config_dir, .. } => {
+        Command::Hooks(HooksCommand::Uninstall { agent, config_dir, .. }) => {
             let settings = agent_settings(&agent, config_dir)?;
             println!("removed {} hook entries from {}", install::uninstall_for(&agent, &settings)?, settings.display());
             Ok(ExitCode::SUCCESS)
@@ -436,7 +478,20 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         #[cfg(unix)]
         Command::Run { target, args, launch } => run_launcher(&home, target, args, launch),
-        Command::InstallMcp { agent, config_dir, remove } => {
+        Command::Mcp(cmd) => {
+            let (agent, config_dir, remove) = match cmd {
+                McpCommand::Serve => {
+                    let socket = socket_path(&home);
+                    let mut daemon = IpcDaemon { socket, client: None };
+                    let project = std::env::current_dir().context("cannot find the current folder")?;
+                    let session = std::env::var("VEILBRIDGE_SESSION").unwrap_or_else(|_| "mcp".into());
+                    let mut server = mcp::Server { daemon: &mut daemon, project, session };
+                    mcp::serve(std::io::stdin().lock(), std::io::stdout().lock(), &mut server)?;
+                    return Ok(ExitCode::SUCCESS);
+                }
+                McpCommand::Install { agent, config_dir } => (agent, config_dir, false),
+                McpCommand::Remove { agent, config_dir } => (agent, config_dir, true),
+            };
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
             let home = std::fs::canonicalize(&home).unwrap_or(home.clone());
             let report = |file: &Path, removed: Option<bool>| match removed {
@@ -495,43 +550,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::InstallSkill { agent, config_dir, remove } => {
-            let dir = agent_dir(&agent, config_dir)?;
-            let (file, whole) = match agent.as_str() {
-                "claude-code" => (dir.join("skills/veilbridge/SKILL.md"), Some(instructions::claude_skill())),
-                "cursor" => (dir.join("rules/veilbridge.mdc"), Some(instructions::cursor_rule())),
-                "codex" | "omp" | "opencode" => (dir.join("AGENTS.md"), None),
-                "gemini-cli" => (dir.join("GEMINI.md"), None),
-                "copilot-cli" => (dir.join("copilot-instructions.md"), None),
-                other => bail!("no instructions for {other:?}"),
-            };
-            match (remove, whole) {
-                (false, Some(text)) => {
-                    if let Some(parent) = file.parent() {
-                        std::fs::create_dir_all(parent)?;
-                    }
-                    std::fs::write(&file, text)?;
-                    println!("wrote {}", file.display());
-                }
-                (false, None) => {
-                    instructions::install_block(&file)?;
-                    println!("added the instructions to {}", file.display());
-                }
-                (true, Some(_)) => {
-                    let _ = std::fs::remove_file(&file);
-                    println!("removed {}", file.display());
-                }
-                (true, None) => println!("{}", if instructions::remove_block(&file)? { format!("removed the instructions from {}", file.display()) } else { "no instructions to remove".to_string() }),
-            }
+        Command::Skill(SkillCommand::Install { agent, config_dir }) => {
+            install_skill(&agent, config_dir, false)?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Mcp => {
-            let socket = socket_path(&home);
-            let mut daemon = IpcDaemon { socket, client: None };
-            let project = std::env::current_dir().context("cannot find the current folder")?;
-            let session = std::env::var("VEILBRIDGE_SESSION").unwrap_or_else(|_| "mcp".into());
-            let mut server = mcp::Server { daemon: &mut daemon, project, session };
-            mcp::serve(std::io::stdin().lock(), std::io::stdout().lock(), &mut server)?;
+        Command::Skill(SkillCommand::Remove { agent, config_dir }) => {
+            install_skill(&agent, config_dir, true)?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(unix)]
@@ -540,7 +564,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             run_launcher(&home, shell, Vec::new(), launch)
         }
         #[cfg(unix)]
-        Command::Integrity { agent, config_dir, system_dir, managed_dir } => {
+        Command::Hooks(HooksCommand::Check { agent, config_dir, system_dir, managed_dir }) => {
             match agent.as_str() {
                 "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "opencode" | "omp" | "cursor" => {}
                 other => bail!("no hooks are known for {other:?} (claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor)"),
@@ -559,26 +583,26 @@ fn run(cli: Cli) -> Result<ExitCode> {
         #[cfg(not(unix))]
         Command::Doctor => bail!("this command is only available on macOS and Linux for now"),
         #[cfg(not(unix))]
-        Command::InstallHooks { managed: true, .. } | Command::UninstallHooks { managed: true, .. } | Command::Run { .. } | Command::Shell { .. } | Command::Integrity { .. } => {
+        Command::Hooks(HooksCommand::Install { managed: true, .. }) | Command::Hooks(HooksCommand::Uninstall { managed: true, .. }) | Command::Run { .. } | Command::Shell { .. } | Command::Hooks(HooksCommand::Check { .. }) => {
             bail!("this command is only available on macOS and Linux for now")
         }
         Command::Service { action, dir, no_activate } => {
             service::require_supported()?;
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
             let home = std::fs::canonicalize(&home).unwrap_or(home.clone());
-            match action.as_str() {
-                "install" => {
+            match action {
+                ServiceAction::Install => {
                     let running = Client::connect(&socket_path(&home)).is_ok();
                     for l in service::install(&exe, &home, dir.as_deref(), !no_activate, running)? {
                         println!("{l}");
                     }
                 }
-                "uninstall" => {
+                ServiceAction::Uninstall => {
                     for l in service::uninstall(dir.as_deref(), !no_activate)? {
                         println!("{l}");
                     }
                 }
-                "status" => {
+                ServiceAction::Status => {
                     let (file, state) = service::status(&exe, &home, dir.as_deref())?;
                     match state {
                         None => println!("not installed ({} would be created)", file.display()),
@@ -592,7 +616,6 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         }
                     }
                 }
-                other => bail!("unknown action {other:?}; use install, uninstall or status"),
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -919,6 +942,52 @@ fn agent_dir(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
         p = p.parent().map(Path::to_path_buf).context("the settings file has no parent folder")?;
     }
     Ok(p)
+}
+
+/// Write or remove the instructions for one agent, or (`all`) for every one of them.
+fn install_skill(agent: &str, config_dir: Option<PathBuf>, remove: bool) -> Result<()> {
+    if agent == "all" {
+        for a in ["claude-code", "codex", "gemini-cli", "copilot-cli", "opencode", "omp", "cursor", "agents"] {
+            install_skill(a, config_dir.clone(), remove)?;
+        }
+        return Ok(());
+    }
+    let dir = if agent == "agents" {
+        // The shared folder, found like every other agent's config folder.
+        match config_dir {
+            Some(d) => d,
+            None => PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).context("cannot find your home folder; pass --config-dir")?).join(".agents"),
+        }
+    } else {
+        agent_dir(agent, config_dir)?
+    };
+    let (file, whole) = match agent {
+        "claude-code" | "agents" => (dir.join("skills/veilbridge/SKILL.md"), Some(instructions::claude_skill())),
+        "cursor" => (dir.join("rules/veilbridge.mdc"), Some(instructions::cursor_rule())),
+        "codex" | "omp" | "opencode" => (dir.join("AGENTS.md"), None),
+        "gemini-cli" => (dir.join("GEMINI.md"), None),
+        "copilot-cli" => (dir.join("copilot-instructions.md"), None),
+        other => bail!("no instructions for {other:?}"),
+    };
+    match (remove, whole) {
+        (false, Some(text)) => {
+            if let Some(parent) = file.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&file, text)?;
+            println!("wrote {}", file.display());
+        }
+        (false, None) => {
+            instructions::install_block(&file)?;
+            println!("added the instructions to {}", file.display());
+        }
+        (true, Some(_)) => {
+            let _ = std::fs::remove_file(&file);
+            println!("removed {}", file.display());
+        }
+        (true, None) => println!("{}", if instructions::remove_block(&file)? { format!("removed the instructions from {}", file.display()) } else { "no instructions to remove".to_string() }),
+    }
+    Ok(())
 }
 
 /// The major version of the `opencode` on the path (1 unless it says 2 or more), or the one in

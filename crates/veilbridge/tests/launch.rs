@@ -1,5 +1,5 @@
 #![cfg(unix)]
-//! `veilbridge run`, `shell` and `integrity`, as the real command with a real daemon.
+//! `veilbridge run`, `shell` and `hooks check`, as the real command with a real daemon.
 
 mod common;
 
@@ -61,7 +61,7 @@ fn the_agents_own_credentials_and_listed_variables_are_kept() {
     let bin = fake_agent(d.path(), "claude", "echo anthropic=$ANTHROPIC_API_KEY other=$MY_SERVICE_TOKEN kept=$KEEP_ME_TOKEN");
     let cfg = d.path().join("cfg");
     let home = d.path().join("home");
-    assert!(vb(&home).args(["install-hooks", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
+    assert!(vb(&home).args(["hooks", "install", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
     let o = vb(&home)
         .args(["run", "--keep", "KEEP_ME_*", "--config-dir"])
         .arg(&cfg)
@@ -85,7 +85,7 @@ fn gateway_points_claude_at_the_local_gateway() {
     let bin = fake_agent(d.path(), "claude", "echo base=$ANTHROPIC_BASE_URL");
     let cfg = d.path().join("cfg");
     let home = d.path().join("home");
-    assert!(vb(&home).args(["install-hooks", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
+    assert!(vb(&home).args(["hooks", "install", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
     let o = vb(&home)
         .args(["run", "--config-dir"])
         .arg(&cfg)
@@ -148,7 +148,7 @@ fn egress_proxy_env_is_set_for_claude() {
     let bin = fake_agent(d.path(), "claude", "echo proxy=$HTTPS_PROXY no_proxy=$NO_PROXY");
     let cfg = d.path().join("cfg");
     let home = d.path().join("home");
-    assert!(vb(&home).args(["install-hooks", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
+    assert!(vb(&home).args(["hooks", "install", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
     let o = vb(&home)
         .args(["run", "--config-dir"])
         .arg(&cfg)
@@ -197,7 +197,7 @@ fn require_managed_refuses_user_level_hooks() {
     let d = tempfile::tempdir().unwrap();
     let bin = fake_agent(d.path(), "claude", "echo started");
     let (home, cfg) = (d.path().join("h"), d.path().join("cfg"));
-    assert!(vb(&home).args(["install-hooks", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
+    assert!(vb(&home).args(["hooks", "install", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
     let o = vb(&home).args(["run", "--require-managed", "--config-dir"]).arg(&cfg).arg("claude").env("PATH", path_with(&bin)).output().unwrap();
     assert_eq!(o.status.code(), Some(2));
     assert!(text(&o).contains("managed hooks"), "{}", text(&o));
@@ -207,9 +207,9 @@ fn require_managed_refuses_user_level_hooks() {
 fn integrity_reports_a_healthy_install_and_every_way_it_breaks() {
     let d = tempfile::tempdir().unwrap();
     let (home, cfg) = (d.path().join("h"), d.path().join("cfg"));
-    let check = |cfg: &Path| vb(&home).args(["integrity", "claude-code", "--config-dir"]).arg(cfg).current_dir(d.path()).output().unwrap();
+    let check = |cfg: &Path| vb(&home).args(["hooks", "check", "claude-code", "--config-dir"]).arg(cfg).current_dir(d.path()).output().unwrap();
     assert_eq!(check(&cfg).status.code(), Some(1), "nothing installed yet");
-    assert!(vb(&home).args(["install-hooks", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
+    assert!(vb(&home).args(["hooks", "install", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
     let ok = check(&cfg);
     assert_eq!(ok.status.code(), Some(0), "{}", text(&ok));
     assert!(text(&ok).contains("user-level hooks"));
@@ -244,7 +244,7 @@ fn the_agent_is_stopped_when_its_hooks_are_changed_while_it_runs() {
     let d = tempfile::tempdir().unwrap();
     let bin = fake_agent(d.path(), "claude", "sleep 30");
     let (home, cfg) = (d.path().join("h"), d.path().join("cfg"));
-    assert!(vb(&home).args(["install-hooks", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
+    assert!(vb(&home).args(["hooks", "install", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
     let child = vb(&home).args(["run", "--check-secs", "1", "--config-dir"]).arg(&cfg).arg("claude").current_dir(d.path()).env("PATH", path_with(&bin)).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
     std::thread::sleep(Duration::from_millis(1500));
     let file = cfg.join("settings.json");
@@ -305,7 +305,7 @@ fn the_shell_command_scrubs_too() {
 
 fn mcp_session(home: &Path, project: &Path, messages: &[serde_json::Value]) -> Vec<serde_json::Value> {
     use std::io::Write;
-    let mut child = vb(home).arg("mcp").current_dir(project).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child = vb(home).args(["mcp", "serve"]).current_dir(project).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     {
         let mut stdin = child.stdin.take().unwrap();
         for m in messages {
@@ -363,9 +363,9 @@ fn integrity_checks_every_agents_user_level_install() {
     let home = d.path().join("h");
     for agent in ["claude-code", "codex", "gemini-cli", "copilot-cli", "opencode", "omp", "cursor"] {
         let cfg = d.path().join(format!("cfg-{agent}"));
-        let check = || vb(&home).args(["integrity", agent, "--system-dir"]).arg(d.path().join("nosys")).arg("--config-dir").arg(&cfg).current_dir(d.path()).output().unwrap();
+        let check = || vb(&home).args(["hooks", "check", agent, "--system-dir"]).arg(d.path().join("nosys")).arg("--config-dir").arg(&cfg).current_dir(d.path()).output().unwrap();
         assert_eq!(check().status.code(), Some(1), "{agent}: nothing installed yet");
-        assert!(vb(&home).args(["install-hooks", agent, "--config-dir"]).arg(&cfg).output().unwrap().status.success(), "{agent}");
+        assert!(vb(&home).args(["hooks", "install", agent, "--config-dir"]).arg(&cfg).output().unwrap().status.success(), "{agent}");
         let o = check();
         // Codex also asks the codex program whether it trusts the hooks, which a test machine lacks.
         if agent != "codex" {
@@ -412,16 +412,16 @@ fn mcp_registers_for_desktop_apps_too() {
     for agent in ["claude-desktop", "vscode"] {
         for _ in 0..2 {
             // Twice: the second must change nothing.
-            let o = vb(&home).args(["install-mcp", agent, "--config-dir"]).arg(&cfg).output().unwrap();
+            let o = vb(&home).args(["mcp", "install", agent, "--config-dir"]).arg(&cfg).output().unwrap();
             assert!(o.status.success(), "{agent}: {}", text(&o));
         }
     }
     let desktop: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(cfg.join("claude_desktop_config.json")).unwrap()).unwrap();
-    assert!(desktop["mcpServers"]["veilbridge"]["args"].as_array().unwrap().iter().any(|a| a == "mcp"), "{desktop}");
+    assert!(desktop["mcpServers"]["veilbridge"]["args"].as_array().unwrap().iter().any(|a| a == "serve"), "{desktop}");
     let vscode: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(cfg.join("mcp.json")).unwrap()).unwrap();
     assert_eq!(vscode["servers"]["veilbridge"]["type"], "stdio");
     // Hooks are not installed for a desktop app: only MCP is.
-    let o = vb(&home).args(["install-hooks", "claude-desktop", "--config-dir"]).arg(&cfg).output().unwrap();
+    let o = vb(&home).args(["hooks", "install", "claude-desktop", "--config-dir"]).arg(&cfg).output().unwrap();
     assert_eq!(o.status.code(), Some(2), "{}", text(&o));
 }
 
@@ -451,7 +451,7 @@ fn scan_scope_filters_national_kinds_but_keeps_global_ones() {
 fn integrity_of_an_unknown_agent_is_a_usage_error_not_a_problem() {
     let d = tempfile::tempdir().unwrap();
     let home = d.path().join("h");
-    let o = vb(&home).arg("integrity").arg("bogus-agent").output().unwrap();
+    let o = vb(&home).args(["hooks", "check", "bogus-agent"]).output().unwrap();
     assert_eq!(o.status.code(), Some(2), "{}", text(&o));
 }
 
@@ -481,12 +481,12 @@ fn the_mcp_server_and_the_instructions_install_and_remove_for_every_agent() {
     let home = d.path().join("h");
     for agent in ["claude-code", "codex", "gemini-cli", "copilot-cli", "opencode", "omp", "cursor"] {
         let cfg = d.path().join(format!("cfg-{agent}"));
-        let run = |sub: &str, extra: &[&str]| vb(&home).arg(sub).arg(agent).arg("--config-dir").arg(&cfg).args(extra).output().unwrap();
-        for sub in ["install-mcp", "install-skill"] {
-            let o = run(sub, &[]);
-            assert!(o.status.success(), "{sub} {agent}: {}", text(&o));
-            let again = run(sub, &[]);
-            assert!(again.status.success(), "{sub} {agent} twice");
+        let run = |sub: &[&str]| vb(&home).args(sub).arg(agent).arg("--config-dir").arg(&cfg).output().unwrap();
+        for sub in [["mcp", "install"], ["skill", "install"]] {
+            let o = run(&sub);
+            assert!(o.status.success(), "{} {agent}: {}", sub.join(" "), text(&o));
+            let again = run(&sub);
+            assert!(again.status.success(), "{} {agent} twice", sub.join(" "));
         }
         // Something was written under the agent's folder, and it names the tool or the placeholder.
         let mut found = String::new();
@@ -500,9 +500,9 @@ fn the_mcp_server_and_the_instructions_install_and_remove_for_every_agent() {
         }
         walk(d.path(), &mut found);
         assert!(found.contains("read_file") && (found.contains(BIN) || found.contains("veilbridge")), "{agent}");
-        for sub in ["install-mcp", "install-skill"] {
-            let o = run(sub, &["--remove"]);
-            assert!(o.status.success(), "{sub} --remove {agent}: {}", text(&o));
+        for sub in [["mcp", "remove"], ["skill", "remove"]] {
+            let o = run(&sub);
+            assert!(o.status.success(), "{} {agent}: {}", sub.join(" "), text(&o));
         }
     }
     // Everything it wrote is gone again.

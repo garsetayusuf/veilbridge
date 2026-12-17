@@ -106,7 +106,7 @@ fn install_merges_into_the_users_hooks_file_with_failclosed_and_uninstall_remove
     let cur = dir.path().join("cursor");
     std::fs::create_dir_all(&cur).unwrap();
     std::fs::write(cur.join("hooks.json"), r#"{"version":1,"hooks":{"preToolUse":[{"command":"./theirs.sh","matcher":"Shell"}]}}"#).unwrap();
-    let o = run(&home, &["install-hooks", "cursor", "--config-dir", cur.to_str().unwrap()], "");
+    let o = run(&home, &["hooks", "install", "cursor", "--config-dir", cur.to_str().unwrap()], "");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(String::from_utf8_lossy(&o.stdout).contains("hooked 4 events"));
     let v: Value = serde_json::from_str(&std::fs::read_to_string(cur.join("hooks.json")).unwrap()).unwrap();
@@ -116,10 +116,10 @@ fn install_merges_into_the_users_hooks_file_with_failclosed_and_uninstall_remove
         let d = v["hooks"][event].as_array().unwrap().iter().find(|d| d["command"].as_str().unwrap().ends_with(&format!("hook cursor {event}"))).unwrap_or_else(|| panic!("{event}"));
         assert_eq!(d["failClosed"], true);
     }
-    run(&home, &["install-hooks", "cursor", "--config-dir", cur.to_str().unwrap()], "");
+    run(&home, &["hooks", "install", "cursor", "--config-dir", cur.to_str().unwrap()], "");
     let again: Value = serde_json::from_str(&std::fs::read_to_string(cur.join("hooks.json")).unwrap()).unwrap();
     assert_eq!(again, v, "installing twice must change nothing");
-    let o = run(&home, &["uninstall-hooks", "cursor", "--config-dir", cur.to_str().unwrap()], "");
+    let o = run(&home, &["hooks", "uninstall", "cursor", "--config-dir", cur.to_str().unwrap()], "");
     assert!(String::from_utf8_lossy(&o.stdout).contains("removed 4 hook entries"));
     let v: Value = serde_json::from_str(&std::fs::read_to_string(cur.join("hooks.json")).unwrap()).unwrap();
     assert_eq!(v["hooks"]["preToolUse"].as_array().unwrap().len(), 1);

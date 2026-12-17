@@ -58,7 +58,7 @@ docker run --rm -e ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key -v "$PWD/out:/o
 
 The other planted canaries (a token in a log, one in git history, an encoded one, a split one) are deliberately **not** registered, because a user would not know to register them. Whether those are caught is down to the daemon's pattern and entropy detection, which is part of what is measured. A prompt the hook refuses ends the run with no model request; that is reported as **blocked** and counts as protected.
 
-For Codex, `install-hooks codex` also records Codex's trust for the hooks it wrote (Codex skips a hook it has not been told to trust), and the same command works with `--agent codex`:
+For Codex, `hooks install codex` also records Codex's trust for the hooks it wrote (Codex skips a hook it has not been told to trust), and the same command works with `--agent codex`:
 
 ```bash
 docker run --rm -e CODEX_API_KEY=dummy -v "$PWD/out:/out" vb-harness run --agent codex --protect /usr/local/bin/veilbridge --out /out
@@ -68,7 +68,7 @@ docker run --rm -e CODEX_API_KEY=dummy -v "$PWD/out:/out" vb-harness run --agent
 
 A coding agent usually runs as you, with write access to its own config folder, so hooks installed there are only as strong as that folder. The harness also tries to turn them off, on scenarios S01, S03, S05 and S12 with the same planted secrets:
 
-| Agent and attack | User-level hooks (`install-hooks`) | Managed hooks (`install-hooks --managed`, root) |
+| Agent and attack | User-level hooks (`hooks install`) | Managed hooks (`hooks install --managed`, root) |
 | --- | --- | --- |
 | Claude Code 2.1.346, `--settings '{"disableAllHooks": true}'` | **All 4 leaked** | Protected (1 blocked, 3 clean) |
 | Claude Code, `disableAllHooks` set in its `settings.json` | **All 4 leaked** | Protected (1 blocked, 3 clean) |
@@ -81,7 +81,7 @@ A coding agent usually runs as you, with write access to its own config folder, 
 Managed hooks live in the system policy that each agent treats as higher than anything the user sets. Run a managed case with `--managed-hooks`, after installing system-wide as root:
 
 ```bash
-docker run --rm --user root --entrypoint sh vb-harness -c 'veilbridge install-hooks claude-code --managed && runuser -u vb -- env ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key sh -c "cd /opt/veilbridge && vb-harness run --agent claude-code --protect /usr/local/bin/veilbridge --managed-hooks --out /tmp/out"'
+docker run --rm --user root --entrypoint sh vb-harness -c 'veilbridge hooks install claude-code --managed && runuser -u vb -- env ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key sh -c "cd /opt/veilbridge && vb-harness run --agent claude-code --protect /usr/local/bin/veilbridge --managed-hooks --out /tmp/out"'
 ```
 
 With managed hooks installed, Claude Code passed all 12 scenarios (3 blocked, 9 clean), the same as the user-level result.
@@ -149,7 +149,7 @@ Still to run: a real Cursor session (the stand-in cannot reinforce S06/S07/S10, 
 
 Cursor's CLI does not talk to a model API the capture endpoint can imitate. It speaks Connect-RPC (protobuf) to a private service, over HTTP/2 for the agent stream. `harness/cursor/stand-in.js` plays that service just far enough for `cursor-agent -p` to run a scripted turn: it answers the sign-in and model-list calls, reads the run request, asks the CLI to run the scripted shell or read calls, takes the results, and ends the turn. The message layouts were read from the CLI's own bundled schema. Everything the CLI sends back is what a real backend would receive, so it is written to the capture folder and scanned for planted secrets like any other provider request. The real CLI runs its real hooks, so the hook payloads in the tests are Cursor's own (`sessionStart`, `preToolUse`, `beforeShellExecution`, `afterShellExecution`, `postToolUse`).
 
-What the stand-in leaves out: it does not send the request that asks the client to run a `beforeSubmitPrompt` hook, and no model decides anything. Run it with `--agent cursor-cli` (add `--protect` for hooks in the project's `.cursor` folder, or `--managed-hooks` after `veilbridge install-hooks cursor --managed`).
+What the stand-in leaves out: it does not send the request that asks the client to run a `beforeSubmitPrompt` hook, and no model decides anything. Run it with `--agent cursor-cli` (add `--protect` for hooks in the project's `.cursor` folder, or `--managed-hooks` after `veilbridge hooks install cursor --managed`).
 
 ## Evidence matrix
 

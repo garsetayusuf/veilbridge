@@ -84,12 +84,12 @@ fn install_writes_hooks_json_in_codex_home_and_uninstall_removes_only_ours() {
     let codex = dir.path().join("codex");
     std::fs::create_dir_all(&codex).unwrap();
     std::fs::write(codex.join("hooks.json"), r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/bin/other"}]}]}}"#).unwrap();
-    let o = run(&home, &["install-hooks", "codex", "--config-dir", codex.to_str().unwrap()], "");
+    let o = run(&home, &["hooks", "install", "codex", "--config-dir", codex.to_str().unwrap()], "");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let v: Value = serde_json::from_str(&std::fs::read_to_string(codex.join("hooks.json")).unwrap()).unwrap();
     assert!(v["hooks"]["PostToolUse"][0]["hooks"][0]["command"].as_str().unwrap().ends_with("hook codex"));
     assert_eq!(v["hooks"]["Stop"][0]["hooks"][0]["command"], "/bin/other");
-    let o = run(&home, &["uninstall-hooks", "codex", "--config-dir", codex.to_str().unwrap()], "");
+    let o = run(&home, &["hooks", "uninstall", "codex", "--config-dir", codex.to_str().unwrap()], "");
     assert!(String::from_utf8_lossy(&o.stdout).contains("removed 3 hook entries"));
     let v: Value = serde_json::from_str(&std::fs::read_to_string(codex.join("hooks.json")).unwrap()).unwrap();
     assert_eq!(v, json!({"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/bin/other"}]}]}}));

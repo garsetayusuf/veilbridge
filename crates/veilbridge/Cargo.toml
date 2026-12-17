@@ -6,22 +6,22 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-anyhow = "1.0.105"
-axum = "0.8.9"
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
-tokio = { version = "1.54.2", features = ["full"] }
-clap = { version = "4.6.10", features = ["derive"] }
+anyhow.workspace = true
+axum.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+clap.workspace = true
 libc = "0.2"
 ctrlc = { version = "3.5.4", features = ["termination"] }
-serde = "1.0.230"
-serde_json = "1.0.157"
+serde.workspace = true
+serde_json.workspace = true
 toml_edit = "0.22"
 vb-core = { version = "0.1.0", path = "../vb-core" }
 vb-ipc = { version = "0.1.0", path = "../vb-ipc" }
 
 [dev-dependencies]
-serde_json = "1.0.157"
-tempfile = "3.27.0"
+serde_json.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

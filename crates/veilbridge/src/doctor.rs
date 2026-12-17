@@ -101,15 +101,15 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
         let installed = found.as_ref().map(|p| version(p).unwrap_or_else(|| p.display().to_string()));
         match (&installed, v.layer, v.ok()) {
             (None, None, _) => out.push(line(Level::Info, agent, "not installed here", None)),
-            (Some(ver), None, _) => out.push(line(Level::Warn, agent, format!("{ver}: no Veilbridge hooks"), Some(&format!("veilbridge install-hooks {agent}")))),
+            (Some(ver), None, _) => out.push(line(Level::Warn, agent, format!("{ver}: no Veilbridge hooks"), Some(&format!("veilbridge hooks install {agent}")))),
             (found, Some(layer), true) => {
                 let kind = if layer == Layer::Managed { "system-wide hooks" } else { "user-level hooks (the agent can edit these)" };
                 out.push(line(Level::Ok, agent, format!("{}: {kind}, intact", found.clone().unwrap_or_else(|| "program not on PATH".into())), None));
                 if layer == Layer::User && matches!(agent, "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "cursor" | "opencode" | "omp") {
-                    out.push(line(Level::Info, format!("{agent} (hardening)"), "an agent running as you can switch user-level hooks off", Some(&format!("sudo veilbridge install-hooks {agent} --managed"))));
+                    out.push(line(Level::Info, format!("{agent} (hardening)"), "an agent running as you can switch user-level hooks off", Some(&format!("sudo veilbridge hooks install {agent} --managed"))));
                 }
             }
-            (_, Some(_), false) => out.push(line(Level::Problem, agent, v.problems.join("; "), Some(&format!("veilbridge install-hooks {agent}")))),
+            (_, Some(_), false) => out.push(line(Level::Problem, agent, v.problems.join("; "), Some(&format!("veilbridge hooks install {agent}")))),
         }
     }
     out

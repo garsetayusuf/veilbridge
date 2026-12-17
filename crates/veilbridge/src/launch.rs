@@ -263,10 +263,10 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
                 eprintln!("veilbridge: {p}");
             }
             if managed_missing && v.problems.is_empty() {
-                eprintln!("veilbridge: the hooks are not installed as managed hooks (sudo veilbridge install-hooks {agent} --managed)");
+                eprintln!("veilbridge: the hooks are not installed as managed hooks (sudo veilbridge hooks install {agent} --managed)");
             }
             if !opts.allow_unprotected {
-                eprintln!("veilbridge: not starting {}: its hooks are not in place. Fix that with `veilbridge install-hooks {agent}` (or add --managed, as root), or pass --allow-unprotected.", opts.target);
+                eprintln!("veilbridge: not starting {}: its hooks are not in place. Fix that with `veilbridge hooks install {agent}` (or add --managed, as root), or pass --allow-unprotected.", opts.target);
                 return Ok(ExitCode::from(2));
             }
             eprintln!("veilbridge: going on without protection, as asked");

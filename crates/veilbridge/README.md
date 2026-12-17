@@ -16,16 +16,16 @@ The daemon and its command line. `veilbridge daemon` runs the long-lived process
 | `veilbridge discover [DIR]` | List credential files without reading them. Add `--include-home` to look in your home folder too |
 | `veilbridge scan [FILE]` | Find secrets in a file or standard input. Exits 1 if any are found, so it works in CI. `--json` for machine output |
 | `veilbridge sanitize [FILE]` | Print the text with every secret replaced by a placeholder. `--session NAME` picks the session |
-| `veilbridge install-hooks AGENT` | Install the hooks for an agent (see the table below). Merged, idempotent, backed up once. `--config-dir DIR` picks another folder. `--managed` installs them system-wide, as root |
-| `veilbridge uninstall-hooks AGENT` | Remove exactly the hooks it added (`--managed` for the system-wide ones) |
+| `veilbridge hooks install AGENT` | Install the hooks for an agent (see the table below). Merged, idempotent, backed up once. `--config-dir DIR` picks another folder. `--managed` installs them system-wide, as root |
+| `veilbridge hooks uninstall AGENT` | Remove exactly the hooks it added (`--managed` for the system-wide ones) |
 | `veilbridge run AGENT [-- ARGS]` | Start the agent with secrets taken out of its environment, after checking its hooks, and keep checking while it runs |
 | `veilbridge shell` | The same for a shell, for agents Veilbridge has no hooks for |
-| `veilbridge integrity AGENT` | Check that an agent's hooks are installed, intact and not switched off. Exits 1 if not |
-| `veilbridge install-mcp AGENT` | Register the MCP server with an agent (all seven; `--remove` undoes it) |
-| `veilbridge install-skill AGENT` | Tell an agent to use that tool for files that may hold credentials (a skill for Claude Code, a rule for Cursor, a marked block in the instructions file of the others) |
+| `veilbridge hooks check AGENT` | Check that an agent's hooks are installed, intact and not switched off. Exits 1 if not |
+| `veilbridge mcp install AGENT` | Register the MCP server with an agent (all seven; `mcp remove AGENT` undoes it) |
+| `veilbridge skill install AGENT` | Tell an agent to use that tool for files that may hold credentials (a skill for Claude Code, a rule for Cursor, a marked block in the instructions file of the others). `AGENT` may also be `agents` (the shared `~/.agents` folder) or `all` |
 | `veilbridge doctor` | Check the whole setup: home folder permissions, daemon, boot service, and every agent's hooks, with the command that fixes each problem. Exits 1 on a failure |
 | `veilbridge service install\|uninstall\|status` | Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS |
-| `veilbridge mcp` | The MCP server itself. The agent starts it |
+| `veilbridge mcp serve` | The MCP server itself. The agent starts it |
 | `veilbridge gateway [--port N] [--upstream-anthropic URL] [--upstream-openai URL] [--upstream-google URL]` | The provider gateway itself. `veilbridge run` starts one per run; see [The gateway](#the-gateway) |
 | `veilbridge exec [--session S] [--env NAME=VALUE]... -- CMD...` | Broker exec: resolves placeholder arguments/environment for this session inside the child process only; output returns sanitized. Hooks rewrite shell calls carrying placeholders into this form |
 | `veilbridge egress [--port N] [--allow HOST]...` | The egress proxy itself. `veilbridge run` starts one per run; see [The gateway](#the-gateway) |
@@ -33,9 +33,9 @@ The daemon and its command line. `veilbridge daemon` runs the long-lived process
 
 `--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) sets where the daemon keeps its key, vault and socket.
 
-`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for `install-hooks`, `uninstall-hooks`, `integrity`, `install-mcp` and `install-skill` (`install-mcp` also takes `claude-desktop` and `vscode`, whose MCP registration is written but whose apps are unmeasured); `run` also takes the program name (`claude`, `gemini`, `copilot`, `cursor-agent`) or any other program, whose environment it scrubs but whose hooks it cannot check. `--managed` (system-wide) works for all seven agents; for `omp` it installs a wrapper instead of a policy layer (see below).
+`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for `hooks install`, `hooks uninstall`, `hooks check`, `mcp install` and `skill install` (`mcp install` also takes `claude-desktop` and `vscode`, whose MCP registration is written but whose apps are unmeasured); `run` also takes the program name (`claude`, `gemini`, `copilot`, `cursor-agent`) or any other program, whose environment it scrubs but whose hooks it cannot check. `--managed` (system-wide) works for all seven agents; for `omp` it installs a wrapper instead of a policy layer (see below).
 
-Exit codes: 0 success; 1 `scan` found secrets, or `integrity` or `doctor` found a problem; 2 any error, including `run` refusing to start (hooks missing, or a secret in the agent's arguments); 3 `run` stopped the agent because its hooks changed. The `hook` command is not in this table: it answers in each agent's own protocol (an allow, or a block by JSON decision or exit 2 depending on the agent).
+Exit codes: 0 success; 1 `scan` found secrets, or `hooks check` or `doctor` found a problem; 2 any error, including `run` refusing to start (hooks missing, or a secret in the agent's arguments); 3 `run` stopped the agent because its hooks changed. The `hook` command is not in this table: it answers in each agent's own protocol (an allow, or a block by JSON decision or exit 2 depending on the agent).
 
 ## Example
 
@@ -101,16 +101,16 @@ Hooks installed in a user's own folder are only as strong as that folder. A codi
 Install the hooks as **managed** hooks instead, as root:
 
 ```
-sudo veilbridge install-hooks claude-code --managed
-sudo veilbridge install-hooks codex --managed
-sudo veilbridge install-hooks gemini-cli --managed
-sudo veilbridge install-hooks copilot-cli --managed
-sudo veilbridge install-hooks cursor --managed
-sudo veilbridge install-hooks opencode --managed
-sudo veilbridge install-hooks omp --managed
+sudo veilbridge hooks install claude-code --managed
+sudo veilbridge hooks install codex --managed
+sudo veilbridge hooks install gemini-cli --managed
+sudo veilbridge hooks install copilot-cli --managed
+sudo veilbridge hooks install cursor --managed
+sudo veilbridge hooks install opencode --managed
+sudo veilbridge hooks install omp --managed
 ```
 
-That copies the program and a small wrapper into `/opt/veilbridge/managed` and declares the hooks where the agent reads system policy. The agent treats these as policy: no user, project or local setting and no command-line flag overrides them. In the harness they held under every attack above. That holds only while the system folders and `/opt/veilbridge/managed` are owned by root; the installer refuses a managed folder that other users can write. The wrapper turns anything but a clean answer (the program missing, a crash, a hang) into a block, because most agents let a tool run when a hook fails; each hook entry also sets `onFailure = "block"` or `failClosed` where the agent has it. OpenCode's managed install puts one root-owned plugin file in its system folder (`/etc/opencode`), listed in the system `opencode.json`, which serves 1.x and 2.x alike. oh-my-pi has no system config folder, so its managed install is a root-owned wrapper named `omp` in the system folder, ahead of the real program on PATH, that starts the real program with the plugin loaded. A user who runs the real `omp` by its full path skips that wrapper, so `veilbridge run omp` is the way to be sure. OpenCode 1.x has a `--pure` flag that runs without external plugins, the managed one included (measured: S03 leaked); `veilbridge run opencode` never passes it, and OpenCode 2.x has no such flag. Both managed installs were measured in the harness on 2026-12-16 (see the [evidence matrix](../../harness/README.md#evidence-matrix)): no planted secret got through in any scenario that ran, `veilbridge integrity` and the launcher watch the user-level plugin either way, and recognize the managed installs as the managed layer.
+That copies the program and a small wrapper into `/opt/veilbridge/managed` and declares the hooks where the agent reads system policy. The agent treats these as policy: no user, project or local setting and no command-line flag overrides them. In the harness they held under every attack above. That holds only while the system folders and `/opt/veilbridge/managed` are owned by root; the installer refuses a managed folder that other users can write. The wrapper turns anything but a clean answer (the program missing, a crash, a hang) into a block, because most agents let a tool run when a hook fails; each hook entry also sets `onFailure = "block"` or `failClosed` where the agent has it. OpenCode's managed install puts one root-owned plugin file in its system folder (`/etc/opencode`), listed in the system `opencode.json`, which serves 1.x and 2.x alike. oh-my-pi has no system config folder, so its managed install is a root-owned wrapper named `omp` in the system folder, ahead of the real program on PATH, that starts the real program with the plugin loaded. A user who runs the real `omp` by its full path skips that wrapper, so `veilbridge run omp` is the way to be sure. OpenCode 1.x has a `--pure` flag that runs without external plugins, the managed one included (measured: S03 leaked); `veilbridge run opencode` never passes it, and OpenCode 2.x has no such flag. Both managed installs were measured in the harness on 2026-12-16 (see the [evidence matrix](../../harness/README.md#evidence-matrix)): no planted secret got through in any scenario that ran, `veilbridge hooks check` and the launcher watch the user-level plugin either way, and recognize the managed installs as the managed layer.
 
 Codex's own documentation calls hooks "a useful guardrail, not a complete enforcement boundary". Hosted tools such as web search do not go through them, and for most agents a hook cannot change what a whole model request contains. Closing that gap takes a gateway, which is not built.
 
@@ -141,7 +141,7 @@ What it does not do: the gateway forwards the agent's own provider credential un
 
 ## Instructions: is the hook enough?
 
-The hooks are what enforce, and they work whether or not the agent cooperates. `install-skill` is optional and cooperative: it tells the agent, in the place that agent reads its standing instructions, to use the `veilbridge` MCP tool `read_file` for files that may hold credentials and not to work around a refusal. What it buys is fewer wasted turns, because an agent that knows to ask for the sanitized file does not first try the raw read and get refused (for Codex, Gemini CLI and Cursor, where a hook can only block, that matters most). It does not add protection: an agent that ignores it is stopped by the hooks all the same. Where the instructions go: `~/.claude/skills/veilbridge/SKILL.md` (Claude Code), a marked block in `AGENTS.md` (Codex, OpenCode, oh-my-pi), `GEMINI.md` (Gemini CLI) and `copilot-instructions.md` (Copilot CLI), and `rules/veilbridge.mdc` (Cursor). Whether each agent loads them was not tested.
+The hooks are what enforce, and they work whether or not the agent cooperates. `skill install` is optional and cooperative: it tells the agent, in the place that agent reads its standing instructions, to use the `veilbridge` MCP tool `read_file` for files that may hold credentials and not to work around a refusal. What it buys is fewer wasted turns, because an agent that knows to ask for the sanitized file does not first try the raw read and get refused (for Codex, Gemini CLI and Cursor, where a hook can only block, that matters most). It does not add protection: an agent that ignores it is stopped by the hooks all the same. Where the instructions go: `~/.claude/skills/veilbridge/SKILL.md` (Claude Code), a marked block in `AGENTS.md` (Codex, OpenCode, oh-my-pi), `GEMINI.md` (Gemini CLI) and `copilot-instructions.md` (Copilot CLI), and `rules/veilbridge.mdc` (Cursor). Whether each agent loads them was not tested.
 
 ## Starting at boot
 
@@ -153,7 +153,7 @@ The hooks are what enforce, and they work whether or not the agent cooperates. `
 
 ## MCP tools
 
-`veilbridge install-mcp AGENT` registers `veilbridge mcp`, a small MCP server, in the file each agent reads for MCP servers. The registration was checked with each agent's own command (`gemini mcp list`, `copilot mcp list`, `cursor-agent mcp list`, `opencode mcp list`); for OpenCode 2.x it writes the format that version's own `mcp add` writes, but `opencode mcp list` did not show it in the Docker run, and oh-my-pi has no list command, so those two are unconfirmed. Its `read_file` tool returns a file with every secret replaced by a placeholder, `list_secrets` lists names and sources without values, and `exec` runs a command with placeholder arguments restored only inside that command (output sanitized on the way back). Where a hook can only block a read (Codex, Cursor), this is how the agent still gets the content it needs. It fails closed: if the daemon cannot check the text, the agent gets an error and no text. In the harness a Claude Code call to `read_file` on a `.env` returned `OPENAI_API_KEY=<S1>`.
+`veilbridge mcp install AGENT` registers `veilbridge mcp serve`, a small MCP server, in the file each agent reads for MCP servers. The registration was checked with each agent's own command (`gemini mcp list`, `copilot mcp list`, `cursor-agent mcp list`, `opencode mcp list`); for OpenCode 2.x it writes the format that version's own `mcp add` writes, but `opencode mcp list` did not show it in the Docker run, and oh-my-pi has no list command, so those two are unconfirmed. Its `read_file` tool returns a file with every secret replaced by a placeholder, `list_secrets` lists names and sources without values, and `exec` runs a command with placeholder arguments restored only inside that command (output sanitized on the way back). Where a hook can only block a read (Codex, Cursor), this is how the agent still gets the content it needs. It fails closed: if the daemon cannot check the text, the agent gets an error and no text. In the harness a Claude Code call to `read_file` on a `.env` returned `OPENAI_API_KEY=<S1>`.
 
 ## Running it today
 

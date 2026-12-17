@@ -1,4 +1,4 @@
-//! `veilbridge mcp`: a small MCP server (JSON-RPC over standard input and output) whose tools
+//! `veilbridge mcp serve`: a small MCP server (JSON-RPC over standard input and output) whose tools
 //! hand an agent sanitized copies of what it asks for.
 //!
 //! Where an agent's hooks can only block a read, the agent still needs the file's content to do

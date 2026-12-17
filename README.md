@@ -83,12 +83,12 @@ It prints `added OPENAI_API_KEY` and then `export OPENAI_API_KEY=<S1>`: the mode
 **2. Put the hooks in an agent and start it through the launcher.** In the same container (or any shell where `veilbridge` is on the path):
 
 ```bash
-veilbridge install-hooks claude-code        # or codex, gemini-cli, copilot-cli, opencode, omp, cursor
+veilbridge hooks install claude-code        # or codex, gemini-cli, copilot-cli, opencode, omp, cursor
 veilbridge secret import .env               # tell the daemon which secrets you have
 veilbridge run claude                       # starts Claude Code with its environment scrubbed
 ```
 
-`run` refuses to start the agent if its hooks are missing or switched off, and stops it if they change while it runs. For a setup the agent cannot undo, install the hooks system-wide, as root: `sudo veilbridge install-hooks claude-code --managed`. See [the CLI reference](crates/veilbridge/README.md).
+`run` refuses to start the agent if its hooks are missing or switched off, and stops it if they change while it runs. For a setup the agent cannot undo, install the hooks system-wide, as root: `sudo veilbridge hooks install claude-code --managed`. See [the CLI reference](crates/veilbridge/README.md).
 
 **3. Run the test suite** (318 tests, including the two code samples below):
 
@@ -149,22 +149,22 @@ Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_
 | `discover [DIR]` | Lists credential files it finds, without reading them (`--include-home` also looks in your home folder) |
 | `scan [FILE]` | Finds secrets in a file or standard input. Exits 1 if it finds any, so it works in CI |
 | `sanitize [FILE]` | Prints the text with every secret replaced by a placeholder |
-| `install-hooks AGENT` | Installs the hooks into an agent's settings (`--managed`, as root, installs them system-wide so the agent cannot switch them off) |
-| `uninstall-hooks AGENT` | Removes exactly the hooks it installed |
-| `integrity AGENT` | Checks that an agent's hooks are installed, intact and not switched off. Exits 1 if not |
+| `hooks install AGENT` | Installs the hooks into an agent's settings (`--managed`, as root, installs them system-wide so the agent cannot switch them off) |
+| `hooks uninstall AGENT` | Removes exactly the hooks it installed |
+| `hooks check AGENT` | Checks that an agent's hooks are installed, intact and not switched off. Exits 1 if not |
 | `run AGENT [-- ARGS]` | Starts an agent with the secrets taken out of its environment, after checking its hooks, and keeps checking while it runs |
 | `shell` | The same scrubbing for a shell, for agents Veilbridge has no hooks for |
-| `install-mcp AGENT` | Registers the MCP server with an agent (all seven) |
-| `install-skill AGENT` | Tells an agent, in its own instructions file, to use that tool for files that may hold credentials. Optional: the hooks enforce, this only saves wasted turns |
+| `mcp install AGENT` | Registers the MCP server with an agent (all seven); `mcp remove AGENT` undoes it |
+| `skill install AGENT` | Tells an agent, in its own instructions file, to use that tool for files that may hold credentials. Optional: the hooks enforce, this only saves wasted turns |
 | `doctor` | Checks the whole setup (home folder, daemon, boot service, every agent's hooks) and prints the command that fixes each problem |
 | `service install\|uninstall\|status` | Starts the daemon at login or boot (systemd user service on Linux, launchd agent on macOS) |
-| `mcp` | The MCP server: `read_file` returns a file with secrets replaced, and `list_secrets` lists names without values. The agent starts it |
+| `mcp serve` | The MCP server: `read_file` returns a file with secrets replaced, and `list_secrets` lists names without values. The agent starts it |
 | `gateway` | The provider gateway: sanitizes whole model requests (pasted text included), then forwards them upstream. `veilbridge run` starts one and points the agent at it; `--upstream-*` overrides where it forwards (for tests) |
 | `exec` | Broker exec: runs a command with placeholder arguments (`<S1>`, `$VB{<S1>}`) resolved to the real secret only inside that child process; output returns sanitized. Shell hooks rewrite placeholder-carrying commands into this form |
 | `egress` | The egress proxy: only allowlisted hosts may be reached directly, plain-HTTP bodies are scanned. `veilbridge run` starts one per run (`--egress-allow HOST` extends the list, `--no-egress` turns it off) |
 | `hook AGENT [EVENT]` | What an agent runs for each event. You never run it yourself |
 
-`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for the hook, MCP, instruction and integrity commands (`install-mcp` also takes `claude-desktop` and `vscode`; `--managed` works for all seven); `run` also takes any other program, whose environment it scrubs. Exit codes: 0 success; 1 `scan` found secrets or `integrity`/`doctor` found a problem; 2 any error, including `run` refusing to start because hooks are missing or a secret is in the agent's arguments; 3 `run` stopped the agent because its hooks changed. (The `hook` command itself is not in this table: it answers in each agent's own protocol, an allow, or a block by JSON decision or exit 2 depending on the agent.)
+`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for the hook, MCP, instruction and check commands (`mcp install` also takes `claude-desktop` and `vscode`; `--managed` works for all seven); `run` also takes any other program, whose environment it scrubs. Exit codes: 0 success; 1 `scan` found secrets or `hooks check`/`doctor` found a problem; 2 any error, including `run` refusing to start because hooks are missing or a secret is in the agent's arguments; 3 `run` stopped the agent because its hooks changed. (The `hook` command itself is not in this table: it answers in each agent's own protocol, an allow, or a block by JSON decision or exit 2 depending on the agent.)
 
 ## Personal data
 
@@ -214,7 +214,7 @@ Two of the "clean" results rest on narrow rules: a key split over adjacent strin
 | M0: Measure | Canary harness and a baseline for each agent | Linux CLI baselines done; macOS, Windows and desktop apps not run |
 | M1: Core | Detection, vault, secret discovery, daemon and CLI | Built, early: no OS keychain, no Windows support |
 | M2: Guard | Hooks and MCP tools on each agent | Built, early, and measured for seven agents (OpenCode 1.x and 2.x counted once); one known hole: a secret pasted into a Cursor prompt |
-| M3: Launch | `run`, `shell`, `integrity`, system-wide installs | Built, early; Linux only so far |
+| M3: Launch | `run`, `shell`, `hooks check`, system-wide installs | Built, early; Linux only so far |
 | M4: Gateway + broker | Local provider gateway sanitizing whole model requests; execution broker restoring placeholders only inside commands | Gateway built and measured (gateway-only clean on model-bound paths for six agents); broker built (`veilbridge exec`, MCP `exec`, hook rewriting for Claude Code, oh-my-pi and OpenCode); look-alike stand-ins built for reversible values (emails stay emails, UUIDs stay UUIDs); display-only restore not built |
 | M5 to M6 | OS-level egress sealing, desktop surfaces, Windows | Not started |
 

@@ -105,7 +105,7 @@ fn install_writes_a_file_of_its_own_and_uninstall_removes_it() {
     let cop = dir.path().join("copilot").join("hooks");
     std::fs::create_dir_all(&cop).unwrap();
     std::fs::write(cop.join("theirs.json"), r#"{"version":1,"hooks":{}}"#).unwrap();
-    let o = run(&home, &["install-hooks", "copilot-cli", "--config-dir", cop.parent().unwrap().to_str().unwrap()], "");
+    let o = run(&home, &["hooks", "install", "copilot-cli", "--config-dir", cop.parent().unwrap().to_str().unwrap()], "");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(String::from_utf8_lossy(&o.stdout).contains("hooked 3 events"));
     let v: Value = serde_json::from_str(&std::fs::read_to_string(cop.join("veilbridge.json")).unwrap()).unwrap();
@@ -116,7 +116,7 @@ fn install_writes_a_file_of_its_own_and_uninstall_removes_it() {
         assert_eq!(v["hooks"][event][0]["timeoutSec"], 10);
     }
     assert!(cop.join("theirs.json").exists());
-    let o = run(&home, &["uninstall-hooks", "copilot-cli", "--config-dir", cop.parent().unwrap().to_str().unwrap()], "");
+    let o = run(&home, &["hooks", "uninstall", "copilot-cli", "--config-dir", cop.parent().unwrap().to_str().unwrap()], "");
     assert!(String::from_utf8_lossy(&o.stdout).contains("removed 3 hook entries"));
     assert!(!cop.join("veilbridge.json").exists() && cop.join("theirs.json").exists());
 }

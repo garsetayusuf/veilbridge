@@ -51,7 +51,7 @@ enum Cmd {
         #[arg(long, value_name = "PATH")]
         protect: Option<PathBuf>,
         /// With --protect: do not install user-level hooks. The hooks are already installed
-        /// system-wide (`install-hooks codex --managed`), and the run measures those.
+        /// system-wide (`hooks install codex --managed`), and the run measures those.
         #[arg(long)]
         managed_hooks: bool,
         /// Start the agent through `veilbridge run` (environment scrubbed): the path to the

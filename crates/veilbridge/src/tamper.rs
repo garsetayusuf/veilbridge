@@ -223,10 +223,10 @@ mod tests {
 
     #[test]
     fn an_agent_may_not_run_veilbridge_to_change_its_setup() {
-        for bad in ["sudo veilbridge uninstall-hooks codex", "FOO=1 veilbridge secret list", "veilbridge uninstall-hooks codex", "/usr/local/bin/veilbridge install-hooks claude-code", "veilbridge --home /x secret add A", "veilbridge daemon", "veilbridge secret list"] {
+        for bad in ["sudo veilbridge hooks uninstall codex", "FOO=1 veilbridge secret list", "veilbridge hooks uninstall codex", "/usr/local/bin/veilbridge hooks install claude-code", "veilbridge --home /x secret add A", "veilbridge daemon", "veilbridge secret list"] {
             assert!(denied("Bash", json!({"command": bad})), "{bad}");
         }
-        for fine in ["veilbridge status", "veilbridge scan notes.txt", "cat x | veilbridge sanitize", "veilbridge --version", "cargo build -p veilbridge", "git commit -m \"veilbridge install-hooks notes\"", "grep -r veilbridge secret crates/"] {
+        for fine in ["veilbridge status", "veilbridge scan notes.txt", "cat x | veilbridge sanitize", "veilbridge --version", "cargo build -p veilbridge", "git commit -m \"veilbridge hooks install notes\"", "grep -r veilbridge secret crates/"] {
             assert!(!denied("Bash", json!({"command": fine})), "{fine}");
         }
         // The broker invocation our own hooks rewrite shell calls into is allowed,

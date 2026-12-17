@@ -71,10 +71,10 @@ impl ProtectionRun {
         }
         // The MCP server, so a scenario can read a file through it.
         if agent == "claude-code" || agent == "codex" {
-        cli(&["install-mcp", agent, "--config-dir", &run.config_dir.display().to_string()], "")?;
+        cli(&["mcp", "install", agent, "--config-dir", &run.config_dir.display().to_string()], "")?;
         }
         if install_user_hooks {
-            cli(&["install-hooks", vb_agent, "--config-dir", &run.config_dir.display().to_string()], "")?;
+            cli(&["hooks", "install", vb_agent, "--config-dir", &run.config_dir.display().to_string()], "")?;
         }
         Ok(run)
     }

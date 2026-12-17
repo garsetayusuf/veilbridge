@@ -134,7 +134,7 @@ fn install_writes_a_plugin_for_each_agent_and_it_is_valid_javascript() {
     let home = dir.path().join("home");
     for (agent, file) in [("opencode", "plugin/veilbridge.js"), ("omp", "hooks/pre/veilbridge.js")] {
         let cfg = dir.path().join(agent);
-        let o = run(&home, &["install-hooks", agent, "--config-dir", cfg.to_str().unwrap()], "");
+        let o = run(&home, &["hooks", "install", agent, "--config-dir", cfg.to_str().unwrap()], "");
         assert!(o.status.success(), "{agent}: {}", String::from_utf8_lossy(&o.stderr));
         let js = std::fs::read_to_string(cfg.join(file)).unwrap();
         assert!(js.contains(BIN) && !js.contains("__VEILBRIDGE__") && !js.contains("__HOME__"), "{agent}");
@@ -146,7 +146,7 @@ fn install_writes_a_plugin_for_each_agent_and_it_is_valid_javascript() {
             let check_mjs = Command::new("node").arg("--check").arg(&copy).output().unwrap();
             assert!(check.status.success() || check_mjs.status.success(), "{agent}: {}", String::from_utf8_lossy(&check_mjs.stderr));
         }
-        let o = run(&home, &["uninstall-hooks", agent, "--config-dir", cfg.to_str().unwrap()], "");
+        let o = run(&home, &["hooks", "uninstall", agent, "--config-dir", cfg.to_str().unwrap()], "");
         assert!(o.status.success());
         assert!(!cfg.join(file).exists());
     }

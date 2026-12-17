@@ -13,6 +13,7 @@ import { Select } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { sanitizeText, scanText, type Detection, type Replacement, type SanitizeResponse } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { toastError } from '@/lib/toast'
 import { useLocalStorageState } from '@/lib/use-local-storage'
 import { cn } from '@/lib/utils'
@@ -146,14 +147,14 @@ function PlaygroundPage() {
                 run()
               }
             }}
-            placeholder="Paste a prompt, a file or a tool result..."
+            placeholder={i18n.t('playground.textPlaceholder')}
             spellCheck={false}
           />
-          <p className="text-xs text-faint">The prefilled values are fake test data - replace them with your own text.</p>
+          <p className="text-xs text-faint">{i18n.t('playground.fakeCaption')}</p>
 
           <div className="flex flex-wrap items-center gap-3">
             <Select
-              aria-label="Load an example"
+              aria-label={i18n.t('playground.loadExampleLabel')}
               className="h-9 w-auto min-w-44"
               value=""
               onChange={(event) => {
@@ -161,7 +162,7 @@ function PlaygroundPage() {
                 if (key) setText(examples[key].text)
               }}
             >
-              <option value="">Load an example...</option>
+              <option value="">{i18n.t('playground.loadExample')}</option>
               {(Object.keys(examples) as Array<keyof typeof examples>).map((key) => (
                 <option key={key} value={key}>
                   {examples[key].label}
@@ -299,7 +300,7 @@ function ScanResults({ detections, onSave }: { detections: Detection[]; onSave: 
     return (
       <Card>
         <div className="flex flex-col items-center px-6 py-10 text-center">
-          <p className="text-sm font-semibold text-success">No detections</p>
+          <p className="text-sm font-semibold text-success">{i18n.t('playground.noDetections')}</p>
           <p className="mt-1 text-[13px] text-muted-foreground">
             Nothing secret-shaped or personal was found. Values are never shown - found or not.
           </p>
@@ -329,10 +330,10 @@ function ScanResults({ detections, onSave }: { detections: Detection[]; onSave: 
       <Table className="min-w-[640px]">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className={headClass}>Kind</TableHead>
-            <TableHead className={headClass}>Detail</TableHead>
-            <TableHead className={headClass}>Region</TableHead>
-            <TableHead className={`${headClass} text-right`}>Confidence</TableHead>
+            <TableHead className={headClass}>{i18n.t('playground.kind')}</TableHead>
+            <TableHead className={headClass}>{i18n.t('playground.detail')}</TableHead>
+            <TableHead className={headClass}>{i18n.t('playground.region')}</TableHead>
+            <TableHead className={`${headClass} text-right`}>{i18n.t('playground.confidence')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -398,7 +399,7 @@ function SanitizeResults({
       {view === 'diff' ? (
         <div className="grid gap-3 md:grid-cols-2">
           <CodePanel label="Original (replaced spans marked)">
-            {original ? markedText(original, result.replacements) : <span className="text-faint">No original text.</span>}
+            {original ? markedText(original, result.replacements) : <span className="text-faint">{i18n.t('playground.noOriginal')}</span>}
           </CodePanel>
           <CodePanel label="Sanitized">{result.text}</CodePanel>
         </div>
@@ -495,7 +496,7 @@ function HistoryPanel({
     <Card className="h-full">
       <CardContent className="flex h-full flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold">History</h2>
+          <h2 className="text-base font-semibold">{i18n.t('playground.history')}</h2>
           {entries.length > 0 ? (
             <Button variant="ghost" size="sm" onClick={onClear}>
               Clear history
@@ -559,7 +560,7 @@ function SnippetsPanel({
     <Card className="h-full">
       <CardContent className="flex h-full flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold">Saved snippets</h2>
+          <h2 className="text-base font-semibold">{i18n.t('playground.savedSnippets')}</h2>
           {snippets.length > 0 ? (
             <Button variant="ghost" size="sm" onClick={onClear}>
               Clear library
@@ -577,8 +578,8 @@ function SnippetsPanel({
           }}
         >
           <Input
-            aria-label="Snippet name"
-            placeholder="Snippet name"
+            aria-label={i18n.t('playground.snippetName')}
+            placeholder={i18n.t('playground.snippetName')}
             value={name}
             onChange={(event) => setName(event.target.value)}
           />

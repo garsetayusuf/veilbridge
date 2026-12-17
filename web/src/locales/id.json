@@ -7,38 +7,61 @@
     "logOut": "Keluar",
     "settings": "Pengaturan",
     "language": "Bahasa",
-    "localAccount": "akun lokal"
+    "localAccount": "akun lokal",
+    "openMenu": "Buka menu",
+    "collapseSidebar": "Ciutkan bilah samping",
+    "expandSidebar": "Bentangkan bilah samping",
+    "accountMenu": "Menu akun",
+    "account": "Akun",
+    "signingOut": "Keluar...",
+    "localOnly": "hanya lokal",
+    "skipToContent": "Lewati ke konten",
+    "dashboardNav": "Dasbor",
+    "navigation": "Navigasi dasbor"
   },
   "connection": {
     "connected": "Daemon berjalan",
     "offline": "Daemon tidak berjalan",
-    "unauthorized": "Tidak diizinkan"
+    "unauthorized": "Tidak diizinkan",
+    "connecting": "Menghubungkan",
+    "forbidden": "Dilarang",
+    "unreachable": "Dasbor tidak dapat dijangkau",
+    "error": "Kesalahan koneksi"
   },
   "page": {
     "overview": {
-      "title": "Ringkasan"
+      "title": "Ringkasan",
+      "description": "Status daemon secara sekilas."
     },
     "secrets": {
-      "title": "Rahasia"
+      "title": "Rahasia",
+      "description": "Hanya nama dan sumber. Nilai tidak pernah ditampilkan."
     },
     "policies": {
-      "title": "Kebijakan"
+      "title": "Kebijakan",
+      "description": "Apa yang dipulihkan daemon, dan di mana."
     },
     "agents": {
-      "title": "Agen"
+      "title": "Agen",
+      "description": "Kesehatan hook per agen, sesuai laporan daemon."
     },
     "activity": {
-      "title": "Aktivitas"
+      "title": "Aktivitas",
+      "description": "Penolakan terbaru. Baris disanitasi oleh daemon."
     },
     "playground": {
-      "title": "Playground"
+      "title": "Playground",
+      "description": "Pindai atau sanitasi teks secara lokal - tidak ada yang keluar dari mesin ini."
     },
     "settings": {
-      "title": "Pengaturan"
+      "title": "Pengaturan",
+      "description": "Akun, kata sandi, dan dasbor itu sendiri."
     },
     "audit": {
-      "title": "Audit"
-    }
+      "title": "Audit",
+      "description": "Peristiwa autentikasi dan penolakan. Baris disanitasi oleh daemon."
+    },
+    "notFound": "Halaman tidak ditemukan"
   },
   "auth": {
     "loginTitle": "Masuk",
@@ -50,7 +73,26 @@
     "name": "Nama",
     "shortPassword": "Gunakan minimal 8 karakter.",
     "passwordMismatch": "Kata sandi tidak cocok.",
-    "requiredEmail": "Email wajib diisi."
+    "requiredEmail": "Email wajib diisi.",
+    "setupTitle": "Siapkan dasbor",
+    "setupDescription": "Satu akun lokal melindungi konsol ini. Akun ini tidak pernah meninggalkan mesin ini.",
+    "loginDescription": "Satu akun lokal. Tidak pernah meninggalkan mesin ini.",
+    "namePlaceholder": "Budi Santoso",
+    "emailPlaceholder": "anda@example.com",
+    "passwordPlaceholder": "Minimal 8 karakter",
+    "confirmPlaceholder": "Ulangi kata sandi",
+    "passwordHint": "Minimal 8 karakter.",
+    "creatingAccount": "Membuat akun...",
+    "signingIn": "Masuk...",
+    "sessionExpiredTitle": "Sesi berakhir",
+    "sessionExpiredBody": "Sesi Anda berakhir. Masuk lagi.",
+    "passwordChangedTitle": "Kata sandi diubah",
+    "passwordChangedBody": "Semua sesi berakhir - masuk dengan kata sandi baru.",
+    "checkingSession": "Memeriksa sesi",
+    "redirecting": "Mengalihkan",
+    "requiredName": "Nama Anda wajib diisi.",
+    "invalidEmail": "Masukkan alamat email seperti anda@example.com.",
+    "requiredPassword": "Kata sandi wajib diisi."
   },
   "common": {
     "retry": "Coba lagi",
@@ -61,7 +103,27 @@
     "noMatch": "Tidak ada baris yang cocok",
     "noMatchBody": "Tidak ada yang cocok dengan filter saat ini.",
     "clearFilters": "Hapus filter",
-    "pageNumber": "Halaman {{number}}"
+    "pageNumber": "Halaman {{number}}",
+    "refresh": "Muat ulang",
+    "close": "Tutup",
+    "copy": "Salin",
+    "copied": "Tersalin",
+    "previous": "Sebelumnya",
+    "next": "Berikutnya",
+    "morePages": "Halaman lainnya",
+    "rowsPerPage": "Baris per halaman",
+    "pageOf": "Halaman {{page}} dari {{count}}",
+    "showing": "Menampilkan {{from}}-{{to}} dari {{total}}",
+    "loading": "Memuat {{what}}",
+    "pagination": "Navigasi halaman",
+    "goToPreviousPage": "Ke halaman sebelumnya",
+    "goToNextPage": "Ke halaman berikutnya",
+    "filterByAgent": "Filter berdasarkan agen",
+    "filterByEvent": "Filter berdasarkan peristiwa",
+    "filterByClass": "Filter berdasarkan kelas",
+    "filterByProject": "Filter berdasarkan proyek",
+    "filterByStatus": "Filter berdasarkan status",
+    "noMatches": "Tidak ada yang cocok"
   },
   "errors": {
     "sessionExpired": "Sesi Anda berakhir. Masuk lagi.",
@@ -70,6 +132,104 @@
     "couldNotLoad": "Tidak dapat memuat {{what}}",
     "forbiddenHint": "Halaman ini tidak diizinkan mengakses API dasbor. Buka alamat yang dicetak daemon; jika masih terjadi, keluar lalu masuk lagi.",
     "daemonDownHint": "Dasbor tidak dapat menjangkau daemon. Jalankan daemon lalu coba lagi:",
-    "unreachableHint": "API dasbor tidak merespons. Pastikan dasbor masih berjalan di alamat ini, lalu coba lagi."
+    "unreachableHint": "API dasbor tidak merespons. Pastikan dasbor masih berjalan di alamat ini, lalu coba lagi.",
+    "wrongCredentials": "Email atau kata sandi salah.",
+    "wrongCurrentPassword": "Kata sandi saat ini salah.",
+    "forbidden": "Ditolak oleh dasbor (403).",
+    "internal": "Dasbor mengalami kesalahan internal.",
+    "invalidInput": "Dasbor menolak masukan.",
+    "alreadyExists": "Akun sudah ada di mesin ini.",
+    "requestFailed": "Permintaan gagal.",
+    "rootNeeded": "Root diperlukan untuk hook system-wide ({{agent}}): {{message}}"
+  },
+  "toast": {
+    "hooksInstalled": "Hook dipasang untuk {{agent}}.",
+    "hooksRemoved": "Hook dihapus dari {{agent}}.",
+    "hooksRepaired": "Hook diperbaiki untuk {{agent}}.",
+    "signedIn": "Masuk.",
+    "signedOut": "Keluar.",
+    "accountCreated": "Akun dibuat.",
+    "passwordChanged": "Kata sandi diubah.",
+    "displayPolicySaved": "Kebijakan tampilan disimpan.",
+    "secretAdded": "Rahasia ditambahkan.",
+    "importFinished": "Impor selesai."
+  },
+  "settings": {
+    "account": "Akun",
+    "name": "Nama",
+    "email": "Email",
+    "dashboard": "Dasbor",
+    "localNote": "Satu akun lokal. Tidak pernah meninggalkan mesin ini.",
+    "changePassword": "Ubah kata sandi",
+    "currentPasswordPlaceholder": "Kata sandi Anda saat ini"
+  },
+  "agents": {
+    "agent": "Agen",
+    "layer": "Lapisan",
+    "problems": "Masalah",
+    "actions": "Tindakan",
+    "notInstalledLine": "Hook belum dipasang untuk agen ini.",
+    "healthy": "Sehat",
+    "userLevelTitle": "Hook tingkat pengguna dapat dimatikan oleh agen",
+    "emptyTitle": "Tidak ada agen yang dilaporkan"
+  },
+  "overview": {
+    "agentsProtected": "Agen terlindungi",
+    "hooksInPlace": "Hook terpasang untuk agen yang terinstal.",
+    "secrets": "Rahasia",
+    "noSecrets": "Belum ada rahasia terdaftar.",
+    "requests": "Permintaan",
+    "recentRefusals": "Penolakan terbaru",
+    "agentCoverage": "Cakupan agen",
+    "getStarted": "Mulai",
+    "quickActions": "Tindakan cepat"
+  },
+  "playground": {
+    "fakeCaption": "Nilai contoh adalah data uji palsu - ganti dengan teks Anda sendiri.",
+    "loadExample": "Muat contoh...",
+    "noDetections": "Tidak ada deteksi",
+    "kind": "Jenis",
+    "detail": "Detail",
+    "region": "Wilayah",
+    "confidence": "Keyakinan",
+    "noOriginal": "Tidak ada teks asli.",
+    "history": "Riwayat",
+    "savedSnippets": "Cuplikan tersimpan",
+    "textPlaceholder": "Tempelkan prompt, berkas, atau hasil alat...",
+    "loadExampleLabel": "Muat contoh",
+    "snippetName": "Nama cuplikan"
+  },
+  "secrets": {
+    "addSecret": "Tambah rahasia",
+    "allClasses": "Semua kelas",
+    "name": "Nama",
+    "class": "Kelas",
+    "verdict": "Putusan",
+    "reason": "Alasan",
+    "sources": "Sumber",
+    "allProjects": "Semua proyek",
+    "allStatuses": "Semua status",
+    "live": "Aktif",
+    "revoked": "Dicabut",
+    "project": "Proyek",
+    "entity": "Entitas",
+    "created": "Dibuat",
+    "status": "Status",
+    "includeHome": "Sertakan folder home",
+    "importedFile": "Daemon mengimpor berkas tersebut.",
+    "emptyTitle": "Belum ada rahasia",
+    "searchPlaceholder": "Cari rahasia",
+    "searchRegistered": "Cari rahasia terdaftar",
+    "noTokensTitle": "Belum ada token tersimpan",
+    "searchTokens": "Cari token tersimpan",
+    "searchTokensPlaceholder": "Cari token",
+    "valuePlaceholder": "Tempelkan nilai",
+    "importTitle": "Impor dari berkas"
+  },
+  "activity": {
+    "searchPlaceholder": "Cari penolakan"
+  },
+  "audit": {
+    "searchPlaceholder": "Cari baris audit"
   }
 }

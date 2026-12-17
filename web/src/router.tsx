@@ -1,5 +1,7 @@
 import { createRootRoute, createRoute, createRouter, Link } from '@tanstack/react-router'
 
+import i18n from '@/lib/i18n'
+
 import { ConsoleLayout } from './components/session-gate'
 import { ActivityPage } from './routes/activity'
 import { AgentsPage } from './routes/agents'
@@ -16,7 +18,7 @@ import { SetupPage } from './routes/setup'
 const rootRoute = createRootRoute({
   notFoundComponent: () => (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-2 bg-background px-6 text-sm text-muted-foreground">
-      <p>Page not found.</p>
+      <p>{i18n.t('page.notFound')}</p>
       <Link to="/" className="text-primary hover:underline">
         Go to the console
       </Link>

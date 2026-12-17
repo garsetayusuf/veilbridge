@@ -19,7 +19,16 @@
     "ofLines": "{{shown}} of {{total}} lines",
     "noMatch": "No lines match",
     "noMatchBody": "Nothing here matches the current filters.",
-    "pageNumber": "Page {{number}}"
+    "pageNumber": "Page {{number}}",
+    "pagination": "Pagination",
+    "goToPreviousPage": "Go to previous page",
+    "goToNextPage": "Go to next page",
+    "filterByAgent": "Filter by agent",
+    "filterByEvent": "Filter by event",
+    "filterByClass": "Filter by class",
+    "filterByProject": "Filter by project",
+    "filterByStatus": "Filter by status",
+    "noMatches": "No matches"
   },
   "shell": {
     "nav": {
@@ -37,7 +46,9 @@
     "localAccount": "local account",
     "language": "Language",
     "localOnly": "local only",
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "dashboardNav": "Dashboard",
+    "navigation": "Dashboard navigation"
   },
   "connection": {
     "connecting": "Connecting",
@@ -142,5 +153,83 @@
     "displayPolicySaved": "Display policy saved.",
     "secretAdded": "Secret added.",
     "importFinished": "Import finished."
+  },
+  "settings": {
+    "account": "Account",
+    "name": "Name",
+    "email": "Email",
+    "dashboard": "Dashboard",
+    "localNote": "One local account. It never leaves this machine.",
+    "changePassword": "Change password",
+    "currentPasswordPlaceholder": "Your current password"
+  },
+  "agents": {
+    "agent": "Agent",
+    "layer": "Layer",
+    "problems": "Problems",
+    "actions": "Actions",
+    "notInstalledLine": "Hooks are not installed for this agent.",
+    "healthy": "Healthy",
+    "userLevelTitle": "User-level hooks can be switched off by the agent",
+    "emptyTitle": "No agents reported"
+  },
+  "overview": {
+    "agentsProtected": "Agents protected",
+    "hooksInPlace": "Hooks in place for the installed agents.",
+    "secrets": "Secrets",
+    "noSecrets": "No secrets registered yet.",
+    "requests": "Requests",
+    "recentRefusals": "Recent refusals",
+    "agentCoverage": "Agent coverage",
+    "getStarted": "Get started",
+    "quickActions": "Quick actions"
+  },
+  "playground": {
+    "fakeCaption": "The prefilled values are fake test data - replace them with your own text.",
+    "loadExample": "Load an example...",
+    "noDetections": "No detections",
+    "kind": "Kind",
+    "detail": "Detail",
+    "region": "Region",
+    "confidence": "Confidence",
+    "noOriginal": "No original text.",
+    "history": "History",
+    "savedSnippets": "Saved snippets",
+    "textPlaceholder": "Paste a prompt, a file or a tool result...",
+    "loadExampleLabel": "Load an example",
+    "snippetName": "Snippet name"
+  },
+  "secrets": {
+    "addSecret": "Add secret",
+    "allClasses": "All classes",
+    "name": "Name",
+    "class": "Class",
+    "verdict": "Verdict",
+    "reason": "Reason",
+    "sources": "Sources",
+    "allProjects": "All projects",
+    "allStatuses": "All statuses",
+    "live": "Live",
+    "revoked": "Revoked",
+    "project": "Project",
+    "entity": "Entity",
+    "created": "Created",
+    "status": "Status",
+    "includeHome": "Include home folder",
+    "importedFile": "The daemon imported the file.",
+    "emptyTitle": "No secrets yet",
+    "searchPlaceholder": "Search secrets",
+    "searchRegistered": "Search registered secrets",
+    "noTokensTitle": "No stored tokens yet",
+    "searchTokens": "Search stored tokens",
+    "searchTokensPlaceholder": "Search tokens",
+    "valuePlaceholder": "Paste the value",
+    "importTitle": "Import from file"
+  },
+  "activity": {
+    "searchPlaceholder": "Search refusals"
+  },
+  "audit": {
+    "searchPlaceholder": "Search audit lines"
   }
 }

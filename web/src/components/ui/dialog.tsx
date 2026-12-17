@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
+import i18n from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 import { Button } from './button'
@@ -65,7 +66,7 @@ function Dialog({
               </p>
             ) : null}
           </div>
-          <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
+          <Button variant="ghost" size="icon" aria-label={i18n.t('common.close')} onClick={onClose}>
             <X />
           </Button>
         </div>

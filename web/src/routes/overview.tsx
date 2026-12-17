@@ -25,6 +25,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getActivity, getAgents, getSecrets, type AgentEntry } from '@/lib/api'
 import { useConnection } from '@/lib/connection'
+import i18n from '@/lib/i18n'
 import { formatUptime } from '@/lib/uptime'
 import { cn } from '@/lib/utils'
 
@@ -52,7 +53,7 @@ function OverviewPage() {
           <CardContent className="flex h-full flex-col gap-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className={caption}>Agents protected</p>
+                <p className={caption}>{i18n.t('overview.agentsProtected')}</p>
                 {agents.isPending ? (
                   <Skeleton className="mt-2 h-11 w-36" />
                 ) : (
@@ -72,7 +73,7 @@ function OverviewPage() {
               <>
                 <ProgressBar done={protectedCount ?? 0} total={agentList?.length ?? 0} />
                 <div className="mt-auto flex items-center justify-between gap-3">
-                  <p className="text-[13px] text-muted-foreground">Hooks in place for the installed agents.</p>
+                  <p className="text-[13px] text-muted-foreground">{i18n.t('overview.hooksInPlace')}</p>
                   <Link to="/agents" className="text-[13px] font-medium text-primary hover:underline">
                     Review agents
                   </Link>
@@ -115,7 +116,7 @@ function ProgressBar({ done, total }: { done: number; total: number }) {
   return (
     <div
       role="progressbar"
-      aria-label="Agents protected"
+      aria-label={i18n.t('overview.agentsProtected')}
       aria-valuemin={0}
       aria-valuemax={total}
       aria-valuenow={done}
@@ -152,7 +153,7 @@ function SecretsHero({
     <Card className="h-full">
       <CardContent className="flex h-full flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
-          <p className={caption}>Secrets</p>
+          <p className={caption}>{i18n.t('overview.secrets')}</p>
           <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-accent-subtle text-[#CFC7FF]">
             <KeyRound className="size-5" aria-hidden="true" />
           </span>
@@ -176,7 +177,7 @@ function SecretsHero({
                 ))}
               </div>
             ) : (
-              <p className="text-[13px] text-muted-foreground">No secrets registered yet.</p>
+              <p className="text-[13px] text-muted-foreground">{i18n.t('overview.noSecrets')}</p>
             )}
             <Link to="/secrets" className="mt-auto text-[13px] font-medium text-primary hover:underline">
               Manage secrets
@@ -211,7 +212,7 @@ function DaemonRow({
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-1.5">
             <ArrowLeftRight className="size-3.5 text-faint" aria-hidden="true" />
-            <p className={caption}>Requests</p>
+            <p className={caption}>{i18n.t('overview.requests')}</p>
           </div>
           {loading ? (
             <Skeleton className="h-6 w-16" />
@@ -302,7 +303,7 @@ function RecentRefusals({ lines, loading, failed }: { lines?: string[]; loading:
     <Card className="h-full">
       <CardContent className="flex h-full flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold">Recent refusals</h2>
+          <h2 className="text-base font-semibold">{i18n.t('overview.recentRefusals')}</h2>
           <Link to="/activity" className="text-[13px] font-medium text-primary hover:underline">
             All activity
           </Link>
@@ -346,7 +347,7 @@ function AgentCoverage({ agents, loading, failed }: { agents?: AgentEntry[]; loa
     <Card className="h-full">
       <CardContent className="flex h-full flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold">Agent coverage</h2>
+          <h2 className="text-base font-semibold">{i18n.t('overview.agentCoverage')}</h2>
           <span className="text-[13px] text-muted-foreground">
             {agents ? `${agents.filter((agent) => agent.layer !== null).length} / ${agents.length}` : '—'}
           </span>
@@ -427,7 +428,7 @@ function GetStarted() {
     <Card>
       <CardContent className="space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold">Get started</h2>
+          <h2 className="text-base font-semibold">{i18n.t('overview.getStarted')}</h2>
           <span className="text-[13px] text-muted-foreground">{done} of 3 done</span>
         </div>
         <ol className="space-y-3">
@@ -467,7 +468,7 @@ function GetStarted() {
 
 function QuickActions() {
   return (
-    <section aria-label="Quick actions" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+    <section aria-label={i18n.t('overview.quickActions')} className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
       <QuickAction to="/agents" icon={Wrench} label="Install hooks" />
       <QuickAction to="/secrets" icon={Plus} label="Add a secret" />
       <QuickAction to="/audit" icon={ScrollText} label="Read the audit" />

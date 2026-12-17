@@ -170,9 +170,9 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
       ) : secrets.length === 0 ? (
         <EmptyState
           icon={<KeyRound className="size-5 text-muted-foreground" aria-hidden="true" />}
-          title="No secrets yet"
+          title={i18n.t('secrets.emptyTitle')}
           body="Add one or import a .env file - secrets appear here by name, never by value."
-          action={<Button onClick={onAdd}>Add secret</Button>}
+          action={<Button onClick={onAdd}>{i18n.t('secrets.addSecret')}</Button>}
         />
       ) : (
         <>
@@ -180,17 +180,17 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
             <SearchInput
               value={search}
               onChange={setSearch}
-              label="Search registered secrets"
-              placeholder="Search secrets"
+              label={i18n.t('secrets.searchRegistered')}
+              placeholder={i18n.t('secrets.searchPlaceholder')}
             />
             {classes.length > 0 ? (
               <Select
-                aria-label="Filter by class"
+                aria-label={i18n.t('common.filterByClass')}
                 className="h-9 w-auto min-w-32"
                 value={secretClass}
                 onChange={(event) => setSecretClass(event.target.value)}
               >
-                <option value="all">All classes</option>
+                <option value="all">{i18n.t('secrets.allClasses')}</option>
                 {classes.map((value) => (
                   <option key={value} value={value}>
                     {value}
@@ -215,11 +215,11 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
               <Table className="min-w-[720px]">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>Name</TableHead>
-                    <TableHead className={headClass}>Class</TableHead>
-                    <TableHead className={headClass}>Verdict</TableHead>
-                    <TableHead className={headClass}>Reason</TableHead>
-                    <TableHead className={headClass}>Sources</TableHead>
+                    <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>{i18n.t('secrets.name')}</TableHead>
+                    <TableHead className={headClass}>{i18n.t('secrets.class')}</TableHead>
+                    <TableHead className={headClass}>{i18n.t('secrets.verdict')}</TableHead>
+                    <TableHead className={headClass}>{i18n.t('secrets.reason')}</TableHead>
+                    <TableHead className={headClass}>{i18n.t('secrets.sources')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -302,7 +302,7 @@ function StoredPanel() {
       ) : tokens.length === 0 ? (
         <EmptyState
           icon={<KeyRound className="size-5 text-muted-foreground" aria-hidden="true" />}
-          title="No stored tokens yet"
+          title={i18n.t('secrets.noTokensTitle')}
           body="Tokens appear here after an agent runs through Veilbridge - metadata only, never a value."
           action={
             <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
@@ -313,15 +313,15 @@ function StoredPanel() {
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-            <SearchInput value={search} onChange={setSearch} label="Search stored tokens" placeholder="Search tokens" />
+            <SearchInput value={search} onChange={setSearch} label={i18n.t('secrets.searchTokens')} placeholder={i18n.t('secrets.searchTokensPlaceholder')} />
             {projects.length > 0 ? (
               <Select
-                aria-label="Filter by project"
+                aria-label={i18n.t('common.filterByProject')}
                 className="h-9 w-auto min-w-32"
                 value={project}
                 onChange={(event) => setProject(event.target.value)}
               >
-                <option value="all">All projects</option>
+                <option value="all">{i18n.t('secrets.allProjects')}</option>
                 {projects.map((value) => (
                   <option key={value} value={value}>
                     {value}
@@ -331,12 +331,12 @@ function StoredPanel() {
             ) : null}
             {classes.length > 0 ? (
               <Select
-                aria-label="Filter by class"
+                aria-label={i18n.t('common.filterByClass')}
                 className="h-9 w-auto min-w-32"
                 value={tokenClass}
                 onChange={(event) => setTokenClass(event.target.value)}
               >
-                <option value="all">All classes</option>
+                <option value="all">{i18n.t('secrets.allClasses')}</option>
                 {classes.map((value) => (
                   <option key={value} value={value}>
                     {value}
@@ -345,14 +345,14 @@ function StoredPanel() {
               </Select>
             ) : null}
             <Select
-              aria-label="Filter by status"
+              aria-label={i18n.t('common.filterByStatus')}
               className="h-9 w-auto min-w-28"
               value={status}
               onChange={(event) => setStatus(event.target.value)}
             >
-              <option value="all">All statuses</option>
-              <option value="live">Live</option>
-              <option value="revoked">Revoked</option>
+              <option value="all">{i18n.t('secrets.allStatuses')}</option>
+              <option value="live">{i18n.t('secrets.live')}</option>
+              <option value="revoked">{i18n.t('secrets.revoked')}</option>
             </Select>
             <p className="text-[13px] text-muted-foreground">
               {shown.length} of {tokens.length}
@@ -369,11 +369,11 @@ function StoredPanel() {
                   <Table className="min-w-[720px]">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>Project</TableHead>
-                    <TableHead className={headClass}>Entity</TableHead>
-                    <TableHead className={headClass}>Class</TableHead>
-                    <TableHead className={headClass}>Created</TableHead>
-                    <TableHead className={headClass}>Status</TableHead>
+                    <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>{i18n.t('secrets.project')}</TableHead>
+                    <TableHead className={headClass}>{i18n.t('secrets.entity')}</TableHead>
+                    <TableHead className={headClass}>{i18n.t('secrets.class')}</TableHead>
+                    <TableHead className={headClass}>{i18n.t('secrets.created')}</TableHead>
+                    <TableHead className={headClass}>{i18n.t('secrets.status')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -467,7 +467,7 @@ function PanelNoMatch({ onClear }: { onClear: () => void }) {
   return (
     <EmptyState
       icon={<Search className="size-5 text-muted-foreground" aria-hidden="true" />}
-      title="No matches"
+      title={i18n.t('common.noMatches')}
       body="Nothing here matches the current filters."
       action={
         <Button variant="outline" size="sm" onClick={onClear}>
@@ -536,7 +536,7 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
     <Dialog
       open={open}
       onClose={close}
-      title="Add secret"
+      title={i18n.t('secrets.addSecret')}
       description="The value goes to the local vault and is never shown again."
     >
       <form className="space-y-4" onSubmit={submit} noValidate>
@@ -551,7 +551,7 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
           error={submitted ? errors.name : ''}
         />
         <div className="space-y-1.5">
-          <Label htmlFor="secret-class">Class</Label>
+          <Label htmlFor="secret-class">{i18n.t('secrets.class')}</Label>
           <Select
             id="secret-class"
             value={secretClass}
@@ -569,7 +569,7 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
           id="secret-value"
           label="Value"
           type="password"
-          placeholder="Paste the value"
+          placeholder={i18n.t('secrets.valuePlaceholder')}
           autoComplete="off"
           value={value}
           onChange={(event) => setValue(event.target.value)}
@@ -635,7 +635,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
     <Dialog
       open={open}
       onClose={close}
-      title="Import from file"
+      title={i18n.t('secrets.importTitle')}
       description="Read a .env or credential file into the vault. Values are stored, never displayed."
       className="max-w-[640px]"
     >
@@ -667,7 +667,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Switch id="include-home" checked={includeHome} onCheckedChange={setIncludeHome} />
-              <Label htmlFor="include-home">Include home folder</Label>
+              <Label htmlFor="include-home">{i18n.t('secrets.includeHome')}</Label>
             </div>
             <Button
               type="button"
@@ -727,9 +727,9 @@ function ImportSummaryAlert({ summary }: { summary: Record<string, number | stri
   const entries = Object.entries(summary)
 
   return (
-    <Alert tone="success" title="Import finished">
+    <Alert tone="success" title={i18n.t('toast.importFinished')}>
       {entries.length === 0 ? (
-        <p>The daemon imported the file.</p>
+        <p>{i18n.t('secrets.importedFile')}</p>
       ) : (
         <dl className="space-y-0.5 font-mono text-xs">
           {entries.map(([key, count]) => (

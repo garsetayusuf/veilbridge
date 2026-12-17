@@ -37,7 +37,7 @@ function PaginationBar({
         <label className="flex items-center gap-1.5">
           <span className="sr-only">{t('common.rowsPerPage')}</span>
           <Select
-            aria-label="Rows per page"
+            aria-label={t('common.rowsPerPage')}
             className="h-7 w-16 px-2 text-xs"
             value={String(pageSize)}
             onChange={(event) => onPageSizeChange(Number(event.target.value))}

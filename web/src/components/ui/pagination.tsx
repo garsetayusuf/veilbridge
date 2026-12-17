@@ -3,6 +3,8 @@ import { ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 
+import i18n from '@/lib/i18n'
+
 import { buttonVariants } from './button'
 
 // The shadcn Pagination primitives, with one adaptation: links are buttons, so a
@@ -13,7 +15,7 @@ function Pagination({ className, ...props }: React.ComponentProps<'nav'>) {
   return (
     <nav
       role="navigation"
-      aria-label="pagination"
+      aria-label={i18n.t('common.pagination')}
       data-slot="pagination"
       className={cn('mx-auto flex w-full justify-center', className)}
       {...props}
@@ -52,20 +54,20 @@ function PaginationLink({ className, isActive, ...props }: PaginationLinkProps) 
 function PaginationPrevious({ className, ...props }: React.ComponentProps<typeof PaginationLink>) {
   return (
     <PaginationLink
-      aria-label="Go to previous page"
+      aria-label={i18n.t('common.goToPreviousPage')}
       className={cn('w-auto gap-1 px-2.5', className)}
       {...props}
     >
       <ChevronLeft aria-hidden="true" />
-      <span className="hidden sm:block">Previous</span>
+      <span className="hidden sm:block">{i18n.t('common.previous')}</span>
     </PaginationLink>
   )
 }
 
 function PaginationNext({ className, ...props }: React.ComponentProps<typeof PaginationLink>) {
   return (
-    <PaginationLink aria-label="Go to next page" className={cn('w-auto gap-1 px-2.5', className)} {...props}>
-      <span className="hidden sm:block">Next</span>
+    <PaginationLink aria-label={i18n.t('common.goToNextPage')} className={cn('w-auto gap-1 px-2.5', className)} {...props}>
+      <span className="hidden sm:block">{i18n.t('common.next')}</span>
       <ChevronRight aria-hidden="true" />
     </PaginationLink>
   )
@@ -79,7 +81,7 @@ function PaginationEllipsis({ className, ...props }: React.ComponentProps<'span'
       {...props}
     >
       <MoreHorizontal aria-hidden="true" className="size-4" />
-      <span className="sr-only">More pages</span>
+      <span className="sr-only">{i18n.t('common.morePages')}</span>
     </span>
   )
 }

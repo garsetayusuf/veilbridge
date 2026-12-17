@@ -155,7 +155,7 @@ function SidebarContent({
         ) : null}
       </div>
 
-      <nav aria-label="Dashboard" className="flex-1 overflow-x-hidden overflow-y-auto px-2 py-4">
+      <nav aria-label={t('shell.dashboardNav')} className="flex-1 overflow-x-hidden overflow-y-auto px-2 py-4">
         {navGroups.map((group, index) => (
           <div key={group.section} className={cn(index > 0 && (collapsed ? 'mt-2 border-t border-border pt-2' : 'mt-6'))}>
             {collapsed ? null : (
@@ -198,6 +198,7 @@ function SidebarContent({
 /** Below lg the same sidebar slides in as a sheet from the header trigger. */
 function SidebarSheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const { t } = useTranslation()
 
   useEffect(() => {
     const dialog = ref.current
@@ -209,7 +210,7 @@ function SidebarSheet({ open, onClose, children }: { open: boolean; onClose: () 
   return (
     <dialog
       ref={ref}
-      aria-label="Dashboard navigation"
+      aria-label={t('shell.navigation')}
       onClose={onClose}
       onClick={(event) => {
         if (event.target === ref.current) onClose()

@@ -94,7 +94,7 @@ function LinesList({
           </div>
           {agents.length > 0 ? (
             <Select
-              aria-label="Filter by agent"
+              aria-label={t('common.filterByAgent')}
               className="h-9 w-auto min-w-32"
               value={agent}
               onChange={(changeEvent) => setAgent(changeEvent.target.value)}
@@ -109,7 +109,7 @@ function LinesList({
           ) : null}
           {events.length > 0 ? (
             <Select
-              aria-label="Filter by event"
+              aria-label={t('common.filterByEvent')}
               className="h-9 w-auto min-w-32"
               value={event}
               onChange={(changeEvent) => setEvent(changeEvent.target.value)}

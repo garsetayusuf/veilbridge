@@ -7,6 +7,7 @@ import { ErrorState, LoadingRows } from '@/components/query-states'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { getActivity } from '@/lib/api'
+import i18n from '@/lib/i18n'
 
 function ActivityPage() {
   const query = useQuery({
@@ -28,7 +29,7 @@ function ActivityPage() {
           <LinesList
             lines={query.data.lines}
             listLabel="Recent refusals"
-            searchPlaceholder="Search refusals"
+            searchPlaceholder={i18n.t('activity.searchPlaceholder')}
             icon={<ShieldCheck className="size-5 text-muted-foreground" aria-hidden="true" />}
             emptyTitle="Nothing refused yet"
             emptyBody="Prompts, files and tool results that Veilbridge stops appear here - names and reasons only, never a value."

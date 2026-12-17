@@ -7,6 +7,7 @@ import { ErrorState, LoadingRows } from '@/components/query-states'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { getAudit } from '@/lib/api'
+import i18n from '@/lib/i18n'
 
 function AuditPage() {
   const query = useQuery({
@@ -28,7 +29,7 @@ function AuditPage() {
           <LinesList
             lines={query.data.lines}
             listLabel="Audit lines"
-            searchPlaceholder="Search audit lines"
+            searchPlaceholder={i18n.t('audit.searchPlaceholder')}
             icon={<ScrollText className="size-5 text-muted-foreground" aria-hidden="true" />}
             emptyTitle="No audit events yet"
             emptyBody="Auth events and refusals appear here, newest first - names and reasons only, never a value."

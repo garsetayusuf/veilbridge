@@ -7,38 +7,61 @@
     "logOut": "Abmelden",
     "settings": "Einstellungen",
     "language": "Sprache",
-    "localAccount": "lokales Konto"
+    "localAccount": "lokales Konto",
+    "openMenu": "Menü öffnen",
+    "collapseSidebar": "Seitenleiste einklappen",
+    "expandSidebar": "Seitenleiste ausklappen",
+    "accountMenu": "Kontomenü",
+    "account": "Konto",
+    "signingOut": "Wird abgemeldet...",
+    "localOnly": "nur lokal",
+    "skipToContent": "Zum Inhalt springen",
+    "dashboardNav": "Dashboard",
+    "navigation": "Dashboard-Navigation"
   },
   "connection": {
     "connected": "Daemon läuft",
     "offline": "Daemon läuft nicht",
-    "unauthorized": "Nicht autorisiert"
+    "unauthorized": "Nicht autorisiert",
+    "connecting": "Verbinden",
+    "forbidden": "Verboten",
+    "unreachable": "Dashboard nicht erreichbar",
+    "error": "Verbindungsfehler"
   },
   "page": {
     "overview": {
-      "title": "Übersicht"
+      "title": "Übersicht",
+      "description": "Daemon-Status auf einen Blick."
     },
     "secrets": {
-      "title": "Geheimnisse"
+      "title": "Geheimnisse",
+      "description": "Nur Namen und Quellen. Werte werden nie angezeigt."
     },
     "policies": {
-      "title": "Richtlinien"
+      "title": "Richtlinien",
+      "description": "Was der Daemon wiederherstellt, und wo."
     },
     "agents": {
-      "title": "Agenten"
+      "title": "Agenten",
+      "description": "Hook-Zustand pro Agent, wie vom Daemon gemeldet."
     },
     "activity": {
-      "title": "Aktivität"
+      "title": "Aktivität",
+      "description": "Letzte Ablehnungen. Zeilen sind vom Daemon bereinigt."
     },
     "playground": {
-      "title": "Spielwiese"
+      "title": "Spielwiese",
+      "description": "Text lokal scannen oder bereinigen - nichts verlässt die Maschine."
     },
     "settings": {
-      "title": "Einstellungen"
+      "title": "Einstellungen",
+      "description": "Konto, Passwort und das Dashboard selbst."
     },
     "audit": {
-      "title": "Audit"
-    }
+      "title": "Audit",
+      "description": "Authentifizierungsereignisse und Ablehnungen. Zeilen sind vom Daemon bereinigt."
+    },
+    "notFound": "Seite nicht gefunden"
   },
   "auth": {
     "loginTitle": "Anmelden",
@@ -50,7 +73,26 @@
     "name": "Name",
     "shortPassword": "Mindestens 8 Zeichen verwenden.",
     "passwordMismatch": "Die Passwörter stimmen nicht überein.",
-    "requiredEmail": "E-Mail ist erforderlich."
+    "requiredEmail": "E-Mail ist erforderlich.",
+    "setupTitle": "Dashboard einrichten",
+    "setupDescription": "Ein lokales Konto schützt diese Konsole. Es verlässt diese Maschine nie.",
+    "loginDescription": "Ein lokales Konto. Es verlässt diese Maschine nie.",
+    "namePlaceholder": "Ada Lovelace",
+    "emailPlaceholder": "you@example.com",
+    "passwordPlaceholder": "Mindestens 8 Zeichen",
+    "confirmPlaceholder": "Passwort wiederholen",
+    "passwordHint": "Mindestens 8 Zeichen.",
+    "creatingAccount": "Konto wird erstellt...",
+    "signingIn": "Wird angemeldet...",
+    "sessionExpiredTitle": "Sitzung abgelaufen",
+    "sessionExpiredBody": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
+    "passwordChangedTitle": "Passwort geändert",
+    "passwordChangedBody": "Alle Sitzungen wurden beendet - melde dich mit dem neuen Passwort an.",
+    "checkingSession": "Sitzung wird geprüft",
+    "redirecting": "Weiterleitung",
+    "requiredName": "Dein Name ist erforderlich.",
+    "invalidEmail": "Gib eine Adresse wie you@example.com ein.",
+    "requiredPassword": "Das Passwort ist erforderlich."
   },
   "common": {
     "retry": "Erneut versuchen",
@@ -61,7 +103,27 @@
     "noMatch": "Keine Zeile passt",
     "noMatchBody": "Hier passt nichts zu den aktuellen Filtern.",
     "clearFilters": "Filter löschen",
-    "pageNumber": "Seite {{number}}"
+    "pageNumber": "Seite {{number}}",
+    "refresh": "Aktualisieren",
+    "close": "Schließen",
+    "copy": "Kopieren",
+    "copied": "Kopiert",
+    "previous": "Zurück",
+    "next": "Weiter",
+    "morePages": "Weitere Seiten",
+    "rowsPerPage": "Zeilen pro Seite",
+    "pageOf": "Seite {{page}} von {{count}}",
+    "showing": "{{from}}-{{to}} von {{total}} angezeigt",
+    "loading": "{{what}} wird geladen",
+    "pagination": "Seitennavigation",
+    "goToPreviousPage": "Zur vorherigen Seite",
+    "goToNextPage": "Zur nächsten Seite",
+    "filterByAgent": "Nach Agent filtern",
+    "filterByEvent": "Nach Ereignis filtern",
+    "filterByClass": "Nach Klasse filtern",
+    "filterByProject": "Nach Projekt filtern",
+    "filterByStatus": "Nach Status filtern",
+    "noMatches": "Keine Treffer"
   },
   "errors": {
     "sessionExpired": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
@@ -70,6 +132,104 @@
     "couldNotLoad": "{{what}} konnte nicht geladen werden",
     "forbiddenHint": "Diese Seite darf nicht mit der Dashboard-API sprechen. Öffne die Adresse, die der Daemon ausgegeben hat; wenn es weiterhin scheitert, melde dich ab und wieder an.",
     "daemonDownHint": "Das Dashboard erreicht den Daemon nicht. Starte ihn und versuche es erneut:",
-    "unreachableHint": "Die Dashboard-API hat nicht geantwortet. Prüfe, ob das Dashboard unter dieser Adresse läuft, und versuche es erneut."
+    "unreachableHint": "Die Dashboard-API hat nicht geantwortet. Prüfe, ob das Dashboard unter dieser Adresse läuft, und versuche es erneut.",
+    "wrongCredentials": "E-Mail oder Passwort ist falsch.",
+    "wrongCurrentPassword": "Das aktuelle Passwort ist falsch.",
+    "forbidden": "Vom Dashboard abgelehnt (403).",
+    "internal": "Das Dashboard hatte einen internen Fehler.",
+    "invalidInput": "Das Dashboard hat die Eingabe abgelehnt.",
+    "alreadyExists": "Auf dieser Maschine existiert bereits ein Konto.",
+    "requestFailed": "Die Anfrage ist fehlgeschlagen.",
+    "rootNeeded": "Für systemweite Hooks ist root nötig ({{agent}}): {{message}}"
+  },
+  "toast": {
+    "hooksInstalled": "Hooks für {{agent}} installiert.",
+    "hooksRemoved": "Hooks von {{agent}} entfernt.",
+    "hooksRepaired": "Hooks für {{agent}} repariert.",
+    "signedIn": "Angemeldet.",
+    "signedOut": "Abgemeldet.",
+    "accountCreated": "Konto erstellt.",
+    "passwordChanged": "Passwort geändert.",
+    "displayPolicySaved": "Anzeigerichtlinie gespeichert.",
+    "secretAdded": "Geheimnis hinzugefügt.",
+    "importFinished": "Import abgeschlossen."
+  },
+  "settings": {
+    "account": "Konto",
+    "name": "Name",
+    "email": "E-Mail",
+    "dashboard": "Dashboard",
+    "localNote": "Ein lokales Konto. Es verlässt diese Maschine nie.",
+    "changePassword": "Passwort ändern",
+    "currentPasswordPlaceholder": "Dein aktuelles Passwort"
+  },
+  "agents": {
+    "agent": "Agent",
+    "layer": "Ebene",
+    "problems": "Probleme",
+    "actions": "Aktionen",
+    "notInstalledLine": "Für diesen Agenten sind keine Hooks installiert.",
+    "healthy": "In Ordnung",
+    "userLevelTitle": "Hooks auf Benutzerebene kann der Agent abschalten",
+    "emptyTitle": "Keine Agenten gemeldet"
+  },
+  "overview": {
+    "agentsProtected": "Geschützte Agenten",
+    "hooksInPlace": "Hooks für die installierten Agenten vorhanden.",
+    "secrets": "Geheimnisse",
+    "noSecrets": "Noch keine Geheimnisse registriert.",
+    "requests": "Anfragen",
+    "recentRefusals": "Letzte Ablehnungen",
+    "agentCoverage": "Agenten-Abdeckung",
+    "getStarted": "Erste Schritte",
+    "quickActions": "Schnellaktionen"
+  },
+  "playground": {
+    "fakeCaption": "Die vorausgefüllten Werte sind falsche Testdaten - ersetze sie durch deinen eigenen Text.",
+    "loadExample": "Beispiel laden...",
+    "noDetections": "Keine Treffer",
+    "kind": "Art",
+    "detail": "Detail",
+    "region": "Region",
+    "confidence": "Konfidenz",
+    "noOriginal": "Kein Originaltext.",
+    "history": "Verlauf",
+    "savedSnippets": "Gespeicherte Schnipsel",
+    "textPlaceholder": "Prompt, Datei oder Tool-Ergebnis einfügen...",
+    "loadExampleLabel": "Beispiel laden",
+    "snippetName": "Schnipselname"
+  },
+  "secrets": {
+    "addSecret": "Geheimnis hinzufügen",
+    "allClasses": "Alle Klassen",
+    "name": "Name",
+    "class": "Klasse",
+    "verdict": "Urteil",
+    "reason": "Grund",
+    "sources": "Quellen",
+    "allProjects": "Alle Projekte",
+    "allStatuses": "Alle Status",
+    "live": "Aktiv",
+    "revoked": "Widerrufen",
+    "project": "Projekt",
+    "entity": "Entität",
+    "created": "Erstellt",
+    "status": "Status",
+    "includeHome": "Home-Ordner einbeziehen",
+    "importedFile": "Der Daemon hat die Datei importiert.",
+    "emptyTitle": "Noch keine Geheimnisse",
+    "searchPlaceholder": "Geheimnisse durchsuchen",
+    "searchRegistered": "Registrierte Geheimnisse durchsuchen",
+    "noTokensTitle": "Noch keine gespeicherten Tokens",
+    "searchTokens": "Gespeicherte Tokens durchsuchen",
+    "searchTokensPlaceholder": "Tokens durchsuchen",
+    "valuePlaceholder": "Wert einfügen",
+    "importTitle": "Aus Datei importieren"
+  },
+  "activity": {
+    "searchPlaceholder": "Ablehnungen durchsuchen"
+  },
+  "audit": {
+    "searchPlaceholder": "Audit-Zeilen durchsuchen"
   }
 }

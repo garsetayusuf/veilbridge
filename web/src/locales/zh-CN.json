@@ -7,38 +7,61 @@
     "logOut": "退出登录",
     "settings": "设置",
     "language": "语言",
-    "localAccount": "本地账户"
+    "localAccount": "本地账户",
+    "openMenu": "打开菜单",
+    "collapseSidebar": "收起侧边栏",
+    "expandSidebar": "展开侧边栏",
+    "accountMenu": "账户菜单",
+    "account": "账户",
+    "signingOut": "正在退出...",
+    "localOnly": "仅本机",
+    "skipToContent": "跳到内容",
+    "dashboardNav": "仪表板",
+    "navigation": "仪表板导航"
   },
   "connection": {
     "connected": "守护进程运行中",
     "offline": "守护进程未运行",
-    "unauthorized": "未授权"
+    "unauthorized": "未授权",
+    "connecting": "正在连接",
+    "forbidden": "被禁止",
+    "unreachable": "仪表板无法访问",
+    "error": "连接错误"
   },
   "page": {
     "overview": {
-      "title": "概览"
+      "title": "概览",
+      "description": "一览守护进程状态。"
     },
     "secrets": {
-      "title": "密钥"
+      "title": "密钥",
+      "description": "仅显示名称和来源，从不显示值。"
     },
     "policies": {
-      "title": "策略"
+      "title": "策略",
+      "description": "守护进程会恢复什么，以及在哪里恢复。"
     },
     "agents": {
-      "title": "代理"
+      "title": "代理",
+      "description": "每个代理的钩子健康状况，由守护进程报告。"
     },
     "activity": {
-      "title": "活动"
+      "title": "活动",
+      "description": "最近的拒绝记录。行内容已由守护进程脱敏。"
     },
     "playground": {
-      "title": "试验场"
+      "title": "试验场",
+      "description": "在本地扫描或净化文本 - 不会离开本机。"
     },
     "settings": {
-      "title": "设置"
+      "title": "设置",
+      "description": "账户、密码以及仪表板本身。"
     },
     "audit": {
-      "title": "审计"
-    }
+      "title": "审计",
+      "description": "认证事件和拒绝记录。行内容已由守护进程脱敏。"
+    },
+    "notFound": "页面未找到"
   },
   "auth": {
     "loginTitle": "登录",
@@ -50,7 +73,26 @@
     "name": "姓名",
     "shortPassword": "至少使用 8 个字符。",
     "passwordMismatch": "两次输入的密码不一致。",
-    "requiredEmail": "请输入邮箱。"
+    "requiredEmail": "请输入邮箱。",
+    "setupTitle": "设置仪表板",
+    "setupDescription": "一个本地账户保护此控制台。它永远不会离开本机。",
+    "loginDescription": "一个本地账户。永远不会离开本机。",
+    "namePlaceholder": "张伟",
+    "emailPlaceholder": "you@example.com",
+    "passwordPlaceholder": "至少 8 个字符",
+    "confirmPlaceholder": "再次输入密码",
+    "passwordHint": "至少 8 个字符。",
+    "creatingAccount": "正在创建账户...",
+    "signingIn": "正在登录...",
+    "sessionExpiredTitle": "会话已过期",
+    "sessionExpiredBody": "您的会话已过期，请重新登录。",
+    "passwordChangedTitle": "密码已更改",
+    "passwordChangedBody": "所有会话已结束 - 请使用新密码登录。",
+    "checkingSession": "正在检查会话",
+    "redirecting": "正在重定向",
+    "requiredName": "请输入姓名。",
+    "invalidEmail": "请输入类似 you@example.com 的邮箱地址。",
+    "requiredPassword": "请输入密码。"
   },
   "common": {
     "retry": "重试",
@@ -61,7 +103,27 @@
     "noMatch": "没有匹配的行",
     "noMatchBody": "此处没有内容匹配当前筛选条件。",
     "clearFilters": "清除筛选",
-    "pageNumber": "第 {{number}} 页"
+    "pageNumber": "第 {{number}} 页",
+    "refresh": "刷新",
+    "close": "关闭",
+    "copy": "复制",
+    "copied": "已复制",
+    "previous": "上一页",
+    "next": "下一页",
+    "morePages": "更多页",
+    "rowsPerPage": "每页行数",
+    "pageOf": "第 {{page}} 页，共 {{count}} 页",
+    "showing": "显示 {{from}}-{{to}}，共 {{total}}",
+    "loading": "正在加载 {{what}}",
+    "pagination": "分页",
+    "goToPreviousPage": "转到上一页",
+    "goToNextPage": "转到下一页",
+    "filterByAgent": "按代理筛选",
+    "filterByEvent": "按事件筛选",
+    "filterByClass": "按类别筛选",
+    "filterByProject": "按项目筛选",
+    "filterByStatus": "按状态筛选",
+    "noMatches": "没有匹配项"
   },
   "errors": {
     "sessionExpired": "会话已过期，请重新登录。",
@@ -70,6 +132,104 @@
     "couldNotLoad": "无法加载 {{what}}",
     "forbiddenHint": "此页面无权访问仪表板 API。请打开守护进程输出的地址；若仍然失败，请退出后重新登录。",
     "daemonDownHint": "仪表板无法连接守护进程。请先启动它再重试：",
-    "unreachableHint": "仪表板 API 未响应。请确认仪表板仍在此地址运行，然后重试。"
+    "unreachableHint": "仪表板 API 未响应。请确认仪表板仍在此地址运行，然后重试。",
+    "wrongCredentials": "邮箱或密码不正确。",
+    "wrongCurrentPassword": "当前密码不正确。",
+    "forbidden": "已被仪表板拒绝 (403)。",
+    "internal": "仪表板发生内部错误。",
+    "invalidInput": "仪表板拒绝了该输入。",
+    "alreadyExists": "此机器上已存在账户。",
+    "requestFailed": "请求失败。",
+    "rootNeeded": "系统级钩子需要 root 权限 ({{agent}})：{{message}}"
+  },
+  "toast": {
+    "hooksInstalled": "已为 {{agent}} 安装钩子。",
+    "hooksRemoved": "已从 {{agent}} 移除钩子。",
+    "hooksRepaired": "已为 {{agent}} 修复钩子。",
+    "signedIn": "已登录。",
+    "signedOut": "已退出。",
+    "accountCreated": "账户已创建。",
+    "passwordChanged": "密码已更改。",
+    "displayPolicySaved": "显示策略已保存。",
+    "secretAdded": "密钥已添加。",
+    "importFinished": "导入完成。"
+  },
+  "settings": {
+    "account": "账户",
+    "name": "姓名",
+    "email": "邮箱",
+    "dashboard": "仪表板",
+    "localNote": "一个本地账户。永远不会离开本机。",
+    "changePassword": "更改密码",
+    "currentPasswordPlaceholder": "当前密码"
+  },
+  "agents": {
+    "agent": "代理",
+    "layer": "层级",
+    "problems": "问题",
+    "actions": "操作",
+    "notInstalledLine": "此代理尚未安装钩子。",
+    "healthy": "健康",
+    "userLevelTitle": "代理可以关闭用户级钩子",
+    "emptyTitle": "没有代理报告"
+  },
+  "overview": {
+    "agentsProtected": "受保护的代理",
+    "hooksInPlace": "已安装的代理已配置钩子。",
+    "secrets": "密钥",
+    "noSecrets": "尚未注册密钥。",
+    "requests": "请求",
+    "recentRefusals": "最近的拒绝",
+    "agentCoverage": "代理覆盖",
+    "getStarted": "开始使用",
+    "quickActions": "快捷操作"
+  },
+  "playground": {
+    "fakeCaption": "预填值是假测试数据 - 请替换为您自己的文本。",
+    "loadExample": "加载示例...",
+    "noDetections": "没有检测结果",
+    "kind": "类型",
+    "detail": "详情",
+    "region": "区域",
+    "confidence": "置信度",
+    "noOriginal": "没有原始文本。",
+    "history": "历史记录",
+    "savedSnippets": "已保存的片段",
+    "textPlaceholder": "粘贴提示词、文件或工具结果...",
+    "loadExampleLabel": "加载示例",
+    "snippetName": "片段名称"
+  },
+  "secrets": {
+    "addSecret": "添加密钥",
+    "allClasses": "所有类别",
+    "name": "名称",
+    "class": "类别",
+    "verdict": "判定",
+    "reason": "原因",
+    "sources": "来源",
+    "allProjects": "所有项目",
+    "allStatuses": "所有状态",
+    "live": "有效",
+    "revoked": "已撤销",
+    "project": "项目",
+    "entity": "实体",
+    "created": "创建时间",
+    "status": "状态",
+    "includeHome": "包含主目录",
+    "importedFile": "守护进程已导入该文件。",
+    "emptyTitle": "尚无密钥",
+    "searchPlaceholder": "搜索密钥",
+    "searchRegistered": "搜索已注册的密钥",
+    "noTokensTitle": "尚无已存储的令牌",
+    "searchTokens": "搜索已存储的令牌",
+    "searchTokensPlaceholder": "搜索令牌",
+    "valuePlaceholder": "粘贴值",
+    "importTitle": "从文件导入"
+  },
+  "activity": {
+    "searchPlaceholder": "搜索拒绝记录"
+  },
+  "audit": {
+    "searchPlaceholder": "搜索审计行"
   }
 }

@@ -30,16 +30,16 @@ function AccountCard({ name, email, version }: { name?: string | null; email?: s
   return (
     <Card>
       <CardContent className="space-y-4">
-        <h2 className="text-base font-semibold">Account</h2>
+        <h2 className="text-base font-semibold">{i18n.t('settings.account')}</h2>
         <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-2 text-[13px]">
-          <dt className="text-muted-foreground">Name</dt>
+          <dt className="text-muted-foreground">{i18n.t('settings.name')}</dt>
           <dd>{name ?? '—'}</dd>
-          <dt className="text-muted-foreground">Email</dt>
+          <dt className="text-muted-foreground">{i18n.t('settings.email')}</dt>
           <dd className="font-mono">{email ?? 'not reported'}</dd>
-          <dt className="text-muted-foreground">Dashboard</dt>
+          <dt className="text-muted-foreground">{i18n.t('settings.dashboard')}</dt>
           <dd className="font-mono">{version ? `v${version}` : '—'}</dd>
         </dl>
-        <p className="text-xs text-muted-foreground">One local account. It never leaves this machine.</p>
+        <p className="text-xs text-muted-foreground">{i18n.t('settings.localNote')}</p>
       </CardContent>
     </Card>
   )
@@ -87,7 +87,7 @@ function ChangePasswordCard() {
     <Card>
       <CardContent className="space-y-4">
         <div className="space-y-1">
-          <h2 className="text-base font-semibold">Change password</h2>
+          <h2 className="text-base font-semibold">{i18n.t('settings.changePassword')}</h2>
           <p className="text-[13px] text-muted-foreground">
             Changing it ends every session, so you sign in again with the new one.
           </p>
@@ -97,7 +97,7 @@ function ChangePasswordCard() {
             id="current-password"
             label="Current password"
             type="password"
-            placeholder="Your current password"
+            placeholder={i18n.t('settings.currentPasswordPlaceholder')}
             autoComplete="current-password"
             value={current}
             onChange={(event) => setCurrent(event.target.value)}
@@ -107,7 +107,7 @@ function ChangePasswordCard() {
             id="new-password"
             label="New password"
             type="password"
-            placeholder="At least 8 characters"
+            placeholder={i18n.t('auth.passwordPlaceholder')}
             autoComplete="new-password"
             value={nextPassword}
             onChange={(event) => setNextPassword(event.target.value)}
@@ -118,7 +118,7 @@ function ChangePasswordCard() {
             id="confirm-password"
             label="Confirm new password"
             type="password"
-            placeholder="Repeat the password"
+            placeholder={i18n.t('auth.confirmPlaceholder')}
             autoComplete="new-password"
             value={confirm}
             onChange={(event) => setConfirm(event.target.value)}

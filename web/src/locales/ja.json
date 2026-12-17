@@ -7,38 +7,61 @@
     "logOut": "ログアウト",
     "settings": "設定",
     "language": "言語",
-    "localAccount": "ローカルアカウント"
+    "localAccount": "ローカルアカウント",
+    "openMenu": "メニューを開く",
+    "collapseSidebar": "サイドバーを折りたたむ",
+    "expandSidebar": "サイドバーを展開",
+    "accountMenu": "アカウントメニュー",
+    "account": "アカウント",
+    "signingOut": "ログアウト中...",
+    "localOnly": "ローカルのみ",
+    "skipToContent": "コンテンツへスキップ",
+    "dashboardNav": "ダッシュボード",
+    "navigation": "ダッシュボードのナビゲーション"
   },
   "connection": {
     "connected": "デーモン稼働中",
     "offline": "デーモン停止中",
-    "unauthorized": "未認証"
+    "unauthorized": "未認証",
+    "connecting": "接続中",
+    "forbidden": "禁止",
+    "unreachable": "ダッシュボードに到達できません",
+    "error": "接続エラー"
   },
   "page": {
     "overview": {
-      "title": "概要"
+      "title": "概要",
+      "description": "デーモンの状態をひと目で確認。"
     },
     "secrets": {
-      "title": "シークレット"
+      "title": "シークレット",
+      "description": "名前とソースのみ。値は表示されません。"
     },
     "policies": {
-      "title": "ポリシー"
+      "title": "ポリシー",
+      "description": "デーモンが何を、どこで復元するか。"
     },
     "agents": {
-      "title": "エージェント"
+      "title": "エージェント",
+      "description": "各エージェントのフックの状態（デーモンの報告どおり）。"
     },
     "activity": {
-      "title": "アクティビティ"
+      "title": "アクティビティ",
+      "description": "最近の拒否。行はデーモンによってサニタイズ済みです。"
     },
     "playground": {
-      "title": "プレイグラウンド"
+      "title": "プレイグラウンド",
+      "description": "ローカルでテキストをスキャンまたはサニタイズ - マシンの外には出ません。"
     },
     "settings": {
-      "title": "設定"
+      "title": "設定",
+      "description": "アカウント、パスワード、ダッシュボード自体。"
     },
     "audit": {
-      "title": "監査"
-    }
+      "title": "監査",
+      "description": "認証イベントと拒否。行はデーモンによってサニタイズ済みです。"
+    },
+    "notFound": "ページが見つかりません"
   },
   "auth": {
     "loginTitle": "サインイン",
@@ -50,7 +73,26 @@
     "name": "名前",
     "shortPassword": "8 文字以上にしてください。",
     "passwordMismatch": "パスワードが一致しません。",
-    "requiredEmail": "メールアドレスは必須です。"
+    "requiredEmail": "メールアドレスは必須です。",
+    "setupTitle": "ダッシュボードのセットアップ",
+    "setupDescription": "ローカルアカウント 1 つがこのコンソールを守ります。マシンの外には出ません。",
+    "loginDescription": "ローカルアカウント 1 つ。マシンの外には出ません。",
+    "namePlaceholder": "山田 太郎",
+    "emailPlaceholder": "you@example.com",
+    "passwordPlaceholder": "8 文字以上",
+    "confirmPlaceholder": "パスワードを再入力",
+    "passwordHint": "8 文字以上にしてください。",
+    "creatingAccount": "アカウント作成中...",
+    "signingIn": "サインイン中...",
+    "sessionExpiredTitle": "セッション切れ",
+    "sessionExpiredBody": "セッションの有効期限が切れました。再度サインインしてください。",
+    "passwordChangedTitle": "パスワード変更済み",
+    "passwordChangedBody": "すべてのセッションが終了しました - 新しいパスワードでサインインしてください。",
+    "checkingSession": "セッションを確認中",
+    "redirecting": "リダイレクト中",
+    "requiredName": "名前を入力してください。",
+    "invalidEmail": "you@example.com のようなメールアドレスを入力してください。",
+    "requiredPassword": "パスワードを入力してください。"
   },
   "common": {
     "retry": "再試行",
@@ -61,7 +103,27 @@
     "noMatch": "一致する行がありません",
     "noMatchBody": "現在のフィルターに一致する項目はありません。",
     "clearFilters": "フィルターをクリア",
-    "pageNumber": "{{number}} ページ"
+    "pageNumber": "{{number}} ページ",
+    "refresh": "更新",
+    "close": "閉じる",
+    "copy": "コピー",
+    "copied": "コピーしました",
+    "previous": "前へ",
+    "next": "次へ",
+    "morePages": "他のページ",
+    "rowsPerPage": "1ページの行数",
+    "pageOf": "{{count}} ページ中 {{page}} ページ",
+    "showing": "{{total}} 件中 {{from}}-{{to}} 件を表示",
+    "loading": "{{what}} を読み込み中",
+    "pagination": "ページ送り",
+    "goToPreviousPage": "前のページへ",
+    "goToNextPage": "次のページへ",
+    "filterByAgent": "エージェントで絞り込む",
+    "filterByEvent": "イベントで絞り込む",
+    "filterByClass": "クラスで絞り込む",
+    "filterByProject": "プロジェクトで絞り込む",
+    "filterByStatus": "ステータスで絞り込む",
+    "noMatches": "一致する項目がありません"
   },
   "errors": {
     "sessionExpired": "セッションの有効期限が切れました。再度サインインしてください。",
@@ -70,6 +132,104 @@
     "couldNotLoad": "{{what}} を読み込めませんでした",
     "forbiddenHint": "このページはダッシュボード API にアクセスできません。デーモンが出力したアドレスを開いてください。解決しない場合はサインアウトして再度サインインしてください。",
     "daemonDownHint": "ダッシュボードからデーモンに接続できません。起動して再試行してください:",
-    "unreachableHint": "ダッシュボード API が応答しません。ダッシュボードがこのアドレスで実行中か確認して、再試行してください。"
+    "unreachableHint": "ダッシュボード API が応答しません。ダッシュボードがこのアドレスで実行中か確認して、再試行してください。",
+    "wrongCredentials": "メールアドレスまたはパスワードが正しくありません。",
+    "wrongCurrentPassword": "現在のパスワードが正しくありません。",
+    "forbidden": "ダッシュボードに拒否されました (403)。",
+    "internal": "ダッシュボードで内部エラーが発生しました。",
+    "invalidInput": "ダッシュボードが入力を拒否しました。",
+    "alreadyExists": "このマシンには既にアカウントがあります。",
+    "requestFailed": "リクエストに失敗しました。",
+    "rootNeeded": "システム全体のフックには root 権限が必要です ({{agent}}): {{message}}"
+  },
+  "toast": {
+    "hooksInstalled": "{{agent}} のフックをインストールしました。",
+    "hooksRemoved": "{{agent}} からフックを削除しました。",
+    "hooksRepaired": "{{agent}} のフックを修復しました。",
+    "signedIn": "サインインしました。",
+    "signedOut": "サインアウトしました。",
+    "accountCreated": "アカウントを作成しました。",
+    "passwordChanged": "パスワードを変更しました。",
+    "displayPolicySaved": "表示ポリシーを保存しました。",
+    "secretAdded": "シークレットを追加しました。",
+    "importFinished": "インポートが完了しました。"
+  },
+  "settings": {
+    "account": "アカウント",
+    "name": "名前",
+    "email": "メールアドレス",
+    "dashboard": "ダッシュボード",
+    "localNote": "ローカルアカウント 1 つ。マシンの外には出ません。",
+    "changePassword": "パスワードを変更",
+    "currentPasswordPlaceholder": "現在のパスワード"
+  },
+  "agents": {
+    "agent": "エージェント",
+    "layer": "レイヤー",
+    "problems": "問題",
+    "actions": "操作",
+    "notInstalledLine": "このエージェントにはフックがインストールされていません。",
+    "healthy": "正常",
+    "userLevelTitle": "ユーザーレベルのフックはエージェントが無効にできます",
+    "emptyTitle": "報告されたエージェントはありません"
+  },
+  "overview": {
+    "agentsProtected": "保護済みエージェント",
+    "hooksInPlace": "インストール済みエージェントにフックがあります。",
+    "secrets": "シークレット",
+    "noSecrets": "シークレットはまだ登録されていません。",
+    "requests": "リクエスト",
+    "recentRefusals": "最近の拒否",
+    "agentCoverage": "エージェントのカバレッジ",
+    "getStarted": "はじめに",
+    "quickActions": "クイック操作"
+  },
+  "playground": {
+    "fakeCaption": "プリセット値は偽のテストデータです - 自分のテキストに置き換えてください。",
+    "loadExample": "例を読み込む...",
+    "noDetections": "検出なし",
+    "kind": "種類",
+    "detail": "詳細",
+    "region": "地域",
+    "confidence": "信頼度",
+    "noOriginal": "元のテキストがありません。",
+    "history": "履歴",
+    "savedSnippets": "保存済みスニペット",
+    "textPlaceholder": "プロンプト、ファイル、ツール結果を貼り付け...",
+    "loadExampleLabel": "例を読み込む",
+    "snippetName": "スニペット名"
+  },
+  "secrets": {
+    "addSecret": "シークレットを追加",
+    "allClasses": "すべてのクラス",
+    "name": "名前",
+    "class": "クラス",
+    "verdict": "判定",
+    "reason": "理由",
+    "sources": "ソース",
+    "allProjects": "すべてのプロジェクト",
+    "allStatuses": "すべてのステータス",
+    "live": "有効",
+    "revoked": "失効",
+    "project": "プロジェクト",
+    "entity": "エンティティ",
+    "created": "作成日時",
+    "status": "ステータス",
+    "includeHome": "ホームフォルダを含める",
+    "importedFile": "デーモンがファイルをインポートしました。",
+    "emptyTitle": "シークレットはまだありません",
+    "searchPlaceholder": "シークレットを検索",
+    "searchRegistered": "登録済みシークレットを検索",
+    "noTokensTitle": "保存されたトークンはありません",
+    "searchTokens": "保存済みトークンを検索",
+    "searchTokensPlaceholder": "トークンを検索",
+    "valuePlaceholder": "値を貼り付け",
+    "importTitle": "ファイルからインポート"
+  },
+  "activity": {
+    "searchPlaceholder": "拒否を検索"
+  },
+  "audit": {
+    "searchPlaceholder": "監査行を検索"
   }
 }

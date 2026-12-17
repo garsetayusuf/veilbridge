@@ -7,38 +7,61 @@
     "logOut": "Se déconnecter",
     "settings": "Paramètres",
     "language": "Langue",
-    "localAccount": "compte local"
+    "localAccount": "compte local",
+    "openMenu": "Ouvrir le menu",
+    "collapseSidebar": "Réduire la barre latérale",
+    "expandSidebar": "Développer la barre latérale",
+    "accountMenu": "Menu du compte",
+    "account": "Compte",
+    "signingOut": "Déconnexion...",
+    "localOnly": "local uniquement",
+    "skipToContent": "Aller au contenu",
+    "dashboardNav": "Tableau de bord",
+    "navigation": "Navigation du tableau de bord"
   },
   "connection": {
     "connected": "Démon en cours d'exécution",
     "offline": "Démon arrêté",
-    "unauthorized": "Non autorisé"
+    "unauthorized": "Non autorisé",
+    "connecting": "Connexion",
+    "forbidden": "Interdit",
+    "unreachable": "Tableau de bord injoignable",
+    "error": "Erreur de connexion"
   },
   "page": {
     "overview": {
-      "title": "Vue d'ensemble"
+      "title": "Vue d'ensemble",
+      "description": "État du démon en un coup d'œil."
     },
     "secrets": {
-      "title": "Secrets"
+      "title": "Secrets",
+      "description": "Noms et sources uniquement. Les valeurs ne sont jamais affichées."
     },
     "policies": {
-      "title": "Politiques"
+      "title": "Politiques",
+      "description": "Ce que le démon restaure, et où."
     },
     "agents": {
-      "title": "Agents"
+      "title": "Agents",
+      "description": "Santé des hooks par agent, telle que rapportée par le démon."
     },
     "activity": {
-      "title": "Activité"
+      "title": "Activité",
+      "description": "Refus récents. Lignes assainies par le démon."
     },
     "playground": {
-      "title": "Aire de jeux"
+      "title": "Aire de jeux",
+      "description": "Analysez ou assainissez du texte localement - rien ne quitte la machine."
     },
     "settings": {
-      "title": "Paramètres"
+      "title": "Paramètres",
+      "description": "Compte, mot de passe et le tableau de bord lui-même."
     },
     "audit": {
-      "title": "Audit"
-    }
+      "title": "Audit",
+      "description": "Événements d'authentification et refus. Lignes assainies par le démon."
+    },
+    "notFound": "Page introuvable"
   },
   "auth": {
     "loginTitle": "Connexion",
@@ -50,7 +73,26 @@
     "name": "Nom",
     "shortPassword": "Utilisez au moins 8 caractères.",
     "passwordMismatch": "Les mots de passe ne correspondent pas.",
-    "requiredEmail": "L'e-mail est requis."
+    "requiredEmail": "L'e-mail est requis.",
+    "setupTitle": "Configurer le tableau de bord",
+    "setupDescription": "Un compte local protège cette console. Il ne quitte jamais cette machine.",
+    "loginDescription": "Un compte local. Il ne quitte jamais cette machine.",
+    "namePlaceholder": "Ada Lovelace",
+    "emailPlaceholder": "you@example.com",
+    "passwordPlaceholder": "Au moins 8 caractères",
+    "confirmPlaceholder": "Répétez le mot de passe",
+    "passwordHint": "Au moins 8 caractères.",
+    "creatingAccount": "Création du compte...",
+    "signingIn": "Connexion...",
+    "sessionExpiredTitle": "Session expirée",
+    "sessionExpiredBody": "Votre session a expiré. Reconnectez-vous.",
+    "passwordChangedTitle": "Mot de passe changé",
+    "passwordChangedBody": "Toutes les sessions ont pris fin - reconnectez-vous avec le nouveau mot de passe.",
+    "checkingSession": "Vérification de la session",
+    "redirecting": "Redirection",
+    "requiredName": "Votre nom est requis.",
+    "invalidEmail": "Saisissez une adresse comme you@example.com.",
+    "requiredPassword": "Le mot de passe est requis."
   },
   "common": {
     "retry": "Réessayer",
@@ -61,7 +103,27 @@
     "noMatch": "Aucune ligne ne correspond",
     "noMatchBody": "Rien ici ne correspond aux filtres actuels.",
     "clearFilters": "Effacer les filtres",
-    "pageNumber": "Page {{number}}"
+    "pageNumber": "Page {{number}}",
+    "refresh": "Actualiser",
+    "close": "Fermer",
+    "copy": "Copier",
+    "copied": "Copié",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "morePages": "Plus de pages",
+    "rowsPerPage": "Lignes par page",
+    "pageOf": "Page {{page}} sur {{count}}",
+    "showing": "Affichage {{from}}-{{to}} sur {{total}}",
+    "loading": "Chargement de {{what}}",
+    "pagination": "Pagination",
+    "goToPreviousPage": "Aller à la page précédente",
+    "goToNextPage": "Aller à la page suivante",
+    "filterByAgent": "Filtrer par agent",
+    "filterByEvent": "Filtrer par événement",
+    "filterByClass": "Filtrer par classe",
+    "filterByProject": "Filtrer par projet",
+    "filterByStatus": "Filtrer par statut",
+    "noMatches": "Aucune correspondance"
   },
   "errors": {
     "sessionExpired": "Votre session a expiré. Reconnectez-vous.",
@@ -70,6 +132,104 @@
     "couldNotLoad": "Impossible de charger {{what}}",
     "forbiddenHint": "Cette page n'est pas autorisée à joindre l'API du tableau de bord. Ouvrez l'adresse imprimée par le démon ; si le problème persiste, déconnectez-vous puis reconnectez-vous.",
     "daemonDownHint": "Le tableau de bord ne peut pas joindre le démon. Démarrez-le et réessayez :",
-    "unreachableHint": "L'API du tableau de bord n'a pas répondu. Vérifiez qu'il tourne toujours à cette adresse, puis réessayez."
+    "unreachableHint": "L'API du tableau de bord n'a pas répondu. Vérifiez qu'il tourne toujours à cette adresse, puis réessayez.",
+    "wrongCredentials": "E-mail ou mot de passe incorrect.",
+    "wrongCurrentPassword": "Le mot de passe actuel est incorrect.",
+    "forbidden": "Refusé par le tableau de bord (403).",
+    "internal": "Le tableau de bord a eu une erreur interne.",
+    "invalidInput": "Le tableau de bord a rejeté la saisie.",
+    "alreadyExists": "Un compte existe déjà sur cette machine.",
+    "requestFailed": "La requête a échoué.",
+    "rootNeeded": "Root est nécessaire pour les hooks système ({{agent}}) : {{message}}"
+  },
+  "toast": {
+    "hooksInstalled": "Hooks installés pour {{agent}}.",
+    "hooksRemoved": "Hooks retirés de {{agent}}.",
+    "hooksRepaired": "Hooks réparés pour {{agent}}.",
+    "signedIn": "Connecté.",
+    "signedOut": "Déconnecté.",
+    "accountCreated": "Compte créé.",
+    "passwordChanged": "Mot de passe changé.",
+    "displayPolicySaved": "Politique d'affichage enregistrée.",
+    "secretAdded": "Secret ajouté.",
+    "importFinished": "Importation terminée."
+  },
+  "settings": {
+    "account": "Compte",
+    "name": "Nom",
+    "email": "E-mail",
+    "dashboard": "Tableau de bord",
+    "localNote": "Un compte local. Il ne quitte jamais cette machine.",
+    "changePassword": "Changer le mot de passe",
+    "currentPasswordPlaceholder": "Votre mot de passe actuel"
+  },
+  "agents": {
+    "agent": "Agent",
+    "layer": "Couche",
+    "problems": "Problèmes",
+    "actions": "Actions",
+    "notInstalledLine": "Les hooks ne sont pas installés pour cet agent.",
+    "healthy": "Sain",
+    "userLevelTitle": "L'agent peut désactiver les hooks au niveau utilisateur",
+    "emptyTitle": "Aucun agent signalé"
+  },
+  "overview": {
+    "agentsProtected": "Agents protégés",
+    "hooksInPlace": "Hooks en place pour les agents installés.",
+    "secrets": "Secrets",
+    "noSecrets": "Aucun secret enregistré pour l'instant.",
+    "requests": "Requêtes",
+    "recentRefusals": "Refus récents",
+    "agentCoverage": "Couverture des agents",
+    "getStarted": "Premiers pas",
+    "quickActions": "Actions rapides"
+  },
+  "playground": {
+    "fakeCaption": "Les valeurs préremplies sont de fausses données de test - remplacez-les par votre texte.",
+    "loadExample": "Charger un exemple...",
+    "noDetections": "Aucune détection",
+    "kind": "Type",
+    "detail": "Détail",
+    "region": "Région",
+    "confidence": "Confiance",
+    "noOriginal": "Aucun texte d'origine.",
+    "history": "Historique",
+    "savedSnippets": "Extraits enregistrés",
+    "textPlaceholder": "Collez un prompt, un fichier ou un résultat d'outil...",
+    "loadExampleLabel": "Charger un exemple",
+    "snippetName": "Nom de l'extrait"
+  },
+  "secrets": {
+    "addSecret": "Ajouter un secret",
+    "allClasses": "Toutes les classes",
+    "name": "Nom",
+    "class": "Classe",
+    "verdict": "Verdict",
+    "reason": "Raison",
+    "sources": "Sources",
+    "allProjects": "Tous les projets",
+    "allStatuses": "Tous les statuts",
+    "live": "Actif",
+    "revoked": "Révoqué",
+    "project": "Projet",
+    "entity": "Entité",
+    "created": "Créé",
+    "status": "Statut",
+    "includeHome": "Inclure le dossier personnel",
+    "importedFile": "Le démon a importé le fichier.",
+    "emptyTitle": "Aucun secret pour l'instant",
+    "searchPlaceholder": "Rechercher des secrets",
+    "searchRegistered": "Rechercher les secrets enregistrés",
+    "noTokensTitle": "Aucun jeton stocké pour l'instant",
+    "searchTokens": "Rechercher les jetons stockés",
+    "searchTokensPlaceholder": "Rechercher des jetons",
+    "valuePlaceholder": "Collez la valeur",
+    "importTitle": "Importer depuis un fichier"
+  },
+  "activity": {
+    "searchPlaceholder": "Rechercher les refus"
+  },
+  "audit": {
+    "searchPlaceholder": "Rechercher les lignes d'audit"
   }
 }

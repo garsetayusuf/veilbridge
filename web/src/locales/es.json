@@ -7,38 +7,61 @@
     "logOut": "Cerrar sesión",
     "settings": "Ajustes",
     "language": "Idioma",
-    "localAccount": "cuenta local"
+    "localAccount": "cuenta local",
+    "openMenu": "Abrir menú",
+    "collapseSidebar": "Contraer barra lateral",
+    "expandSidebar": "Expandir barra lateral",
+    "accountMenu": "Menú de cuenta",
+    "account": "Cuenta",
+    "signingOut": "Cerrando sesión...",
+    "localOnly": "solo local",
+    "skipToContent": "Saltar al contenido",
+    "dashboardNav": "Panel",
+    "navigation": "Navegación del panel"
   },
   "connection": {
     "connected": "Daemon en ejecución",
     "offline": "Daemon detenido",
-    "unauthorized": "No autorizado"
+    "unauthorized": "No autorizado",
+    "connecting": "Conectando",
+    "forbidden": "Prohibido",
+    "unreachable": "Panel inaccesible",
+    "error": "Error de conexión"
   },
   "page": {
     "overview": {
-      "title": "Resumen"
+      "title": "Resumen",
+      "description": "Estado del daemon de un vistazo."
     },
     "secrets": {
-      "title": "Secretos"
+      "title": "Secretos",
+      "description": "Solo nombres y fuentes. Los valores nunca se muestran."
     },
     "policies": {
-      "title": "Políticas"
+      "title": "Políticas",
+      "description": "Qué restaura el daemon, y dónde."
     },
     "agents": {
-      "title": "Agentes"
+      "title": "Agentes",
+      "description": "Estado de los hooks por agente, según el daemon."
     },
     "activity": {
-      "title": "Actividad"
+      "title": "Actividad",
+      "description": "Rechazos recientes. Líneas saneadas por el daemon."
     },
     "playground": {
-      "title": "Zona de pruebas"
+      "title": "Zona de pruebas",
+      "description": "Escanea o sanea texto localmente - nada sale de la máquina."
     },
     "settings": {
-      "title": "Ajustes"
+      "title": "Ajustes",
+      "description": "Cuenta, contraseña y el propio panel."
     },
     "audit": {
-      "title": "Auditoría"
-    }
+      "title": "Auditoría",
+      "description": "Eventos de autenticación y rechazos. Líneas saneadas por el daemon."
+    },
+    "notFound": "Página no encontrada"
   },
   "auth": {
     "loginTitle": "Iniciar sesión",
@@ -50,7 +73,26 @@
     "name": "Nombre",
     "shortPassword": "Usa al menos 8 caracteres.",
     "passwordMismatch": "Las contraseñas no coinciden.",
-    "requiredEmail": "El correo es obligatorio."
+    "requiredEmail": "El correo es obligatorio.",
+    "setupTitle": "Configurar el panel",
+    "setupDescription": "Una cuenta local protege esta consola. Nunca sale de esta máquina.",
+    "loginDescription": "Una cuenta local. Nunca sale de esta máquina.",
+    "namePlaceholder": "Ada Lovelace",
+    "emailPlaceholder": "you@example.com",
+    "passwordPlaceholder": "Al menos 8 caracteres",
+    "confirmPlaceholder": "Repite la contraseña",
+    "passwordHint": "Al menos 8 caracteres.",
+    "creatingAccount": "Creando cuenta...",
+    "signingIn": "Iniciando sesión...",
+    "sessionExpiredTitle": "Sesión expirada",
+    "sessionExpiredBody": "Tu sesión expiró. Inicia sesión de nuevo.",
+    "passwordChangedTitle": "Contraseña cambiada",
+    "passwordChangedBody": "Todas las sesiones terminaron - inicia sesión con la nueva contraseña.",
+    "checkingSession": "Comprobando la sesión",
+    "redirecting": "Redirigiendo",
+    "requiredName": "Tu nombre es obligatorio.",
+    "invalidEmail": "Introduce un correo como you@example.com.",
+    "requiredPassword": "La contraseña es obligatoria."
   },
   "common": {
     "retry": "Reintentar",
@@ -61,7 +103,27 @@
     "noMatch": "Ninguna línea coincide",
     "noMatchBody": "Nada aquí coincide con los filtros actuales.",
     "clearFilters": "Borrar filtros",
-    "pageNumber": "Página {{number}}"
+    "pageNumber": "Página {{number}}",
+    "refresh": "Actualizar",
+    "close": "Cerrar",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "morePages": "Más páginas",
+    "rowsPerPage": "Filas por página",
+    "pageOf": "Página {{page}} de {{count}}",
+    "showing": "Mostrando {{from}}-{{to}} de {{total}}",
+    "loading": "Cargando {{what}}",
+    "pagination": "Paginación",
+    "goToPreviousPage": "Ir a la página anterior",
+    "goToNextPage": "Ir a la página siguiente",
+    "filterByAgent": "Filtrar por agente",
+    "filterByEvent": "Filtrar por evento",
+    "filterByClass": "Filtrar por clase",
+    "filterByProject": "Filtrar por proyecto",
+    "filterByStatus": "Filtrar por estado",
+    "noMatches": "Sin coincidencias"
   },
   "errors": {
     "sessionExpired": "Tu sesión expiró. Inicia sesión de nuevo.",
@@ -70,6 +132,104 @@
     "couldNotLoad": "No se pudo cargar {{what}}",
     "forbiddenHint": "Esta página no puede acceder a la API del panel. Abre la dirección que imprimió el daemon; si persiste, cierra sesión y vuelve a entrar.",
     "daemonDownHint": "El panel no puede alcanzar el daemon. Inícialo y reintenta:",
-    "unreachableHint": "La API del panel no respondió. Comprueba que el panel siga en ejecución en esta dirección y reintenta."
+    "unreachableHint": "La API del panel no respondió. Comprueba que el panel siga en ejecución en esta dirección y reintenta.",
+    "wrongCredentials": "Correo o contraseña incorrectos.",
+    "wrongCurrentPassword": "La contraseña actual es incorrecta.",
+    "forbidden": "El panel rechazó la petición (403).",
+    "internal": "El panel tuvo un error interno.",
+    "invalidInput": "El panel rechazó los datos.",
+    "alreadyExists": "Ya existe una cuenta en esta máquina.",
+    "requestFailed": "La petición falló.",
+    "rootNeeded": "Se necesita root para los hooks del sistema ({{agent}}): {{message}}"
+  },
+  "toast": {
+    "hooksInstalled": "Hooks instalados para {{agent}}.",
+    "hooksRemoved": "Hooks eliminados de {{agent}}.",
+    "hooksRepaired": "Hooks reparados para {{agent}}.",
+    "signedIn": "Sesión iniciada.",
+    "signedOut": "Sesión cerrada.",
+    "accountCreated": "Cuenta creada.",
+    "passwordChanged": "Contraseña cambiada.",
+    "displayPolicySaved": "Política de visualización guardada.",
+    "secretAdded": "Secreto añadido.",
+    "importFinished": "Importación terminada."
+  },
+  "settings": {
+    "account": "Cuenta",
+    "name": "Nombre",
+    "email": "Correo electrónico",
+    "dashboard": "Panel",
+    "localNote": "Una cuenta local. Nunca sale de esta máquina.",
+    "changePassword": "Cambiar contraseña",
+    "currentPasswordPlaceholder": "Tu contraseña actual"
+  },
+  "agents": {
+    "agent": "Agente",
+    "layer": "Capa",
+    "problems": "Problemas",
+    "actions": "Acciones",
+    "notInstalledLine": "No hay hooks instalados para este agente.",
+    "healthy": "Correcto",
+    "userLevelTitle": "El agente puede desactivar los hooks de usuario",
+    "emptyTitle": "Ningún agente reportado"
+  },
+  "overview": {
+    "agentsProtected": "Agentes protegidos",
+    "hooksInPlace": "Hooks colocados para los agentes instalados.",
+    "secrets": "Secretos",
+    "noSecrets": "Aún no hay secretos registrados.",
+    "requests": "Peticiones",
+    "recentRefusals": "Rechazos recientes",
+    "agentCoverage": "Cobertura de agentes",
+    "getStarted": "Primeros pasos",
+    "quickActions": "Acciones rápidas"
+  },
+  "playground": {
+    "fakeCaption": "Los valores precargados son datos de prueba falsos - sustitúyelos por tu propio texto.",
+    "loadExample": "Cargar un ejemplo...",
+    "noDetections": "Sin detecciones",
+    "kind": "Tipo",
+    "detail": "Detalle",
+    "region": "Región",
+    "confidence": "Confianza",
+    "noOriginal": "Sin texto original.",
+    "history": "Historial",
+    "savedSnippets": "Fragmentos guardados",
+    "textPlaceholder": "Pega un prompt, un archivo o un resultado de herramienta...",
+    "loadExampleLabel": "Cargar un ejemplo",
+    "snippetName": "Nombre del fragmento"
+  },
+  "secrets": {
+    "addSecret": "Añadir secreto",
+    "allClasses": "Todas las clases",
+    "name": "Nombre",
+    "class": "Clase",
+    "verdict": "Veredicto",
+    "reason": "Motivo",
+    "sources": "Fuentes",
+    "allProjects": "Todos los proyectos",
+    "allStatuses": "Todos los estados",
+    "live": "Activo",
+    "revoked": "Revocado",
+    "project": "Proyecto",
+    "entity": "Entidad",
+    "created": "Creado",
+    "status": "Estado",
+    "includeHome": "Incluir carpeta personal",
+    "importedFile": "El daemon importó el archivo.",
+    "emptyTitle": "Aún no hay secretos",
+    "searchPlaceholder": "Buscar secretos",
+    "searchRegistered": "Buscar secretos registrados",
+    "noTokensTitle": "Aún no hay tokens almacenados",
+    "searchTokens": "Buscar tokens almacenados",
+    "searchTokensPlaceholder": "Buscar tokens",
+    "valuePlaceholder": "Pega el valor",
+    "importTitle": "Importar desde archivo"
+  },
+  "activity": {
+    "searchPlaceholder": "Buscar rechazos"
+  },
+  "audit": {
+    "searchPlaceholder": "Buscar líneas de auditoría"
   }
 }

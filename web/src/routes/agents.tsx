@@ -39,7 +39,7 @@ function AgentsPage() {
       <PageHeader page="/agents" />
 
       {agents.some((agent) => agent.layer === 'user') ? (
-        <Alert tone="info" title="User-level hooks can be switched off by the agent">
+        <Alert tone="info" title={i18n.t('agents.userLevelTitle')}>
           Install them system-wide instead: <code className="font-mono text-[13px]">sudo veilbridge hooks install &lt;agent&gt; --managed</code>
         </Alert>
       ) : null}
@@ -52,7 +52,7 @@ function AgentsPage() {
         ) : agents.length === 0 ? (
           <EmptyState
             icon={<Bot className="size-5 text-muted-foreground" aria-hidden="true" />}
-            title="No agents reported"
+            title={i18n.t('agents.emptyTitle')}
             body="Install hooks with veilbridge hooks install <agent> - each agent appears here with the layer its hooks live in."
             action={
               <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
@@ -64,10 +64,10 @@ function AgentsPage() {
           <Table className="min-w-[720px]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className={headClass}>Agent</TableHead>
-                <TableHead className={headClass}>Layer</TableHead>
-                <TableHead className={headClass}>Problems</TableHead>
-                <TableHead className={headClass}>Actions</TableHead>
+                <TableHead className={headClass}>{i18n.t('agents.agent')}</TableHead>
+                <TableHead className={headClass}>{i18n.t('agents.layer')}</TableHead>
+                <TableHead className={headClass}>{i18n.t('agents.problems')}</TableHead>
+                <TableHead className={headClass}>{i18n.t('agents.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -94,9 +94,9 @@ function AgentRow({ agent }: { agent: AgentEntry }) {
       <TableCell className="px-4 whitespace-normal">
         {agent.layer === null ? (
           // Nothing is installed, so there is nothing to be broken: no problem list.
-          <p className="text-[13px] text-muted-foreground">Hooks are not installed for this agent.</p>
+          <p className="text-[13px] text-muted-foreground">{i18n.t('agents.notInstalledLine')}</p>
         ) : agent.problems.length === 0 ? (
-          <StatusBadge tone="success">Healthy</StatusBadge>
+          <StatusBadge tone="success">{i18n.t('agents.healthy')}</StatusBadge>
         ) : (
           <ProblemList problems={agent.problems} />
         )}

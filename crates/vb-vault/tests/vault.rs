@@ -294,6 +294,48 @@ fn debug_output_never_shows_a_value_or_a_key() {
     }
 }
 
+#[test]
+fn token_metadata_lists_every_project_newest_first_and_filters_by_project() {
+    let v = mem();
+    tokenize(&v, "proj-a", "value-a-0123456789abcdef");
+    let revoked = v.tokenize("proj-b", "s", "email", "ada@example.com", ValueClass::Reversible).unwrap();
+    v.revoke(&revoked, "test").unwrap();
+
+    let all = v.list_tokens(None).unwrap();
+    assert_eq!(all.len(), 2);
+    // Newest first: proj-b was tokenized after proj-a (same second, so rowid breaks the tie).
+    assert_eq!((all[0].project.as_str(), all[0].entity_type.as_str(), all[0].class.as_str(), all[0].revoked), ("proj-b", "email", "reversible", true));
+    assert_eq!((all[1].project.as_str(), all[1].entity_type.as_str(), all[1].class.as_str(), all[1].revoked), ("proj-a", "database_url", "use_only", false));
+    assert!(all[1].created_at > 0);
+
+    let only = v.list_tokens(Some("proj-a")).unwrap();
+    assert_eq!(only.len(), 1);
+    assert_eq!(only[0].project, "proj-a");
+    assert!(v.list_tokens(Some("no-such-project")).unwrap().is_empty());
+}
+
+#[test]
+fn token_metadata_is_capped_to_the_newest_rows() {
+    let v = mem();
+    {
+        let conn = v.raw_connection();
+        conn.execute("INSERT INTO projects (project_id, created_at) VALUES ('bulk', 0)", []).unwrap();
+        let tx = conn.unchecked_transaction().unwrap();
+        for i in 0..vb_vault::TOKEN_LIST_CAP + 5 {
+            tx.execute(
+                "INSERT INTO token_mappings (token_id, project_id, scope, entity_type, fingerprint, fp_key_version, value_class, envelope, created_at)
+                 VALUES (randomblob(16), 'bulk', 's', 'api_key', randomblob(32), 1, 'use_only', 'x', ?1)",
+                params![i as i64],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+    }
+    let list = v.list_tokens(None).unwrap();
+    assert_eq!(list.len(), vb_vault::TOKEN_LIST_CAP);
+    assert_eq!(list[0].created_at as usize, vb_vault::TOKEN_LIST_CAP + 4, "the newest row comes first");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_new_vault_file_is_private_to_its_owner() {

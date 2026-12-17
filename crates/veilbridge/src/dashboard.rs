@@ -25,7 +25,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use vb_ipc::{Body as IpcBody, Client, DiscoverData, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, StatusData};
+use vb_ipc::{Body as IpcBody, Client, DiscoverData, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, StatusData, TokenListData};
 
 pub struct DashboardConfig {
     pub port: u16,
@@ -115,6 +115,7 @@ pub fn run(config: DashboardConfig) -> Result<()> {
         let app = Router::new()
             .route("/api/status", get(api_status))
             .route("/api/secrets", get(api_secrets))
+            .route("/api/tokens", get(api_tokens))
             .route("/api/activity", get(api_activity))
             .route("/api/audit", get(api_audit))
             .route("/api/agents", get(api_agents))
@@ -334,6 +335,16 @@ async fn api_status(State(state): State<Arc<AppState>>) -> Response {
 
 async fn api_secrets(State(state): State<Arc<AppState>>) -> Response {
     proxy::<SecretListData>(state, IpcBody::SecretList).await
+}
+
+#[derive(Deserialize)]
+struct TokensQuery {
+    project: Option<String>,
+}
+
+/// Stored tokens' metadata, for one project or all: the daemon never sends values.
+async fn api_tokens(State(state): State<Arc<AppState>>, Query(q): Query<TokensQuery>) -> Response {
+    proxy::<TokenListData>(state, IpcBody::TokenList { project: q.project }).await
 }
 
 /// The dashboard's one account, in <home>/dashboard-account.json (mode 0600). It is

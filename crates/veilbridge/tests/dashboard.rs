@@ -75,6 +75,21 @@ fn fake_daemon(home: &Path) -> vb_ipc::Server {
                     sources: vec!["test".into()],
                 }],
             }),
+            vb_ipc::Body::TokenList { project } => {
+                let view = |project: &str, revoked: bool| vb_ipc::TokenView {
+                    project: project.into(),
+                    entity_type: "api_key".into(),
+                    class: "use_only".into(),
+                    created_at: 7,
+                    revoked,
+                };
+                let tokens = match project.as_deref() {
+                    Some("no-such-project") => vec![],
+                    Some(p) => vec![view(p, false)],
+                    None => vec![view("proj-b", true), view("proj-a", false)],
+                };
+                vb_ipc::Outcome::ok(&vb_ipc::TokenListData { tokens })
+            }
             vb_ipc::Body::SecretAdd { name, value, .. } => {
                 if name == "REFUSED" {
                     vb_ipc::Outcome::err("bad_request", "name must be 1 to 64 bytes")
@@ -98,7 +113,7 @@ fn fake_daemon(home: &Path) -> vb_ipc::Server {
                 }
                 vb_ipc::Outcome::ok(&vb_ipc::DiscoverData { candidates })
             }
-            _ => vb_ipc::Outcome::err("not_supported", "the dashboard only asks for status and the secret list"),
+            _ => vb_ipc::Outcome::err("not_supported", "the dashboard only asks for status, the secret list and the token list"),
         },
     })
     .unwrap()
@@ -208,12 +223,14 @@ fn api_requires_the_token_and_rejects_a_wrong_one() {
     let home = dir.path().join("home");
     let _daemon = fake_daemon(&home);
     let dashboard = start_dashboard(&home);
-    let (status, body) = request(dashboard.port, "/api/status", &[]);
-    assert_eq!(status, 401, "{body}");
-    assert!(body.contains("unauthorized"), "{body}");
     let wrong = bearer(&"0".repeat(64));
-    let (status, body) = request(dashboard.port, "/api/status", &[("authorization", &wrong)]);
-    assert_eq!(status, 401, "{body}");
+    for path in ["/api/status", "/api/tokens"] {
+        let (status, body) = request(dashboard.port, path, &[]);
+        assert_eq!(status, 401, "{path}: {body}");
+        assert!(body.contains("unauthorized"), "{path}: {body}");
+        let (status, body) = request(dashboard.port, path, &[("authorization", &wrong)]);
+        assert_eq!(status, 401, "{path}: {body}");
+    }
     let right = bearer(&dashboard.token);
     let (status, body) = request(dashboard.port, "/api/status", &[("authorization", &right)]);
     assert_eq!(status, 200, "{body}");
@@ -252,6 +269,22 @@ fn status_and_secrets_are_proxied_from_the_daemon() {
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v["secrets"][0]["name"], "OPENAI_API_KEY");
     assert_eq!(v["secrets"][0]["sources"][0], "test");
+    let (status, body) = request(dashboard.port, "/api/tokens", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let tokens = v["tokens"].as_array().unwrap();
+    assert_eq!(tokens.len(), 2);
+    assert_eq!((tokens[0]["project"].as_str(), tokens[0]["revoked"].as_bool()), (Some("proj-b"), Some(true)));
+    for token in tokens {
+        let mut keys: Vec<&str> = token.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["class", "created_at", "entity_type", "project", "revoked"], "metadata only: {token}");
+    }
+    let (status, body) = request(dashboard.port, "/api/tokens?project=proj-a", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["tokens"].as_array().unwrap().len(), 1);
+    assert_eq!(v["tokens"][0]["project"], "proj-a");
 }
 
 #[test]
@@ -261,7 +294,7 @@ fn a_down_daemon_is_a_503() {
     std::fs::create_dir_all(&home).unwrap();
     let dashboard = start_dashboard(&home);
     let auth = bearer(&dashboard.token);
-    for path in ["/api/status", "/api/secrets", "/api/discover"] {
+    for path in ["/api/status", "/api/secrets", "/api/tokens", "/api/discover"] {
         let (status, body) = request(dashboard.port, path, &[("authorization", &auth)]);
         assert_eq!(status, 503, "{path}: {body}");
         assert!(body.contains("daemon not running"), "{path}: {body}");

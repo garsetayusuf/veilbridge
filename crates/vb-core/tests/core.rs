@@ -4,7 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use vb_canary::{Placement, ScratchProject, Signatures};
 use vb_core::Core;
-use vb_ipc::{Body, DiscoverData, Outcome, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, StatusData, code};
+use vb_ipc::{Body, DiscoverData, Outcome, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, StatusData, TokenListData, code};
 use vb_vault::ValueClass;
 
 const KEY: &str = "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP";
@@ -258,6 +258,35 @@ fn bad_requests_are_refused_and_secrets_are_never_echoed_in_errors() {
     assert_eq!(core.secret_count(), 0, "nothing was stored by a refused request");
 }
 
+
+#[test]
+fn token_list_returns_metadata_only_for_all_projects_or_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    core.vault().tokenize("proj-a", "sanitize", "api_key", KEY, ValueClass::UseOnly).unwrap();
+    let revoked = core.vault().tokenize("proj-b", "sanitize", "email", "ada@example.com", ValueClass::Reversible).unwrap();
+    core.vault().revoke(&revoked, "test").unwrap();
+
+    let all: TokenListData = core.handle(Body::TokenList { project: None }).into_data().unwrap();
+    assert_eq!(all.tokens.len(), 2);
+    let Outcome::Ok { data } = Outcome::ok(&all) else { panic!("a serialized list is always ok") };
+    let json = data.to_string();
+    assert!(!json.contains(KEY) && !json.contains("ada@example.com") && !json.contains("envelope"), "{json}");
+    let b = all.tokens.iter().find(|t| t.project == "proj-b").unwrap();
+    assert_eq!((b.entity_type.as_str(), b.class.as_str(), b.revoked), ("email", "reversible", true));
+    let a = all.tokens.iter().find(|t| t.project == "proj-a").unwrap();
+    assert_eq!((a.entity_type.as_str(), a.class.as_str(), a.revoked), ("api_key", "use_only", false));
+
+    let one: TokenListData = core.handle(Body::TokenList { project: Some("proj-a".into()) }).into_data().unwrap();
+    assert_eq!(one.tokens.len(), 1);
+    assert_eq!(one.tokens[0].project, "proj-a");
+    let everything: TokenListData = core.handle(Body::TokenList { project: Some(String::new()) }).into_data().unwrap();
+    assert_eq!(everything.tokens.len(), 2, "an empty project means all");
+    let none: TokenListData = core.handle(Body::TokenList { project: Some("proj-z".into()) }).into_data().unwrap();
+    assert!(none.tokens.is_empty());
+
+    assert_eq!(err_code(core.handle(Body::TokenList { project: Some("p".repeat(4097)) })), code::BAD_REQUEST);
+}
 
 #[test]
 fn secrets_survive_a_restart_and_the_index_is_rebuilt() {

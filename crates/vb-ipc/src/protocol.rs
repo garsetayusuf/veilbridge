@@ -39,6 +39,8 @@ pub enum Body {
     /// Read one credential file the user named, and record its secrets.
     SecretImport { path: String },
     SecretList,
+    /// List stored tokens' metadata (never values), for one project or all of them.
+    TokenList { project: Option<String> },
     /// List credential files under `root` (and in `home`) without reading them.
     Discover { root: String, home: Option<String> },
     /// Run a command in the broker: `$VB{<S1>}` and bare `<S1>`/`<E1>` alias
@@ -68,6 +70,7 @@ impl fmt::Debug for Body {
             Body::SecretAdd { name, class, .. } => write!(f, "SecretAdd {{ name: {name:?}, class: {class:?}, value: [hidden] }}"),
             Body::SecretImport { path } => write!(f, "SecretImport {{ path: {path:?} }}"),
             Body::SecretList => write!(f, "SecretList"),
+            Body::TokenList { project } => write!(f, "TokenList {{ project: {project:?} }}"),
             Body::Exec { argv, env, .. } => write!(f, "Exec {{ argv: {} items, env: {} items }}", argv.len(), env.len()),
             Body::Discover { root, .. } => write!(f, "Discover {{ root: {root:?} }}"),
         }
@@ -207,6 +210,21 @@ pub struct SecretListData {
     pub secrets: Vec<SecretView>,
 }
 
+/// One stored token's metadata. No value, envelope, fingerprint or token ID.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TokenView {
+    pub project: String,
+    pub entity_type: String,
+    pub class: String,
+    pub created_at: u64,
+    pub revoked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TokenListData {
+    pub tokens: Vec<TokenView>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CandidateView {
     pub path: String,
@@ -256,6 +274,22 @@ mod tests {
         );
         assert!(!text.contains("SECRETSECRET"), "{text}");
         assert!(text.contains("20 bytes"));
+    }
+
+    #[test]
+    fn token_list_carries_metadata_only() {
+        let r = Request { v: 1, id: 3, body: Body::TokenList { project: Some("p".into()) } };
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json, serde_json::json!({"v": 1, "id": 3, "op": "token_list", "project": "p"}));
+        assert_eq!(serde_json::from_value::<Request>(json).unwrap(), r);
+        assert_eq!(serde_json::to_value(Body::TokenList { project: None }).unwrap(), serde_json::json!({"op": "token_list", "project": null}));
+        let data = TokenListData {
+            tokens: vec![TokenView { project: "p".into(), entity_type: "api_key".into(), class: "use_only".into(), created_at: 7, revoked: true }],
+        };
+        assert_eq!(
+            serde_json::to_value(&data).unwrap(),
+            serde_json::json!({"tokens": [{"project": "p", "entity_type": "api_key", "class": "use_only", "created_at": 7, "revoked": true}]})
+        );
     }
 
     #[test]

@@ -34,6 +34,20 @@ pub struct LoadReport {
     pub failed: usize,
 }
 
+/// How many token metadata rows [`Vault::list_tokens`] returns at most.
+pub const TOKEN_LIST_CAP: usize = 10_000;
+
+/// One token's metadata, as a dashboard lists it: never its value, envelope,
+/// fingerprint or token ID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenMeta {
+    pub project: String,
+    pub entity_type: String,
+    pub class: String,
+    pub created_at: u64,
+    pub revoked: bool,
+}
+
 /// A value restored from an alias, after the ownership checks (the alias belongs to
 /// the session, resolves to a live token, and the token's project is the caller's).
 /// The value is wiped when this is dropped, and `Debug` never prints it.
@@ -440,6 +454,28 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
     /// Number of tokens in the vault, revoked ones included.
     pub fn token_count(&self) -> Result<u64, Error> {
         Ok(self.conn.query_row("SELECT COUNT(*) FROM token_mappings", [], |r| r.get::<_, i64>(0))? as u64)
+    }
+
+    /// Metadata of stored tokens, newest first, at most [`TOKEN_LIST_CAP`]: every
+    /// project, or just `project`. Nothing is decrypted.
+    pub fn list_tokens(&self, project: Option<&str>) -> Result<Vec<TokenMeta>, Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT project_id, entity_type, value_class, created_at, revoked_at IS NOT NULL
+             FROM token_mappings
+             WHERE ?1 IS NULL OR project_id = ?1
+             ORDER BY created_at DESC, rowid DESC
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![project, TOKEN_LIST_CAP as i64], |r| {
+            Ok(TokenMeta {
+                project: r.get(0)?,
+                entity_type: r.get(1)?,
+                class: r.get(2)?,
+                created_at: r.get::<_, i64>(3)?.max(0) as u64,
+                revoked: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     /// The connection, for tests that inspect or tamper with raw rows.

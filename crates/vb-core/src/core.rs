@@ -4,7 +4,7 @@ use std::time::Instant;
 use vb_detect::{DetectionKind, Engine, KnownSecrets};
 use vb_ipc::{
     Body, CandidateView, DetectionView, DiscoverData, Outcome, ScanData, SecretAddData, SecretImportData, SecretListData, SecretView, StatusData,
-    code,
+    TokenListData, TokenView, code,
 };
 use vb_registry::{Registry, Source, candidates};
 use vb_vault::{Error as VaultError, Keys, ValueClass, Vault};
@@ -20,6 +20,8 @@ const REGISTRY_SCOPE: &str = "registry";
 
 const MAX_NAME: usize = 256;
 const MAX_VALUE: usize = 64 * 1024;
+/// Project names are folder paths, so this is the path limit, not a name limit.
+const MAX_PROJECT: usize = 4096;
 
 pub struct Core {
     pub(crate) engine: Engine,
@@ -152,6 +154,7 @@ impl Core {
                     })
                     .collect(),
             }),
+            Body::TokenList { project } => self.token_list(project.as_deref()),
             Body::Exec { project, session, cwd, argv, env } => match self.exec(&project, &session, &cwd, &argv, &env) {
                 Ok(data) => Outcome::ok(&data),
                 Err(outcome) => outcome,
@@ -228,6 +231,25 @@ impl Core {
             indexed: self.indexed_items.len(),
             unindexable: index.unindexable.into_iter().map(|u| u.name).collect(),
         })
+    }
+
+    /// Stored tokens' metadata, newest first: one project, or all when it is empty.
+    /// Nothing is decrypted, so no value can come back.
+    fn token_list(&self, project: Option<&str>) -> Outcome {
+        let project = project.unwrap_or("");
+        if project.len() > MAX_PROJECT {
+            return Outcome::err(code::BAD_REQUEST, format!("project must be at most {MAX_PROJECT} bytes"));
+        }
+        let filter = (!project.is_empty()).then_some(project);
+        match self.vault.list_tokens(filter) {
+            Ok(tokens) => Outcome::ok(&TokenListData {
+                tokens: tokens
+                    .into_iter()
+                    .map(|t| TokenView { project: t.project, entity_type: t.entity_type, class: t.class, created_at: t.created_at, revoked: t.revoked })
+                    .collect(),
+            }),
+            Err(e) => Outcome::err(code::INTERNAL, format!("could not list tokens: {e}")),
+        }
     }
 }
 

@@ -234,6 +234,7 @@ fn the_entry_page_is_served_without_a_token() {
         let (status, headers, body) = request_raw(dashboard.port, path, &[]);
         assert_eq!(status, 200, "{path}");
         assert!(headers.to_ascii_lowercase().contains("content-type: text/html"), "{path}: {headers}");
+        assert!(headers.to_ascii_lowercase().contains("cache-control: no-store"), "{path}: {headers}");
         if dist().is_none() {
             assert!(body.contains("Veilbridge dashboard"), "{path}: {body}");
         }
@@ -273,6 +274,45 @@ fn the_built_spa_is_served_when_it_exists() {
 }
 
 #[test]
+fn cache_headers_keep_index_fresh_and_hashed_assets_forever() {
+    let Some(dist) = dist() else {
+        eprintln!("web/dist is not built here; skipping the cache header assertions");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    for path in ["/", "/projects/1/secrets"] {
+        let (status, headers, _) = request_raw(dashboard.port, path, &[]);
+        assert_eq!(status, 200, "{path}");
+        assert!(headers.to_ascii_lowercase().contains("cache-control: no-store"), "{path}: {headers}");
+    }
+    let mut files = Vec::new();
+    dist_files(&dist, &dist, &mut files);
+    let js = files.iter().find(|f| f.ends_with(".js")).expect("the SPA build has a JS asset");
+    let (status, headers, _) = request_raw(dashboard.port, &format!("/{js}"), &[]);
+    assert_eq!(status, 200, "{js}");
+    assert!(headers.to_ascii_lowercase().contains("cache-control: public, max-age=31536000, immutable"), "{js}: {headers}");
+}
+
+#[test]
+fn a_stale_daemon_connection_is_reconnected() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let _daemon = fake_daemon(&home);
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+    let (status, body) = request(dashboard.port, "/api/status", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    // The daemon drops connections idle past its 2 s read timeout. The next request
+    // must reconnect instead of reporting the daemon down.
+    std::thread::sleep(Duration::from_millis(2500));
+    let (status, body) = request(dashboard.port, "/api/status", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+}
+
+#[test]
 fn run_starts_the_dashboard_unless_asked_not_to() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
@@ -298,8 +338,15 @@ fn setup_validates_input_refuses_twice_and_writes_a_private_file() {
         assert_eq!(status, 400, "{name:?} {email:?} {password:?}: {body}");
     }
     assert!(!home.join("dashboard-account.json").exists(), "a refused setup wrote the account");
-    let (status, _, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, headers, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{body}");
+    // Registration signs the user in: the same cookie login would set.
+    let cookie = session_cookie(&headers).expect("setup sets the session cookie");
+    let cookie_header = format!("vb_session={cookie}");
+    let (status, body) = request(dashboard.port, "/api/session", &[("cookie", &cookie_header)]);
+    assert_eq!(status, 200);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v, serde_json::json!({ "registered": true, "authenticated": true, "name": "Ada" }));
     let (status, _, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 409, "{body}");
     #[cfg(unix)]

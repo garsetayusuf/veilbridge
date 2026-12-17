@@ -261,7 +261,8 @@ struct LoginRequest {
     password: String,
 }
 
-/// First setup: create the one account. No session is made; the page logs in after.
+/// First setup: create the one account and sign it in, so registration lands in the
+/// console instead of bouncing to the login page.
 async fn api_setup(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
     if !is_json(&headers) {
         return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
@@ -289,7 +290,7 @@ async fn api_setup(State(state): State<Arc<AppState>>, headers: HeaderMap, body:
     if save_account(&state.home, &account).is_err() {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "could not save the account");
     }
-    (StatusCode::CREATED, Json(serde_json::json!({ "ok": true }))).into_response()
+    session_response(&state, &account, StatusCode::CREATED)
 }
 
 /// Log in and set the session cookie. Unknown email and wrong password look the same.
@@ -320,10 +321,14 @@ async fn api_login(State(state): State<Arc<AppState>>, headers: HeaderMap, body:
         return error(StatusCode::UNAUTHORIZED, "invalid email or password");
     }
     *state.login_failures.lock().unwrap_or_else(|e| e.into_inner()) = 0;
+    session_response(&state, account.as_ref().expect("verified only with an account"), StatusCode::OK)
+}
+
+/// The body and the session cookie shared by login and first setup.
+fn session_response(state: &AppState, account: &Account, status: StatusCode) -> Response {
     let Ok(token) = random_token() else { return error(StatusCode::INTERNAL_SERVER_ERROR, "internal error") };
     state.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(token.clone());
-    let name = account.map(|a| a.name).unwrap_or_default();
-    let mut response = Json(serde_json::json!({ "registered": true, "authenticated": true, "name": name })).into_response();
+    let mut response = (status, Json(serde_json::json!({ "registered": true, "authenticated": true, "name": account.name }))).into_response();
     // No `Secure`: the dashboard is plain HTTP on loopback, and a Secure cookie would
     // never be sent back. SameSite=Strict keeps other sites from riding the session.
     let cookie = format!("{SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/");
@@ -471,32 +476,49 @@ where
 
 fn daemon_call<T: DeserializeOwned>(state: &AppState, body: IpcBody) -> Result<T, Response> {
     let mut daemon = state.daemon.lock().unwrap_or_else(|e| e.into_inner());
-    if daemon.is_none() {
-        match Client::connect(&crate::socket_path(&state.home)) {
-            Ok(client) => *daemon = Some(client),
-            Err(_) => return Err(error(StatusCode::SERVICE_UNAVAILABLE, "daemon not running")),
+    for attempt in 0..2 {
+        if daemon.is_none() {
+            match Client::connect(&crate::socket_path(&state.home)) {
+                Ok(client) => *daemon = Some(client),
+                Err(_) => return Err(error(StatusCode::SERVICE_UNAVAILABLE, "daemon not running")),
+            }
+        }
+        let reply = daemon.as_mut().expect("just connected").call(body.clone());
+        match reply {
+            Ok(outcome) => return outcome.into_data::<T>().map_err(|_| error(StatusCode::BAD_GATEWAY, "daemon error")),
+            Err(_) => {
+                // The daemon closes connections it has not heard from in a while, so the
+                // cached one can be stale: drop it and retry once on a fresh connection.
+                *daemon = None;
+                if attempt == 1 {
+                    return Err(error(StatusCode::SERVICE_UNAVAILABLE, "daemon not running"));
+                }
+            }
         }
     }
-    let reply = daemon.as_mut().expect("just connected").call(body);
-    match reply {
-        Ok(outcome) => outcome.into_data::<T>().map_err(|_| error(StatusCode::BAD_GATEWAY, "daemon error")),
-        Err(_) => {
-            // Drop the stale connection: the next request reconnects.
-            *daemon = None;
-            Err(error(StatusCode::SERVICE_UNAVAILABLE, "daemon not running"))
-        }
-    }
+    unreachable!("the loop returns on every path")
 }
 
 async fn index(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
-    // Unknown non-API paths are the SPA's own routes: all of them get its entry page.
-    let entry = asset(path).or_else(|| if path.starts_with("api/") { None } else { asset("index.html") });
-    match entry {
-        Some((content_type, bytes)) => ([(header::CONTENT_TYPE, content_type)], bytes).into_response(),
-        None => error(StatusCode::NOT_FOUND, "not found"),
+    match asset(path) {
+        Some((content_type, bytes)) => file_response(path, content_type, bytes),
+        None if path.starts_with("api/") => error(StatusCode::NOT_FOUND, "not found"),
+        // Unknown non-API paths are the SPA's own routes: all of them get its entry page.
+        None => match asset("index.html") {
+            Some((content_type, bytes)) => file_response("index.html", content_type, bytes),
+            None => error(StatusCode::NOT_FOUND, "not found"),
+        },
     }
+}
+
+fn file_response(path: &str, content_type: &'static str, bytes: &'static [u8]) -> Response {
+    // Vite puts a content hash in every asset name, so those never change and can be
+    // cached forever. Everything else (index.html above all) must be re-read every
+    // time, or a rebuilt dashboard keeps showing the old bundle.
+    let cache = if path.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-store" };
+    ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, cache)], bytes).into_response()
 }
 
 // The dashboard's files (or the placeholder), generated by build.rs from web/dist.

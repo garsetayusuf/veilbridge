@@ -91,7 +91,7 @@ export function DocUl({ children, className }: { children: ReactNode; className?
 
 export function InlineCode({ children }: { children: ReactNode }) {
   return (
-    <code className="rounded-[6px] border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-[0.875em] text-foreground">
+    <code className="rounded-[6px] border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-[13px] text-foreground">
       {children}
     </code>
   )

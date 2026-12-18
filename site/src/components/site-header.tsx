@@ -1,5 +1,4 @@
 import { Link, useRouterState } from '@tanstack/react-router'
-import { ArrowUpRight } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { useState } from 'react'
 
@@ -64,12 +63,9 @@ export function SiteHeader() {
         </nav>
         <div className="ml-auto flex items-center gap-1 md:ml-2">
           {showSearch ? <DocsSearch /> : null}
-          <Button asChild size="sm" className="h-11 pl-4 pr-1.5">
+          <Button asChild size="sm" className="h-11 px-4">
             <Link to="/" hash="install">
               Install
-              <span className="flex size-7 items-center justify-center rounded-full bg-primary-foreground/10 transition-transform duration-300 ease-vb group-hover/button:translate-x-0.5">
-                <ArrowUpRight aria-hidden="true" className="size-4" />
-              </span>
             </Link>
           </Button>
           <Sheet open={open} onOpenChange={setOpen}>

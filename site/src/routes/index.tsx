@@ -62,9 +62,9 @@ const STEPS = [
 ] as const
 
 const STATUSES = [
-  { label: 'Protected', icon: ShieldCheck, meaning: 'checked and clean', className: 'border-[var(--vb-protected-border)] bg-[var(--vb-protected-bg)] text-[var(--vb-protected)]' },
-  { label: 'Blocked', icon: Ban, meaning: 'refused before it left', className: 'border-[var(--vb-blocked-border)] bg-[var(--vb-blocked-bg)] text-[var(--vb-blocked)]' },
-  { label: 'Withheld', icon: EyeOff, meaning: 'output replaced when it could not be checked', className: 'border-[var(--vb-withheld-border)] bg-[var(--vb-withheld-bg)] text-[var(--vb-withheld)]' },
+  { label: 'Protected', icon: ShieldCheck, meaning: 'checked and clean', variant: 'protected' },
+  { label: 'Blocked', icon: Ban, meaning: 'refused before it left', variant: 'blocked' },
+  { label: 'Withheld', icon: EyeOff, meaning: 'output replaced when it could not be checked', variant: 'withheld' },
 ] as const
 
 const h2Class = 'text-[28px] font-semibold leading-9 tracking-[-0.01em] text-balance'
@@ -74,8 +74,6 @@ const featureBody = 'mt-1 text-sm leading-5 text-muted-foreground'
 const bentoHover = 'transition-[transform,border-color] duration-300 ease-vb hover:-translate-y-0.5 hover:border-border-strong'
 const chipClass = 'rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 text-xs text-muted-foreground'
 const captionClass = 'mt-2 text-xs leading-4 text-faint'
-const ctaIcon =
-  'flex size-8 items-center justify-center rounded-full transition-transform duration-300 ease-vb group-hover/button:translate-x-0.5 group-hover/button:scale-105'
 const hoverSpring = { type: 'spring', stiffness: 400, damping: 30 } as const
 
 const CHIP_LABELS = ['S1', 'E1', 'S2'] as const
@@ -152,15 +150,16 @@ function DynamicPlaceholderChip() {
 
 function Hero() {
   return (
-    <section aria-labelledby="hero-title" className="pb-8 pt-8 md:pb-12 md:pt-12">
+    <section aria-labelledby="hero-title" className="pb-16 pt-16 md:pb-24 md:pt-24">
       <div className={cn(CONTAINER, 'grid items-center gap-10 lg:grid-cols-12 lg:gap-16')}>
         <div className="lg:col-span-6">
-          <p className="vb-reveal text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
+          <p className="vb-reveal flex items-center gap-2 text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
             Local-first · for AI coding agents
           </p>
           <h1
             id="hero-title"
-            className="vb-reveal mt-4 text-[36px] font-semibold leading-[44px] tracking-[-0.02em] [animation-delay:60ms] md:text-[56px] md:leading-[60px]"
+            className="vb-reveal mt-4 text-[36px] font-semibold leading-[44px] tracking-[-0.02em] [animation-delay:60ms] md:text-display"
           >
             <span aria-hidden="true">
               <span className="inline whitespace-nowrap">
@@ -181,29 +180,20 @@ function Hero() {
               reach the model.
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
-              <Button asChild className="h-11 pl-5 pr-1.5 text-sm">
-                <a href="#install">
-                  Install Veilbridge
-                  <span className={cn(ctaIcon, 'bg-primary-foreground/10')}>
-                    <ArrowUpRight aria-hidden="true" className="size-4" />
-                  </span>
-                </a>
+              <Button asChild className="h-11 px-5 text-sm">
+                <a href="#install">Install Veilbridge</a>
               </Button>
-              <Button asChild variant="outline" className="h-11 pl-5 pr-1.5 text-sm">
-                <Link to="/docs">
-                  Read the docs
-                  <span className={cn(ctaIcon, 'bg-surface-hover')}>
-                    <ArrowRight aria-hidden="true" className="size-4" />
-                  </span>
-                </Link>
+              <Button asChild variant="ghost" className="h-11 px-5 text-sm">
+                <Link to="/docs">Read the docs</Link>
               </Button>
             </div>
+            <p className="mt-6 text-[13px] leading-5 text-faint">Linux CLI first. Fails closed by default.</p>
           </div>
         </div>
         <div className="relative overflow-x-clip lg:col-span-6">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-4 bg-[radial-gradient(closest-side,rgba(157,140,255,0.06),transparent)] xl:-inset-8"
+            className="pointer-events-none absolute -inset-4 bg-[radial-gradient(closest-side,rgba(0,229,255,0.06),transparent)] xl:-inset-8"
           />
           <div className="vb-reveal relative [animation-delay:120ms]">
             <TerminalDemo />
@@ -216,7 +206,7 @@ function Hero() {
 
 function WhatItDoes() {
   return (
-    <Band labelledBy="what-title" className="py-8 md:py-12">
+    <Band labelledBy="what-title" className="py-16 md:py-24">
       <h2 id="what-title" className={h2Class}>
         What it does
       </h2>
@@ -257,7 +247,7 @@ function WhatItDoes() {
               <p className={featureBody}>Daemon down, hook unreadable, timeout: the answer is no.</p>
             </div>
             <div className="mt-auto flex flex-wrap items-center gap-2">
-              <Badge className="gap-1.5 rounded-sm border border-[var(--vb-blocked-border)] bg-[var(--vb-blocked-bg)] text-xs font-medium text-[var(--vb-blocked)]">
+              <Badge variant="blocked" className="gap-1.5">
                 <Ban aria-hidden="true" className="size-3.5" />
                 Blocked
               </Badge>
@@ -278,9 +268,9 @@ function WhatItDoes() {
         <Card className={cn('h-full sm:col-span-1 md:col-span-2 [--card-spacing:--spacing(4)]', bentoHover)}>
           <CardContent className="flex h-full flex-col justify-between gap-2">
             <ul className="space-y-2">
-              {STATUSES.map(({ label, icon: Icon, className, meaning }) => (
+              {STATUSES.map(({ label, icon: Icon, meaning, variant }) => (
                 <li key={label} className="flex items-start gap-2">
-                  <Badge className={cn('h-5 shrink-0 gap-1 rounded-sm border px-1.5 text-[11px] font-medium', className)}>
+                  <Badge variant={variant} className="h-5 shrink-0 gap-1 px-1.5 text-[11px] font-medium">
                     <Icon aria-hidden="true" className="size-3" />
                     {label}
                   </Badge>
@@ -364,7 +354,7 @@ function FeatureIcon({ icon: Icon }: { icon: typeof ShieldCheck }) {
 
 function HowItWorks() {
   return (
-    <Band id="how-it-works" labelledBy="how-title" className="py-8 md:py-12">
+    <Band id="how-it-works" labelledBy="how-title" className="py-16 md:py-24">
       <h2 id="how-title" className={h2Class}>
         How it works
       </h2>
@@ -397,7 +387,7 @@ function HowItWorks() {
 function Install() {
   return (
     <section id="install" aria-labelledby="install-title" className="scroll-mt-24 border-y border-border bg-surface">
-      <div className={cn(CONTAINER, 'py-10 text-center md:py-12')}>
+      <div className={cn(CONTAINER, 'py-16 text-center md:py-24')}>
         <h2 id="install-title" className={h2Class}>
           Install
         </h2>
@@ -437,7 +427,7 @@ function Install() {
 
 function AgentsSupported() {
   return (
-    <Band id="agents" labelledBy="agents-title" className="py-8 md:py-12">
+    <Band id="agents" labelledBy="agents-title" className="py-16 md:py-24">
       <h2 id="agents-title" className={h2Class}>
         Agents supported
       </h2>

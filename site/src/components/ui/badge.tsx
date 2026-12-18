@@ -14,6 +14,10 @@ const badgeVariants = cva(
         outline: "border-border-strong bg-surface-raised text-muted-foreground [a]:hover:bg-surface-hover [a]:hover:text-foreground",
         ghost: "hover:bg-surface-hover hover:text-muted-foreground",
         link: "text-primary underline-offset-4 hover:underline",
+        protected: "border-[#1F5C3E] bg-[#0E2A1D] text-[#5BE49B]",
+        blocked: "border-[#5C2430] bg-[#2C1416] text-[#FF6B6B]",
+        withheld: "border-[#5C431C] bg-[#2A1F0E] text-[#F5B94A]",
+        neutral: "border-border-strong bg-surface-raised text-muted-foreground",
       },
     },
     defaultVariants: {

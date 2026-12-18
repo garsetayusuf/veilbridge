@@ -40,7 +40,7 @@ export function SiteHeader() {
     >
       <div className={cn(showSearch ? 'w-full px-4' : CONTAINER, 'flex h-16 items-center gap-6')}>
         <Link to="/" className="rounded-sm" aria-label="Veilbridge home">
-          <Wordmark className="text-lg" />
+          <Wordmark className="text-xl" />
         </Link>
         <nav aria-label="Main" className="ml-auto hidden items-center gap-6 md:flex">
           {NAV.map((item) =>
@@ -118,7 +118,7 @@ export function SiteHeader() {
                       <a
                         href={item.href}
                         onClick={() => setOpen(false)}
-                        className="flex h-12 items-center rounded-md px-3 text-lg font-medium text-foreground transition-colors duration-[120ms] ease-vb hover:bg-surface-hover"
+                        className="flex h-12 items-center rounded-md px-3 text-xl font-medium text-foreground transition-colors duration-[120ms] ease-vb hover:bg-surface-hover"
                       >
                         {t(item.key)}
                       </a>
@@ -127,7 +127,7 @@ export function SiteHeader() {
                         to={item.to}
                         hash={'hash' in item ? item.hash : undefined}
                         onClick={() => setOpen(false)}
-                        className="flex h-12 items-center rounded-md px-3 text-lg font-medium text-foreground transition-colors duration-[120ms] ease-vb hover:bg-surface-hover"
+                        className="flex h-12 items-center rounded-md px-3 text-xl font-medium text-foreground transition-colors duration-[120ms] ease-vb hover:bg-surface-hover"
                       >
                         {t(item.key)}
                       </Link>

@@ -85,7 +85,7 @@ export function DocsSearch() {
         <Search aria-hidden="true" className="size-4 text-faint" />
         <span className="hidden lg:inline">Search docs</span>
         {isMac === null ? null : (
-          <kbd className="ml-2 hidden items-center rounded-sm border border-border bg-surface-raised px-1.5 font-mono text-[11px] leading-5 text-faint lg:inline-flex">
+          <kbd className="ml-2 hidden items-center rounded-sm border border-border bg-surface-raised px-1.5 font-mono text-xs leading-5 text-faint lg:inline-flex">
             {isMac ? '⌘K' : 'Ctrl K'}
           </kbd>
         )}

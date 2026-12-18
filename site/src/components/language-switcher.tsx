@@ -25,7 +25,7 @@ export function LanguageSwitcher({
     <div
       className={cn(
         'relative flex h-11 items-center rounded-md text-muted-foreground transition-colors duration-[120ms] ease-vb hover:bg-surface-hover hover:text-foreground',
-        compact ? 'w-[72px]' : 'w-full',
+        compact ? 'w-[72px] border border-input' : 'w-full',
         className,
       )}
     >

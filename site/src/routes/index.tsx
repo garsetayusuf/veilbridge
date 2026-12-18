@@ -268,7 +268,7 @@ function WhatItDoes() {
               </Badge>
               <PlaceholderChip />
             </div>
-            <div className="space-y-1 font-mono text-[11px] leading-4 text-muted-foreground">
+            <div className="space-y-1 font-mono text-xs leading-4 text-muted-foreground">
               {['daemon down', 'hook timeout', 'event unreadable'].map((cause) => (
                 <p key={cause}>
                   <span className="text-foreground">{cause}</span>
@@ -285,11 +285,11 @@ function WhatItDoes() {
             <ul className="space-y-2">
               {STATUSES.map(({ label, icon: Icon, meaning, variant }) => (
                 <li key={label} className="flex items-start gap-2">
-                  <Badge variant={variant} className="h-5 shrink-0 gap-1 px-1.5 text-[11px] font-medium">
+                  <Badge variant={variant} className="h-5 shrink-0 gap-1 px-1.5 text-xs font-medium">
                     <Icon aria-hidden="true" className="size-3" />
                     {label}
                   </Badge>
-                  <span className="pt-0.5 text-[11px] leading-4 text-muted-foreground">{meaning}</span>
+                  <span className="pt-0.5 text-xs leading-4 text-muted-foreground">{meaning}</span>
                 </li>
               ))}
             </ul>
@@ -387,7 +387,7 @@ function HowItWorks() {
               index < STEPS.length - 1 && 'md:pr-8',
             )}
           >
-            <h3 className="text-lg font-semibold leading-6">{step.title}</h3>
+            <h3 className="text-xl font-semibold leading-7">{step.title}</h3>
             <p className="mt-2 max-w-[65ch] text-sm leading-[22px] text-muted-foreground">{step.body}</p>
             <code className="mt-auto inline-block self-start rounded-sm border border-border bg-surface px-2 py-1 font-mono text-[13px] leading-5 text-foreground">
               {step.command}

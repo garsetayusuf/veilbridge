@@ -62,7 +62,7 @@ export function DocH2({ id, children }: { id?: string; children: ReactNode }) {
 export function DocH3({ id, children }: { id?: string; children: ReactNode }) {
   const headingId = id ?? (typeof children === 'string' ? slugify(children) : undefined)
   return (
-    <h3 id={headingId} className="mt-10 mb-3 scroll-mt-24 text-lg font-semibold leading-7 text-foreground">
+    <h3 id={headingId} className="mt-10 mb-3 scroll-mt-24 text-xl font-semibold leading-7 text-foreground">
       {children}
     </h3>
   )

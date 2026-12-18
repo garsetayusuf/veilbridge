@@ -194,7 +194,7 @@ export function DocsShell({ children }: { children: ReactNode }) {
                             className="size-4 shrink-0 text-muted-foreground transition-transform duration-[240ms] ease-vb group-hover:-translate-x-0.5"
                           />
                           <span className="min-w-0">
-                            <span className="block text-[11px] font-medium uppercase tracking-[0.04em] text-faint">
+                            <span className="block text-xs font-medium uppercase tracking-[0.04em] text-faint">
                               Previous
                             </span>
                             <span className="block truncate text-sm text-foreground">{previous.label}</span>
@@ -209,7 +209,7 @@ export function DocsShell({ children }: { children: ReactNode }) {
                           className="group flex items-center justify-end gap-3 rounded-lg border border-border bg-surface px-5 py-3 text-right transition-colors duration-[120ms] ease-vb hover:border-border-strong hover:bg-surface-raised sm:ml-auto"
                         >
                           <span className="min-w-0">
-                            <span className="block text-[11px] font-medium uppercase tracking-[0.04em] text-faint">
+                            <span className="block text-xs font-medium uppercase tracking-[0.04em] text-faint">
                               Next
                             </span>
                             <span className="block truncate text-sm text-foreground">{next.label}</span>

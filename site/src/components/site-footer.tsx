@@ -50,7 +50,7 @@ export function SiteFooter() {
       <Reveal>
       <div className={`${CONTAINER} py-6 md:py-8`}>
         <div className="border-b border-border pb-5 md:pb-6">
-          <Wordmark className="text-4xl leading-none tracking-[-0.03em] sm:text-5xl md:text-6xl" />
+          <Wordmark className="text-4xl leading-none tracking-[-0.03em] sm:text-5xl md:text-[56px] md:leading-[60px]" />
         </div>
         <div className="grid gap-8 pt-6 md:grid-cols-[1.5fr_1fr_1fr_1fr] md:pt-8">
           <div>

@@ -219,7 +219,7 @@ export function RequestPath() {
                 }}
                 transition={reduceMotion ? { duration: 0 } : spring}
                 className={cn(
-                  'h-11 rounded-md border px-2.5 font-mono text-xs transition-colors duration-[120ms] ease-vb',
+                  'box-border h-11 rounded-md border px-2.5 font-mono text-xs transition-colors duration-[120ms] ease-vb',
                   isActive
                     ? 'border-primary/60 bg-accent-subtle text-foreground'
                     : 'border-border bg-surface text-muted-foreground hover:border-border-strong hover:text-foreground',

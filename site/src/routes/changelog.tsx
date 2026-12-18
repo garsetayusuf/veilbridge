@@ -37,7 +37,7 @@ function ChangelogPage() {
             <h2 id="unreleased" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               Unreleased
             </h2>
-            <Badge variant="outline" className="px-1.5 text-[11px] uppercase tracking-[0.04em]">
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
               No release yet
             </Badge>
           </div>

@@ -144,7 +144,7 @@ export function TerminalDemo() {
           <span className="size-1.5 rounded-full bg-muted-foreground/30" />
         </span>
         <span className="font-mono text-[12px] text-faint">sanitize</span>
-        <span className="ml-auto font-mono text-[10px] uppercase tracking-[0.04em] text-faint">local</span>
+        <span className="ml-auto font-mono text-xs uppercase tracking-[0.04em] text-faint">local</span>
         <button
           type="button"
           onClick={reset}

@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent, type FormEvent } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileUp, KeyRound, Plus, Search } from 'lucide-react'
+import { FileUp, KeyRound, Plus, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { PageHeader } from '@/components/page-header'
@@ -26,8 +26,10 @@ import {
   getTokens,
   importSecrets,
   importSecretsContent,
+  removeSecret,
   type AddSecretInput,
   type SecretClass,
+  type SecretEntry,
 } from '@/lib/api'
 import { usePagination } from '@/lib/pagination'
 import { toastError } from '@/lib/toast'
@@ -151,6 +153,7 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
   const [search, setSearch] = useState('')
   const [secretClass, setSecretClass] = useState('all')
   const [pageSize, setPageSize] = useState(20)
+  const [removeTarget, setRemoveTarget] = useState<SecretEntry | null>(null)
 
   const query = useQuery({
     queryKey: ['secrets'],
@@ -229,6 +232,7 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
                     <TableHead className={headClass}>{i18n.t('secrets.verdict')}</TableHead>
                     <TableHead className={headClass}>{i18n.t('secrets.reason')}</TableHead>
                     <TableHead className={headClass}>{i18n.t('secrets.sources')}</TableHead>
+                    <TableHead className={`${headClass} w-px`}>{i18n.t('secrets.actions')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -249,6 +253,18 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
                       <TableCell className="px-4 font-mono text-[13px] text-muted-foreground">
                         {secret.sources.length > 0 ? secret.sources.join(', ') : 'none'}
                       </TableCell>
+                      <TableCell className="px-4">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={i18n.t('secrets.removeSecretNamed', { name: secret.name })}
+                          title={i18n.t('secrets.removeSecret')}
+                          onClick={() => setRemoveTarget(secret)}
+                          className="text-muted-foreground hover:text-danger"
+                        >
+                          <Trash2 aria-hidden="true" />
+                        </Button>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -263,7 +279,50 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
           )}
         </>
       )}
+      <RemoveSecretDialog secret={removeTarget} onClose={() => setRemoveTarget(null)} />
     </Card>
+  )
+}
+
+function RemoveSecretDialog({ secret, onClose }: { secret: SecretEntry | null; onClose: () => void }) {
+  const client = useQueryClient()
+
+  const remove = useMutation({
+    mutationFn: (name: string) => removeSecret(name),
+    onSuccess: () => {
+      toast.success(i18n.t('toast.secretRemoved'))
+      onClose()
+      return client.invalidateQueries({ queryKey: ['secrets'] })
+    },
+    onError: (error) => toastError(error),
+  })
+
+  const close = () => {
+    if (!remove.isPending) remove.reset()
+    onClose()
+  }
+
+  return (
+    <Dialog
+      open={secret !== null}
+      onClose={close}
+      title={i18n.t('secrets.removeTitle', { name: secret?.name ?? '' })}
+      description={i18n.t('secrets.removeBody')}
+    >
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        {/* data-autofocus: a destructive confirm starts on cancel (DESIGN.md 5.7). */}
+        <Button type="button" variant="outline" data-autofocus disabled={remove.isPending} onClick={close}>
+          {i18n.t('common.cancel')}
+        </Button>
+        <Button
+          variant="destructive"
+          loading={remove.isPending}
+          onClick={() => (secret ? remove.mutate(secret.name) : undefined)}
+        >
+          {remove.isPending ? i18n.t('secrets.removing') : i18n.t('secrets.remove')}
+        </Button>
+      </div>
+    </Dialog>
   )
 }
 

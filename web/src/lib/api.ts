@@ -65,6 +65,11 @@ export interface AddSecretResponse {
   indexed: boolean
 }
 
+export interface RemoveSecretResponse {
+  name: string
+  removed: boolean
+}
+
 /** Counts keyed by the daemon's own field names - rendered as key/value rows. */
 export type ImportSummary = Record<string, number | string>
 
@@ -321,6 +326,8 @@ export const repairHooks = (agent: string): Promise<HookInstallResponse> =>
 
 export const addSecret = (input: AddSecretInput): Promise<AddSecretResponse> =>
   writeJson<AddSecretResponse>('POST', '/api/secrets/add', input)
+export const removeSecret = (name: string): Promise<RemoveSecretResponse> =>
+  writeJson<RemoveSecretResponse>('POST', '/api/secrets/remove', { name })
 export const importSecrets = (path: string): Promise<ImportSummary> =>
   writeJson<ImportSummary>('POST', '/api/secrets/import', { path })
 export const importSecretsContent = (name: string, content: string): Promise<ImportSummary> =>

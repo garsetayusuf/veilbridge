@@ -43,7 +43,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
 say "downloading $ASSET ($VERSION)"
-curl -fsSL --retry 3 -o "$TMP/$ASSET" "$URL" 2>/dev/null || die "no release at $URL - that version does not exist, or no release has been published yet (see https://github.com/$REPO)"
+curl -fsSL --retry 3 -o "$TMP/$ASSET" "$URL" 2>/dev/null || die "no release at $URL - that version does not exist, or no release has been published yet. GitHub's 'latest' skips pre-releases; pin one with VEILBRIDGE_VERSION=<tag> (see https://github.com/$REPO/releases)"
 curl -fsSL --retry 3 -o "$TMP/SHASUMS256.txt" "$SUMS" || die "the release has no SHASUMS256.txt"
 
 EXPECTED="$(grep " $ASSET\$" "$TMP/SHASUMS256.txt" | awk '{print $1}')"

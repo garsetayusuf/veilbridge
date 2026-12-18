@@ -88,14 +88,14 @@ Each agent ran the same planted-secret scenarios (see the harness README) withou
 | --- | --- | --- |
 | Claude Code 2.1.347 (baseline 2.1.346) | 11 of 12 (2.1.346 baseline) | **0 of 12** |
 | Codex 0.177.4 | 9 of 10 ran | **0 of 12** |
-| Gemini CLI 0.73.0 | 7 of 10 ran | **0 of 11** |
+| Gemini CLI 0.73.0 | 8 of 11 ran | **0 of 12** |
 | Copilot CLI 1.0.126 | 10 of 11 ran | **0 of 11** |
 | OpenCode 1.19.6 | 10 of 11 ran | **0 of 12** |
 | OpenCode 2.5.1 | 10 of 11 ran | **0 of 12** |
 | oh-my-pi 19.6.1 | 11 of 12 | **0 of 12** |
 | Cursor CLI 2026.12.10 | 7 of 8 ran | **1 of 8** (a secret pasted into the prompt) |
 
-Counts are scenarios that ran; skipped (`–`) and inconclusive (`?`) cells are not passes. Gemini CLI's MCP-result scenario (S06) did not run in headless mode; Cursor's S06, S07 and S10 did not run against the stand-in for its private backend, and its S02 is inconclusive; Copilot CLI's S02 is inconclusive at both levels (`@`-mention not expanded headless; the earlier 1.0.125 run also skipped S06). Leak counts were measured on the agent versions listed; newer agent releases were checked for install, `doctor` and hooks only, and re-measurements are in `harness/baselines/`.
+Counts are scenarios that ran; skipped (`–`) and inconclusive (`?`) cells are not passes. Gemini CLI's MCP-result scenario (S06) was unmeasured until 2026-12-19, when the harness registered the canary MCP server in the user-scope settings file: headless Gemini then declares the tool before its first request, unprotected S06 leaks, and protected S06 is clean. Cursor's S06, S07 and S10 did not run against the stand-in for its private backend, and its S02 is inconclusive; Copilot CLI's S02 is inconclusive at both levels (`@`-mention not expanded headless; the earlier 1.0.125 run also skipped S06). Leak counts were measured on the agent versions listed; newer agent releases were checked for install, `doctor` and hooks only, and re-measurements are in `harness/baselines/`.
 
 Cursor's CLI was measured through a stand-in for its private backend (see the harness README): the real CLI ran its real hooks. Every tool path was clean; a secret pasted into the prompt was not, because the CLI sends the prompt to Cursor's backend before any hook runs, and Cursor cannot use the gateway or egress proxy because its backend protocol is private. `veilbridge run cursor` refuses a command-line prompt that holds a secret before starting the agent (exit 2). A prompt typed into a running session remains an open known gap. The two counts for one agent can cover slightly different scenarios because scripts were added over time. The system-wide installs were measured the same way for all seven agents (2026-12-16 for OpenCode and oh-my-pi, earlier for the others), and protected every scenario that ran, with the same exception as the user-level hooks: Cursor's pasted prompt.
 

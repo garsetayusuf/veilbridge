@@ -72,7 +72,7 @@ export const DOCS_PAGES = [
     title: 'Changelog',
     group: 'Reference',
     snippet: 'What has changed so far.',
-    headings: ['v0.1.0-alpha.1'],
+    headings: ['v0.1.0-alpha.2', 'v0.1.0-alpha.1'],
   },
 ] as const
 

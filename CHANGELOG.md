@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.1.0-alpha.2] - 2026-12-19
+
+Fixes found while testing `v0.1.0-alpha.1` on real Linux machines, and a harness gap closed.
+
+### Fixed
+
+- Secret names keep their original case across a daemon restart: a secret added as `MIXED_CASE_KEY` is listed as `MIXED_CASE_KEY` and removed by that spelling. `veilbridge secret remove` also resolves a unique case-insensitive name and clears lowercase vault entities written by earlier versions.
+- `install.sh`'s missing-release message now says that GitHub's "latest" skips pre-releases and that a pre-release is installed by pinning `VEILBRIDGE_VERSION`.
+
+### Changed
+
+- The canary harness now runs the Gemini CLI MCP-result scenario (S06): the canary MCP server is registered in Gemini's user-scope settings file, where headless mode loads it before the first turn. Unprotected S06 leaks; protected S06 is clean, and the full protected Gemini suite is 12 of 12 clean or blocked.
+- The README's roadmap states the release gate for `2.0.0`: every agent must pass every harness scenario (clean or blocked, zero leaked) at a pinned version; an untested or inconclusive cell is not a pass.
+
 ## [0.1.0-alpha.1] - 2026-12-19
 
 First public pre-release. Linux x86_64 and aarch64 only. Early development — do not rely on it with real secrets yet.
@@ -30,5 +44,6 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.1.0-alpha.1...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.1.0-alpha.2...HEAD
+[0.1.0-alpha.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-alpha.2
 [0.1.0-alpha.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-alpha.1

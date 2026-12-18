@@ -8,8 +8,16 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
-const VERSION = 'v0.1.0-alpha.1'
+const VERSION = 'v0.1.0-alpha.2'
+const PREVIOUS = 'v0.1.0-alpha.1'
 const DATE = '2026-12-19'
+
+const FIXED = [
+  'Secret names keep their original case across a daemon restart: a secret added as MIXED_CASE_KEY is listed and removed by that spelling; secret remove also resolves a unique case-insensitive name and clears lowercase vault entities written by earlier versions.',
+  "install.sh's missing-release message says that GitHub's latest skips pre-releases and that a pre-release is installed by pinning VEILBRIDGE_VERSION.",
+  'The canary harness runs the Gemini CLI MCP-result scenario (S06) by registering the canary server in Gemini user-scope settings: unprotected S06 leaks, protected S06 is clean, and the full protected Gemini suite is 12 of 12 clean or blocked.',
+  'The README roadmap states the release gate for 2.0.0: every agent must pass every harness scenario at a pinned version; an untested or inconclusive cell is not a pass.',
+] as const
 
 const ADDED = [
   'The daemon: a local secret registry and vault (sealed values, per-session aliases) over a private Unix-socket IPC with peer-credential checks, timeouts and fail-closed handling.',
@@ -40,10 +48,33 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
+        <section aria-labelledby="v0-1-0-alpha-2" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-1-0-alpha-2" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Pre-release
+            </Badge>
+            <time dateTime={DATE} className="font-mono text-xs text-faint">
+              {DATE}
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            Fixes found while testing the first pre-release on real Linux machines, and a harness gap closed.
+          </p>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Fixed</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {FIXED.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+
         <section aria-labelledby="v0-1-0-alpha-1" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="v0-1-0-alpha-1" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
-              {VERSION}
+              {PREVIOUS}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
               Pre-release

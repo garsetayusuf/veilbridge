@@ -19,12 +19,13 @@ export function LanguageSwitcher({
   const selectId = useId()
   const current = LANGUAGES.find((language) => language.code === i18n.language)
   const currentCode = current?.code ?? 'en'
+  const shortCode = currentCode.split('-')[0].toUpperCase()
 
   return (
     <div
       className={cn(
         'relative flex h-11 items-center rounded-md text-muted-foreground transition-colors duration-[120ms] ease-vb hover:bg-surface-hover hover:text-foreground',
-        compact ? 'w-11' : 'w-full',
+        compact ? 'w-[72px]' : 'w-full',
         className,
       )}
     >
@@ -45,7 +46,7 @@ export function LanguageSwitcher({
         }}
         className={cn(
           'h-11 w-full cursor-pointer appearance-none rounded-md bg-transparent text-sm text-inherit outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-          compact ? 'pl-9 pr-5 text-transparent' : 'pl-10 pr-8',
+          compact ? 'pl-8 pr-8 text-transparent' : 'pl-10 pr-8',
         )}
       >
         {LANGUAGES.map((language) => (
@@ -54,11 +55,19 @@ export function LanguageSwitcher({
           </option>
         ))}
       </select>
+      {compact ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-8 font-mono text-[13px] leading-none text-inherit"
+        >
+          {shortCode}
+        </span>
+      ) : null}
       <ChevronDown
         aria-hidden="true"
         className={cn(
           'pointer-events-none absolute top-1/2 size-3.5 -translate-y-1/2',
-          compact ? 'right-1' : 'right-3',
+          compact ? 'right-2' : 'right-3',
         )}
       />
     </div>

@@ -5,8 +5,12 @@ use vb_detect::KnownSecrets;
 /// `CARGO_BIN_EXE_detect` is set for binaries, not always for examples.
 fn example_bin() -> String {
     std::env::var("CARGO_BIN_EXE_detect").unwrap_or_else(|_| {
-        let target = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
-        format!("{target}/debug/examples/detect")
+        let target = match std::env::var("CARGO_TARGET_DIR") {
+            Ok(dir) => std::path::PathBuf::from(dir),
+            // Tests run with the crate folder as the working directory.
+            Err(_) => std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+        };
+        target.join("debug/examples/detect").display().to_string()
     })
 }
 

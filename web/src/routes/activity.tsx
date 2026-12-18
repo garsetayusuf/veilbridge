@@ -35,7 +35,7 @@ function ActivityPage() {
                 {t('activity.updated', { time: new Date(query.dataUpdatedAt).toLocaleTimeString() })}
               </span>
             ) : null}
-            <Button variant="outline" size="sm" aria-pressed={live} onClick={() => setLive((value) => !value)}>
+            <Button variant="secondary" size="sm" aria-pressed={live} onClick={() => setLive((value) => !value)}>
               <span
                 aria-hidden="true"
                 className={cn('size-1.5 rounded-full', live ? 'animate-pulse bg-success' : 'bg-muted-foreground')}
@@ -58,7 +58,7 @@ function ActivityPage() {
             emptyTitle="Nothing refused yet"
             emptyBody="Prompts, files and tool results that Veilbridge stops appear here - names and reasons only, never a value."
             emptyAction={
-              <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+              <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
                 Refresh
               </Button>
             }

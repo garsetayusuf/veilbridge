@@ -34,7 +34,7 @@ function AuditPage() {
             emptyTitle="No audit events yet"
             emptyBody="Auth events and refusals appear here, newest first - names and reasons only, never a value."
             emptyAction={
-              <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+              <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
                 Refresh
               </Button>
             }

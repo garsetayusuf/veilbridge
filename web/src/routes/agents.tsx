@@ -55,7 +55,7 @@ function AgentsPage() {
             title={i18n.t('agents.emptyTitle')}
             body="Install hooks with veilbridge hooks install <agent> - each agent appears here with the layer its hooks live in."
             action={
-              <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+              <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
                 Refresh
               </Button>
             }
@@ -167,7 +167,7 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
 
   if (agent.layer === null) {
     return (
-      <Button size="sm" variant="outline" onClick={() => install.mutate()} loading={install.isPending}>
+      <Button size="sm" variant="secondary" onClick={() => install.mutate()} loading={install.isPending}>
         {install.isPending ? 'Installing...' : 'Install hooks'}
       </Button>
     )
@@ -177,10 +177,10 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
     return (
       <>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => repair.mutate()} loading={repair.isPending}>
+          <Button size="sm" variant="secondary" onClick={() => repair.mutate()} loading={repair.isPending}>
             {repair.isPending ? 'Repairing...' : 'Repair'}
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setConfirmOpen(true)} loading={uninstall.isPending}>
+          <Button size="sm" variant="secondary" onClick={() => setConfirmOpen(true)} loading={uninstall.isPending}>
             {uninstall.isPending ? 'Removing...' : 'Uninstall'}
           </Button>
         </div>
@@ -195,7 +195,7 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
             <button
               type="button"
               data-autofocus
-              className={buttonVariants({ variant: 'outline' })}
+              className={buttonVariants({ variant: 'secondary' })}
               onClick={() => setConfirmOpen(false)}
             >
               Cancel
@@ -217,7 +217,7 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
 
   return (
     <div className="max-w-72 space-y-1.5">
-      <Button size="sm" variant="outline" disabled>
+      <Button size="sm" variant="secondary" disabled>
         Repair
       </Button>
       <p className="text-[13px] text-muted-foreground">

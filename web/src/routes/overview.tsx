@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Copy, FileUp, FlaskConical, Plus, ShieldCheck, Wrench } from 'lucide-react'
+import { Copy, FileUp, FlaskConical, Plus, ShieldCheck, Stethoscope, Wrench } from 'lucide-react'
 
 import { PageHeader } from '@/components/page-header'
 import { ErrorState, LoadingRows } from '@/components/query-states'
@@ -320,7 +320,8 @@ function SetupCard({
           />
         </ul>
         <div>
-          <Link to="/doctor" className={buttonVariants({ variant: 'outline' })}>
+          <Link to="/doctor" className={buttonVariants({ variant: 'secondary' })}>
+            <Stethoscope className="size-4" aria-hidden="true" />
             {i18n.t('overview.runDoctor')}
           </Link>
         </div>

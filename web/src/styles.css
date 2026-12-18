@@ -110,6 +110,11 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  /* The sticky top bar must never cover a focused control or an anchored heading. */
+  :where(a, button, input, select, textarea, summary, [tabindex], h1, h2, h3, [id]):focus-visible,
+  :where(h1, h2, h3)[id] {
+    scroll-margin-top: 4.5rem;
+  }
   ::selection {
     background: #9d8cff33;
   }

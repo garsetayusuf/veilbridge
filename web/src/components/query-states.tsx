@@ -55,7 +55,7 @@ function ErrorState({ error, subject, onRetry }: { error: unknown; subject: stri
     <div className="p-5 md:p-6">
       <Alert tone={failure === 'unauthorized' ? 'warning' : 'danger'} title={title}>
         <p>{failureMessage(failure, error)}</p>
-        <Button variant="outline" size="sm" className="mt-3" onClick={onRetry}>
+        <Button variant="secondary" size="sm" className="mt-3" onClick={onRetry}>
           {i18n.t('common.retry')}
         </Button>
       </Alert>

@@ -86,7 +86,7 @@ function Shell() {
       </SidebarSheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-[8px] sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-2">
             <Button
               variant="ghost"
@@ -112,7 +112,7 @@ function Shell() {
             <AccountMenu />
           </div>
         </header>
-        <main id="main" className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main id="main" className="mx-auto w-full max-w-[1280px] flex-1 scroll-mt-16 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <Outlet />
         </main>
       </div>

@@ -56,7 +56,7 @@ function SecretsPage() {
         actions={
           tab === 'registered' ? (
             <>
-              <Button variant="outline" onClick={() => setImportOpen(true)}>
+              <Button variant="secondary" onClick={() => setImportOpen(true)}>
                 <FileUp aria-hidden="true" />
                 Import from file
               </Button>
@@ -306,7 +306,7 @@ function StoredPanel() {
           title={i18n.t('secrets.noTokensTitle')}
           body="Tokens appear here after an agent runs through Veilbridge - metadata only, never a value."
           action={
-            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+            <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
               Refresh
             </Button>
           }
@@ -443,7 +443,7 @@ function PanelNoMatch({ onClear }: { onClear: () => void }) {
       title={i18n.t('common.noMatches')}
       body="Nothing here matches the current filters."
       action={
-        <Button variant="outline" size="sm" onClick={onClear}>
+        <Button variant="secondary" size="sm" onClick={onClear}>
           Clear filters
         </Button>
       }
@@ -551,7 +551,7 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
           error={submitted ? errors.value : ''}
         />
         <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="outline" onClick={close}>
+          <Button type="button" variant="secondary" onClick={close}>
             Cancel
           </Button>
           <Button type="submit" loading={add.isPending}>
@@ -669,7 +669,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
         >
           <FileUp className="size-5 text-muted-foreground" aria-hidden="true" />
           <p className="text-[13px] text-muted-foreground">{i18n.t('secrets.dropZone')}</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => fileInput.current?.click()}>
+          <Button type="button" variant="secondary" size="sm" onClick={() => fileInput.current?.click()}>
             {i18n.t('secrets.chooseFile')}
           </Button>
           <input
@@ -728,7 +728,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
                 </div>
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   onClick={() => discover.mutate({ dir: dir.trim(), includeHome })}
                   disabled={!dir.trim()}
@@ -765,7 +765,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
 
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm"
               onClick={() => importPath.mutate(path.trim())}
               disabled={!path.trim()}
@@ -779,7 +779,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
         {summary ? <ImportSummaryAlert summary={summary} /> : null}
 
         <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="outline" onClick={close}>
+          <Button type="button" variant="secondary" onClick={close}>
             {summary ? i18n.t('common.close') : i18n.t('common.cancel')}
           </Button>
           <Button type="submit" loading={importContent.isPending}>

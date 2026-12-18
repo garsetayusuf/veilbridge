@@ -314,7 +314,7 @@ function ScanResults({ detections, onSave }: { detections: Detection[]; onSave: 
           <p className="mt-1 text-[13px] text-muted-foreground">
             Nothing secret-shaped or personal was found. Values are never shown - found or not.
           </p>
-          <Button variant="outline" size="sm" className="mt-4" onClick={onSave}>
+          <Button variant="secondary" size="sm" className="mt-4" onClick={onSave}>
             <Download aria-hidden="true" />
             Save result
           </Button>
@@ -332,7 +332,7 @@ function ScanResults({ detections, onSave }: { detections: Detection[]; onSave: 
           </p>
           <p className="text-xs text-faint">descriptions only - never a value</p>
         </div>
-        <Button variant="outline" size="sm" onClick={onSave}>
+        <Button variant="secondary" size="sm" onClick={onSave}>
           <Download aria-hidden="true" />
           Save result
         </Button>
@@ -398,7 +398,7 @@ function SanitizeResults({
           />
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onSave}>
+          <Button variant="secondary" size="sm" onClick={onSave}>
             <Download aria-hidden="true" />
             Save result
           </Button>
@@ -508,7 +508,7 @@ function HistoryPanel({
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-base font-semibold">{i18n.t('playground.history')}</h2>
           {entries.length > 0 ? (
-            <Button variant="ghost" size="sm" onClick={onClear}>
+            <Button variant="secondary" size="sm" onClick={onClear}>
               Clear history
             </Button>
           ) : null}
@@ -572,7 +572,7 @@ function SnippetsPanel({
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-base font-semibold">{i18n.t('playground.savedSnippets')}</h2>
           {snippets.length > 0 ? (
-            <Button variant="ghost" size="sm" onClick={onClear}>
+            <Button variant="secondary" size="sm" onClick={onClear}>
               Clear library
             </Button>
           ) : null}
@@ -593,7 +593,7 @@ function SnippetsPanel({
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
-          <Button type="submit" variant="outline" size="sm" disabled={!name.trim() || !canSave}>
+          <Button type="submit" variant="secondary" size="sm" disabled={!name.trim() || !canSave}>
             Save snippet
           </Button>
         </form>
@@ -609,7 +609,7 @@ function SnippetsPanel({
                   <p className="truncate text-[13px] font-medium">{snippet.name}</p>
                   <p className="truncate font-mono text-xs text-muted-foreground">{snippet.text.length} characters</p>
                 </div>
-                <Button variant="ghost" size="sm" onClick={() => onLoad(snippet)}>
+                <Button variant="secondary" size="sm" onClick={() => onLoad(snippet)}>
                   Load
                 </Button>
                 <Button

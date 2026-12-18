@@ -31,7 +31,8 @@
     "import": "Import",
     "protected": "Protected",
     "blocked": "Blocked",
-    "withheld": "Withheld"
+    "withheld": "Withheld",
+    "now": "now"
   },
   "shell": {
     "nav": {
@@ -250,7 +251,7 @@
     "runDoctor": "Run doctor",
     "importEnv": "Import .env",
     "installHooks": "Install hooks",
-    "requestSeries": "requests served",
+    "requestSeries": "since this page opened",
     "collecting": "collecting...",
     "quickActionsHint": "Shortcuts for the things you do most.",
     "addSecretHint": "Store a value in the vault",
@@ -258,7 +259,9 @@
     "installHooksHint": "Hook an agent",
     "playgroundHint": "Check text before it leaves",
     "uptimeLine": "up {{uptime}}",
-    "runningDoctor": "Running doctor..."
+    "runningDoctor": "Running doctor...",
+    "requestPoint": "{{count}} requests · {{time}}",
+    "requestChartLabel": "Request count over time"
   },
   "playground": {
     "fakeCaption": "The prefilled values are fake test data - replace them with your own text.",

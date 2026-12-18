@@ -37,8 +37,9 @@ function DoctorPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        page="/doctor"
         actions={
-          <Button variant="secondary" onClick={() => void doctor.refetch()} loading={doctor.isFetching}>
+          <Button variant="outline" onClick={() => void doctor.refetch()} loading={doctor.isFetching}>
             {doctor.isFetching ? i18n.t('overview.runningDoctor') : i18n.t('doctor.runAgain')}
           </Button>
         }

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { PageHeader } from '@/components/page-header'
 import { ErrorState, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
 import { Alert } from '@/components/ui/alert'
@@ -35,6 +36,7 @@ function AgentsPage() {
 
   return (
     <div className="space-y-6">
+      <PageHeader page="/agents" />
 
       {agents.some((agent) => agent.layer === 'user') ? (
         <Alert tone="info" title={i18n.t('agents.userLevelTitle')}>
@@ -53,7 +55,7 @@ function AgentsPage() {
             title={i18n.t('agents.emptyTitle')}
             body="Install hooks with veilbridge hooks install <agent> - each agent appears here with the layer its hooks live in."
             action={
-              <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
+              <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
                 Refresh
               </Button>
             }
@@ -165,7 +167,7 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
 
   if (agent.layer === null) {
     return (
-      <Button size="sm" variant="secondary" onClick={() => install.mutate()} loading={install.isPending}>
+      <Button size="sm" variant="outline" onClick={() => install.mutate()} loading={install.isPending}>
         {install.isPending ? i18n.t('agents.installing') : i18n.t('agents.install')}
       </Button>
     )
@@ -175,10 +177,10 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
     return (
       <>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" onClick={() => repair.mutate()} loading={repair.isPending}>
+          <Button size="sm" variant="outline" onClick={() => repair.mutate()} loading={repair.isPending}>
             {repair.isPending ? i18n.t('agents.repairing') : i18n.t('agents.repair')}
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => setConfirmOpen(true)} loading={uninstall.isPending}>
+          <Button size="sm" variant="outline" onClick={() => setConfirmOpen(true)} loading={uninstall.isPending}>
             {uninstall.isPending ? i18n.t('agents.removing') : i18n.t('agents.uninstall')}
           </Button>
         </div>
@@ -193,7 +195,7 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
             <button
               type="button"
               data-autofocus
-              className={buttonVariants({ variant: 'secondary' })}
+              className={buttonVariants({ variant: 'outline' })}
               onClick={() => setConfirmOpen(false)}
             >
               Cancel
@@ -215,7 +217,7 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
 
   return (
     <div className="max-w-72 space-y-1.5">
-      <Button size="sm" variant="secondary" disabled>
+      <Button size="sm" variant="outline" disabled>
         {i18n.t('agents.repair')}
       </Button>
       <p className="text-[13px] text-muted-foreground">

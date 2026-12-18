@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ScrollText } from 'lucide-react'
 
+import { PageHeader } from '@/components/page-header'
 import { LinesList } from '@/components/lines-list'
 import { ErrorState, LoadingRows } from '@/components/query-states'
 import { Button } from '@/components/ui/button'
@@ -19,6 +20,7 @@ function AuditPage() {
 
   return (
     <div className="space-y-6">
+      <PageHeader page="/audit" />
 
       <Card className="overflow-hidden">
         {query.isPending ? (
@@ -32,7 +34,7 @@ function AuditPage() {
             emptyTitle="No audit events yet"
             emptyBody="Auth events and refusals appear here, newest first - names and reasons only, never a value."
             emptyAction={
-              <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
+              <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
                 Refresh
               </Button>
             }

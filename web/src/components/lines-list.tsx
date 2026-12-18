@@ -129,7 +129,7 @@ function LinesList({
           title={t('common.noMatch')}
           body={t('common.noMatchBody')}
           action={
-            <Button variant="secondary" size="sm" onClick={clear}>
+            <Button variant="outline" size="sm" onClick={clear}>
               {t('common.clearFilters')}
             </Button>
           }
@@ -152,7 +152,7 @@ function LinesList({
 
       {filtered && shown.length > 0 ? (
         <div className="border-t border-border px-4 py-2">
-          <Button variant="secondary" size="sm" onClick={clear}>
+          <Button variant="outline" size="sm" onClick={clear}>
             {t('common.clearFilters')}
           </Button>
         </div>

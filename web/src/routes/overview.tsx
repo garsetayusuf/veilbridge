@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Copy, FileUp, FlaskConical, Plus, ShieldCheck, Stethoscope, Wrench } from 'lucide-react'
 
+import { PageHeader } from '@/components/page-header'
 import { ErrorState, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
 import { Alert } from '@/components/ui/alert'
@@ -37,7 +38,7 @@ function OverviewPage() {
     refetchIntervalInBackground: false,
   })
   const agents = useQuery({ queryKey: ['agents'], queryFn: getAgents, retry: false })
-  const requests = useSeries(status?.requests)
+  const requests = useRequestSeries(status?.requests)
 
   const waiting = state === 'connecting'
   const offline = !waiting && state !== 'connected'
@@ -46,6 +47,7 @@ function OverviewPage() {
 
   return (
     <div className="space-y-6">
+      <PageHeader page="/" />
 
       <section aria-label={i18n.t('overview.daemon')} className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <DaemonCard state={state} status={status} />
@@ -59,7 +61,7 @@ function OverviewPage() {
         />
       </section>
 
-      <RequestsCard status={status} values={requests} loading={waiting} />
+      <RequestsCard status={status} samples={requests} loading={waiting} />
 
       {offline ? (
         <Alert tone="danger" title={i18n.t('connection.offline')}>
@@ -157,29 +159,139 @@ function DaemonCard({
 
 function RequestsCard({
   status,
-  values,
+  samples,
   loading,
 }: {
   status: ReturnType<typeof useConnection>['status']
-  values: number[]
+  samples: Sample[]
   loading: boolean
 }) {
   return (
     <Card>
-      <CardContent className="flex min-h-28 flex-wrap items-center justify-between gap-4 py-4">
-        <div className="flex min-w-0 items-baseline gap-3">
-          {loading ? (
-            <Skeleton className="h-8 w-16" />
-          ) : (
-            <p className="font-mono text-[28px] leading-8 font-semibold tabular-nums">{status?.requests ?? '—'}</p>
-          )}
-          <p className="truncate text-[13px] text-muted-foreground">{i18n.t('overview.requestSeries')}</p>
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="space-y-0.5">
+            <p className={caption}>{i18n.t('overview.requests')}</p>
+            {loading ? (
+              <Skeleton className="h-10 w-20" />
+            ) : (
+              <p className="font-mono text-[32px] leading-10 font-semibold tabular-nums">{status?.requests ?? '—'}</p>
+            )}
+          </div>
+          <p className="text-[13px] text-muted-foreground">{i18n.t('overview.requestSeries')}</p>
         </div>
-        <div className="w-full max-w-64">
-          <Sparkline values={values} label={i18n.t('overview.requestSeries')} />
-        </div>
+
+        <RequestsChart samples={samples} />
       </CardContent>
     </Card>
+  )
+}
+
+function RequestsChart({ samples }: { samples: Sample[] }) {
+  const [active, setActive] = useState<number | null>(null)
+
+  if (samples.length < 3) {
+    return (
+      <div className="space-y-1">
+        <div className="h-16 border-b border-border" aria-hidden="true" />
+        <p className="font-mono text-xs text-faint">{i18n.t('overview.collecting')}</p>
+      </div>
+    )
+  }
+
+  const values = samples.map((sample) => sample.value)
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const span = max - min || 1
+  const points = samples.map((sample, index) => ({
+    x: (index / (samples.length - 1)) * 100,
+    y: 100 - ((sample.value - min) / span) * 88 - 6,
+  }))
+  const line = points.map((point) => `${point.x},${point.y}`).join(' ')
+  const area = `0,100 ${line} 100,100`
+  const spanSeconds = (samples.length - 1) * 5
+  const activeSample = active !== null ? samples[active] : null
+  const activePoint = active !== null ? points[active] : null
+
+  const move = (direction: number) => {
+    setActive((current) => {
+      const base = current ?? samples.length - 1
+      return Math.min(samples.length - 1, Math.max(0, base + direction))
+    })
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex gap-3">
+        <div className="flex w-6 shrink-0 flex-col justify-between py-0.5 text-right font-mono text-xs text-faint">
+          <span>{max}</span>
+          <span>{min}</span>
+        </div>
+        <div
+          role="img"
+          tabIndex={0}
+          aria-label={i18n.t('overview.requestChartLabel')}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+            event.preventDefault()
+            move(event.key === 'ArrowRight' ? 1 : -1)
+          }}
+          onFocus={() => setActive((current) => current ?? samples.length - 1)}
+          onBlur={() => setActive(null)}
+          onPointerMove={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            const ratio = (event.clientX - rect.left) / rect.width
+            setActive(Math.min(samples.length - 1, Math.max(0, Math.round(ratio * (samples.length - 1)))))
+          }}
+          onPointerLeave={() => setActive(null)}
+          className="relative h-20 min-w-0 flex-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" className="absolute inset-0 size-full">
+            <line
+              x1="0"
+              y1="100"
+              x2="100"
+              y2="100"
+              stroke="currentColor"
+              strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
+              className="text-border"
+            />
+            <polygon points={area} fill="currentColor" className="text-primary/10" />
+            <polyline
+              points={line}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+              className="animate-[vb-fade-in_180ms_cubic-bezier(0.2,0,0,1)] text-primary"
+            />
+          </svg>
+          {activePoint ? (
+            <span
+              aria-hidden="true"
+              className="absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-background bg-primary"
+              style={{ left: `${activePoint.x}%`, top: `${activePoint.y}%` }}
+            />
+          ) : null}
+        </div>
+      </div>
+      <div className="flex justify-between pl-9 font-mono text-xs text-faint">
+        <span>-{spanSeconds}s</span>
+        <span>-{Math.round(spanSeconds / 2)}s</span>
+        <span>{i18n.t('common.now')}</span>
+      </div>
+      <p aria-live="polite" className="min-h-4 font-mono text-xs text-muted-foreground">
+        {activeSample
+          ? i18n.t('overview.requestPoint', {
+              count: activeSample.value,
+              time: new Date(activeSample.at).toLocaleTimeString(),
+            })
+          : ''}
+      </p>
+    </div>
   )
 }
 
@@ -318,7 +430,7 @@ function SetupCard({
           />
         </ul>
         <div>
-          <Link to="/doctor" className={buttonVariants({ variant: 'secondary' })}>
+          <Link to="/doctor" className={buttonVariants({ variant: 'outline' })}>
             <Stethoscope className="size-4" aria-hidden="true" />
             {i18n.t('overview.runDoctor')}
           </Link>
@@ -386,64 +498,23 @@ function QuickAction({
   )
 }
 
-function useSeries(value?: number): number[] {
-  const [series, setSeries] = useState<number[]>([])
+interface Sample {
+  value: number
+  at: number
+}
+
+/** The last 20 request counts seen while this page is open, with their times. */
+function useRequestSeries(value?: number): Sample[] {
+  const [series, setSeries] = useState<Sample[]>([])
 
   useEffect(() => {
     if (value === undefined) return
-    setSeries((current) => (current[current.length - 1] === value ? current : [...current, value].slice(-20)))
+    setSeries((current) =>
+      current[current.length - 1]?.value === value ? current : [...current, { value, at: Date.now() }].slice(-20),
+    )
   }, [value])
 
   return series
-}
-
-function Sparkline({ values, label }: { values: number[]; label: string }) {
-  // A two-point line is just a diagonal stroke: show a baseline until there is a shape.
-  if (values.length < 3) {
-    return (
-      <span className="block">
-        <span className="sr-only">{label}</span>
-        <svg aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none" className="h-6 w-full animate-[vb-fade-in_180ms_cubic-bezier(0.2,0,0,1)]">
-          <line
-            x1="0"
-            y1="26"
-            x2="100"
-            y2="26"
-            stroke="currentColor"
-            strokeWidth="1"
-            vectorEffect="non-scaling-stroke"
-            className="text-border"
-          />
-        </svg>
-        <span className="mt-1 block text-xs text-faint">{i18n.t('overview.collecting')}</span>
-      </span>
-    )
-  }
-
-  const min = Math.min(...values)
-  const max = Math.max(...values)
-  const span = max - min || 1
-  const points = values
-    .map((value, index) => `${(index / (values.length - 1)) * 100},${28 - ((value - min) / span) * 24}`)
-    .join(' ')
-
-  return (
-    <span className="block">
-      <span className="sr-only">{label}</span>
-      <svg aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none" className="h-6 w-full animate-[vb-fade-in_180ms_cubic-bezier(0.2,0,0,1)]">
-        <polyline
-          points={points}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
-          className="text-primary"
-        />
-      </svg>
-    </span>
-  )
 }
 
 function parseLine(line: string): { time: string; agent: string | null; event: string | null } {

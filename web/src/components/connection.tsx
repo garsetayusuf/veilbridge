@@ -56,7 +56,7 @@ function DaemonRow({ collapsed = false }: { collapsed?: boolean }) {
   }
 
   return (
-    <div className="shrink-0 space-y-1.5 border-t border-border px-4 py-3">
+    <div className="shrink-0 space-y-1.5 border-t border-border px-4 py-3 lg:px-5">
       <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
         <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', dots[tones[state]])} />
         <span className="truncate">{label}</span>

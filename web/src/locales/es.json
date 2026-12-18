@@ -132,7 +132,8 @@
     "import": "Importar",
     "protected": "Protegido",
     "blocked": "Bloqueado",
-    "withheld": "Retenido"
+    "withheld": "Retenido",
+    "now": "ahora"
   },
   "errors": {
     "sessionExpired": "Tu sesión expiró. Inicia sesión de nuevo.",
@@ -250,7 +251,7 @@
     "runDoctor": "Ejecutar doctor",
     "importEnv": "Importar .env",
     "installHooks": "Instalar hooks",
-    "requestSeries": "peticiones atendidas",
+    "requestSeries": "desde que se abrió esta página",
     "collecting": "recogiendo...",
     "quickActionsHint": "Atajos para lo que más haces.",
     "addSecretHint": "Guarda un valor en la bóveda",
@@ -258,7 +259,9 @@
     "installHooksHint": "Conecta un agente",
     "playgroundHint": "Revisa el texto antes de que salga",
     "uptimeLine": "en marcha {{uptime}}",
-    "runningDoctor": "Ejecutando doctor..."
+    "runningDoctor": "Ejecutando doctor...",
+    "requestPoint": "{{count}} peticiones · {{time}}",
+    "requestChartLabel": "Número de peticiones en el tiempo"
   },
   "playground": {
     "fakeCaption": "Los valores precargados son datos de prueba falsos - sustitúyelos por tu propio texto.",

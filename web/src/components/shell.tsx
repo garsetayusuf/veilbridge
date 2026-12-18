@@ -48,7 +48,7 @@ function Shell() {
   useEffect(() => setMenuOpen(false), [pathname])
 
   useEffect(() => {
-    document.title = meta ? `${t(meta.titleKey)} - veilbridge` : 'veilbridge'
+    document.title = meta ? `${t(meta.titleKey)} - Veilbridge Console` : 'Veilbridge Console'
   }, [meta, t])
 
   const toggleCollapsed = () => {
@@ -87,7 +87,7 @@ function Shell() {
       </SidebarSheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-[8px]">
+        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-[8px] lg:px-5">
           <div className="flex min-w-0 items-center gap-2">
             <Button
               variant="ghost"
@@ -99,14 +99,13 @@ function Shell() {
             >
               <Menu />
             </Button>
-            <div className="flex min-w-0 items-baseline gap-3">
-              <h1 className="truncate text-xl leading-7 font-semibold">
-                {meta ? t(meta.titleKey) : t('page.notFound')}
-              </h1>
-              {meta ? (
-                <p className="hidden truncate text-[13px] text-muted-foreground md:block">{t(meta.descriptionKey)}</p>
-              ) : null}
-            </div>
+            <p className="truncate text-[13px] text-muted-foreground">
+              <span className="text-faint">{t(`shell.nav.${meta?.section ?? 'console'}`)}</span>
+              <span aria-hidden="true" className="px-1.5 text-faint">
+                /
+              </span>
+              <span>{meta ? t(meta.titleKey) : t('page.notFound')}</span>
+            </p>
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <span className="hidden items-center gap-1.5 rounded-sm border border-border bg-surface px-2 py-1 font-mono text-xs text-muted-foreground sm:flex">
@@ -121,7 +120,7 @@ function Shell() {
             <AccountMenu />
           </div>
         </header>
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1280px] flex-1 scroll-mt-16 px-4 py-6 focus-visible:outline-none lg:py-8">
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1280px] flex-1 scroll-mt-16 px-4 py-6 focus-visible:outline-none lg:px-5 lg:py-8">
           <div key={pathname} className="animate-[vb-page-in_180ms_cubic-bezier(0.2,0,0,1)]">
             <Outlet />
           </div>

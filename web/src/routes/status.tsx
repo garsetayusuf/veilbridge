@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { PageHeader } from '@/components/page-header'
 import { ConnectionBadge } from '@/components/connection'
 import { ErrorState, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
@@ -59,6 +60,7 @@ function StatusPage() {
 
   return (
     <div className="space-y-6">
+      <PageHeader page="/status" />
 
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-3">

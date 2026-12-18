@@ -132,7 +132,8 @@
     "import": "Importar",
     "protected": "Protegido",
     "blocked": "Bloqueado",
-    "withheld": "Retido"
+    "withheld": "Retido",
+    "now": "agora"
   },
   "errors": {
     "sessionExpired": "Sua sessão expirou. Entre de novo.",
@@ -250,7 +251,7 @@
     "runDoctor": "Executar doctor",
     "importEnv": "Importar .env",
     "installHooks": "Instalar hooks",
-    "requestSeries": "requisições atendidas",
+    "requestSeries": "desde que esta página abriu",
     "collecting": "coletando...",
     "quickActionsHint": "Atalhos para o que você mais faz.",
     "addSecretHint": "Guardar um valor no cofre",
@@ -258,7 +259,9 @@
     "installHooksHint": "Conectar um agente",
     "playgroundHint": "Conferir o texto antes que ele saia",
     "uptimeLine": "ativo há {{uptime}}",
-    "runningDoctor": "Executando doctor..."
+    "runningDoctor": "Executando doctor...",
+    "requestPoint": "{{count}} requisições · {{time}}",
+    "requestChartLabel": "Contagem de requisições ao longo do tempo"
   },
   "playground": {
     "fakeCaption": "Os valores preenchidos são dados de teste falsos - substitua pelo seu próprio texto.",

@@ -132,7 +132,8 @@
     "import": "Importieren",
     "protected": "Geschützt",
     "blocked": "Blockiert",
-    "withheld": "Zurückgehalten"
+    "withheld": "Zurückgehalten",
+    "now": "jetzt"
   },
   "errors": {
     "sessionExpired": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
@@ -250,7 +251,7 @@
     "runDoctor": "Doctor ausführen",
     "importEnv": ".env importieren",
     "installHooks": "Hooks installieren",
-    "requestSeries": "bediente Anfragen",
+    "requestSeries": "seit Öffnen dieser Seite",
     "collecting": "wird gesammelt...",
     "quickActionsHint": "Abkürzungen für die häufigsten Aufgaben.",
     "addSecretHint": "Wert im Tresor speichern",
@@ -258,7 +259,9 @@
     "installHooksHint": "Einen Agenten anbinden",
     "playgroundHint": "Text prüfen, bevor er rausgeht",
     "uptimeLine": "läuft {{uptime}}",
-    "runningDoctor": "Doctor wird ausgeführt..."
+    "runningDoctor": "Doctor wird ausgeführt...",
+    "requestPoint": "{{count}} Anfragen · {{time}}",
+    "requestChartLabel": "Anfragen im Zeitverlauf"
   },
   "playground": {
     "fakeCaption": "Die vorausgefüllten Werte sind falsche Testdaten - ersetze sie durch deinen eigenen Text.",

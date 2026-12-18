@@ -132,7 +132,8 @@
     "import": "Impor",
     "protected": "Terlindungi",
     "blocked": "Diblokir",
-    "withheld": "Ditahan"
+    "withheld": "Ditahan",
+    "now": "sekarang"
   },
   "errors": {
     "sessionExpired": "Sesi Anda berakhir. Masuk lagi.",
@@ -250,7 +251,7 @@
     "runDoctor": "Jalankan doctor",
     "importEnv": "Impor .env",
     "installHooks": "Pasang hook",
-    "requestSeries": "permintaan yang dilayani",
+    "requestSeries": "sejak halaman ini dibuka",
     "collecting": "mengumpulkan...",
     "quickActionsHint": "Pintasan untuk hal yang paling sering Anda lakukan.",
     "addSecretHint": "Simpan nilai di vault",
@@ -258,7 +259,9 @@
     "installHooksHint": "Pasang hook ke agen",
     "playgroundHint": "Periksa teks sebelum keluar",
     "uptimeLine": "aktif {{uptime}}",
-    "runningDoctor": "Menjalankan doctor..."
+    "runningDoctor": "Menjalankan doctor...",
+    "requestPoint": "{{count}} permintaan · {{time}}",
+    "requestChartLabel": "Jumlah permintaan dari waktu ke waktu"
   },
   "playground": {
     "fakeCaption": "Nilai contoh adalah data uji palsu - ganti dengan teks Anda sendiri.",

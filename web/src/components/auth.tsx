@@ -5,7 +5,7 @@ import { Wordmark } from './wordmark'
 /** The centered card every unauthenticated screen sits in. */
 function AuthLayout({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   useEffect(() => {
-    document.title = `${title} - veilbridge`
+    document.title = `${title} - Veilbridge Console`
   }, [title])
 
   return (

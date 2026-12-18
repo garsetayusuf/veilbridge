@@ -52,10 +52,11 @@ function SecretsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        page="/secrets"
         actions={
           tab === 'registered' ? (
             <>
-              <Button variant="secondary" onClick={() => setImportOpen(true)}>
+              <Button variant="outline" onClick={() => setImportOpen(true)}>
                 <FileUp aria-hidden="true" />
                 Import from file
               </Button>
@@ -313,7 +314,7 @@ function StoredPanel() {
           title={i18n.t('secrets.noTokensTitle')}
           body="Tokens appear here after an agent runs through Veilbridge - metadata only, never a value."
           action={
-            <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
+            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
               Refresh
             </Button>
           }
@@ -450,7 +451,7 @@ function PanelNoMatch({ onClear }: { onClear: () => void }) {
       title={i18n.t('common.noMatches')}
       body="Nothing here matches the current filters."
       action={
-        <Button variant="secondary" size="sm" onClick={onClear}>
+        <Button variant="outline" size="sm" onClick={onClear}>
           Clear filters
         </Button>
       }
@@ -562,7 +563,7 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
           error={submitted ? errors.value : ''}
         />
         <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="secondary" onClick={close}>
+          <Button type="button" variant="outline" onClick={close}>
             Cancel
           </Button>
           <Button type="submit" loading={add.isPending}>
@@ -683,7 +684,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
           <button
             type="button"
             data-autofocus
-            className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
             onClick={() => fileInput.current?.click()}
           >
             {i18n.t('secrets.chooseFile')}
@@ -745,7 +746,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
                 </div>
                 <Button
                   type="button"
-                  variant="secondary"
+                  variant="outline"
                   size="sm"
                   onClick={() => discover.mutate({ dir: dir.trim(), includeHome })}
                   disabled={!dir.trim()}
@@ -782,7 +783,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
 
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
               size="sm"
               onClick={() => importPath.mutate(path.trim())}
               disabled={!path.trim()}
@@ -796,7 +797,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
         {summary ? <ImportSummaryAlert summary={summary} /> : null}
 
         <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="secondary" onClick={close}>
+          <Button type="button" variant="outline" onClick={close}>
             {summary ? i18n.t('common.close') : i18n.t('common.cancel')}
           </Button>
           <Button type="submit" loading={importContent.isPending}>

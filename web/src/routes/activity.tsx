@@ -27,6 +27,7 @@ function ActivityPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        page="/activity"
         actions={
           <div className="flex items-center gap-3">
             {query.dataUpdatedAt ? (
@@ -34,7 +35,7 @@ function ActivityPage() {
                 {t('activity.updated', { time: new Date(query.dataUpdatedAt).toLocaleTimeString() })}
               </span>
             ) : null}
-            <Button variant="secondary" size="sm" aria-pressed={live} onClick={() => setLive((value) => !value)}>
+            <Button variant="outline" size="sm" aria-pressed={live} onClick={() => setLive((value) => !value)}>
               <span
                 aria-hidden="true"
                 className={cn('size-1.5 rounded-full', live ? 'bg-success' : 'bg-muted-foreground')}
@@ -57,7 +58,7 @@ function ActivityPage() {
             emptyTitle="Nothing refused yet"
             emptyBody="Prompts, files and tool results that Veilbridge stops appear here - names and reasons only, never a value."
             emptyAction={
-              <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
+              <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
                 Refresh
               </Button>
             }

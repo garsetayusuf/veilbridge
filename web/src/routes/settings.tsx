@@ -5,6 +5,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { Copy, Laptop, Power, Stethoscope, UserRound, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { PageHeader } from '@/components/page-header'
 import { ErrorState } from '@/components/query-states'
 import { StatusBadge } from '@/components/status-badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -33,6 +34,7 @@ function SettingsPage() {
 
   return (
     <div className="space-y-6">
+      <PageHeader page="/settings" />
       <Section icon={UserRound} title={i18n.t('settings.account')}>
         <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-2 text-[13px]">
           <dt className="text-muted-foreground">{i18n.t('settings.name')}</dt>
@@ -311,14 +313,14 @@ function DiagnosticsCard() {
               ? i18n.t('doctor.allPass')
               : i18n.t('doctor.summary', { problems, warnings })}
           </p>
-          <Link to="/doctor" className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
+          <Link to="/doctor" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
             {i18n.t('settings.openDoctor')}
           </Link>
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-[13px] text-muted-foreground">{i18n.t('settings.doctorUnavailable')}</p>
-          <Link to="/doctor" className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
+          <Link to="/doctor" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
             {i18n.t('settings.openDoctor')}
           </Link>
         </div>

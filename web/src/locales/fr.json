@@ -225,7 +225,13 @@
     "doctorHint": "Le tableau de bord n'a pas encore de point d'accès doctor - lancez veilbridge doctor dans un terminal.",
     "importEnv": "Importer .env",
     "installHooks": "Installer les hooks",
-    "requestSeries": "requêtes depuis l'ouverture de cette page"
+    "requestSeries": "requêtes depuis l'ouverture de cette page",
+    "collecting": "collecte...",
+    "quickActionsHint": "Raccourcis pour ce que vous faites le plus.",
+    "addSecretHint": "Stocker une valeur dans le coffre",
+    "importEnvHint": "Lire un fichier .env",
+    "installHooksHint": "Brancher un agent",
+    "playgroundHint": "Vérifier le texte avant qu'il ne sorte"
   },
   "playground": {
     "fakeCaption": "Les valeurs préremplies sont de fausses données de test - remplacez-les par votre texte.",

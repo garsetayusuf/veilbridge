@@ -225,7 +225,13 @@
     "doctorHint": "El panel aún no tiene un endpoint doctor - ejecuta veilbridge doctor en una terminal.",
     "importEnv": "Importar .env",
     "installHooks": "Instalar hooks",
-    "requestSeries": "peticiones desde que se abrió esta página"
+    "requestSeries": "peticiones desde que se abrió esta página",
+    "collecting": "recogiendo...",
+    "quickActionsHint": "Atajos para lo que más haces.",
+    "addSecretHint": "Guarda un valor en la bóveda",
+    "importEnvHint": "Lee un archivo .env",
+    "installHooksHint": "Conecta un agente",
+    "playgroundHint": "Revisa el texto antes de que salga"
   },
   "playground": {
     "fakeCaption": "Los valores precargados son datos de prueba falsos - sustitúyelos por tu propio texto.",

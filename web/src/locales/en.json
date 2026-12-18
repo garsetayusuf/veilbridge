@@ -225,7 +225,13 @@
     "doctorHint": "The dashboard has no doctor endpoint yet - run veilbridge doctor in a terminal.",
     "importEnv": "Import .env",
     "installHooks": "Install hooks",
-    "requestSeries": "requests since this page opened"
+    "requestSeries": "requests since this page opened",
+    "collecting": "collecting...",
+    "quickActionsHint": "Shortcuts for the things you do most.",
+    "addSecretHint": "Store a value in the vault",
+    "importEnvHint": "Read a .env file",
+    "installHooksHint": "Hook an agent",
+    "playgroundHint": "Check text before it leaves"
   },
   "playground": {
     "fakeCaption": "The prefilled values are fake test data - replace them with your own text.",

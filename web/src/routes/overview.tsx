@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Copy, FileUp, Plus, ShieldCheck, Wrench } from 'lucide-react'
+import { Copy, FileUp, FlaskConical, Plus, ShieldCheck, Wrench } from 'lucide-react'
 
 import { PageHeader } from '@/components/page-header'
 import { ErrorState, LoadingRows } from '@/components/query-states'
@@ -49,7 +49,7 @@ function OverviewPage() {
     <div className="space-y-6">
       <PageHeader page="/" />
 
-      <section aria-label={i18n.t('overview.daemon')} className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <section aria-label={i18n.t('overview.daemon')} className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
         <StatCard
           label={i18n.t('overview.daemon')}
           loading={waiting}
@@ -60,7 +60,6 @@ function OverviewPage() {
             </StatusBadge>
           }
           hint={i18n.t('overview.uptimeHint')}
-          extra={<Sparkline values={requests} label={i18n.t('overview.requestSeries')} />}
         />
         <StatCard label={i18n.t('overview.secretsKnown')} loading={waiting} value={status?.secrets ?? '—'} hint={i18n.t('overview.namesOnly')} />
         <StatCard label={i18n.t('overview.vaultTokens')} loading={waiting} value={status?.tokens ?? '—'} hint={i18n.t('overview.vaultTokensHint')} />
@@ -69,6 +68,13 @@ function OverviewPage() {
           loading={agents.isPending}
           value={protectedCount !== undefined && agentList?.length ? i18n.t('overview.agentsOf', { done: protectedCount, total: agentList.length }) : '—'}
           hint={i18n.t('overview.hooksHint')}
+        />
+        <StatCard
+          label={i18n.t('overview.requests')}
+          loading={waiting}
+          value={status?.requests ?? '—'}
+          hint={i18n.t('overview.requestSeries')}
+          extra={<Sparkline values={requests} label={i18n.t('overview.requestSeries')} />}
         />
       </section>
 
@@ -118,11 +124,7 @@ function OverviewPage() {
         loading={agents.isPending}
       />
 
-      <section aria-label={i18n.t('overview.quickActions')} className="flex flex-wrap gap-2">
-        <QuickAction to="/secrets" icon={Plus} label={i18n.t('secrets.addSecret')} />
-        <QuickAction to="/secrets" icon={FileUp} label={i18n.t('overview.importEnv')} />
-        <QuickAction to="/agents" icon={Wrench} label={i18n.t('overview.installHooks')} />
-      </section>
+      <QuickActions />
     </div>
   )
 }
@@ -192,6 +194,7 @@ function RecentActivity({
               {i18n.t('overview.viewActivity')}
             </Link>
           }
+          className="py-10"
         />
       ) : (
         <Table className="min-w-[640px]">
@@ -280,27 +283,55 @@ function SetupRow({ label, badge, loading = false }: { label: string; badge: Rea
   )
 }
 
+function QuickActions() {
+  return (
+    <Card>
+      <CardContent className="space-y-4">
+        <div className="space-y-0.5">
+          <h2 className="text-base font-semibold">{i18n.t('overview.quickActions')}</h2>
+          <p className="text-[13px] text-muted-foreground">{i18n.t('overview.quickActionsHint')}</p>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <QuickAction to="/secrets" icon={Plus} label={i18n.t('secrets.addSecret')} hint={i18n.t('overview.addSecretHint')} />
+          <QuickAction to="/secrets" icon={FileUp} label={i18n.t('overview.importEnv')} hint={i18n.t('overview.importEnvHint')} />
+          <QuickAction to="/agents" icon={Wrench} label={i18n.t('overview.installHooks')} hint={i18n.t('overview.installHooksHint')} />
+          <QuickAction
+            to="/playground"
+            icon={FlaskConical}
+            label={i18n.t('page.playground.title')}
+            hint={i18n.t('overview.playgroundHint')}
+          />
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
 function QuickAction({
   to,
   icon: Icon,
   label,
+  hint,
 }: {
-  to: '/secrets' | '/agents'
+  to: '/secrets' | '/agents' | '/playground'
   icon: typeof Plus
   label: string
+  hint: string
 }) {
   return (
     <Link
       to={to}
-      className="inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-foreground"
+      className="flex h-16 flex-col justify-center gap-1 rounded-md border border-input px-3 text-left transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
-      <Icon className="size-4" aria-hidden="true" />
-      {label}
+      <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+        <Icon className="size-4 shrink-0" aria-hidden="true" />
+        {label}
+      </span>
+      <span className="truncate pl-6 text-xs text-muted-foreground">{hint}</span>
     </Link>
   )
 }
 
-/** The last 20 request counts seen while this page is open. */
 function useSeries(value?: number): number[] {
   const [series, setSeries] = useState<number[]>([])
 
@@ -313,7 +344,27 @@ function useSeries(value?: number): number[] {
 }
 
 function Sparkline({ values, label }: { values: number[]; label: string }) {
-  if (values.length < 2) return null
+  // A two-point line is just a diagonal stroke: show a baseline until there is a shape.
+  if (values.length < 3) {
+    return (
+      <span className="block">
+        <span className="sr-only">{label}</span>
+        <svg aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none" className="h-6 w-full max-w-32">
+          <line
+            x1="0"
+            y1="26"
+            x2="100"
+            y2="26"
+            stroke="currentColor"
+            strokeWidth="1"
+            vectorEffect="non-scaling-stroke"
+            className="text-border"
+          />
+        </svg>
+        <span className="mt-1 block text-xs text-faint">{i18n.t('overview.collecting')}</span>
+      </span>
+    )
+  }
 
   const min = Math.min(...values)
   const max = Math.max(...values)

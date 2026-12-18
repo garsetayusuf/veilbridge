@@ -225,7 +225,13 @@
     "doctorHint": "Das Dashboard hat noch keinen Doctor-Endpunkt - führe veilbridge doctor in einem Terminal aus.",
     "importEnv": ".env importieren",
     "installHooks": "Hooks installieren",
-    "requestSeries": "Anfragen seit Öffnen dieser Seite"
+    "requestSeries": "Anfragen seit Öffnen dieser Seite",
+    "collecting": "wird gesammelt...",
+    "quickActionsHint": "Abkürzungen für die häufigsten Aufgaben.",
+    "addSecretHint": "Wert im Tresor speichern",
+    "importEnvHint": "Eine .env-Datei lesen",
+    "installHooksHint": "Einen Agenten anbinden",
+    "playgroundHint": "Text prüfen, bevor er rausgeht"
   },
   "playground": {
     "fakeCaption": "Die vorausgefüllten Werte sind falsche Testdaten - ersetze sie durch deinen eigenen Text.",

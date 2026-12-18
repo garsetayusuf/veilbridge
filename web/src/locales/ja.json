@@ -225,7 +225,13 @@
     "doctorHint": "ダッシュボードにはまだ doctor エンドポイントがありません - ターミナルで veilbridge doctor を実行してください。",
     "importEnv": ".env をインポート",
     "installHooks": "フックをインストール",
-    "requestSeries": "このページを開いてからのリクエスト"
+    "requestSeries": "このページを開いてからのリクエスト",
+    "collecting": "収集中...",
+    "quickActionsHint": "よく使う操作のショートカット。",
+    "addSecretHint": "値をボールトに保存",
+    "importEnvHint": ".env ファイルを読み込む",
+    "installHooksHint": "エージェントにフックを導入",
+    "playgroundHint": "送信前にテキストを確認"
   },
   "playground": {
     "fakeCaption": "プリセット値は偽のテストデータです - 自分のテキストに置き換えてください。",

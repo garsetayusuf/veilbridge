@@ -15,7 +15,7 @@ function ConfigurationPage() {
         intro="Where Veilbridge keeps its state, how hooks are installed, and what the launcher does to an agent's environment."
       />
 
-      <DocH2 id="home-directory">Home directory</DocH2>
+      <DocH2>Home directory</DocH2>
       <DocP>
         Every command is <InlineCode>veilbridge &lt;command&gt; [--home DIR]</InlineCode>.{' '}
         <InlineCode>--home</InlineCode>, or <InlineCode>$VEILBRIDGE_HOME</InlineCode>, defaults to{' '}
@@ -28,7 +28,7 @@ function ConfigurationPage() {
         which also means any process running as you can use the daemon.
       </DocP>
 
-      <DocH2 id="hooks">Hook installs: user-level and managed</DocH2>
+      <DocH2>Hook installs: user-level and managed</DocH2>
       <DocP>
         By default the hooks live in the agent&apos;s own settings in your folder:
       </DocP>
@@ -59,7 +59,7 @@ function ConfigurationPage() {
         <InlineCode>veilbridge run omp</InlineCode> is the way to be sure.
       </Callout>
 
-      <DocH2 id="mcp-skill">MCP and skill registration</DocH2>
+      <DocH2>MCP and skill registration</DocH2>
       <DocP>
         <InlineCode>veilbridge mcp install AGENT</InlineCode> registers <InlineCode>veilbridge serve mcp</InlineCode>{' '}
         in the file each agent reads for MCP servers (<InlineCode>mcp remove AGENT</InlineCode> undoes it). It works
@@ -90,7 +90,7 @@ function ConfigurationPage() {
         tested.
       </DocP>
 
-      <DocH2 id="environment">Environment the launcher handles</DocH2>
+      <DocH2>Environment the launcher handles</DocH2>
       <DocP>
         <InlineCode>veilbridge run AGENT</InlineCode> scrubs the environment before starting the agent. Every
         variable whose name and value look like a credential, or whose value is a known or recognizable secret, is
@@ -118,7 +118,7 @@ function ConfigurationPage() {
         </li>
       </DocUl>
 
-      <DocH2 id="restoration">Display-only restoration</DocH2>
+      <DocH2>Display-only restoration</DocH2>
       <DocP>
         A project can opt in to display-only restoration on Claude Code&apos;s MessageDisplay hook with a{' '}
         <InlineCode>.veilbridge.toml</InlineCode> file at its root and{' '}

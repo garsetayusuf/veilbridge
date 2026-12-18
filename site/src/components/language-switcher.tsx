@@ -8,10 +8,11 @@ import { cn } from '@/lib/utils'
 
 export function LanguageSwitcher({ compact = false, className }: { compact?: boolean; className?: string }) {
   const { i18n } = useTranslation()
-  const current = LANGUAGES.find((language) => language.code === i18n.language)?.label ?? 'English'
+  const current = LANGUAGES.find((language) => language.code === i18n.language)
+  const currentCode = current?.code ?? 'en'
 
   return (
-    <Select value={i18n.language} onValueChange={changeLanguage}>
+    <Select value={currentCode} onValueChange={(code) => changeLanguage(code)}>
       <SelectTrigger
         aria-label="Language"
         title="Language"
@@ -22,7 +23,7 @@ export function LanguageSwitcher({ compact = false, className }: { compact?: boo
         )}
       >
         <Globe aria-hidden="true" className="size-4 shrink-0" />
-        {compact ? <span className="sr-only">{current}</span> : <SelectValue />}
+        {compact ? <span className="sr-only">{current?.label ?? 'English'}</span> : <SelectValue />}
       </SelectTrigger>
       <SelectContent align={compact ? 'end' : 'start'}>
         {LANGUAGES.map((language) => (

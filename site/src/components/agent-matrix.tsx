@@ -84,12 +84,7 @@ function Cell({ value, note }: { value: Value; note?: string }) {
 
 export function AgentMatrix() {
   return (
-    <div
-      role="region"
-      aria-label="Agent support matrix"
-      tabIndex={0}
-      className="overflow-x-auto rounded-lg border border-border"
-    >
+    <div className="overflow-x-auto rounded-lg border border-border">
       <Table containerLabel="Agent support matrix" className="min-w-[720px]">
         <TableHeader>
           <TableRow className="hover:bg-transparent">

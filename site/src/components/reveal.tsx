@@ -41,7 +41,7 @@ export function Reveal({
       ref={ref}
       style={{ transitionDelay: `${delay}ms` }}
       className={cn(
-        'transition-[opacity,transform] duration-[400ms] ease-vb motion-reduce:transition-none',
+        'transition-[opacity,transform] duration-[240ms] ease-vb motion-reduce:transition-none',
         hidden ? 'translate-y-3 opacity-0' : 'translate-y-0 opacity-100',
         className,
       )}

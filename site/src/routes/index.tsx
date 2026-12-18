@@ -77,7 +77,7 @@ const chipClass = 'rounded-sm border border-border bg-surface-raised px-1.5 py-0
 const captionClass = 'mt-2 text-xs leading-4 text-faint'
 const hoverSpring = { type: 'spring', stiffness: 400, damping: 30 } as const
 
-const CHIP_LABELS = ['S1', 'E1', 'S2'] as const
+const CHIP_LABELS = ['S1', 'S2', 'S3'] as const
 
 export const Route = createFileRoute('/')({
   component: LandingPage,
@@ -319,7 +319,7 @@ function WhatItDoes() {
           <CardContent className="flex h-full flex-col justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <PlaceholderChip label="S1" />
-              <PlaceholderChip label="E1" />
+              <span title="Stand-in for a personal value" className="inline-block rounded-[6px] border border-border-strong bg-surface-raised px-1.5 py-0.5 font-mono text-[13px] leading-5 text-foreground underline decoration-dotted underline-offset-2">E1</span>
               <span className="rounded-[6px] border border-border-strong bg-surface-raised px-1.5 py-0.5 font-mono text-[13px] leading-5 text-foreground underline decoration-dotted underline-offset-2">
                 user-xxxx@vb.invalid
               </span>

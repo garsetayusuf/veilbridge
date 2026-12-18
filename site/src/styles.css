@@ -239,7 +239,7 @@
 }
 
 .vb-menu-item {
-  animation: vb-rise 400ms var(--ease-vb) both;
+  animation: vb-rise 240ms var(--ease-vb) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

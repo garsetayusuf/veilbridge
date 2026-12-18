@@ -252,7 +252,13 @@ function LineText({ text }: { text: string }) {
     <>
       {text.split(/(<[SE]\d+>)/).map((part, index) =>
         /^<[SE]\d+>$/.test(part) ? (
-          <PlaceholderChip key={index} label={part.slice(1, -1)} />
+          part[1] === 'E' ? (
+            <span key={index} title="Stand-in for a personal value" className="rounded-[6px] border border-border-strong bg-surface-raised px-1.5 py-0.5 font-mono text-[13px] leading-5 text-foreground underline decoration-dotted underline-offset-2">
+              {part}
+            </span>
+          ) : (
+            <PlaceholderChip key={index} label={part.slice(1, -1)} />
+          )
         ) : (
           <span key={index}>{part}</span>
         ),

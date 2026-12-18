@@ -63,7 +63,7 @@ export function SiteHeader() {
         <div className="ml-auto flex items-center gap-2 md:ml-2">
           {showSearch ? <DocsSearch /> : null}
           <LanguageSwitcher compact className="hidden md:flex" />
-          <Button asChild size="sm" className="h-11 px-4">
+          <Button asChild size="sm" className="hidden h-11 px-4 sm:inline-flex">
             <Link to="/" hash="install">
               {t('nav.install')}
             </Link>

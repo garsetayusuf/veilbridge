@@ -10,7 +10,6 @@
     "next": "Next",
     "morePages": "More pages",
     "rowsPerPage": "Rows per page",
-    "pageOf": "Page {{page}} of {{count}}",
     "showing": "Showing {{from}}-{{to}} of {{total}}",
     "loading": "Loading {{what}}",
     "allAgents": "All agents",
@@ -178,7 +177,6 @@
     "localDaemon": "Local daemon",
     "homeFolder": "Home folder",
     "daemonVersion": "Daemon version",
-    "settingsUnavailable": "The daemon did not report its settings.",
     "bootService": "Boot service",
     "serviceInstalled": "Installed",
     "serviceNotInstalled": "Not installed",
@@ -252,7 +250,7 @@
     "runDoctor": "Run doctor",
     "importEnv": "Import .env",
     "installHooks": "Install hooks",
-    "requestSeries": "requests this session",
+    "requestSeries": "requests served",
     "collecting": "collecting...",
     "quickActionsHint": "Shortcuts for the things you do most.",
     "addSecretHint": "Store a value in the vault",
@@ -260,11 +258,7 @@
     "installHooksHint": "Hook an agent",
     "playgroundHint": "Check text before it leaves",
     "uptimeLine": "up {{uptime}}",
-    "runningDoctor": "Running doctor...",
-    "agentsUnavailable": "Agent coverage unavailable right now.",
-    "refusalsUnavailable": "Refusals unavailable right now.",
-    "openAgents": "Open agents",
-    "openActivity": "Open activity"
+    "runningDoctor": "Running doctor..."
   },
   "playground": {
     "fakeCaption": "The prefilled values are fake test data - replace them with your own text.",
@@ -297,7 +291,8 @@
     "sanitize": "Sanitize",
     "output": "Output",
     "diff": "Diff",
-    "copySanitized": "Copy sanitized text"
+    "copySanitized": "Copy sanitized text",
+    "snippetWarning": "Saved snippets stay on this machine in plain text."
   },
   "secrets": {
     "addSecret": "Add secret",

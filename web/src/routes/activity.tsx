@@ -37,7 +37,7 @@ function ActivityPage() {
             <Button variant="secondary" size="sm" aria-pressed={live} onClick={() => setLive((value) => !value)}>
               <span
                 aria-hidden="true"
-                className={cn('size-1.5 rounded-full', live ? 'animate-pulse bg-success' : 'bg-muted-foreground')}
+                className={cn('size-1.5 rounded-full', live ? 'bg-success' : 'bg-muted-foreground')}
               />
               {t('activity.live')}
             </Button>

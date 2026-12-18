@@ -403,7 +403,7 @@ function Sparkline({ values, label }: { values: number[]; label: string }) {
     return (
       <span className="block">
         <span className="sr-only">{label}</span>
-        <svg aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none" className="h-6 w-full">
+        <svg aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none" className="h-6 w-full animate-[vb-fade-in_180ms_cubic-bezier(0.2,0,0,1)]">
           <line
             x1="0"
             y1="26"
@@ -430,7 +430,7 @@ function Sparkline({ values, label }: { values: number[]; label: string }) {
   return (
     <span className="block">
       <span className="sr-only">{label}</span>
-      <svg aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none" className="h-6 w-full">
+      <svg aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none" className="h-6 w-full animate-[vb-fade-in_180ms_cubic-bezier(0.2,0,0,1)]">
         <polyline
           points={points}
           fill="none"

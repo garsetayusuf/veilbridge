@@ -140,6 +140,8 @@ export interface Session {
   registered: boolean
   authenticated: boolean
   name: string | null
+  /** Present when cookie-authenticated: kept in the CSRF singleton for writes. */
+  csrf?: string
   /** Sent by newer daemons; the card shows an honest dash when absent. */
   email?: string | null
 }

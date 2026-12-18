@@ -180,3 +180,18 @@
     opacity: 0;
   }
 }
+
+/* Motion pass: entrance-only animations (DESIGN 6). They never loop. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes vb-page-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes vb-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+}

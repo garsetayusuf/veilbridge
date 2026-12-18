@@ -117,7 +117,6 @@
     "next": "Próximo",
     "morePages": "Mais páginas",
     "rowsPerPage": "Linhas por página",
-    "pageOf": "Página {{page}} de {{count}}",
     "showing": "Mostrando {{from}}-{{to}} de {{total}}",
     "loading": "Carregando {{what}}",
     "pagination": "Paginação",
@@ -178,7 +177,6 @@
     "localDaemon": "Daemon local",
     "homeFolder": "Pasta pessoal",
     "daemonVersion": "Versão do daemon",
-    "settingsUnavailable": "O daemon não reportou suas configurações.",
     "bootService": "Serviço de inicialização",
     "serviceInstalled": "Instalado",
     "serviceNotInstalled": "Não instalado",
@@ -252,7 +250,7 @@
     "runDoctor": "Executar doctor",
     "importEnv": "Importar .env",
     "installHooks": "Instalar hooks",
-    "requestSeries": "requisições desta sessão",
+    "requestSeries": "requisições atendidas",
     "collecting": "coletando...",
     "quickActionsHint": "Atalhos para o que você mais faz.",
     "addSecretHint": "Guardar um valor no cofre",
@@ -260,11 +258,7 @@
     "installHooksHint": "Conectar um agente",
     "playgroundHint": "Conferir o texto antes que ele saia",
     "uptimeLine": "ativo há {{uptime}}",
-    "runningDoctor": "Executando doctor...",
-    "agentsUnavailable": "Cobertura de agentes indisponível no momento.",
-    "refusalsUnavailable": "Recusas indisponíveis no momento.",
-    "openAgents": "Abrir agentes",
-    "openActivity": "Abrir atividade"
+    "runningDoctor": "Executando doctor..."
   },
   "playground": {
     "fakeCaption": "Os valores preenchidos são dados de teste falsos - substitua pelo seu próprio texto.",
@@ -297,7 +291,8 @@
     "sanitize": "Sanitizar",
     "output": "Saída",
     "diff": "Diff",
-    "copySanitized": "Copiar texto sanitizado"
+    "copySanitized": "Copiar texto sanitizado",
+    "snippetWarning": "Os trechos salvos ficam nesta máquina em texto puro."
   },
   "secrets": {
     "addSecret": "Adicionar segredo",

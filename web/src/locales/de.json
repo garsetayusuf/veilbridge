@@ -117,7 +117,6 @@
     "next": "Weiter",
     "morePages": "Weitere Seiten",
     "rowsPerPage": "Zeilen pro Seite",
-    "pageOf": "Seite {{page}} von {{count}}",
     "showing": "{{from}}-{{to}} von {{total}} angezeigt",
     "loading": "{{what}} wird geladen",
     "pagination": "Seitennavigation",
@@ -178,7 +177,6 @@
     "localDaemon": "Lokaler Daemon",
     "homeFolder": "Home-Ordner",
     "daemonVersion": "Daemon-Version",
-    "settingsUnavailable": "Der Daemon hat seine Einstellungen nicht gemeldet.",
     "bootService": "Startdienst",
     "serviceInstalled": "Installiert",
     "serviceNotInstalled": "Nicht installiert",
@@ -252,7 +250,7 @@
     "runDoctor": "Doctor ausführen",
     "importEnv": ".env importieren",
     "installHooks": "Hooks installieren",
-    "requestSeries": "Anfragen dieser Sitzung",
+    "requestSeries": "bediente Anfragen",
     "collecting": "wird gesammelt...",
     "quickActionsHint": "Abkürzungen für die häufigsten Aufgaben.",
     "addSecretHint": "Wert im Tresor speichern",
@@ -260,11 +258,7 @@
     "installHooksHint": "Einen Agenten anbinden",
     "playgroundHint": "Text prüfen, bevor er rausgeht",
     "uptimeLine": "läuft {{uptime}}",
-    "runningDoctor": "Doctor wird ausgeführt...",
-    "agentsUnavailable": "Agenten-Abdeckung derzeit nicht verfügbar.",
-    "refusalsUnavailable": "Ablehnungen derzeit nicht verfügbar.",
-    "openAgents": "Agenten öffnen",
-    "openActivity": "Aktivität öffnen"
+    "runningDoctor": "Doctor wird ausgeführt..."
   },
   "playground": {
     "fakeCaption": "Die vorausgefüllten Werte sind falsche Testdaten - ersetze sie durch deinen eigenen Text.",
@@ -297,7 +291,8 @@
     "sanitize": "Bereinigen",
     "output": "Ausgabe",
     "diff": "Diff",
-    "copySanitized": "Bereinigten Text kopieren"
+    "copySanitized": "Bereinigten Text kopieren",
+    "snippetWarning": "Gespeicherte Schnipsel bleiben im Klartext auf dieser Maschine."
   },
   "secrets": {
     "addSecret": "Geheimnis hinzufügen",

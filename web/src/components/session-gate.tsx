@@ -5,6 +5,8 @@ import { useNavigate } from '@tanstack/react-router'
 import { useSession } from '@/lib/session'
 import i18n from '@/lib/i18n'
 
+import { classifyError } from '@/lib/api'
+
 import { ErrorState } from './query-states'
 import { Shell } from './shell'
 import { Card } from './ui/card'
@@ -61,7 +63,10 @@ function ConsoleLayout() {
   useRedirectOnce(registered === true && authenticated === false, '/login')
 
   if (session.isPending) return <LoadingScreen label={i18n.t('auth.checkingSession')} />
-  if (session.isError) return <SessionError error={session.error} onRetry={() => void session.refetch()} />
+  if (session.isError) {
+    if (classifyError(session.error) === 'unauthorized') return <LoadingScreen label={i18n.t('auth.redirecting')} />
+    return <SessionError error={session.error} onRetry={() => void session.refetch()} />
+  }
   if (registered !== true || authenticated !== true) return <LoadingScreen label={i18n.t('auth.redirecting')} />
   return <Shell />
 }

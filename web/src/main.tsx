@@ -18,6 +18,7 @@ const queryClient = new QueryClient({
 // one toast, then the redirect.
 setUnauthorizedHandler(() => {
   clearToken()
+  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'session' })
   try {
     // A dead session must not leave pasted text behind.
     localStorage.removeItem('vb-playground-history-v1')

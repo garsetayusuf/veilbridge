@@ -26,7 +26,7 @@ function StatusBadge({ tone, children, className }: { tone: Tone; children: Reac
   return (
     <span
       className={cn(
-        'inline-flex h-5 items-center gap-1.5 rounded-sm border px-2 text-xs font-medium whitespace-nowrap',
+        'inline-flex h-5 items-center gap-1.5 rounded-sm border px-2 text-xs font-medium whitespace-nowrap transition-colors duration-[120ms]',
         tones[tone],
         className,
       )}

@@ -12,9 +12,9 @@ function LanguageSwitcher() {
 
   return (
     <Select value={current} onValueChange={(value) => setLang(value as Lang)}>
-      <SelectTrigger aria-label={t('shell.language')} className="h-8 w-auto gap-1.5 border-border px-2 text-xs">
+      <SelectTrigger aria-label={t('shell.language')} className="h-8 w-auto gap-1.5 border-border px-2 text-xs max-sm:w-8 max-sm:justify-center">
         <Globe className="size-3.5 shrink-0" aria-hidden="true" />
-        <SelectValue />
+        <SelectValue className="max-sm:hidden" />
       </SelectTrigger>
       <SelectContent align="end">
         {languages.map((language) => (

@@ -117,7 +117,6 @@
     "next": "次へ",
     "morePages": "他のページ",
     "rowsPerPage": "1ページの行数",
-    "pageOf": "{{count}} ページ中 {{page}} ページ",
     "showing": "{{total}} 件中 {{from}}-{{to}} 件を表示",
     "loading": "{{what}} を読み込み中",
     "pagination": "ページ送り",
@@ -178,7 +177,6 @@
     "localDaemon": "ローカルデーモン",
     "homeFolder": "ホームフォルダ",
     "daemonVersion": "デーモンのバージョン",
-    "settingsUnavailable": "デーモンが設定を報告していません。",
     "bootService": "起動サービス",
     "serviceInstalled": "インストール済み",
     "serviceNotInstalled": "未インストール",
@@ -252,7 +250,7 @@
     "runDoctor": "doctor を実行",
     "importEnv": ".env をインポート",
     "installHooks": "フックをインストール",
-    "requestSeries": "このセッションのリクエスト",
+    "requestSeries": "処理済みリクエスト",
     "collecting": "収集中...",
     "quickActionsHint": "よく使う操作のショートカット。",
     "addSecretHint": "値をボールトに保存",
@@ -260,11 +258,7 @@
     "installHooksHint": "エージェントにフックを導入",
     "playgroundHint": "送信前にテキストを確認",
     "uptimeLine": "稼働 {{uptime}}",
-    "runningDoctor": "doctor を実行中...",
-    "agentsUnavailable": "エージェントのカバレッジを取得できません。",
-    "refusalsUnavailable": "拒否記録を取得できません。",
-    "openAgents": "エージェントを開く",
-    "openActivity": "アクティビティを開く"
+    "runningDoctor": "doctor を実行中..."
   },
   "playground": {
     "fakeCaption": "プリセット値は偽のテストデータです - 自分のテキストに置き換えてください。",
@@ -297,7 +291,8 @@
     "sanitize": "サニタイズ",
     "output": "出力",
     "diff": "差分",
-    "copySanitized": "サニタイズ済みテキストをコピー"
+    "copySanitized": "サニタイズ済みテキストをコピー",
+    "snippetWarning": "保存したスニペットはこのマシンに平文で残ります。"
   },
   "secrets": {
     "addSecret": "シークレットを追加",

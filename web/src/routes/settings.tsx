@@ -79,7 +79,12 @@ function SettingsPage() {
         )}
       </Section>
 
-      <BootServiceCard service={settings.data?.service} loading={settings.isPending} />
+      <BootServiceCard
+        service={settings.data?.service}
+        loading={settings.isPending}
+        error={settings.isError && !settings.data ? settings.error : null}
+        onRetry={() => void settings.refetch()}
+      />
 
       <DiagnosticsCard />
     </div>
@@ -184,9 +189,13 @@ function ChangePasswordCard() {
 function BootServiceCard({
   service,
   loading,
+  error,
+  onRetry,
 }: {
   service?: { installed: boolean; active?: boolean | null; manager: string }
   loading: boolean
+  error: unknown
+  onRetry: () => void
 }) {
   const client = useQueryClient()
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -212,8 +221,12 @@ function BootServiceCard({
 
   return (
     <Section icon={Power} title={i18n.t('settings.bootService')}>
-      {loading || !service ? (
+      {loading ? (
         <Skeleton className="h-8 w-2/3" />
+      ) : error ? (
+        <ErrorState error={error} subject="the boot service" onRetry={onRetry} />
+      ) : !service ? (
+        <p className="text-[13px] text-muted-foreground">{i18n.t('settings.notReported')}</p>
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">

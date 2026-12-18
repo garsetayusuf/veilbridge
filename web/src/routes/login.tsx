@@ -7,6 +7,7 @@ import { LoadingScreen, SessionError, useRedirectOnce } from '@/components/sessi
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Field } from '@/components/ui/field'
+import { classifyError } from '@/lib/api'
 import { useLogin, useSession } from '@/lib/session'
 
 function LoginPage() {
@@ -24,7 +25,8 @@ function LoginPage() {
   useRedirectOnce(authenticated === true, '/')
 
   if (session.isPending) return <LoadingScreen label="Checking the session" />
-  if (session.isError) return <SessionError error={session.error} onRetry={() => void session.refetch()} />
+  if (session.isError && classifyError(session.error) !== 'unauthorized')
+    return <SessionError error={session.error} onRetry={() => void session.refetch()} />
   if (registered === false || authenticated === true) return <LoadingScreen label="Redirecting" />
 
   const errors = {

@@ -85,6 +85,7 @@ function PlaygroundPage() {
 
   const scan = useMutation({
     mutationFn: (text: string) => scanText(text),
+    gcTime: 0,
     onSuccess: (data) => {
       record({
         mode: 'scan',
@@ -96,6 +97,7 @@ function PlaygroundPage() {
 
   const sanitize = useMutation({
     mutationFn: (input: { text: string; session: string }) => sanitizeText(input.text, input.session),
+    gcTime: 0,
     onSuccess: (data) => {
       record({
         mode: 'sanitize',
@@ -200,7 +202,7 @@ function PlaygroundPage() {
                 </label>
                 <Input
                   id="sanitize-session"
-                  className="h-8 w-40"
+                  className="h-9 w-40"
                   value={sessionName}
                   placeholder="dashboard"
                   onChange={(event) => setSessionName(event.target.value)}
@@ -280,7 +282,7 @@ function Segmented<T extends string>({
           aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}
           className={cn(
-            'h-7 rounded-sm border border-transparent px-3 text-[13px] font-medium transition-colors duration-150',
+            'h-8 rounded-sm border border-transparent px-3 text-[13px] font-medium transition-colors duration-150',
             value === option.value
               ? 'border-border-strong bg-surface-hover text-foreground'
               : 'text-muted-foreground hover:text-foreground',
@@ -569,6 +571,7 @@ function SnippetsPanel({
       <CardContent className="flex h-full flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-base font-semibold">{i18n.t('playground.savedSnippets')}</h2>
+        <p className="text-xs text-muted-foreground">{i18n.t('playground.snippetWarning')}</p>
           {snippets.length > 0 ? (
             <Button variant="secondary" size="sm" onClick={onClear}>
               Clear library

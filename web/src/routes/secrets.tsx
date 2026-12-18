@@ -9,7 +9,7 @@ import { PaginationBar } from '@/components/pagination-bar'
 import { ErrorState, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
 import { Alert } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Dialog } from '@/components/ui/dialog'
@@ -133,7 +133,7 @@ function TabList<T extends string>({
             document.getElementById(`tab-${tabs[next].value}`)?.focus()
           }}
           className={cn(
-            'h-7 rounded-sm border border-transparent px-3 text-[13px] font-medium transition-colors duration-150',
+            'h-8 rounded-sm border border-transparent px-3 text-[13px] font-medium transition-colors duration-150',
             value === tab.value
               ? 'border-border bg-surface text-foreground'
               : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -680,12 +680,18 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
         >
           <FileUp className="size-5 text-muted-foreground" aria-hidden="true" />
           <p className="text-[13px] text-muted-foreground">{i18n.t('secrets.dropZone')}</p>
-          <Button type="button" variant="secondary" size="sm" onClick={() => fileInput.current?.click()}>
+          <button
+            type="button"
+            data-autofocus
+            className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+            onClick={() => fileInput.current?.click()}
+          >
             {i18n.t('secrets.chooseFile')}
-          </Button>
+          </button>
           <input
             ref={fileInput}
             type="file"
+            aria-label={i18n.t('secrets.chooseFile')}
             className="sr-only"
             accept=".env,.npmrc,.pypirc,.git-credentials,.tfvars,.pem,text/plain"
             onChange={(event) => {

@@ -117,7 +117,6 @@
     "next": "下一页",
     "morePages": "更多页",
     "rowsPerPage": "每页行数",
-    "pageOf": "第 {{page}} 页，共 {{count}} 页",
     "showing": "显示 {{from}}-{{to}}，共 {{total}}",
     "loading": "正在加载 {{what}}",
     "pagination": "分页",
@@ -178,7 +177,6 @@
     "localDaemon": "本地守护进程",
     "homeFolder": "主目录",
     "daemonVersion": "守护进程版本",
-    "settingsUnavailable": "守护进程未报告其设置。",
     "bootService": "开机服务",
     "serviceInstalled": "已安装",
     "serviceNotInstalled": "未安装",
@@ -252,7 +250,7 @@
     "runDoctor": "运行 doctor",
     "importEnv": "导入 .env",
     "installHooks": "安装钩子",
-    "requestSeries": "本次会话的请求",
+    "requestSeries": "已处理的请求",
     "collecting": "正在采集...",
     "quickActionsHint": "常用操作快捷方式。",
     "addSecretHint": "将值存入保险库",
@@ -260,11 +258,7 @@
     "installHooksHint": "为代理安装钩子",
     "playgroundHint": "在文本离开前检查",
     "uptimeLine": "已运行 {{uptime}}",
-    "runningDoctor": "正在运行 doctor...",
-    "agentsUnavailable": "当前无法获取代理覆盖情况。",
-    "refusalsUnavailable": "当前无法获取拒绝记录。",
-    "openAgents": "打开代理",
-    "openActivity": "打开活动"
+    "runningDoctor": "正在运行 doctor..."
   },
   "playground": {
     "fakeCaption": "预填值是假测试数据 - 请替换为您自己的文本。",
@@ -297,7 +291,8 @@
     "sanitize": "净化",
     "output": "输出",
     "diff": "差异",
-    "copySanitized": "复制净化后的文本"
+    "copySanitized": "复制净化后的文本",
+    "snippetWarning": "已保存的片段以明文保存在本机。"
   },
   "secrets": {
     "addSecret": "添加密钥",

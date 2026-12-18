@@ -87,12 +87,12 @@ function Shell() {
       </SidebarSheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-[8px] sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-[8px]">
           <div className="flex min-w-0 items-center gap-2">
             <Button
               variant="ghost"
               size="icon"
-              className="-ml-2 lg:hidden"
+              className="-ml-2 size-8 lg:hidden"
               aria-label={t('shell.openMenu')}
               title={t('shell.openMenu')}
               onClick={() => setMenuOpen(true)}
@@ -121,8 +121,10 @@ function Shell() {
             <AccountMenu />
           </div>
         </header>
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1280px] flex-1 scroll-mt-16 px-4 py-6 focus-visible:outline-none sm:px-6 lg:px-8 lg:py-8">
-          <Outlet />
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1280px] flex-1 scroll-mt-16 px-4 py-6 focus-visible:outline-none lg:py-8">
+          <div key={pathname} className="animate-[vb-page-in_180ms_cubic-bezier(0.2,0,0,1)]">
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>
@@ -244,7 +246,7 @@ function AccountMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="rounded-md" aria-label={t('shell.accountMenu')}>
+        <Button variant="ghost" size="icon" className="size-8 rounded-md" aria-label={t('shell.accountMenu')}>
           <Avatar className="size-8 rounded-md">
             <AvatarFallback className="border border-border-strong bg-surface-raised text-xs font-semibold">
               {initials(name) ?? <UserRound className="size-4" aria-hidden="true" />}

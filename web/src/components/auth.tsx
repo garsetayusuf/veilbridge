@@ -1,9 +1,13 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 
 import { Wordmark } from './wordmark'
 
 /** The centered card every unauthenticated screen sits in. */
 function AuthLayout({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+  useEffect(() => {
+    document.title = `${title} - veilbridge`
+  }, [title])
+
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center bg-background px-6 py-12 text-foreground">
       <div className="w-full max-w-sm space-y-6">

@@ -117,7 +117,6 @@
     "next": "Suivant",
     "morePages": "Plus de pages",
     "rowsPerPage": "Lignes par page",
-    "pageOf": "Page {{page}} sur {{count}}",
     "showing": "Affichage {{from}}-{{to}} sur {{total}}",
     "loading": "Chargement de {{what}}",
     "pagination": "Pagination",
@@ -178,7 +177,6 @@
     "localDaemon": "Démon local",
     "homeFolder": "Dossier personnel",
     "daemonVersion": "Version du démon",
-    "settingsUnavailable": "Le démon n'a pas signalé ses paramètres.",
     "bootService": "Service de démarrage",
     "serviceInstalled": "Installé",
     "serviceNotInstalled": "Non installé",
@@ -252,7 +250,7 @@
     "runDoctor": "Lancer doctor",
     "importEnv": "Importer .env",
     "installHooks": "Installer les hooks",
-    "requestSeries": "requêtes de cette session",
+    "requestSeries": "requêtes traitées",
     "collecting": "collecte...",
     "quickActionsHint": "Raccourcis pour ce que vous faites le plus.",
     "addSecretHint": "Stocker une valeur dans le coffre",
@@ -260,11 +258,7 @@
     "installHooksHint": "Brancher un agent",
     "playgroundHint": "Vérifier le texte avant qu'il ne sorte",
     "uptimeLine": "actif {{uptime}}",
-    "runningDoctor": "Exécution de doctor...",
-    "agentsUnavailable": "Couverture des agents indisponible pour l'instant.",
-    "refusalsUnavailable": "Refus indisponibles pour l'instant.",
-    "openAgents": "Ouvrir les agents",
-    "openActivity": "Ouvrir l'activité"
+    "runningDoctor": "Exécution de doctor..."
   },
   "playground": {
     "fakeCaption": "Les valeurs préremplies sont de fausses données de test - remplacez-les par votre texte.",
@@ -297,7 +291,8 @@
     "sanitize": "Assainir",
     "output": "Sortie",
     "diff": "Diff",
-    "copySanitized": "Copier le texte assaini"
+    "copySanitized": "Copier le texte assaini",
+    "snippetWarning": "Les extraits enregistrés restent sur cette machine en clair."
   },
   "secrets": {
     "addSecret": "Ajouter un secret",

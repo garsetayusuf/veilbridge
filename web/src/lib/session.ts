@@ -58,6 +58,7 @@ export function useLogout() {
     onSuccess: () => {
       toast.success(i18n.t('toast.signedOut'))
       clearToken()
+      client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'session' })
       try {
         // Pasted text must not outlive the session: both playground stores go.
         localStorage.removeItem('vb-playground-history-v1')

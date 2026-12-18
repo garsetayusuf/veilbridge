@@ -136,7 +136,7 @@ function LinesList({
         />
       ) : (
         <>
-          <ul aria-label={listLabel} className="divide-y divide-border">
+          <ul key={pagination.page} aria-label={listLabel} className="animate-[vb-fade-in_120ms_cubic-bezier(0.2,0,0,1)] divide-y divide-border">
             {rows.map((entry, index) => (
               <LineRow key={`${pagination.start + index}-${entry.line}`} entry={entry} />
             ))}

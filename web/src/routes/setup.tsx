@@ -7,6 +7,7 @@ import { LoadingScreen, SessionError, useRedirectOnce } from '@/components/sessi
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Field } from '@/components/ui/field'
+import { classifyError } from '@/lib/api'
 import { useSession, useSetupAccount } from '@/lib/session'
 
 const emailShape = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -21,8 +22,9 @@ function SetupPage() {
   useRedirectOnce(session.data?.registered === true, '/')
 
   if (session.isPending) return <LoadingScreen label="Checking the session" />
-  if (session.isError) return <SessionError error={session.error} onRetry={() => void session.refetch()} />
-  if (session.data.registered) return <LoadingScreen label="Redirecting" />
+  if (session.isError && classifyError(session.error) !== 'unauthorized')
+    return <SessionError error={session.error} onRetry={() => void session.refetch()} />
+  if (session.data?.registered) return <LoadingScreen label="Redirecting" />
 
   const errors = {
     name: form.name.trim() ? '' : 'auth.requiredName',

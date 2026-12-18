@@ -117,7 +117,6 @@
     "next": "Berikutnya",
     "morePages": "Halaman lainnya",
     "rowsPerPage": "Baris per halaman",
-    "pageOf": "Halaman {{page}} dari {{count}}",
     "showing": "Menampilkan {{from}}-{{to}} dari {{total}}",
     "loading": "Memuat {{what}}",
     "pagination": "Navigasi halaman",
@@ -178,7 +177,6 @@
     "localDaemon": "Daemon lokal",
     "homeFolder": "Folder home",
     "daemonVersion": "Versi daemon",
-    "settingsUnavailable": "Daemon tidak melaporkan pengaturannya.",
     "bootService": "Layanan boot",
     "serviceInstalled": "Terpasang",
     "serviceNotInstalled": "Belum terpasang",
@@ -252,7 +250,7 @@
     "runDoctor": "Jalankan doctor",
     "importEnv": "Impor .env",
     "installHooks": "Pasang hook",
-    "requestSeries": "permintaan sesi ini",
+    "requestSeries": "permintaan yang dilayani",
     "collecting": "mengumpulkan...",
     "quickActionsHint": "Pintasan untuk hal yang paling sering Anda lakukan.",
     "addSecretHint": "Simpan nilai di vault",
@@ -260,11 +258,7 @@
     "installHooksHint": "Pasang hook ke agen",
     "playgroundHint": "Periksa teks sebelum keluar",
     "uptimeLine": "aktif {{uptime}}",
-    "runningDoctor": "Menjalankan doctor...",
-    "agentsUnavailable": "Cakupan agen tidak tersedia saat ini.",
-    "refusalsUnavailable": "Penolakan tidak tersedia saat ini.",
-    "openAgents": "Buka agen",
-    "openActivity": "Buka aktivitas"
+    "runningDoctor": "Menjalankan doctor..."
   },
   "playground": {
     "fakeCaption": "Nilai contoh adalah data uji palsu - ganti dengan teks Anda sendiri.",
@@ -297,7 +291,8 @@
     "sanitize": "Sanitasi",
     "output": "Keluaran",
     "diff": "Perbedaan",
-    "copySanitized": "Salin teks tersanitasi"
+    "copySanitized": "Salin teks tersanitasi",
+    "snippetWarning": "Cuplikan tersimpan tetap di mesin ini dalam teks biasa."
   },
   "secrets": {
     "addSecret": "Tambah rahasia",

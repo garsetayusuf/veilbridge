@@ -117,7 +117,6 @@
     "next": "Siguiente",
     "morePages": "Más páginas",
     "rowsPerPage": "Filas por página",
-    "pageOf": "Página {{page}} de {{count}}",
     "showing": "Mostrando {{from}}-{{to}} de {{total}}",
     "loading": "Cargando {{what}}",
     "pagination": "Paginación",
@@ -178,7 +177,6 @@
     "localDaemon": "Daemon local",
     "homeFolder": "Carpeta personal",
     "daemonVersion": "Versión del daemon",
-    "settingsUnavailable": "El daemon no reportó su configuración.",
     "bootService": "Servicio de arranque",
     "serviceInstalled": "Instalado",
     "serviceNotInstalled": "No instalado",
@@ -252,7 +250,7 @@
     "runDoctor": "Ejecutar doctor",
     "importEnv": "Importar .env",
     "installHooks": "Instalar hooks",
-    "requestSeries": "peticiones de esta sesión",
+    "requestSeries": "peticiones atendidas",
     "collecting": "recogiendo...",
     "quickActionsHint": "Atajos para lo que más haces.",
     "addSecretHint": "Guarda un valor en la bóveda",
@@ -260,11 +258,7 @@
     "installHooksHint": "Conecta un agente",
     "playgroundHint": "Revisa el texto antes de que salga",
     "uptimeLine": "en marcha {{uptime}}",
-    "runningDoctor": "Ejecutando doctor...",
-    "agentsUnavailable": "La cobertura de agentes no está disponible ahora.",
-    "refusalsUnavailable": "Los rechazos no están disponibles ahora.",
-    "openAgents": "Abrir agentes",
-    "openActivity": "Abrir actividad"
+    "runningDoctor": "Ejecutando doctor..."
   },
   "playground": {
     "fakeCaption": "Los valores precargados son datos de prueba falsos - sustitúyelos por tu propio texto.",
@@ -297,7 +291,8 @@
     "sanitize": "Sanear",
     "output": "Salida",
     "diff": "Diferencias",
-    "copySanitized": "Copiar texto saneado"
+    "copySanitized": "Copiar texto saneado",
+    "snippetWarning": "Los fragmentos guardados quedan en esta máquina en texto plano."
   },
   "secrets": {
     "addSecret": "Añadir secreto",

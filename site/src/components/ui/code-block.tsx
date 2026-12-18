@@ -109,7 +109,7 @@ function CodeBlockCopyButton({
         variant={variant}
         size={size}
         aria-label={label}
-        className={cn(className)}
+        className={cn('transition-transform data-[copied=true]:scale-110', className)}
         onClick={(event) => {
           onClick?.(event)
           const button = event.currentTarget

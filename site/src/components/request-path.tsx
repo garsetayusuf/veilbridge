@@ -1,5 +1,5 @@
 import { Pause, Play } from 'lucide-react'
-import { motion, useReducedMotion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 
 import { EASE } from '@/lib/motion'
@@ -249,13 +249,21 @@ export function RequestPath() {
         className="mt-6 min-h-[150px] rounded-md border border-border bg-surface px-4 py-3 md:min-h-[132px]"
       >
         {current ? (
-          <div key={current.id} className="vb-fade-in">
-            <p className="text-sm font-medium text-foreground">{current.title}</p>
-            <p className="mt-1 max-w-[65ch] text-sm leading-[22px] text-muted-foreground">{current.detail}</p>
-            <p className="mt-2 font-mono text-xs leading-5 text-faint">
-              data here: <span className="text-foreground">{current.dataAtHop}</span>
-            </p>
-          </div>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={current.id}
+              initial={reduceMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={reduceMotion ? undefined : { opacity: 0 }}
+              transition={{ duration: reduceMotion ? 0 : 0.15, ease: EASE }}
+            >
+              <p className="text-sm font-medium text-foreground">{current.title}</p>
+              <p className="mt-1 max-w-[65ch] text-sm leading-[22px] text-muted-foreground">{current.detail}</p>
+              <p className="mt-2 font-mono text-xs leading-5 text-faint">
+                data here: <span className="text-foreground">{current.dataAtHop}</span>
+              </p>
+            </motion.div>
+          </AnimatePresence>
         ) : (
           <p className="text-sm leading-[22px] text-muted-foreground">
             Hover, focus or tap a hop to see what data is visible there. Press Escape to clear.

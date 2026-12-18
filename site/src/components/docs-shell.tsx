@@ -150,7 +150,7 @@ export function DocsShell({ children }: { children: ReactNode }) {
           <SidebarProvider className="min-h-0 [--sidebar-width:15rem] [&_[data-slot=sidebar-gap]]:hidden">
             <DocsSidebar />
             <SidebarInset id="content" className="min-w-0 bg-transparent">
-              <div className="flex items-center gap-2 px-6 pb-4 lg:hidden">
+              <div className="flex items-center gap-2 px-4 pb-4 lg:hidden">
                 <SidebarTrigger className="size-11" />
                 <span className="text-sm font-medium text-muted-foreground">Documentation</span>
               </div>

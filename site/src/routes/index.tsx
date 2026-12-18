@@ -1,6 +1,6 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { ArrowRight, ArrowUpRight, Ban, Check, EyeOff, Gauge, OctagonX, ShieldCheck } from 'lucide-react'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { motion, useReducedMotion } from 'motion/react'
 import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 
@@ -8,6 +8,7 @@ import { AgentMark } from '@/components/agent-mark'
 import { AgentMatrix } from '@/components/agent-matrix'
 import { Tok } from '@/components/code-tokens'
 import { PageTransition } from '@/components/page-transition'
+import { Reveal } from '@/components/reveal'
 import { PlaceholderChip } from '@/components/placeholder-chip'
 import { RequestPath } from '@/components/request-path'
 import { SiteFooter } from '@/components/site-footer'
@@ -96,10 +97,18 @@ function LandingPage() {
       <main id="content">
         <PageTransition>
           <Hero />
-          <WhatItDoes />
-          <HowItWorks />
-          <Install />
-          <AgentsSupported />
+          <Reveal>
+            <WhatItDoes />
+          </Reveal>
+          <Reveal>
+            <HowItWorks />
+          </Reveal>
+          <Reveal>
+            <Install />
+          </Reveal>
+          <Reveal>
+            <AgentsSupported />
+          </Reveal>
         </PageTransition>
       </main>
       <SiteFooter />
@@ -128,30 +137,30 @@ function Band({
 function DynamicPlaceholderChip() {
   const reduceMotion = useReducedMotion() ?? false
   const [index, setIndex] = useState(0)
+  const [hovered, setHovered] = useState(false)
 
   useEffect(() => {
-    if (reduceMotion || index >= CHIP_LABELS.length * 2) return
+    if (reduceMotion || hovered || index >= CHIP_LABELS.length * 2) return
     const timer = setInterval(() => setIndex((value) => value + 1), 3200)
     return () => clearInterval(timer)
-  }, [reduceMotion, index])
+  }, [reduceMotion, index, hovered])
 
   return (
     <span
       aria-hidden="true"
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
       className="inline-block min-w-[calc(4ch+1rem)] rounded-md border border-[var(--vb-chip-border)] bg-accent-subtle px-2 py-1 text-center align-[0.06em] font-mono text-[0.5em] leading-none text-[var(--vb-chip-text)] tabular-nums [perspective:200px]"
     >
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.span
-          key={CHIP_LABELS[index % CHIP_LABELS.length]}
-          initial={reduceMotion ? false : { opacity: 0, y: 4, rotateX: -60 }}
-          animate={{ opacity: 1, y: 0, rotateX: 0 }}
-          exit={reduceMotion ? undefined : { opacity: 0, y: -4, rotateX: 60 }}
-          transition={{ duration: 0.25, ease: EASE }}
-          className="inline-block"
-        >
-          &lt;{CHIP_LABELS[index % CHIP_LABELS.length]}&gt;
-        </motion.span>
-      </AnimatePresence>
+      <motion.span
+        key={CHIP_LABELS[index % CHIP_LABELS.length]}
+        initial={reduceMotion ? false : { opacity: 0, y: 4, rotateX: -60 }}
+        animate={{ opacity: 1, y: 0, rotateX: 0 }}
+        transition={{ duration: 0.25, ease: EASE }}
+        className="inline-block"
+      >
+        &lt;{CHIP_LABELS[index % CHIP_LABELS.length]}&gt;
+      </motion.span>
     </span>
   )
 }
@@ -162,7 +171,7 @@ function Hero() {
   return (
     <section aria-labelledby="hero-title" className="pb-16 pt-16 md:pb-24 md:pt-24">
       <div className={cn(CONTAINER, 'grid items-center gap-10 lg:grid-cols-12 lg:gap-16')}>
-        <div className="lg:col-span-6">
+        <div className="max-w-[640px] lg:col-span-6">
           <p className="vb-reveal flex items-center gap-2 text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
             {t('hero.eyebrow')}
@@ -173,12 +182,7 @@ function Hero() {
           >
             <span aria-hidden="true">
               {t('hero.headlineBefore')}{' '}
-              <span className="whitespace-nowrap">
-                <DynamicPlaceholderChip />
-                <span aria-hidden="true" className="ml-[0.15em]">
-                  .
-                </span>
-              </span>
+              <span className="whitespace-nowrap"><DynamicPlaceholderChip /><span aria-hidden="true" className="ml-[0.15em]">.</span></span>
               <br />
               {t('hero.headlineAfter')}
             </span>

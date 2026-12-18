@@ -25,7 +25,7 @@ const NAV = [
 ] as const
 
 const navLinkClass =
-  'relative inline-flex h-11 items-center text-sm text-muted-foreground transition-colors duration-[120ms] ease-vb after:absolute after:bottom-2 after:left-0 after:h-px after:w-full after:origin-left after:scale-x-0 after:bg-foreground after:transition-transform after:duration-[240ms] after:ease-vb hover:text-foreground hover:after:scale-x-100 data-[status=active]:text-foreground data-[status=active]:after:scale-x-100'
+  'relative inline-flex h-11 items-center text-sm text-muted-foreground transition-colors duration-[120ms] ease-vb after:absolute after:bottom-2 after:left-0 after:h-px after:w-full after:origin-left after:scale-x-0 after:bg-foreground after:transition-transform after:duration-[240ms] after:ease-vb hover:text-foreground hover:after:scale-x-100 focus-visible:text-foreground focus-visible:after:scale-x-100'
 
 export function SiteHeader() {
   const { t } = useTranslation()
@@ -38,7 +38,7 @@ export function SiteHeader() {
       id="top"
       className="sticky top-0 z-50 border-b border-border bg-background/80 backdrop-blur-[8px]"
     >
-      <div className={cn(CONTAINER, 'flex h-16 items-center gap-6')}>
+      <div className={cn(showSearch ? 'w-full px-4' : CONTAINER, 'flex h-16 items-center gap-6')}>
         <Link to="/" className="rounded-sm" aria-label="Veilbridge home">
           <Wordmark className="text-lg" />
         </Link>
@@ -60,7 +60,7 @@ export function SiteHeader() {
             ),
           )}
         </nav>
-        <div className="ml-auto flex items-center gap-1 md:ml-2">
+        <div className="ml-auto flex items-center gap-2 md:ml-2">
           {showSearch ? <DocsSearch /> : null}
           <LanguageSwitcher compact className="hidden md:flex" />
           <Button asChild size="sm" className="h-11 px-4">

@@ -8,19 +8,21 @@ import { cn } from '@/lib/utils'
 
 export function LanguageSwitcher({ compact = false, className }: { compact?: boolean; className?: string }) {
   const { i18n } = useTranslation()
+  const current = LANGUAGES.find((language) => language.code === i18n.language)?.label ?? 'English'
 
   return (
     <Select value={i18n.language} onValueChange={changeLanguage}>
       <SelectTrigger
         aria-label="Language"
+        title="Language"
         className={cn(
-          'h-11 gap-2 border-transparent bg-transparent text-muted-foreground shadow-none transition-colors duration-[120ms] ease-vb hover:bg-surface-hover hover:text-foreground',
-          compact ? 'w-11 justify-center px-0 [&>span]:hidden' : 'w-full px-3',
+          'h-11 shrink-0 gap-2 rounded-md border-transparent bg-transparent text-muted-foreground shadow-none transition-colors duration-[120ms] ease-vb hover:bg-surface-hover hover:text-foreground',
+          compact ? 'size-11 justify-center px-0 data-[size=default]:size-11 [&_.lucide-chevron-down]:hidden' : 'w-full px-3',
           className,
         )}
       >
         <Globe aria-hidden="true" className="size-4 shrink-0" />
-        <SelectValue />
+        {compact ? <span className="sr-only">{current}</span> : <SelectValue />}
       </SelectTrigger>
       <SelectContent align={compact ? 'end' : 'start'}>
         {LANGUAGES.map((language) => (

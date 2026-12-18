@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
+import { Reveal } from '@/components/reveal'
 import { Wordmark } from '@/components/wordmark'
 import { CONTAINER } from '@/lib/layout'
 
@@ -39,13 +40,14 @@ const FOOTER_GROUPS: { titleKey: string; links: FooterLink[] }[] = [
 ]
 
 const linkClass =
-  'inline-flex min-h-9 items-center text-[13px] text-muted-foreground transition-colors duration-[120ms] ease-vb hover:text-foreground'
+  'inline-flex min-h-9 items-center text-[13px] text-muted-foreground underline-offset-2 transition-[color,text-underline-offset] duration-[120ms] ease-vb hover:text-foreground hover:underline hover:underline-offset-4'
 
 export function SiteFooter() {
   const { t } = useTranslation()
 
   return (
     <footer className="border-t border-border">
+      <Reveal>
       <div className={`${CONTAINER} py-6 md:py-8`}>
         <div className="border-b border-border pb-5 md:pb-6">
           <Wordmark className="text-4xl leading-none tracking-[-0.03em] sm:text-5xl md:text-6xl" />
@@ -82,6 +84,7 @@ export function SiteFooter() {
           <p>Built for people who read the report</p>
         </div>
       </div>
+      </Reveal>
     </footer>
   )
 }

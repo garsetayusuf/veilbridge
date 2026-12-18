@@ -1,1 +1,1 @@
-export const CONTAINER = 'mx-auto w-full max-w-[1152px] px-6 sm:px-8 lg:px-12'
+export const CONTAINER = 'mx-auto w-full px-4'

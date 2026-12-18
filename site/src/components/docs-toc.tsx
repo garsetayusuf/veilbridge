@@ -36,7 +36,7 @@ export function DocsToc({ containerId }: { containerId: string }) {
   if (items.length === 0) return null
 
   return (
-    <aside aria-label="On this page" className="hidden self-stretch xl:block xl:border-l xl:border-border xl:pl-6 xl:pr-6">
+    <aside aria-label="On this page" className="hidden self-stretch xl:block xl:border-l xl:border-border xl:pl-4 xl:pr-4">
       <div className="sticky top-24">
         <p className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">On this page</p>
         <ul className="mt-3 border-l border-border">

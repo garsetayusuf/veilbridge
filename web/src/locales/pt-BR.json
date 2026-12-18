@@ -284,7 +284,20 @@
     "running": "Executando...",
     "saveResult": "Salvar resultado",
     "saveSnippet": "Salvar trecho",
-    "load": "Carregar"
+    "load": "Carregar",
+    "examples": {
+      "openai": "Linha de chave OpenAI",
+      "iban": "IBAN",
+      "email": "E-mail",
+      "jwt": "JWT",
+      "pem": "Chave privada PEM",
+      "env": "Arquivo .env"
+    },
+    "scan": "Escanear",
+    "sanitize": "Sanitizar",
+    "output": "Saída",
+    "diff": "Diff",
+    "copySanitized": "Copiar texto sanitizado"
   },
   "secrets": {
     "addSecret": "Adicionar segredo",
@@ -322,7 +335,25 @@
     "importing": "Importando...",
     "adding": "Adicionando...",
     "discover": "Descobrir",
-    "discovering": "Descobrindo..."
+    "discovering": "Descobrindo...",
+    "registered": "Registrados",
+    "stored": "Armazenados",
+    "nameRequired": "O nome é obrigatório.",
+    "valueRequired": "O valor é obrigatório.",
+    "classes": {
+      "useOnly": {
+        "label": "somente uso",
+        "explanation": "O agente pode usá-lo, mas ele nunca volta para uma resposta."
+      },
+      "reversible": {
+        "label": "reversível",
+        "explanation": "Pode ser restaurado na tela quando a política de exibição permite - nunca no contexto do agente."
+      },
+      "redact": {
+        "label": "redigir",
+        "explanation": "Sempre removido das respostas e nunca restaurado."
+      }
+    }
   },
   "activity": {
     "searchPlaceholder": "Buscar recusas",

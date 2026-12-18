@@ -37,7 +37,6 @@ function DoctorPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        page="/doctor"
         actions={
           <Button variant="secondary" onClick={() => void doctor.refetch()} loading={doctor.isFetching}>
             {doctor.isFetching ? i18n.t('overview.runningDoctor') : i18n.t('doctor.runAgain')}
@@ -164,7 +163,7 @@ function FixChip({ fix }: { fix: string }) {
       <Button
         variant="ghost"
         size="icon"
-        className="size-7"
+        className="size-8"
         aria-label={i18n.t('common.copy')}
         title={i18n.t('common.copy')}
         onClick={() => {

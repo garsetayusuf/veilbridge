@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { PageHeader } from '@/components/page-header'
 import { ErrorState, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
 import { Alert } from '@/components/ui/alert'
@@ -36,7 +35,6 @@ function AgentsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader page="/agents" />
 
       {agents.some((agent) => agent.layer === 'user') ? (
         <Alert tone="info" title={i18n.t('agents.userLevelTitle')}>
@@ -64,7 +62,7 @@ function AgentsPage() {
           <Table className="min-w-[720px]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className={headClass}>{i18n.t('agents.agent')}</TableHead>
+                <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>{i18n.t('agents.agent')}</TableHead>
                 <TableHead className={headClass}>{i18n.t('agents.layer')}</TableHead>
                 <TableHead className={headClass}>{i18n.t('agents.problems')}</TableHead>
                 <TableHead className={headClass}>{i18n.t('agents.actions')}</TableHead>
@@ -83,7 +81,7 @@ function AgentsPage() {
 }
 
 function AgentRow({ agent }: { agent: AgentEntry }) {
-  const layer = agent.layer ? layers[agent.layer] : { tone: 'neutral' as Tone, label: 'Not installed' }
+  const layer = agent.layer ? layers[agent.layer] : { tone: 'neutral' as Tone, label: i18n.t('agents.notInstalled') }
 
   return (
     <TableRow className="group hover:bg-surface-raised">

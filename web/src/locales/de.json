@@ -284,7 +284,20 @@
     "running": "Wird ausgeführt...",
     "saveResult": "Ergebnis speichern",
     "saveSnippet": "Schnipsel speichern",
-    "load": "Laden"
+    "load": "Laden",
+    "examples": {
+      "openai": "OpenAI-Schlüsselzeile",
+      "iban": "IBAN",
+      "email": "E-Mail",
+      "jwt": "JWT",
+      "pem": "PEM-Privatschlüssel",
+      "env": ".env-Datei"
+    },
+    "scan": "Scannen",
+    "sanitize": "Bereinigen",
+    "output": "Ausgabe",
+    "diff": "Diff",
+    "copySanitized": "Bereinigten Text kopieren"
   },
   "secrets": {
     "addSecret": "Geheimnis hinzufügen",
@@ -322,7 +335,25 @@
     "importing": "Wird importiert...",
     "adding": "Wird hinzugefügt...",
     "discover": "Finden",
-    "discovering": "Wird gesucht..."
+    "discovering": "Wird gesucht...",
+    "registered": "Registriert",
+    "stored": "Gespeichert",
+    "nameRequired": "Name ist erforderlich.",
+    "valueRequired": "Wert ist erforderlich.",
+    "classes": {
+      "useOnly": {
+        "label": "nur nutzen",
+        "explanation": "Der Agent kann es verwenden, aber es wird nie in eine Antwort zurückgeschrieben."
+      },
+      "reversible": {
+        "label": "umkehrbar",
+        "explanation": "Kann bei erlaubter Anzeigerichtlinie auf dem Bildschirm wiederhergestellt werden - nie im Kontext des Agenten."
+      },
+      "redact": {
+        "label": "schwärzen",
+        "explanation": "Wird immer aus Antworten entfernt und nie wiederhergestellt."
+      }
+    }
   },
   "activity": {
     "searchPlaceholder": "Ablehnungen durchsuchen",

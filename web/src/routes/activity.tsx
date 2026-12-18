@@ -27,7 +27,6 @@ function ActivityPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        page="/activity"
         actions={
           <div className="flex items-center gap-3">
             {query.dataUpdatedAt ? (

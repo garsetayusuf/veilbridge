@@ -284,7 +284,20 @@
     "running": "Ejecutando...",
     "saveResult": "Guardar resultado",
     "saveSnippet": "Guardar fragmento",
-    "load": "Cargar"
+    "load": "Cargar",
+    "examples": {
+      "openai": "Línea de clave OpenAI",
+      "iban": "IBAN",
+      "email": "Correo",
+      "jwt": "JWT",
+      "pem": "Clave privada PEM",
+      "env": "Archivo .env"
+    },
+    "scan": "Escanear",
+    "sanitize": "Sanear",
+    "output": "Salida",
+    "diff": "Diferencias",
+    "copySanitized": "Copiar texto saneado"
   },
   "secrets": {
     "addSecret": "Añadir secreto",
@@ -322,7 +335,25 @@
     "importing": "Importando...",
     "adding": "Añadiendo...",
     "discover": "Descubrir",
-    "discovering": "Descubriendo..."
+    "discovering": "Descubriendo...",
+    "registered": "Registrados",
+    "stored": "Almacenados",
+    "nameRequired": "El nombre es obligatorio.",
+    "valueRequired": "El valor es obligatorio.",
+    "classes": {
+      "useOnly": {
+        "label": "solo uso",
+        "explanation": "El agente puede usarlo, pero nunca se devuelve a una respuesta."
+      },
+      "reversible": {
+        "label": "reversible",
+        "explanation": "Puede restaurarse en pantalla cuando la política de visualización lo permite - nunca en el contexto del agente."
+      },
+      "redact": {
+        "label": "redactar",
+        "explanation": "Siempre se elimina de las respuestas y nunca se restaura."
+      }
+    }
   },
   "activity": {
     "searchPlaceholder": "Buscar rechazos",

@@ -284,7 +284,20 @@
     "running": "Menjalankan...",
     "saveResult": "Simpan hasil",
     "saveSnippet": "Simpan cuplikan",
-    "load": "Muat"
+    "load": "Muat",
+    "examples": {
+      "openai": "Baris kunci OpenAI",
+      "iban": "IBAN",
+      "email": "Email",
+      "jwt": "JWT",
+      "pem": "Kunci privat PEM",
+      "env": "Berkas .env"
+    },
+    "scan": "Pindai",
+    "sanitize": "Sanitasi",
+    "output": "Keluaran",
+    "diff": "Perbedaan",
+    "copySanitized": "Salin teks tersanitasi"
   },
   "secrets": {
     "addSecret": "Tambah rahasia",
@@ -322,7 +335,25 @@
     "importing": "Mengimpor...",
     "adding": "Menambahkan...",
     "discover": "Temukan",
-    "discovering": "Menemukan..."
+    "discovering": "Menemukan...",
+    "registered": "Terdaftar",
+    "stored": "Tersimpan",
+    "nameRequired": "Nama wajib diisi.",
+    "valueRequired": "Nilai wajib diisi.",
+    "classes": {
+      "useOnly": {
+        "label": "hanya pakai",
+        "explanation": "Agen dapat menggunakannya, tetapi tidak pernah dikembalikan ke respons."
+      },
+      "reversible": {
+        "label": "dapat dibalik",
+        "explanation": "Dapat dipulihkan di layar saat kebijakan tampilan mengizinkan - tidak pernah ke konteks agen."
+      },
+      "redact": {
+        "label": "redaksi",
+        "explanation": "Selalu dihapus dari respons dan tidak pernah dipulihkan."
+      }
+    }
   },
   "activity": {
     "searchPlaceholder": "Cari penolakan",

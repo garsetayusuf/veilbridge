@@ -17,7 +17,6 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import { ConnectionBadge } from '@/components/connection'
-import { PageHeader } from '@/components/page-header'
 import { ErrorState, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
 import { Card, CardContent } from '@/components/ui/card'
@@ -60,7 +59,6 @@ function StatusPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader page="/status" />
 
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-3">

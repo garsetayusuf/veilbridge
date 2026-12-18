@@ -284,7 +284,20 @@
     "running": "実行中...",
     "saveResult": "結果を保存",
     "saveSnippet": "スニペットを保存",
-    "load": "読み込む"
+    "load": "読み込む",
+    "examples": {
+      "openai": "OpenAI キー行",
+      "iban": "IBAN",
+      "email": "メール",
+      "jwt": "JWT",
+      "pem": "PEM 秘密鍵",
+      "env": ".env ファイル"
+    },
+    "scan": "スキャン",
+    "sanitize": "サニタイズ",
+    "output": "出力",
+    "diff": "差分",
+    "copySanitized": "サニタイズ済みテキストをコピー"
   },
   "secrets": {
     "addSecret": "シークレットを追加",
@@ -322,7 +335,25 @@
     "importing": "インポート中...",
     "adding": "追加中...",
     "discover": "検出",
-    "discovering": "検出中..."
+    "discovering": "検出中...",
+    "registered": "登録済み",
+    "stored": "保存済み",
+    "nameRequired": "名前は必須です。",
+    "valueRequired": "値は必須です。",
+    "classes": {
+      "useOnly": {
+        "label": "使用のみ",
+        "explanation": "エージェントは使用できますが、レスポンスに戻されることはありません。"
+      },
+      "reversible": {
+        "label": "可逆",
+        "explanation": "表示ポリシーが許可するときに画面へ復元できます - エージェントのコンテキストには決して入りません。"
+      },
+      "redact": {
+        "label": "墨塗り",
+        "explanation": "常にレスポンスから削除され、復元されません。"
+      }
+    }
   },
   "activity": {
     "searchPlaceholder": "拒否を検索",

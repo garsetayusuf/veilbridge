@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import { PageHeader } from '@/components/page-header'
 import { ErrorState } from '@/components/query-states'
 import { StatusBadge } from '@/components/status-badge'
 import { Card, CardContent } from '@/components/ui/card'
@@ -28,7 +27,6 @@ function PoliciesPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader page="/policies" />
 
       <section aria-labelledby="display-heading" className="space-y-3">
         <h2 id="display-heading" className="text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">

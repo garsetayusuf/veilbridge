@@ -52,7 +52,6 @@ function SecretsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        page="/secrets"
         actions={
           tab === 'registered' ? (
             <>
@@ -75,8 +74,8 @@ function SecretsPage() {
           value={tab}
           onChange={setTab}
           tabs={[
-            { value: 'registered', label: 'Registered' },
-            { value: 'stored', label: 'Stored' },
+            { value: 'registered', label: i18n.t('secrets.registered') },
+            { value: 'stored', label: i18n.t('secrets.stored') },
           ]}
         />
         <p className="text-xs text-muted-foreground">
@@ -84,8 +83,11 @@ function SecretsPage() {
         </p>
       </div>
 
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-        {tab === 'registered' ? <RegisteredPanel onAdd={() => setAddOpen(true)} /> : <StoredPanel />}
+      <div role="tabpanel" id="panel-registered" aria-labelledby="tab-registered" hidden={tab !== 'registered'} tabIndex={0}>
+        <RegisteredPanel onAdd={() => setAddOpen(true)} />
+      </div>
+      <div role="tabpanel" id="panel-stored" aria-labelledby="tab-stored" hidden={tab !== 'stored'} tabIndex={0}>
+        <StoredPanel />
       </div>
 
       <AddSecretDialog open={addOpen} onClose={() => setAddOpen(false)} />
@@ -118,10 +120,15 @@ function TabList<T extends string>({
           tabIndex={value === tab.value ? 0 : -1}
           onClick={() => onChange(tab.value)}
           onKeyDown={(event) => {
-            if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+            if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
             event.preventDefault()
             const index = tabs.findIndex((item) => item.value === value)
-            const next = (index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length
+            const next =
+              event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                  ? tabs.length - 1
+                  : (index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length
             onChange(tabs[next].value)
             document.getElementById(`tab-${tabs[next].value}`)?.focus()
           }}
@@ -451,13 +458,16 @@ function PanelNoMatch({ onClear }: { onClear: () => void }) {
   )
 }
 
-const secretClasses: Record<SecretClass, { label: string; explanation: string }> = {
-  use_only: { label: 'use only', explanation: 'The agent can use it, but it is never put back into a response.' },
-  reversible: {
-    label: 'reversible',
-    explanation: 'Can be restored on screen when the display policy allows it - never into the agent context.',
+const secretClasses: Record<SecretClass, { labelKey: string; explanationKey: string }> = {
+  use_only: {
+    labelKey: 'secrets.classes.useOnly.label',
+    explanationKey: 'secrets.classes.useOnly.explanation',
   },
-  redact: { label: 'redact', explanation: 'Always removed from responses and never restored.' },
+  reversible: {
+    labelKey: 'secrets.classes.reversible.label',
+    explanationKey: 'secrets.classes.reversible.explanation',
+  },
+  redact: { labelKey: 'secrets.classes.redact.label', explanationKey: 'secrets.classes.redact.explanation' },
 }
 
 function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -494,8 +504,8 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
   }
 
   const errors = {
-    name: name.trim() ? '' : 'Name is required.',
-    value: value ? '' : 'Value is required.',
+    name: name.trim() ? '' : i18n.t('secrets.nameRequired'),
+    value: value ? '' : i18n.t('secrets.valueRequired'),
   }
 
   const submit = (event: FormEvent) => {
@@ -533,12 +543,12 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
             <SelectContent>
               {(Object.keys(secretClasses) as SecretClass[]).map((key) => (
                 <SelectItem key={key} value={key}>
-                  {secretClasses[key].label}
+                  {i18n.t(secretClasses[key].labelKey)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">{secretClasses[secretClass].explanation}</p>
+          <p className="text-xs text-muted-foreground">{i18n.t(secretClasses[secretClass].explanationKey)}</p>
         </div>
         <Field
           id="secret-value"

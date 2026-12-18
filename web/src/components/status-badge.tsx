@@ -1,8 +1,17 @@
 import type { ReactNode } from 'react'
 
+import { Ban, EyeOff, MinusCircle, ShieldCheck, type LucideIcon } from 'lucide-react'
+
 import { cn } from '@/lib/utils'
 
 export type Tone = 'success' | 'warning' | 'danger' | 'neutral'
+
+const icons: Record<Tone, LucideIcon> = {
+  success: ShieldCheck,
+  danger: Ban,
+  warning: EyeOff,
+  neutral: MinusCircle,
+}
 
 const tones: Record<Tone, string> = {
   success: 'border-[#1F5C3E] bg-[#0E2A1D] text-[#5BE49B]',
@@ -12,6 +21,8 @@ const tones: Record<Tone, string> = {
 }
 
 function StatusBadge({ tone, children, className }: { tone: Tone; children: ReactNode; className?: string }) {
+  const Icon = icons[tone]
+
   return (
     <span
       className={cn(
@@ -20,7 +31,7 @@ function StatusBadge({ tone, children, className }: { tone: Tone; children: Reac
         className,
       )}
     >
-      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+      <Icon aria-hidden="true" className="size-3 shrink-0" />
       {children}
     </span>
   )

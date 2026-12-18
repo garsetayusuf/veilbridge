@@ -284,7 +284,20 @@
     "running": "Exécution...",
     "saveResult": "Enregistrer le résultat",
     "saveSnippet": "Enregistrer l'extrait",
-    "load": "Charger"
+    "load": "Charger",
+    "examples": {
+      "openai": "Ligne de clé OpenAI",
+      "iban": "IBAN",
+      "email": "E-mail",
+      "jwt": "JWT",
+      "pem": "Clé privée PEM",
+      "env": "Fichier .env"
+    },
+    "scan": "Analyser",
+    "sanitize": "Assainir",
+    "output": "Sortie",
+    "diff": "Diff",
+    "copySanitized": "Copier le texte assaini"
   },
   "secrets": {
     "addSecret": "Ajouter un secret",
@@ -322,7 +335,25 @@
     "importing": "Importation...",
     "adding": "Ajout...",
     "discover": "Découvrir",
-    "discovering": "Recherche..."
+    "discovering": "Recherche...",
+    "registered": "Enregistrés",
+    "stored": "Stockés",
+    "nameRequired": "Le nom est requis.",
+    "valueRequired": "La valeur est requise.",
+    "classes": {
+      "useOnly": {
+        "label": "usage seul",
+        "explanation": "L'agent peut l'utiliser, mais il n'est jamais réinjecté dans une réponse."
+      },
+      "reversible": {
+        "label": "réversible",
+        "explanation": "Peut être restauré à l'écran quand la politique d'affichage l'autorise - jamais dans le contexte de l'agent."
+      },
+      "redact": {
+        "label": "masquer",
+        "explanation": "Toujours retiré des réponses et jamais restauré."
+      }
+    }
   },
   "activity": {
     "searchPlaceholder": "Rechercher les refus",

@@ -5,6 +5,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { Copy, Laptop, Power, Stethoscope, UserRound, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { ErrorState } from '@/components/query-states'
 import { StatusBadge } from '@/components/status-badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -74,7 +75,7 @@ function SettingsPage() {
             <dd className="font-mono text-xs">{settings.data.version ? `v${settings.data.version}` : '—'}</dd>
           </dl>
         ) : (
-          <p className="text-[13px] text-muted-foreground">{i18n.t('settings.settingsUnavailable')}</p>
+          <ErrorState error={settings.error} subject="settings" onRetry={() => void settings.refetch()} />
         )}
       </Section>
 

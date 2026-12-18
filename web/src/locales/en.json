@@ -284,7 +284,20 @@
     "running": "Running...",
     "saveResult": "Save result",
     "saveSnippet": "Save snippet",
-    "load": "Load"
+    "load": "Load",
+    "examples": {
+      "openai": "OpenAI key line",
+      "iban": "IBAN",
+      "email": "Email",
+      "jwt": "JWT",
+      "pem": "PEM private key",
+      "env": ".env file"
+    },
+    "scan": "Scan",
+    "sanitize": "Sanitize",
+    "output": "Output",
+    "diff": "Diff",
+    "copySanitized": "Copy sanitized text"
   },
   "secrets": {
     "addSecret": "Add secret",
@@ -322,7 +335,25 @@
     "importing": "Importing...",
     "adding": "Adding...",
     "discover": "Discover",
-    "discovering": "Discovering..."
+    "discovering": "Discovering...",
+    "registered": "Registered",
+    "stored": "Stored",
+    "nameRequired": "Name is required.",
+    "valueRequired": "Value is required.",
+    "classes": {
+      "useOnly": {
+        "label": "use only",
+        "explanation": "The agent can use it, but it is never put back into a response."
+      },
+      "reversible": {
+        "label": "reversible",
+        "explanation": "Can be restored on screen when the display policy allows it - never into the agent context."
+      },
+      "redact": {
+        "label": "redact",
+        "explanation": "Always removed from responses and never restored."
+      }
+    }
   },
   "activity": {
     "searchPlaceholder": "Search refusals",

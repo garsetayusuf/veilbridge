@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Copy, FileUp, FlaskConical, Plus, ShieldCheck, Stethoscope, Wrench } from 'lucide-react'
 
-import { PageHeader } from '@/components/page-header'
 import { ErrorState, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
 import { Alert } from '@/components/ui/alert'
@@ -47,7 +46,6 @@ function OverviewPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader page="/" />
 
       <section aria-label={i18n.t('overview.daemon')} className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <DaemonCard state={state} status={status} />

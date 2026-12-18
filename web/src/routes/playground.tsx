@@ -4,7 +4,6 @@ import { useMutation } from '@tanstack/react-query'
 import { Check, Copy, Download, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { PageHeader } from '@/components/page-header'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -27,19 +26,19 @@ const example = [
 ].join('\n')
 
 const examples = {
-  openai: { label: 'OpenAI key line', text: 'OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP' },
-  iban: { label: 'IBAN', text: 'IBAN: DE89 3704 0044 0532 0130 00' },
-  email: { label: 'Email', text: 'EMAIL: jane.doe@example.com' },
+  openai: { labelKey: 'playground.examples.openai', text: 'OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP' },
+  iban: { labelKey: 'playground.examples.iban', text: 'IBAN: DE89 3704 0044 0532 0130 00' },
+  email: { labelKey: 'playground.examples.email', text: 'EMAIL: jane.doe@example.com' },
   jwt: {
-    label: 'JWT',
+    labelKey: 'playground.examples.jwt',
     text: 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJleGFtcGxlIn0.ZmFrZS1zaWduYXR1cmU',
   },
   pem: {
-    label: 'PEM private key',
+    labelKey: 'playground.examples.pem',
     text: '-----BEGIN PRIVATE KEY-----\nZXhhbXBsZS1ub3QtYS1yZWFsLWtleQ==\n-----END PRIVATE KEY-----',
   },
   env: {
-    label: '.env file',
+    labelKey: 'playground.examples.env',
     text: [
       '# fake values',
       'OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP',
@@ -125,7 +124,6 @@ function PlaygroundPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader page="/playground" />
 
       <Card>
         <CardContent className="space-y-3">
@@ -169,7 +167,7 @@ function PlaygroundPage() {
               <SelectContent>
                 {(Object.keys(examples) as Array<keyof typeof examples>).map((key) => (
                   <SelectItem key={key} value={key}>
-                    {examples[key].label}
+                    {i18n.t(examples[key].labelKey)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -185,8 +183,8 @@ function PlaygroundPage() {
                 sanitize.reset()
               }}
               options={[
-                { value: 'scan', label: 'Scan' },
-                { value: 'sanitize', label: 'Sanitize' },
+                { value: 'scan', label: i18n.t('playground.scan') },
+                { value: 'sanitize', label: i18n.t('playground.sanitize') },
               ]}
             />
 
@@ -392,8 +390,8 @@ function SanitizeResults({
             value={view}
             onChange={onViewChange}
             options={[
-              { value: 'output', label: 'Output' },
-              { value: 'diff', label: 'Diff' },
+              { value: 'output', label: i18n.t('playground.output') },
+              { value: 'diff', label: i18n.t('playground.diff') },
             ]}
           />
         </div>
@@ -484,9 +482,9 @@ function CopyButton({ text }: { text: string }) {
   }
 
   return (
-    <Button variant="ghost" size="sm" onClick={() => void copy()} aria-label={copied ? 'Copied' : 'Copy sanitized text'}>
+    <Button variant="ghost" size="sm" onClick={() => void copy()} aria-label={copied ? i18n.t('common.copied') : i18n.t('playground.copySanitized')}>
       {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-      {copied ? 'Copied' : 'Copy'}
+      {copied ? i18n.t('common.copied') : i18n.t('common.copy')}
     </Button>
   )
 }

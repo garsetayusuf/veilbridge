@@ -284,7 +284,20 @@
     "running": "正在运行...",
     "saveResult": "保存结果",
     "saveSnippet": "保存片段",
-    "load": "加载"
+    "load": "加载",
+    "examples": {
+      "openai": "OpenAI 密钥行",
+      "iban": "IBAN",
+      "email": "邮箱",
+      "jwt": "JWT",
+      "pem": "PEM 私钥",
+      "env": ".env 文件"
+    },
+    "scan": "扫描",
+    "sanitize": "净化",
+    "output": "输出",
+    "diff": "差异",
+    "copySanitized": "复制净化后的文本"
   },
   "secrets": {
     "addSecret": "添加密钥",
@@ -322,7 +335,25 @@
     "importing": "正在导入...",
     "adding": "正在添加...",
     "discover": "发现",
-    "discovering": "正在扫描..."
+    "discovering": "正在扫描...",
+    "registered": "已注册",
+    "stored": "已存储",
+    "nameRequired": "请输入名称。",
+    "valueRequired": "请输入值。",
+    "classes": {
+      "useOnly": {
+        "label": "仅使用",
+        "explanation": "代理可以使用它，但它永远不会被放回响应中。"
+      },
+      "reversible": {
+        "label": "可逆",
+        "explanation": "在显示策略允许时可在屏幕上恢复 - 绝不会进入代理上下文。"
+      },
+      "redact": {
+        "label": "涂黑",
+        "explanation": "始终从响应中移除，永不恢复。"
+      }
+    }
   },
   "activity": {
     "searchPlaceholder": "搜索拒绝记录",

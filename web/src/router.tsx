@@ -131,7 +131,15 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
 ])
 
-const router = createRouter({ routeTree })
+const router = createRouter({
+  routeTree,
+  defaultErrorComponent: ({ error }) => (
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-2 bg-background px-6 text-center text-sm text-muted-foreground">
+      <h1 className="text-xl font-semibold text-foreground">veilbridge</h1>
+      <p className="max-w-md">{error instanceof Error ? error.message : i18n.t('errors.requestFailed')}</p>
+    </main>
+  ),
+})
 
 declare module '@tanstack/react-router' {
   interface Register {

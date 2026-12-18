@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query'
 import { ScrollText } from 'lucide-react'
 
 import { LinesList } from '@/components/lines-list'
-import { PageHeader } from '@/components/page-header'
 import { ErrorState, LoadingRows } from '@/components/query-states'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -20,7 +19,6 @@ function AuditPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader page="/audit" />
 
       <Card className="overflow-hidden">
         {query.isPending ? (

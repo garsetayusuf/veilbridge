@@ -563,7 +563,11 @@ fn setup_validates_input_refuses_twice_and_writes_a_private_file() {
     let (status, body) = request(dashboard.port, "/api/session", &[("cookie", &cookie_header)]);
     assert_eq!(status, 200);
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(v, serde_json::json!({ "registered": true, "authenticated": true, "name": "Ada", "email": "ada@example.com" }));
+    assert_eq!(v["registered"], true);
+    assert_eq!(v["authenticated"], true);
+    assert_eq!(v["name"], "Ada");
+    assert_eq!(v["email"], "ada@example.com");
+    assert_eq!(v["csrf"].as_str().unwrap().len(), 64);
     let (status, _, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 409, "{body}");
     #[cfg(unix)]
@@ -635,12 +639,31 @@ fn session_reports_registered_and_authenticated() {
         assert_eq!(status, 200, "{body}");
         serde_json::from_str(&body).unwrap()
     };
-    assert_eq!(probe(None), serde_json::json!({ "registered": false, "authenticated": false, "name": null, "email": null }));
+    assert_eq!(probe(None), serde_json::json!({ "registered": false, "authenticated": false, "name": null, "email": null, "csrf": null }));
     setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
-    assert_eq!(probe(None), serde_json::json!({ "registered": true, "authenticated": false, "name": null, "email": null }));
+    assert_eq!(probe(None), serde_json::json!({ "registered": true, "authenticated": false, "name": null, "email": null, "csrf": null }));
     let (_, headers, _) = login(dashboard.port, "ada@example.com", "correct horse battery");
     let cookie = session_cookie(&headers).unwrap();
-    assert_eq!(probe(Some(&cookie)), serde_json::json!({ "registered": true, "authenticated": true, "name": "Ada", "email": "ada@example.com" }));
+    let v = probe(Some(&cookie));
+    assert_eq!(v["registered"], true);
+    assert_eq!(v["authenticated"], true);
+    assert_eq!(v["name"], "Ada");
+    assert_eq!(v["email"], "ada@example.com");
+    // The CSRF token survives the page's memory: the probe hands it back for the cookie.
+    let csrf = v["csrf"].as_str().expect("a cookie session gets its CSRF token back").to_string();
+    assert_eq!(csrf.len(), 64);
+    // A bearer token is not a person: no CSRF token (the writes it makes are exempt).
+    let auth = bearer(&dashboard.token);
+    let (status, body) = request(dashboard.port, "/api/session", &[("authorization", &auth)]);
+    assert_eq!(status, 200);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(v["csrf"].is_null(), "{v}");
+    // A write with the token from the probe succeeds.
+    let cookie_header = format!("vb_session={cookie}");
+    let origin = format!("http://127.0.0.1:{}", dashboard.port);
+    let policy = serde_json::json!({ "restore_in_responses": "display_only" }).to_string();
+    let (status, _, body) = put_json(dashboard.port, "/api/display-policy", &policy, &[("cookie", &cookie_header), ("origin", &origin), ("x-vb-csrf", &csrf)]);
+    assert_eq!(status, 200, "{body}");
 }
 
 /// `veilbridge --home HOME dashboard reset-password` with `input` on standard input.

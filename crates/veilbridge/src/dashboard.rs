@@ -526,14 +526,17 @@ async fn api_logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
 }
 
 /// The SPA's probe. `authenticated` means a live session cookie: the bearer token is a
-/// credential for tools and the launcher, not a signed-in person.
+/// credential for tools and the launcher, not a signed-in person. With a cookie, the
+/// session's CSRF token comes back too: the page keeps it in memory only, so a reload
+/// needs this to get one again.
 async fn api_session(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     let account = load_account(&state.home);
     // The guard just checked and slid this session, so a plain lookup is enough here.
-    let authenticated = session_cookie(&headers).is_some_and(|t| state.sessions.lock().map(|s| s.contains_key(t)).unwrap_or(false));
+    let csrf = session_cookie(&headers).and_then(|t| state.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(t).map(|s| s.csrf.clone()));
+    let authenticated = csrf.is_some();
     let name = if authenticated { account.as_ref().map(|a| a.name.clone()) } else { None };
     let email = if authenticated { account.as_ref().map(|a| a.email.clone()) } else { None };
-    Json(serde_json::json!({ "registered": account.is_some(), "authenticated": authenticated, "name": name, "email": email })).into_response()
+    Json(serde_json::json!({ "registered": account.is_some(), "authenticated": authenticated, "name": name, "email": email, "csrf": csrf })).into_response()
 }
 
 #[derive(Deserialize)]

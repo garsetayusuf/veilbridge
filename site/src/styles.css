@@ -238,6 +238,10 @@
   animation: vb-fade-in 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
+.vb-menu-item {
+  animation: vb-rise 400ms var(--ease-vb) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vb-reveal,
   .vb-page-in,

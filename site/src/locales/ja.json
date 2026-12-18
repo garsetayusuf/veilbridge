@@ -1,0 +1,23 @@
+{
+  "nav": {
+    "howItWorks": "仕組み",
+    "agents": "エージェント",
+    "docs": "ドキュメント",
+    "github": "GitHub",
+    "install": "インストール"
+  },
+  "hero": {
+    "eyebrow": "ローカル優先 · AI コーディングエージェント向け",
+    "headlineBefore": "モデルが見るのは",
+    "headlineAfter": "秘密そのものは決して見えません。",
+    "subline": "AI コーディングエージェントのためのローカルなプライバシー境界。プロンプト、ファイル、ツールの結果はモデルに届く前に検査されます。",
+    "installCta": "Veilbridge をインストール",
+    "docsCta": "ドキュメントを読む",
+    "limits": "まず Linux の CLI。既定ではフェイルクローズド。"
+  },
+  "footer": {
+    "product": "製品",
+    "developers": "開発者",
+    "legal": "法務"
+  }
+}

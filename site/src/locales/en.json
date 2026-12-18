@@ -1,0 +1,23 @@
+{
+  "nav": {
+    "howItWorks": "How it works",
+    "agents": "Agents",
+    "docs": "Docs",
+    "github": "GitHub",
+    "install": "Install"
+  },
+  "hero": {
+    "eyebrow": "Local-first · for AI coding agents",
+    "headlineBefore": "The model sees",
+    "headlineAfter": "Never the secret.",
+    "subline": "A local privacy boundary for AI coding agents. Prompts, files and tool results are checked before they reach the model.",
+    "installCta": "Install Veilbridge",
+    "docsCta": "Read the docs",
+    "limits": "Linux CLI first. Fails closed by default."
+  },
+  "footer": {
+    "product": "Product",
+    "developers": "Developers",
+    "legal": "Legal"
+  }
+}

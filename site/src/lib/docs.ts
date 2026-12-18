@@ -15,15 +15,9 @@ export const DOCS_PAGES = [
     snippet: 'The seven supported agents and their integrations.',
     headings: [
       'The seven agents',
-      'Claude Code',
-      'Codex',
-      'Gemini CLI',
-      'Copilot CLI',
-      'Cursor',
-      'OpenCode',
-      'oh-my-pi',
       'MCP and instructions',
       'The measured baseline',
+      'What was not measured',
     ],
   },
   {

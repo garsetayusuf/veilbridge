@@ -1,6 +1,7 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { ArrowRight, ArrowUpRight, Ban, Check, EyeOff, Gauge, OctagonX, ShieldCheck } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 
 import { AgentMark } from '@/components/agent-mark'
@@ -149,45 +150,48 @@ function DynamicPlaceholderChip() {
 }
 
 function Hero() {
+  const { t } = useTranslation()
+
   return (
     <section aria-labelledby="hero-title" className="pb-16 pt-16 md:pb-24 md:pt-24">
       <div className={cn(CONTAINER, 'grid items-center gap-10 lg:grid-cols-12 lg:gap-16')}>
         <div className="lg:col-span-6">
           <p className="vb-reveal flex items-center gap-2 text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-            Local-first · for AI coding agents
+            {t('hero.eyebrow')}
           </p>
           <h1
             id="hero-title"
             className="vb-reveal mt-4 text-[36px] font-semibold leading-[44px] tracking-[-0.02em] [animation-delay:60ms] md:text-display"
           >
             <span aria-hidden="true">
-              <span className="inline whitespace-nowrap">
-                The model sees{' '}
+              {t('hero.headlineBefore')}{' '}
+              <span className="whitespace-nowrap">
                 <DynamicPlaceholderChip />
                 <span aria-hidden="true" className="ml-[0.15em]">
                   .
                 </span>
               </span>
               <br />
-              <span className="inline-block whitespace-nowrap">Never the secret.</span>
+              {t('hero.headlineAfter')}
             </span>
-            <span className="sr-only">The model sees S1. Never the secret.</span>
+            <span className="sr-only">
+              {t('hero.headlineBefore')} S1. {t('hero.headlineAfter')}
+            </span>
           </h1>
           <div className="vb-reveal [animation-delay:120ms]">
             <p className="mt-5 max-w-[65ch] text-base leading-[26px] text-muted-foreground text-pretty">
-              A local privacy boundary for AI coding agents. Prompts, files and tool results are checked before they
-              reach the model.
+              {t('hero.subline')}
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
-              <Button asChild className="h-11 px-5 text-sm">
-                <a href="#install">Install Veilbridge</a>
+              <Button asChild className="h-11 w-full px-5 text-sm sm:w-auto">
+                <a href="#install">{t('hero.installCta')}</a>
               </Button>
-              <Button asChild variant="ghost" className="h-11 px-5 text-sm">
-                <Link to="/docs">Read the docs</Link>
+              <Button asChild variant="ghost" className="h-11 w-full px-5 text-sm sm:w-auto">
+                <Link to="/docs">{t('hero.docsCta')}</Link>
               </Button>
             </div>
-            <p className="mt-6 text-[13px] leading-5 text-faint">Linux CLI first. Fails closed by default.</p>
+            <p className="mt-6 text-[13px] leading-5 text-faint">{t('hero.limits')}</p>
           </div>
         </div>
         <div className="relative overflow-x-clip lg:col-span-6">

@@ -154,7 +154,7 @@ export function DocsShell({ children }: { children: ReactNode }) {
               </div>
               <PageTransition>
                 <div className="grid gap-8 xl:min-h-[calc(100dvh-8rem)] xl:grid-cols-[minmax(0,1fr)_220px]">
-                  <div className="mx-auto w-full min-w-0 max-w-[720px] break-words px-6 py-6">
+                  <div className="mx-auto w-full min-w-0 max-w-[720px] break-words px-4 py-6 md:px-6">
                     <nav aria-label="Breadcrumb" className="mb-5">
                     <ol className="flex items-center gap-2 text-xs text-faint">
                       <li>

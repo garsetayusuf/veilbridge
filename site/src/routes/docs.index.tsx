@@ -89,7 +89,8 @@ function DocsOverview() {
       <DocH2 id="quick-start">Quick start</DocH2>
       <DocP>
         There is no release yet: nothing on crates.io, no installer, no prebuilt binary. For now everything runs by
-        hand through Docker from the repository; nothing needs a local Rust toolchain on your machine.
+        hand through Docker from the repository (Docker is the only requirement); nothing needs a local Rust
+        toolchain on your machine.
       </DocP>
       <DocP>
         Start the daemon in one shell. It is the long-lived process that holds your secrets, and every other command

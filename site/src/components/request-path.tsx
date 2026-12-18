@@ -1,3 +1,4 @@
+import { Pause, Play } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 
@@ -56,10 +57,15 @@ const HOPS: Hop[] = [
 ]
 
 const AUTO_ADVANCE_MS = 3000
+
+// Remembered for the page visit, across route changes.
+let rememberedPlaying: boolean | null = null
 const spring = { type: 'spring', stiffness: 500, damping: 35 } as const
 
 export function RequestPath() {
   const reduceMotion = useReducedMotion() ?? false
+  const [playing, setPlayingState] = useState<boolean | null>(rememberedPlaying)
+  const isPlaying = playing ?? !reduceMotion
   const [active, setActive] = useState<string | null>(HOPS[0].id)
   const [userDriven, setUserDriven] = useState(false)
   const [cycleKey, setCycleKey] = useState(0)
@@ -93,7 +99,7 @@ export function RequestPath() {
   // One stable interval: gates are read at tick time, so toggling hover,
   // focus, visibility or tab state can never keep resetting the countdown.
   useEffect(() => {
-    if (reduceMotion) return
+    if (!isPlaying) return
     const timer = setInterval(() => {
       const element = rootRef.current
       const hovered = element?.matches(':hover') ?? false
@@ -108,7 +114,12 @@ export function RequestPath() {
       setUserDriven(false)
     }, AUTO_ADVANCE_MS)
     return () => clearInterval(timer)
-  }, [reduceMotion, cycleKey])
+  }, [isPlaying, cycleKey])
+
+  function setPlaying(value: boolean) {
+    rememberedPlaying = value
+    setPlayingState(value)
+  }
 
   function select(hop: Hop, manual: boolean) {
     setActive(hop.id)
@@ -136,6 +147,21 @@ export function RequestPath() {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHold(false)
       }}
     >
+      <div className="mb-3 flex justify-end">
+        <button
+          type="button"
+          aria-pressed={isPlaying}
+          onClick={() => setPlaying(!isPlaying)}
+          className="flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs text-muted-foreground transition-colors duration-150 ease-vb hover:border-border-strong hover:text-foreground"
+        >
+          {isPlaying ? (
+            <Pause aria-hidden="true" className="size-3.5" />
+          ) : (
+            <Play aria-hidden="true" className="size-3.5" />
+          )}
+          {isPlaying ? 'Pause' : 'Play'}
+        </button>
+      </div>
       <ol aria-label="Request path" className="relative flex flex-col md:mt-4 md:flex-row">
         <span aria-hidden="true" className="absolute bottom-6 left-[5px] top-6 w-px bg-border md:hidden">
           <motion.span

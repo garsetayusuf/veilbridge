@@ -138,7 +138,7 @@ function CliReference() {
         return (
           <section key={group.title} aria-labelledby={groupId}>
             <DocH2 id={groupId}>{group.title}</DocH2>
-          <Table className="mt-4 min-w-[640px]">
+          <Table containerLabel="CLI commands" className="mt-4 min-w-[640px]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground sm:w-[320px]">

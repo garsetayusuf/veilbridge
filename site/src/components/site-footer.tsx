@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 import { Wordmark } from '@/components/wordmark'
 import { CONTAINER } from '@/lib/layout'
@@ -11,9 +12,9 @@ type FooterLink = {
 
 const GITHUB = 'https://github.com/garsetayusuf/veilbridge'
 
-const FOOTER_GROUPS: { title: string; links: FooterLink[] }[] = [
+const FOOTER_GROUPS: { titleKey: string; links: FooterLink[] }[] = [
   {
-    title: 'Product',
+    titleKey: 'footer.product',
     links: [
       { label: 'Docs', to: '/docs' },
       { label: 'Configuration', to: '/docs/configuration' },
@@ -21,7 +22,7 @@ const FOOTER_GROUPS: { title: string; links: FooterLink[] }[] = [
     ],
   },
   {
-    title: 'Developers',
+    titleKey: 'footer.developers',
     links: [
       { label: 'GitHub', href: GITHUB },
       { label: 'Harness reports', href: `${GITHUB}/tree/main/harness/baselines` },
@@ -29,7 +30,7 @@ const FOOTER_GROUPS: { title: string; links: FooterLink[] }[] = [
     ],
   },
   {
-    title: 'Legal',
+    titleKey: 'footer.legal',
     links: [
       { label: 'Privacy', to: '/privacy' },
       { label: 'License', to: '/license' },
@@ -41,6 +42,8 @@ const linkClass =
   'inline-flex min-h-9 items-center text-[13px] text-muted-foreground transition-colors duration-150 ease-vb hover:text-foreground'
 
 export function SiteFooter() {
+  const { t } = useTranslation()
+
   return (
     <footer className="border-t border-border">
       <div className={`${CONTAINER} py-6 md:py-8`}>
@@ -54,8 +57,8 @@ export function SiteFooter() {
             </p>
           </div>
           {FOOTER_GROUPS.map((group) => (
-            <nav key={group.title} aria-label={group.title}>
-              <p className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">{group.title}</p>
+            <nav key={group.titleKey} aria-label={t(group.titleKey)}>
+              <p className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">{t(group.titleKey)}</p>
               <ul className="mt-4 space-y-2">
                 {group.links.map((link) => (
                   <li key={link.label}>

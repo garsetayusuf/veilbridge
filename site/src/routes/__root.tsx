@@ -1,9 +1,13 @@
 import { HeadContent, Link, Scripts, createRootRoute, type ErrorComponentProps } from '@tanstack/react-router'
 
+import { NotFound } from '@/components/not-found'
 import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
 import { SkipLink } from '@/components/skip-link'
 import { Button } from '@/components/ui/button'
+
+import { useLanguageSync } from '@/hooks/use-language'
+import '@/lib/i18n'
 
 import appCss from '../styles.css?url'
 
@@ -42,6 +46,8 @@ export const Route = createRootRoute({
 })
 
 function RootDocument({ children }: { children: React.ReactNode }) {
+  useLanguageSync()
+
   return (
     <html lang="en" className="dark">
       <head>
@@ -60,33 +66,6 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   )
 }
 
-function NotFound() {
-  return (
-    <>
-      <SkipLink />
-      <SiteHeader />
-      <main
-        id="content"
-        className="mx-auto flex w-full max-w-[1152px] flex-col items-center px-4 py-24 text-center sm:px-5 md:py-32 lg:px-6"
-      >
-        <p className="font-mono text-sm text-primary">404</p>
-        <h1 className="mt-3 text-4xl font-semibold tracking-[-0.02em]">Page not found</h1>
-        <p className="mt-3 max-w-[48ch] text-base leading-[26px] text-muted-foreground text-pretty">
-          That page does not exist, or it has moved. The documentation index is the fastest way back.
-        </p>
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <Button asChild className="h-11 px-5">
-            <Link to="/">Back home</Link>
-          </Button>
-          <Button asChild variant="outline" className="h-11 px-5">
-            <Link to="/docs">Browse docs</Link>
-          </Button>
-        </div>
-      </main>
-      <SiteFooter />
-    </>
-  )
-}
 
 function RootError({ error }: ErrorComponentProps) {
   const message = error instanceof Error ? error.message : ''

@@ -1,8 +1,9 @@
 import { Link, useRouterState } from '@tanstack/react-router'
-import { motion, useReducedMotion } from 'motion/react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { DocsSearch } from '@/components/docs-search'
+import { LanguageSwitcher } from '@/components/language-switcher'
 import { Button } from '@/components/ui/button'
 import {
   Sheet,
@@ -14,28 +15,21 @@ import {
 } from '@/components/ui/sheet'
 import { Wordmark } from '@/components/wordmark'
 import { CONTAINER } from '@/lib/layout'
-import { EASE } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 
 const NAV = [
-  { label: 'How it works', href: '/#how-it-works' },
-  { label: 'Agents', href: '/#agents' },
-  { label: 'Docs', to: '/docs' as const },
-  { label: 'GitHub', href: 'https://github.com/garsetayusuf/veilbridge' },
+  { key: 'nav.howItWorks', to: '/' as const, hash: 'how-it-works' },
+  { key: 'nav.agents', to: '/' as const, hash: 'agents' },
+  { key: 'nav.docs', to: '/docs' as const },
+  { key: 'nav.github', href: 'https://github.com/garsetayusuf/veilbridge' },
 ] as const
 
 const navLinkClass =
   'relative inline-flex h-11 items-center text-sm text-muted-foreground transition-colors duration-150 ease-vb after:absolute after:bottom-2 after:left-0 after:h-px after:w-full after:origin-left after:scale-x-0 after:bg-foreground after:transition-transform after:duration-300 after:ease-vb hover:text-foreground hover:after:scale-x-100 data-[status=active]:text-foreground data-[status=active]:after:scale-x-100'
 
-const menuList = { visible: { transition: { staggerChildren: 0.04, delayChildren: 0.08 } } }
-const menuItem = {
-  hidden: { opacity: 0, y: 8 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: EASE } },
-}
-
 export function SiteHeader() {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const reduceMotion = useReducedMotion() ?? false
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const showSearch = pathname.startsWith('/docs') || pathname === '/changelog'
 
@@ -50,22 +44,28 @@ export function SiteHeader() {
         </Link>
         <nav aria-label="Main" className="ml-auto hidden items-center gap-6 md:flex">
           {NAV.map((item) =>
-            'to' in item ? (
-              <Link key={item.label} to={item.to} className={navLinkClass}>
-                {item.label}
-              </Link>
-            ) : (
-              <a key={item.label} href={item.href} className={navLinkClass}>
-                {item.label}
+            'href' in item ? (
+              <a key={item.key} href={item.href} className={navLinkClass}>
+                {t(item.key)}
               </a>
+            ) : (
+              <Link
+                key={item.key}
+                to={item.to}
+                hash={'hash' in item ? item.hash : undefined}
+                className={navLinkClass}
+              >
+                {t(item.key)}
+              </Link>
             ),
           )}
         </nav>
         <div className="ml-auto flex items-center gap-1 md:ml-2">
           {showSearch ? <DocsSearch /> : null}
+          <LanguageSwitcher compact className="hidden md:flex" />
           <Button asChild size="sm" className="h-11 px-4">
             <Link to="/" hash="install">
-              Install
+              {t('nav.install')}
             </Link>
           </Button>
           <Sheet open={open} onOpenChange={setOpen}>
@@ -100,41 +100,43 @@ export function SiteHeader() {
             <SheetContent
               side="top"
               showCloseButton={false}
-              overlayClassName="bg-transparent"
-              className="border-t border-border bg-background/80 p-0 backdrop-blur-xl data-[side=top]:top-16 data-[side=top]:h-[calc(100dvh-4rem)] data-[side=top]:border-b-0"
+              className="border-t border-border p-0 data-[side=top]:top-16 data-[side=top]:h-[calc(100dvh-4rem)] data-[side=top]:border-b-0"
             >
               <SheetHeader className="sr-only">
                 <SheetTitle>Menu</SheetTitle>
                 <SheetDescription>Site navigation</SheetDescription>
               </SheetHeader>
-              <motion.ul
-                initial={reduceMotion ? false : 'hidden'}
-                animate="visible"
-                variants={menuList}
-                className="space-y-1 p-6"
-              >
-                {NAV.map((item) => (
-                  <motion.li key={item.label} variants={menuItem}>
-                    {'to' in item ? (
-                      <Link
-                        to={item.to}
-                        onClick={() => setOpen(false)}
-                        className="flex h-12 items-center rounded-md px-3 text-lg font-medium text-foreground transition-colors duration-150 ease-vb hover:bg-surface-hover"
-                      >
-                        {item.label}
-                      </Link>
-                    ) : (
+              <ul className="space-y-1 p-6">
+                {NAV.map((item, index) => (
+                  <li
+                    key={item.key}
+                    className="vb-menu-item"
+                    style={{ animationDelay: `${80 + index * 40}ms` }}
+                  >
+                    {'href' in item ? (
                       <a
                         href={item.href}
                         onClick={() => setOpen(false)}
                         className="flex h-12 items-center rounded-md px-3 text-lg font-medium text-foreground transition-colors duration-150 ease-vb hover:bg-surface-hover"
                       >
-                        {item.label}
+                        {t(item.key)}
                       </a>
+                    ) : (
+                      <Link
+                        to={item.to}
+                        hash={'hash' in item ? item.hash : undefined}
+                        onClick={() => setOpen(false)}
+                        className="flex h-12 items-center rounded-md px-3 text-lg font-medium text-foreground transition-colors duration-150 ease-vb hover:bg-surface-hover"
+                      >
+                        {t(item.key)}
+                      </Link>
                     )}
-                  </motion.li>
+                  </li>
                 ))}
-              </motion.ul>
+              </ul>
+              <div className="vb-menu-item border-t border-border px-6 py-4" style={{ animationDelay: '240ms' }}>
+                <LanguageSwitcher />
+              </div>
             </SheetContent>
           </Sheet>
         </div>

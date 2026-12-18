@@ -12,7 +12,7 @@ const AGENT_DETAILS = [
   {
     id: 'claude-code',
     name: 'Claude Code',
-    command: 'claude-code',
+    command: 'claude',
     integration:
       'settings.json hooks. A hook can block a prompt, deny a tool call and rewrite a tool result.',
     config: 'Its own settings.json. The installer merges its entries and backs the original file up once.',
@@ -37,7 +37,7 @@ const AGENT_DETAILS = [
   {
     id: 'gemini-cli',
     name: 'Gemini CLI',
-    command: 'gemini-cli',
+    command: 'gemini',
     integration:
       'settings.json hooks. A hook can block a prompt, deny a tool call, replace a result with sanitized text and rewrite the main model request.',
     config: 'Its own settings.json.',
@@ -50,7 +50,7 @@ const AGENT_DETAILS = [
   {
     id: 'copilot-cli',
     name: 'Copilot CLI',
-    command: 'copilot-cli',
+    command: 'copilot',
     integration:
       'A file in ~/.copilot/hooks/. A hook can deny a tool call and rewrite a tool result and the prompt the model sees; it cannot block a prompt.',
     config: 'A hooks file under ~/.copilot/hooks/.',
@@ -63,7 +63,7 @@ const AGENT_DETAILS = [
   {
     id: 'cursor',
     name: 'Cursor',
-    command: 'cursor',
+    command: 'cursor-agent',
     integration:
       "hooks.json, with failClosed. A hook can deny a tool call or file read beforehand, and block a prompt when Cursor's backend asks the client to run the hook. It cannot rewrite a built-in tool's result.",
     config: 'hooks.json.',
@@ -158,7 +158,7 @@ function AgentsPage() {
             ))}
           </dl>
           <p className="mt-2 font-mono text-xs text-faint">
-            Agent id: {agent.id} · command: {agent.command}
+            Agent id: {agent.id} · launcher: veilbridge run {agent.command}
           </p>
         </section>
       ))}

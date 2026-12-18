@@ -1,0 +1,23 @@
+{
+  "nav": {
+    "howItWorks": "So funktioniert es",
+    "agents": "Agenten",
+    "docs": "Docs",
+    "github": "GitHub",
+    "install": "Installieren"
+  },
+  "hero": {
+    "eyebrow": "Lokal zuerst · für KI-Coding-Agenten",
+    "headlineBefore": "Das Modell sieht",
+    "headlineAfter": "Nie das Geheimnis.",
+    "subline": "Eine lokale Privatsphäre-Grenze für KI-Coding-Agenten. Prompts, Dateien und Tool-Ergebnisse werden geprüft, bevor sie das Modell erreichen.",
+    "installCta": "Veilbridge installieren",
+    "docsCta": "Docs lesen",
+    "limits": "Linux-CLI zuerst. Standardmäßig fail-closed."
+  },
+  "footer": {
+    "product": "Produkt",
+    "developers": "Entwickler",
+    "legal": "Rechtliches"
+  }
+}

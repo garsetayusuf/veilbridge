@@ -89,7 +89,7 @@ export function AgentMatrix() {
       tabIndex={0}
       className="overflow-x-auto rounded-lg border border-border"
     >
-      <Table className="min-w-[720px]">
+      <Table containerLabel="Agent support matrix" className="min-w-[720px]">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead className="sticky left-0 z-10 bg-background text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">

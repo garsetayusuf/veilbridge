@@ -94,9 +94,15 @@ export function DocsSearch() {
         onOpenChange={setOpen}
         title="Search docs"
         description="Search documentation pages and sections"
+        className="max-sm:inset-0 max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none"
       >
         <Command shouldFilter={false}>
-          <CommandInput placeholder="Search documentation" value={query} onValueChange={setQuery} />
+          <CommandInput
+            placeholder="Search documentation"
+            aria-label="Search documentation"
+            value={query}
+            onValueChange={setQuery}
+          />
           <CommandList>
             <CommandEmpty>
               No results for {query.trim() ? <span className="font-mono">{query.trim()}</span> : 'that'}.

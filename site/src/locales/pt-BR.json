@@ -1,0 +1,23 @@
+{
+  "nav": {
+    "howItWorks": "Como funciona",
+    "agents": "Agentes",
+    "docs": "Docs",
+    "github": "GitHub",
+    "install": "Instalar"
+  },
+  "hero": {
+    "eyebrow": "Local primeiro · para agentes de código com IA",
+    "headlineBefore": "O modelo vê",
+    "headlineAfter": "Nunca o segredo.",
+    "subline": "Uma fronteira de privacidade local para agentes de código com IA. Prompts, arquivos e resultados de ferramentas são verificados antes de chegar ao modelo.",
+    "installCta": "Instalar o Veilbridge",
+    "docsCta": "Ler a documentação",
+    "limits": "CLI Linux primeiro. Falha fechado por padrão."
+  },
+  "footer": {
+    "product": "Produto",
+    "developers": "Desenvolvedores",
+    "legal": "Jurídico"
+  }
+}

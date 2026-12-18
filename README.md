@@ -220,4 +220,4 @@ Two of the "clean" results rest on narrow rules: a key split over adjacent strin
 
 ## License
 
-There is no license file yet, so no license is granted.
+Veilbridge is released under the Apache License 2.0 (see `LICENSE`). Contributions are accepted under the same license.

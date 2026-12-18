@@ -185,7 +185,7 @@ export function RequestPath() {
               key={hop.id}
               className="relative flex min-h-12 items-center pl-8 md:min-h-0 md:flex-1 md:flex-col md:items-center md:pl-0"
             >
-              <motion.button
+              <button
                 ref={(element) => {
                   buttonRefs.current[index] = element
                 }}
@@ -214,19 +214,15 @@ export function RequestPath() {
                     setUserDriven(false)
                   }
                 }}
-                animate={{
-                  scale: isActive ? 1.05 : 1,
-                }}
-                transition={reduceMotion ? { duration: 0 } : spring}
                 className={cn(
                   'box-border h-11 rounded-md border px-2.5 font-mono text-xs transition-colors duration-[120ms] ease-vb',
                   isActive
-                    ? 'border-primary/60 bg-accent-subtle text-foreground'
+                    ? 'border-primary/60 bg-accent-subtle text-foreground ring-1 ring-primary/60'
                     : 'border-border bg-surface text-muted-foreground hover:border-border-strong hover:text-foreground',
                 )}
               >
                 {hop.short}
-              </motion.button>
+              </button>
               <span className="absolute left-0 top-1/2 -translate-y-1/2 md:static md:mt-4 md:translate-y-0">
                 {isActive ? (
                   <motion.span

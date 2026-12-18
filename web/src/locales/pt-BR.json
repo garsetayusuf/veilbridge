@@ -167,7 +167,9 @@
     "secretAdded": "Segredo adicionado.",
     "importFinished": "Importação concluída.",
     "exampleLoaded": "Exemplo carregado",
-    "snippetLoaded": "Trecho carregado"
+    "snippetLoaded": "Trecho carregado",
+    "serviceInstalled": "Serviço de inicialização instalado.",
+    "serviceRemoved": "Serviço de inicialização removido."
   },
   "settings": {
     "account": "Conta",
@@ -176,7 +178,30 @@
     "dashboard": "Painel",
     "localNote": "Uma conta local. Ela nunca sai desta máquina.",
     "changePassword": "Alterar senha",
-    "currentPasswordPlaceholder": "Sua senha atual"
+    "currentPasswordPlaceholder": "Sua senha atual",
+    "notReported": "não reportado",
+    "localDaemon": "Daemon local",
+    "homeFolder": "Pasta pessoal",
+    "daemonVersion": "Versão do daemon",
+    "settingsUnavailable": "O daemon não reportou suas configurações.",
+    "bootService": "Serviço de inicialização",
+    "serviceInstalled": "Instalado",
+    "serviceNotInstalled": "Não instalado",
+    "serviceActive": "Ativo",
+    "serviceInactive": "Inativo",
+    "serviceUnknown": "Desconhecido",
+    "bootServiceToggle": "Iniciar o daemon ao entrar",
+    "confirmRemoveTitle": "Remover o serviço de inicialização?",
+    "confirmRemoveBody": "O daemon deixa de iniciar ao entrar. Agentes em execução não são afetados.",
+    "removeService": "Remover serviço",
+    "diagnostics": "Diagnóstico",
+    "openDoctor": "Abrir doctor",
+    "doctorUnavailable": "Não foi possível ler o doctor.",
+    "changePasswordHint": "Alterá-la encerra todas as sessões, então você entra de novo com a nova.",
+    "currentPassword": "Senha atual",
+    "newPassword": "Nova senha",
+    "confirmPassword": "Confirmar nova senha",
+    "changing": "Alterando..."
   },
   "agents": {
     "agent": "Agente",

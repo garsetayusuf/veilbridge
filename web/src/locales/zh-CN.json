@@ -167,7 +167,9 @@
     "secretAdded": "密钥已添加。",
     "importFinished": "导入完成。",
     "exampleLoaded": "示例已加载",
-    "snippetLoaded": "片段已加载"
+    "snippetLoaded": "片段已加载",
+    "serviceInstalled": "开机服务已安装。",
+    "serviceRemoved": "开机服务已移除。"
   },
   "settings": {
     "account": "账户",
@@ -176,7 +178,30 @@
     "dashboard": "仪表板",
     "localNote": "一个本地账户。永远不会离开本机。",
     "changePassword": "更改密码",
-    "currentPasswordPlaceholder": "当前密码"
+    "currentPasswordPlaceholder": "当前密码",
+    "notReported": "未报告",
+    "localDaemon": "本地守护进程",
+    "homeFolder": "主目录",
+    "daemonVersion": "守护进程版本",
+    "settingsUnavailable": "守护进程未报告其设置。",
+    "bootService": "开机服务",
+    "serviceInstalled": "已安装",
+    "serviceNotInstalled": "未安装",
+    "serviceActive": "运行中",
+    "serviceInactive": "未运行",
+    "serviceUnknown": "未知",
+    "bootServiceToggle": "登录时启动守护进程",
+    "confirmRemoveTitle": "移除开机服务？",
+    "confirmRemoveBody": "守护进程将不再随登录启动。正在运行的代理不受影响。",
+    "removeService": "移除服务",
+    "diagnostics": "诊断",
+    "openDoctor": "打开诊断页",
+    "doctorUnavailable": "无法读取诊断结果。",
+    "changePasswordHint": "更改后所有会话都会结束，请用新密码重新登录。",
+    "currentPassword": "当前密码",
+    "newPassword": "新密码",
+    "confirmPassword": "确认新密码",
+    "changing": "正在更改..."
   },
   "agents": {
     "agent": "代理",

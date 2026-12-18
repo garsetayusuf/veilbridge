@@ -167,7 +167,9 @@
     "secretAdded": "Secreto añadido.",
     "importFinished": "Importación terminada.",
     "exampleLoaded": "Ejemplo cargado",
-    "snippetLoaded": "Fragmento cargado"
+    "snippetLoaded": "Fragmento cargado",
+    "serviceInstalled": "Servicio de arranque instalado.",
+    "serviceRemoved": "Servicio de arranque eliminado."
   },
   "settings": {
     "account": "Cuenta",
@@ -176,7 +178,30 @@
     "dashboard": "Panel",
     "localNote": "Una cuenta local. Nunca sale de esta máquina.",
     "changePassword": "Cambiar contraseña",
-    "currentPasswordPlaceholder": "Tu contraseña actual"
+    "currentPasswordPlaceholder": "Tu contraseña actual",
+    "notReported": "no reportado",
+    "localDaemon": "Daemon local",
+    "homeFolder": "Carpeta personal",
+    "daemonVersion": "Versión del daemon",
+    "settingsUnavailable": "El daemon no reportó su configuración.",
+    "bootService": "Servicio de arranque",
+    "serviceInstalled": "Instalado",
+    "serviceNotInstalled": "No instalado",
+    "serviceActive": "Activo",
+    "serviceInactive": "Inactivo",
+    "serviceUnknown": "Desconocido",
+    "bootServiceToggle": "Iniciar el daemon al iniciar sesión",
+    "confirmRemoveTitle": "¿Quitar el servicio de arranque?",
+    "confirmRemoveBody": "El daemon deja de iniciarse al iniciar sesión. Los agentes en ejecución no se ven afectados.",
+    "removeService": "Quitar servicio",
+    "diagnostics": "Diagnóstico",
+    "openDoctor": "Abrir doctor",
+    "doctorUnavailable": "No se pudo leer el doctor.",
+    "changePasswordHint": "Cambiarla termina todas las sesiones, así que volverás a entrar con la nueva.",
+    "currentPassword": "Contraseña actual",
+    "newPassword": "Nueva contraseña",
+    "confirmPassword": "Confirmar nueva contraseña",
+    "changing": "Cambiando..."
   },
   "agents": {
     "agent": "Agente",

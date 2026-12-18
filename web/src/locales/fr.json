@@ -167,7 +167,9 @@
     "secretAdded": "Secret ajouté.",
     "importFinished": "Importation terminée.",
     "exampleLoaded": "Exemple chargé",
-    "snippetLoaded": "Extrait chargé"
+    "snippetLoaded": "Extrait chargé",
+    "serviceInstalled": "Service de démarrage installé.",
+    "serviceRemoved": "Service de démarrage retiré."
   },
   "settings": {
     "account": "Compte",
@@ -176,7 +178,30 @@
     "dashboard": "Tableau de bord",
     "localNote": "Un compte local. Il ne quitte jamais cette machine.",
     "changePassword": "Changer le mot de passe",
-    "currentPasswordPlaceholder": "Votre mot de passe actuel"
+    "currentPasswordPlaceholder": "Votre mot de passe actuel",
+    "notReported": "non signalé",
+    "localDaemon": "Démon local",
+    "homeFolder": "Dossier personnel",
+    "daemonVersion": "Version du démon",
+    "settingsUnavailable": "Le démon n'a pas signalé ses paramètres.",
+    "bootService": "Service de démarrage",
+    "serviceInstalled": "Installé",
+    "serviceNotInstalled": "Non installé",
+    "serviceActive": "Actif",
+    "serviceInactive": "Inactif",
+    "serviceUnknown": "Inconnu",
+    "bootServiceToggle": "Démarrer le démon à la connexion",
+    "confirmRemoveTitle": "Retirer le service de démarrage ?",
+    "confirmRemoveBody": "Le démon ne démarrera plus à la connexion. Les agents en cours ne sont pas affectés.",
+    "removeService": "Retirer le service",
+    "diagnostics": "Diagnostic",
+    "openDoctor": "Ouvrir doctor",
+    "doctorUnavailable": "Impossible de lire le doctor.",
+    "changePasswordHint": "Le changer met fin à toutes les sessions : vous vous reconnecterez avec le nouveau.",
+    "currentPassword": "Mot de passe actuel",
+    "newPassword": "Nouveau mot de passe",
+    "confirmPassword": "Confirmer le nouveau mot de passe",
+    "changing": "Modification..."
   },
   "agents": {
     "agent": "Agent",

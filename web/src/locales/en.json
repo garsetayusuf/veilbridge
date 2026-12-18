@@ -167,7 +167,9 @@
     "secretAdded": "Secret added.",
     "importFinished": "Import finished.",
     "exampleLoaded": "Example loaded",
-    "snippetLoaded": "Snippet loaded"
+    "snippetLoaded": "Snippet loaded",
+    "serviceInstalled": "Boot service installed.",
+    "serviceRemoved": "Boot service removed."
   },
   "settings": {
     "account": "Account",
@@ -176,7 +178,30 @@
     "dashboard": "Dashboard",
     "localNote": "One local account. It never leaves this machine.",
     "changePassword": "Change password",
-    "currentPasswordPlaceholder": "Your current password"
+    "currentPasswordPlaceholder": "Your current password",
+    "notReported": "not reported",
+    "localDaemon": "Local daemon",
+    "homeFolder": "Home folder",
+    "daemonVersion": "Daemon version",
+    "settingsUnavailable": "The daemon did not report its settings.",
+    "bootService": "Boot service",
+    "serviceInstalled": "Installed",
+    "serviceNotInstalled": "Not installed",
+    "serviceActive": "Active",
+    "serviceInactive": "Inactive",
+    "serviceUnknown": "Unknown",
+    "bootServiceToggle": "Start the daemon at login",
+    "confirmRemoveTitle": "Remove the boot service?",
+    "confirmRemoveBody": "The daemon stops starting at login. Running agents are not affected.",
+    "removeService": "Remove service",
+    "diagnostics": "Diagnostics",
+    "openDoctor": "Open doctor",
+    "doctorUnavailable": "The doctor could not be read.",
+    "changePasswordHint": "Changing it ends every session, so you sign in again with the new one.",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm new password",
+    "changing": "Changing..."
   },
   "agents": {
     "agent": "Agent",

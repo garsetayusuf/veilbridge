@@ -1,45 +1,99 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { Copy, Laptop, Power, Stethoscope, UserRound, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { PageHeader } from '@/components/page-header'
-import { Button } from '@/components/ui/button'
+import { StatusBadge } from '@/components/status-badge'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Dialog } from '@/components/ui/dialog'
 import { Field } from '@/components/ui/field'
-import { ApiError, changePassword, getStatus, type Session } from '@/lib/api'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
+import {
+  ApiError,
+  changePassword,
+  getDoctor,
+  getSettings,
+  installService,
+  uninstallService,
+  type Session,
+} from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { useSession } from '@/lib/session'
 import { toastError, toastMessage } from '@/lib/toast'
-import i18n from '@/lib/i18n'
 
 function SettingsPage() {
   const session = useSession()
-  const status = useQuery({ queryKey: ['status'], queryFn: getStatus, retry: false })
+  const settings = useQuery({ queryKey: ['settings'], queryFn: getSettings, retry: false })
 
   return (
     <div className="space-y-6">
-      <PageHeader page="/settings" />
-      <AccountCard name={session.data?.name} email={session.data?.email} version={status.data?.version} />
+      <Section icon={UserRound} title={i18n.t('settings.account')}>
+        <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-2 text-[13px]">
+          <dt className="text-muted-foreground">{i18n.t('settings.name')}</dt>
+          <dd>{session.data?.name ?? '—'}</dd>
+          <dt className="text-muted-foreground">{i18n.t('settings.email')}</dt>
+          <dd className="font-mono">{session.data?.email ?? i18n.t('settings.notReported')}</dd>
+        </dl>
+      </Section>
+
       <ChangePasswordCard />
+
+      <Section icon={Laptop} title={i18n.t('settings.localDaemon')}>
+        {settings.isPending ? (
+          <div className="space-y-2" aria-busy="true">
+            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="h-4 w-1/3" />
+          </div>
+        ) : settings.data ? (
+          <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-2 text-[13px]">
+            <dt className="text-muted-foreground">{i18n.t('settings.homeFolder')}</dt>
+            <dd className="flex min-w-0 items-center gap-2">
+              <span className="truncate font-mono">{settings.data.home}</span>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7 shrink-0"
+                aria-label={i18n.t('common.copy')}
+                title={i18n.t('common.copy')}
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(settings.data?.home ?? '')
+                    .then(() => toast.success(i18n.t('common.copied')))
+                    .catch(() => toast.error(i18n.t('errors.requestFailed')))
+                }}
+              >
+                <Copy className="size-3.5" />
+              </Button>
+            </dd>
+            <dt className="text-muted-foreground">{i18n.t('settings.daemonVersion')}</dt>
+            <dd className="font-mono text-xs">{settings.data.version ? `v${settings.data.version}` : '—'}</dd>
+          </dl>
+        ) : (
+          <p className="text-[13px] text-muted-foreground">{i18n.t('settings.settingsUnavailable')}</p>
+        )}
+      </Section>
+
+      <BootServiceCard service={settings.data?.service} loading={settings.isPending} />
+
+      <DiagnosticsCard />
     </div>
   )
 }
 
-function AccountCard({ name, email, version }: { name?: string | null; email?: string | null; version?: string }) {
+function Section({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
   return (
     <Card>
       <CardContent className="space-y-4">
-        <h2 className="text-base font-semibold">{i18n.t('settings.account')}</h2>
-        <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-2 text-[13px]">
-          <dt className="text-muted-foreground">{i18n.t('settings.name')}</dt>
-          <dd>{name ?? '—'}</dd>
-          <dt className="text-muted-foreground">{i18n.t('settings.email')}</dt>
-          <dd className="font-mono">{email ?? 'not reported'}</dd>
-          <dt className="text-muted-foreground">{i18n.t('settings.dashboard')}</dt>
-          <dd className="font-mono">{version ? `v${version}` : '—'}</dd>
-        </dl>
-        <p className="text-xs text-muted-foreground">{i18n.t('settings.localNote')}</p>
+        <h2 className="flex items-center gap-2 text-base font-semibold">
+          <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+          {title}
+        </h2>
+        {children}
       </CardContent>
     </Card>
   )
@@ -84,52 +138,175 @@ function ChangePasswordCard() {
   }
 
   return (
-    <Card>
-      <CardContent className="space-y-4">
-        <div className="space-y-1">
-          <h2 className="text-base font-semibold">{i18n.t('settings.changePassword')}</h2>
-          <p className="text-[13px] text-muted-foreground">
-            Changing it ends every session, so you sign in again with the new one.
+    <Section icon={Power} title={i18n.t('settings.changePassword')}>
+      <p className="text-[13px] text-muted-foreground">{i18n.t('settings.changePasswordHint')}</p>
+      <form className="max-w-md space-y-4" onSubmit={submit} noValidate>
+        <Field
+          id="current-password"
+          label={i18n.t('settings.currentPassword')}
+          type="password"
+          placeholder={i18n.t('settings.currentPasswordPlaceholder')}
+          autoComplete="current-password"
+          value={current}
+          onChange={(event) => setCurrent(event.target.value)}
+          error={submitted ? errors.current : ''}
+        />
+        <Field
+          id="new-password"
+          label={i18n.t('settings.newPassword')}
+          type="password"
+          placeholder={i18n.t('auth.passwordPlaceholder')}
+          autoComplete="new-password"
+          value={nextPassword}
+          onChange={(event) => setNextPassword(event.target.value)}
+          hint={i18n.t('auth.passwordHint')}
+          error={submitted ? errors.next : ''}
+        />
+        <Field
+          id="confirm-password"
+          label={i18n.t('settings.confirmPassword')}
+          type="password"
+          placeholder={i18n.t('auth.confirmPlaceholder')}
+          autoComplete="new-password"
+          value={confirm}
+          onChange={(event) => setConfirm(event.target.value)}
+          error={submitted ? errors.confirm : ''}
+        />
+        <Button type="submit" loading={change.isPending}>
+          {change.isPending ? i18n.t('settings.changing') : i18n.t('settings.changePassword')}
+        </Button>
+      </form>
+    </Section>
+  )
+}
+
+function BootServiceCard({
+  service,
+  loading,
+}: {
+  service?: { installed: boolean; active?: boolean | null; manager: string }
+  loading: boolean
+}) {
+  const client = useQueryClient()
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const pending = (mutation: { isPending: boolean }) => mutation.isPending
+
+  const install = useMutation({
+    mutationFn: installService,
+    onSuccess: () => {
+      toast.success(i18n.t('toast.serviceInstalled'))
+      return client.invalidateQueries({ queryKey: ['settings'] })
+    },
+    onError: (error) => toastError(error),
+  })
+
+  const uninstall = useMutation({
+    mutationFn: uninstallService,
+    onSuccess: () => {
+      toast.success(i18n.t('toast.serviceRemoved'))
+      return client.invalidateQueries({ queryKey: ['settings'] })
+    },
+    onError: (error) => toastError(error),
+  })
+
+  return (
+    <Section icon={Power} title={i18n.t('settings.bootService')}>
+      {loading || !service ? (
+        <Skeleton className="h-8 w-2/3" />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge tone={service.installed ? 'success' : 'neutral'}>
+                {service.installed ? i18n.t('settings.serviceInstalled') : i18n.t('settings.serviceNotInstalled')}
+              </StatusBadge>
+              <StatusBadge
+                tone={service.active === true ? 'success' : service.active === false ? 'neutral' : 'warning'}
+              >
+                {service.active === true
+                  ? i18n.t('settings.serviceActive')
+                  : service.active === false
+                    ? i18n.t('settings.serviceInactive')
+                    : i18n.t('settings.serviceUnknown')}
+              </StatusBadge>
+              {service.manager ? (
+                <span className="font-mono text-xs text-muted-foreground">{service.manager}</span>
+              ) : null}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {pending(install) || pending(uninstall) ? <Spinner className="size-3" /> : null}
+              <Switch
+                checked={service.installed}
+                onCheckedChange={(next) => (next ? install.mutate() : setConfirmOpen(true))}
+                disabled={install.isPending || uninstall.isPending}
+                aria-label={i18n.t('settings.bootServiceToggle')}
+              />
+            </div>
+          </div>
+
+          <Dialog
+            open={confirmOpen}
+            onClose={() => setConfirmOpen(false)}
+            title={i18n.t('settings.confirmRemoveTitle')}
+            description={i18n.t('settings.confirmRemoveBody')}
+          >
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                data-autofocus
+                onClick={() => setConfirmOpen(false)}
+              >
+                {i18n.t('common.cancel')}
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  setConfirmOpen(false)
+                  uninstall.mutate()
+                }}
+              >
+                {i18n.t('settings.removeService')}
+              </Button>
+            </div>
+          </Dialog>
+        </>
+      )}
+    </Section>
+  )
+}
+
+function DiagnosticsCard() {
+  const doctor = useQuery({ queryKey: ['doctor'], queryFn: getDoctor, retry: false })
+  const lines = doctor.data?.lines ?? []
+  const problems = lines.filter((line) => line.level === 'problem').length
+  const warnings = lines.filter((line) => line.level === 'warn').length
+
+  return (
+    <Section icon={Stethoscope} title={i18n.t('settings.diagnostics')}>
+      {doctor.isPending ? (
+        <Skeleton className="h-5 w-56" />
+      ) : doctor.data ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[13px]">
+            {problems === 0 && warnings === 0
+              ? i18n.t('doctor.allPass')
+              : i18n.t('doctor.summary', { problems, warnings })}
           </p>
+          <Link to="/doctor" className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
+            {i18n.t('settings.openDoctor')}
+          </Link>
         </div>
-        <form className="max-w-md space-y-4" onSubmit={submit} noValidate>
-          <Field
-            id="current-password"
-            label="Current password"
-            type="password"
-            placeholder={i18n.t('settings.currentPasswordPlaceholder')}
-            autoComplete="current-password"
-            value={current}
-            onChange={(event) => setCurrent(event.target.value)}
-            error={submitted ? errors.current : ''}
-          />
-          <Field
-            id="new-password"
-            label="New password"
-            type="password"
-            placeholder={i18n.t('auth.passwordPlaceholder')}
-            autoComplete="new-password"
-            value={nextPassword}
-            onChange={(event) => setNextPassword(event.target.value)}
-            hint="At least 8 characters."
-            error={submitted ? errors.next : ''}
-          />
-          <Field
-            id="confirm-password"
-            label="Confirm new password"
-            type="password"
-            placeholder={i18n.t('auth.confirmPlaceholder')}
-            autoComplete="new-password"
-            value={confirm}
-            onChange={(event) => setConfirm(event.target.value)}
-            error={submitted ? errors.confirm : ''}
-          />
-          <Button type="submit" loading={change.isPending}>
-            {change.isPending ? 'Changing...' : 'Change password'}
-          </Button>
-        </form>
-      </CardContent>
-    </Card>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[13px] text-muted-foreground">{i18n.t('settings.doctorUnavailable')}</p>
+          <Link to="/doctor" className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
+            {i18n.t('settings.openDoctor')}
+          </Link>
+        </div>
+      )}
+    </Section>
   )
 }
 

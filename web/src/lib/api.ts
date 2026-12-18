@@ -336,6 +336,23 @@ export const sanitizeText = (text: string, session?: string): Promise<SanitizeRe
 export const changePassword = (current: string, next: string): Promise<void> =>
   writeJson<void>('PUT', '/api/account/password', { current, new: next })
 
+export interface ServiceState {
+  installed: boolean
+  /** null or absent when the daemon cannot tell. */
+  active?: boolean | null
+  manager: string
+}
+
+export interface SettingsResponse {
+  home: string
+  version: string
+  service: ServiceState
+}
+
+export const getSettings = (): Promise<SettingsResponse> => getJson<SettingsResponse>('/api/settings')
+export const installService = (): Promise<void> => writeJson<void>('POST', '/api/service/install')
+export const uninstallService = (): Promise<void> => writeJson<void>('POST', '/api/service/uninstall')
+
 export const getSession = (): Promise<Session> => getJson<Session>('/api/session')
 export const setupAccount = (input: SetupInput): Promise<void> => writeJson<void>('POST', '/api/setup', input)
 export const loginAccount = (input: LoginInput): Promise<void> => writeJson<void>('POST', '/api/login', input)

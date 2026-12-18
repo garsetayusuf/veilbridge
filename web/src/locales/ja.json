@@ -167,7 +167,9 @@
     "secretAdded": "シークレットを追加しました。",
     "importFinished": "インポートが完了しました。",
     "exampleLoaded": "例を読み込みました",
-    "snippetLoaded": "スニペットを読み込みました"
+    "snippetLoaded": "スニペットを読み込みました",
+    "serviceInstalled": "起動サービスをインストールしました。",
+    "serviceRemoved": "起動サービスを削除しました。"
   },
   "settings": {
     "account": "アカウント",
@@ -176,7 +178,30 @@
     "dashboard": "ダッシュボード",
     "localNote": "ローカルアカウント 1 つ。マシンの外には出ません。",
     "changePassword": "パスワードを変更",
-    "currentPasswordPlaceholder": "現在のパスワード"
+    "currentPasswordPlaceholder": "現在のパスワード",
+    "notReported": "未報告",
+    "localDaemon": "ローカルデーモン",
+    "homeFolder": "ホームフォルダ",
+    "daemonVersion": "デーモンのバージョン",
+    "settingsUnavailable": "デーモンが設定を報告していません。",
+    "bootService": "起動サービス",
+    "serviceInstalled": "インストール済み",
+    "serviceNotInstalled": "未インストール",
+    "serviceActive": "稼働中",
+    "serviceInactive": "停止中",
+    "serviceUnknown": "不明",
+    "bootServiceToggle": "ログイン時にデーモンを起動",
+    "confirmRemoveTitle": "起動サービスを削除しますか？",
+    "confirmRemoveBody": "デーモンはログイン時に起動しなくなります。実行中のエージェントには影響しません。",
+    "removeService": "サービスを削除",
+    "diagnostics": "診断",
+    "openDoctor": "ドクターを開く",
+    "doctorUnavailable": "診断結果を読み取れませんでした。",
+    "changePasswordHint": "変更するとすべてのセッションが終了するため、新しいパスワードで再度サインインします。",
+    "currentPassword": "現在のパスワード",
+    "newPassword": "新しいパスワード",
+    "confirmPassword": "新しいパスワード（確認）",
+    "changing": "変更中..."
   },
   "agents": {
     "agent": "エージェント",

@@ -167,7 +167,9 @@
     "secretAdded": "Geheimnis hinzugefügt.",
     "importFinished": "Import abgeschlossen.",
     "exampleLoaded": "Beispiel geladen",
-    "snippetLoaded": "Schnipsel geladen"
+    "snippetLoaded": "Schnipsel geladen",
+    "serviceInstalled": "Startdienst installiert.",
+    "serviceRemoved": "Startdienst entfernt."
   },
   "settings": {
     "account": "Konto",
@@ -176,7 +178,30 @@
     "dashboard": "Dashboard",
     "localNote": "Ein lokales Konto. Es verlässt diese Maschine nie.",
     "changePassword": "Passwort ändern",
-    "currentPasswordPlaceholder": "Dein aktuelles Passwort"
+    "currentPasswordPlaceholder": "Dein aktuelles Passwort",
+    "notReported": "nicht gemeldet",
+    "localDaemon": "Lokaler Daemon",
+    "homeFolder": "Home-Ordner",
+    "daemonVersion": "Daemon-Version",
+    "settingsUnavailable": "Der Daemon hat seine Einstellungen nicht gemeldet.",
+    "bootService": "Startdienst",
+    "serviceInstalled": "Installiert",
+    "serviceNotInstalled": "Nicht installiert",
+    "serviceActive": "Aktiv",
+    "serviceInactive": "Inaktiv",
+    "serviceUnknown": "Unbekannt",
+    "bootServiceToggle": "Daemon bei der Anmeldung starten",
+    "confirmRemoveTitle": "Startdienst entfernen?",
+    "confirmRemoveBody": "Der Daemon startet nicht mehr bei der Anmeldung. Laufende Agenten sind nicht betroffen.",
+    "removeService": "Dienst entfernen",
+    "diagnostics": "Diagnose",
+    "openDoctor": "Doctor öffnen",
+    "doctorUnavailable": "Der Doctor konnte nicht gelesen werden.",
+    "changePasswordHint": "Eine Änderung beendet alle Sitzungen - du meldest dich mit dem neuen Passwort an.",
+    "currentPassword": "Aktuelles Passwort",
+    "newPassword": "Neues Passwort",
+    "confirmPassword": "Neues Passwort bestätigen",
+    "changing": "Wird geändert..."
   },
   "agents": {
     "agent": "Agent",

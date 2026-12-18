@@ -167,7 +167,9 @@
     "secretAdded": "Rahasia ditambahkan.",
     "importFinished": "Impor selesai.",
     "exampleLoaded": "Contoh dimuat",
-    "snippetLoaded": "Cuplikan dimuat"
+    "snippetLoaded": "Cuplikan dimuat",
+    "serviceInstalled": "Layanan boot terpasang.",
+    "serviceRemoved": "Layanan boot dihapus."
   },
   "settings": {
     "account": "Akun",
@@ -176,7 +178,30 @@
     "dashboard": "Dasbor",
     "localNote": "Satu akun lokal. Tidak pernah meninggalkan mesin ini.",
     "changePassword": "Ubah kata sandi",
-    "currentPasswordPlaceholder": "Kata sandi Anda saat ini"
+    "currentPasswordPlaceholder": "Kata sandi Anda saat ini",
+    "notReported": "tidak dilaporkan",
+    "localDaemon": "Daemon lokal",
+    "homeFolder": "Folder home",
+    "daemonVersion": "Versi daemon",
+    "settingsUnavailable": "Daemon tidak melaporkan pengaturannya.",
+    "bootService": "Layanan boot",
+    "serviceInstalled": "Terpasang",
+    "serviceNotInstalled": "Belum terpasang",
+    "serviceActive": "Aktif",
+    "serviceInactive": "Tidak aktif",
+    "serviceUnknown": "Tidak diketahui",
+    "bootServiceToggle": "Jalankan daemon saat login",
+    "confirmRemoveTitle": "Hapus layanan boot?",
+    "confirmRemoveBody": "Daemon berhenti berjalan saat login. Agen yang sedang berjalan tidak terpengaruh.",
+    "removeService": "Hapus layanan",
+    "diagnostics": "Diagnostik",
+    "openDoctor": "Buka doctor",
+    "doctorUnavailable": "Doctor tidak dapat dibaca.",
+    "changePasswordHint": "Mengubahnya mengakhiri semua sesi, jadi Anda masuk lagi dengan yang baru.",
+    "currentPassword": "Kata sandi saat ini",
+    "newPassword": "Kata sandi baru",
+    "confirmPassword": "Konfirmasi kata sandi baru",
+    "changing": "Mengubah..."
   },
   "agents": {
     "agent": "Agen",

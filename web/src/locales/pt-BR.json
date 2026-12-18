@@ -65,6 +65,10 @@
     "status": {
       "title": "Status",
       "description": "Métricas do daemon conforme chegam."
+    },
+    "doctor": {
+      "title": "Doctor",
+      "description": "Autoverificações do daemon, com uma correção para cada problema."
     }
   },
   "auth": {
@@ -232,7 +236,8 @@
     "importEnvHint": "Ler um arquivo .env",
     "installHooksHint": "Conectar um agente",
     "playgroundHint": "Conferir o texto antes que ele saia",
-    "uptimeLine": "ativo há {{uptime}}"
+    "uptimeLine": "ativo há {{uptime}}",
+    "runningDoctor": "Executando doctor..."
   },
   "playground": {
     "fakeCaption": "Os valores preenchidos são dados de teste falsos - substitua pelo seu próprio texto.",
@@ -318,5 +323,19 @@
     "noteRuntime": "O gateway e a saída só ficam ativos enquanto um agente roda - ainda não rastreados aqui.",
     "noteMemory": "A memória não está disponível em sistemas não Linux (mostrada como 0).",
     "refreshNote": "Atualiza a cada 5 s"
+  },
+  "doctor": {
+    "allPass": "Todas as verificações passam",
+    "summary": "{{problems}} problemas, {{warnings}} avisos",
+    "hide": "Ocultar",
+    "show": "Mostrar",
+    "empty": "Nenhuma verificação reportada.",
+    "level": {
+      "ok": "ok",
+      "warn": "aviso",
+      "problem": "problema",
+      "info": "info"
+    },
+    "runAgain": "Executar de novo"
   }
 }

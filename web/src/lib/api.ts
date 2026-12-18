@@ -13,6 +13,19 @@ export interface Status {
   vault_bytes?: number
 }
 
+export type DoctorLevel = 'ok' | 'warn' | 'problem' | 'info'
+
+export interface DoctorLine {
+  level: DoctorLevel
+  what: string
+  detail: string
+  fix: string
+}
+
+export interface DoctorResponse {
+  lines: DoctorLine[]
+}
+
 export interface SecretEntry {
   name: string
   class: string
@@ -295,6 +308,7 @@ export const getTokens = (project?: string): Promise<TokensResponse> =>
 export const getAgents = (): Promise<AgentsResponse> => getJson<AgentsResponse>('/api/agents')
 export const getActivity = (): Promise<LinesResponse> => getJson<LinesResponse>('/api/activity')
 export const getAudit = (): Promise<LinesResponse> => getJson<LinesResponse>('/api/audit?limit=200')
+export const getDoctor = (): Promise<DoctorResponse> => getJson<DoctorResponse>('/api/doctor')
 
 export const installHooks = (agent: string): Promise<HookInstallResponse> =>
   writeJson<HookInstallResponse>('POST', '/api/hooks/install', { agent })

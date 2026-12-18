@@ -65,6 +65,10 @@
     "status": {
       "title": "Status",
       "description": "Metrik daemon saat tiba."
+    },
+    "doctor": {
+      "title": "Doctor",
+      "description": "Pemeriksaan mandiri daemon, dengan perbaikan untuk setiap masalah."
     }
   },
   "auth": {
@@ -232,7 +236,8 @@
     "importEnvHint": "Baca berkas .env",
     "installHooksHint": "Pasang hook ke agen",
     "playgroundHint": "Periksa teks sebelum keluar",
-    "uptimeLine": "aktif {{uptime}}"
+    "uptimeLine": "aktif {{uptime}}",
+    "runningDoctor": "Menjalankan doctor..."
   },
   "playground": {
     "fakeCaption": "Nilai contoh adalah data uji palsu - ganti dengan teks Anda sendiri.",
@@ -318,5 +323,19 @@
     "noteRuntime": "Gateway dan egress hanya aktif saat agen berjalan - belum dilacak di sini.",
     "noteMemory": "Memori tidak tersedia di sistem non-Linux (ditampilkan 0).",
     "refreshNote": "Muat ulang setiap 5 dtk"
+  },
+  "doctor": {
+    "allPass": "Semua pemeriksaan lolos",
+    "summary": "{{problems}} masalah, {{warnings}} peringatan",
+    "hide": "Sembunyikan",
+    "show": "Tampilkan",
+    "empty": "Tidak ada pemeriksaan dilaporkan.",
+    "level": {
+      "ok": "ok",
+      "warn": "peringatan",
+      "problem": "masalah",
+      "info": "info"
+    },
+    "runAgain": "Jalankan lagi"
   }
 }

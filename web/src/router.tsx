@@ -6,6 +6,7 @@ import { ConsoleLayout } from './components/session-gate'
 import { ActivityPage } from './routes/activity'
 import { AgentsPage } from './routes/agents'
 import { AuditPage } from './routes/audit'
+import { DoctorPage } from './routes/doctor'
 import { LoginPage } from './routes/login'
 import { NotFoundPage } from './routes/not-found'
 import { OverviewPage } from './routes/overview'
@@ -81,6 +82,12 @@ const statusRoute = createRoute({
   component: StatusPage,
 })
 
+const doctorRoute = createRoute({
+  getParentRoute: () => consoleRoute,
+  path: '/doctor',
+  component: DoctorPage,
+})
+
 const activityRoute = createRoute({
   getParentRoute: () => consoleRoute,
   path: '/activity',
@@ -115,6 +122,7 @@ const routeTree = rootRoute.addChildren([
     settingsRoute,
     auditRoute,
     statusRoute,
+    doctorRoute,
     agentsRoute,
     activityRoute,
     notFoundRoute,

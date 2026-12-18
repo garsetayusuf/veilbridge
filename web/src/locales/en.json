@@ -101,6 +101,10 @@
     "status": {
       "title": "Status",
       "description": "Daemon metrics as they arrive."
+    },
+    "doctor": {
+      "title": "Doctor",
+      "description": "Daemon self-checks, with a fix for every problem."
     }
   },
   "auth": {
@@ -232,7 +236,8 @@
     "importEnvHint": "Read a .env file",
     "installHooksHint": "Hook an agent",
     "playgroundHint": "Check text before it leaves",
-    "uptimeLine": "up {{uptime}}"
+    "uptimeLine": "up {{uptime}}",
+    "runningDoctor": "Running doctor..."
   },
   "playground": {
     "fakeCaption": "The prefilled values are fake test data - replace them with your own text.",
@@ -318,5 +323,19 @@
     "noteRuntime": "Gateway and egress are only active while an agent runs - not tracked here yet.",
     "noteMemory": "Memory is unavailable on non-Linux systems (shown as 0).",
     "refreshNote": "Refreshes every 5s"
+  },
+  "doctor": {
+    "allPass": "All checks pass",
+    "summary": "{{problems}} problems, {{warnings}} warnings",
+    "hide": "Hide",
+    "show": "Show",
+    "empty": "No checks reported.",
+    "level": {
+      "ok": "ok",
+      "warn": "warning",
+      "problem": "problem",
+      "info": "info"
+    },
+    "runAgain": "Run again"
   }
 }

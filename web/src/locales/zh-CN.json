@@ -65,6 +65,10 @@
     "status": {
       "title": "状态",
       "description": "守护进程指标实时呈现。"
+    },
+    "doctor": {
+      "title": "诊断",
+      "description": "守护进程自检，并为每个问题给出修复方法。"
     }
   },
   "auth": {
@@ -232,7 +236,8 @@
     "importEnvHint": "读取 .env 文件",
     "installHooksHint": "为代理安装钩子",
     "playgroundHint": "在文本离开前检查",
-    "uptimeLine": "已运行 {{uptime}}"
+    "uptimeLine": "已运行 {{uptime}}",
+    "runningDoctor": "正在运行 doctor..."
   },
   "playground": {
     "fakeCaption": "预填值是假测试数据 - 请替换为您自己的文本。",
@@ -318,5 +323,19 @@
     "noteRuntime": "网关和出口仅在代理运行时生效 - 此处尚未跟踪。",
     "noteMemory": "非 Linux 系统无法获取内存信息（显示为 0）。",
     "refreshNote": "每 5 秒刷新"
+  },
+  "doctor": {
+    "allPass": "所有检查通过",
+    "summary": "{{problems}} 个问题，{{warnings}} 个警告",
+    "hide": "隐藏",
+    "show": "显示",
+    "empty": "没有检查结果。",
+    "level": {
+      "ok": "正常",
+      "warn": "警告",
+      "problem": "问题",
+      "info": "信息"
+    },
+    "runAgain": "再次运行"
   }
 }

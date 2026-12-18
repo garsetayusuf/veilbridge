@@ -8,6 +8,7 @@ import {
   Server,
   Settings,
   SlidersHorizontal,
+  Stethoscope,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -72,6 +73,12 @@ export const pageMeta = {
     titleKey: 'page.status.title',
     descriptionKey: 'page.status.description',
     icon: Server,
+    section: 'system',
+  },
+  '/doctor': {
+    titleKey: 'page.doctor.title',
+    descriptionKey: 'page.doctor.description',
+    icon: Stethoscope,
     section: 'system',
   },
 } satisfies Record<string, PageMeta>

@@ -65,6 +65,10 @@
     "status": {
       "title": "Estado",
       "description": "Métricas del daemon a medida que llegan."
+    },
+    "doctor": {
+      "title": "Doctor",
+      "description": "Autodiagnóstico del daemon, con una solución para cada problema."
     }
   },
   "auth": {
@@ -232,7 +236,8 @@
     "importEnvHint": "Lee un archivo .env",
     "installHooksHint": "Conecta un agente",
     "playgroundHint": "Revisa el texto antes de que salga",
-    "uptimeLine": "en marcha {{uptime}}"
+    "uptimeLine": "en marcha {{uptime}}",
+    "runningDoctor": "Ejecutando doctor..."
   },
   "playground": {
     "fakeCaption": "Los valores precargados son datos de prueba falsos - sustitúyelos por tu propio texto.",
@@ -318,5 +323,19 @@
     "noteRuntime": "La puerta de enlace y la salida solo están activas mientras corre un agente - aún no se rastrean aquí.",
     "noteMemory": "La memoria no está disponible en sistemas que no son Linux (se muestra 0).",
     "refreshNote": "Se actualiza cada 5 s"
+  },
+  "doctor": {
+    "allPass": "Todas las comprobaciones pasan",
+    "summary": "{{problems}} problemas, {{warnings}} advertencias",
+    "hide": "Ocultar",
+    "show": "Mostrar",
+    "empty": "No se reportaron comprobaciones.",
+    "level": {
+      "ok": "ok",
+      "warn": "advertencia",
+      "problem": "problema",
+      "info": "info"
+    },
+    "runAgain": "Ejecutar de nuevo"
   }
 }

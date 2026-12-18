@@ -65,6 +65,10 @@
     "status": {
       "title": "État",
       "description": "Métriques du démon au fil de l'eau."
+    },
+    "doctor": {
+      "title": "Doctor",
+      "description": "Auto-vérifications du démon, avec un correctif pour chaque problème."
     }
   },
   "auth": {
@@ -232,7 +236,8 @@
     "importEnvHint": "Lire un fichier .env",
     "installHooksHint": "Brancher un agent",
     "playgroundHint": "Vérifier le texte avant qu'il ne sorte",
-    "uptimeLine": "actif {{uptime}}"
+    "uptimeLine": "actif {{uptime}}",
+    "runningDoctor": "Exécution de doctor..."
   },
   "playground": {
     "fakeCaption": "Les valeurs préremplies sont de fausses données de test - remplacez-les par votre texte.",
@@ -318,5 +323,19 @@
     "noteRuntime": "La passerelle et la sortie ne sont actives que pendant l'exécution d'un agent - pas encore suivies ici.",
     "noteMemory": "La mémoire n'est pas disponible sur les systèmes non Linux (affichée 0).",
     "refreshNote": "Actualisé toutes les 5 s"
+  },
+  "doctor": {
+    "allPass": "Toutes les vérifications passent",
+    "summary": "{{problems}} problèmes, {{warnings}} avertissements",
+    "hide": "Masquer",
+    "show": "Afficher",
+    "empty": "Aucune vérification signalée.",
+    "level": {
+      "ok": "ok",
+      "warn": "avertissement",
+      "problem": "problème",
+      "info": "info"
+    },
+    "runAgain": "Relancer"
   }
 }

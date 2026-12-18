@@ -8,7 +8,7 @@ import { PageHeader } from '@/components/page-header'
 import { ErrorState, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
 import { Alert } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -319,11 +319,10 @@ function SetupCard({
             badge={<StatusBadge tone={reachable ? 'success' : 'danger'}>{i18n.t(`connection.${connection}`)}</StatusBadge>}
           />
         </ul>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="outline" disabled title={i18n.t('overview.doctorHint')}>
+        <div>
+          <Link to="/doctor" className={buttonVariants({ variant: 'outline' })}>
             {i18n.t('overview.runDoctor')}
-          </Button>
-          <p className="text-xs text-muted-foreground">{i18n.t('overview.doctorHint')}</p>
+          </Link>
         </div>
       </CardContent>
     </Card>

@@ -65,6 +65,10 @@
     "status": {
       "title": "Status",
       "description": "Daemon-Metriken, so wie sie eintreffen."
+    },
+    "doctor": {
+      "title": "Doctor",
+      "description": "Selbstprüfungen des Daemon, mit einer Lösung für jedes Problem."
     }
   },
   "auth": {
@@ -232,7 +236,8 @@
     "importEnvHint": "Eine .env-Datei lesen",
     "installHooksHint": "Einen Agenten anbinden",
     "playgroundHint": "Text prüfen, bevor er rausgeht",
-    "uptimeLine": "läuft {{uptime}}"
+    "uptimeLine": "läuft {{uptime}}",
+    "runningDoctor": "Doctor wird ausgeführt..."
   },
   "playground": {
     "fakeCaption": "Die vorausgefüllten Werte sind falsche Testdaten - ersetze sie durch deinen eigenen Text.",
@@ -318,5 +323,19 @@
     "noteRuntime": "Gateway und Egress sind nur aktiv, während ein Agent läuft - hier noch nicht erfasst.",
     "noteMemory": "Speicher ist auf Nicht-Linux-Systemen nicht verfügbar (als 0 angezeigt).",
     "refreshNote": "Aktualisiert alle 5 s"
+  },
+  "doctor": {
+    "allPass": "Alle Prüfungen bestanden",
+    "summary": "{{problems}} Probleme, {{warnings}} Warnungen",
+    "hide": "Ausblenden",
+    "show": "Anzeigen",
+    "empty": "Keine Prüfungen gemeldet.",
+    "level": {
+      "ok": "ok",
+      "warn": "Warnung",
+      "problem": "Problem",
+      "info": "Info"
+    },
+    "runAgain": "Erneut ausführen"
   }
 }

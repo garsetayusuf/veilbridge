@@ -25,7 +25,7 @@ import { Wordmark } from './wordmark'
 
 const navGroups = [
   { section: 'console', paths: ['/', '/secrets', '/policies', '/agents', '/activity', '/playground'] },
-  { section: 'system', paths: ['/settings', '/audit', '/status'] },
+  { section: 'system', paths: ['/settings', '/audit', '/status', '/doctor'] },
 ] as const
 
 const sidebarKey = 'vb-sidebar'

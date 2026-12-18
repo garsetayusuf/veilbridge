@@ -316,8 +316,10 @@ fn is_placeholder_password(value: &[u8]) -> bool {
 /// templating syntax, and repeated characters.
 pub fn looks_like_placeholder(value: &[u8]) -> bool {
     let lower = String::from_utf8_lossy(value).to_ascii_lowercase();
-    const MARKERS: [&str; 10] =
-        ["example", "placeholder", "changeme", "your_", "your-", "xxxx", "<", "${", "{{", "redacted"];
+    // Runs of a single character ("xxxx", "0000") are placeholders; a real value that
+    // merely contains four x's is not, so that is left to the distinct-character check.
+    const MARKERS: [&str; 9] =
+        ["example", "placeholder", "changeme", "your_", "your-", "<", "${", "{{", "redacted"];
     if MARKERS.iter().any(|m| lower.contains(m)) {
         return true;
     }
@@ -403,7 +405,10 @@ mod tests {
     fn documentation_urls_with_placeholder_passwords_are_ignored() {
         assert!(ids("abc://username:password@example.com:123/path").is_empty());
         assert!(ids("postgres://app:${DB_PASS}@db/prod").is_empty());
+        assert!(ids("postgres://app:xxxx@db/prod").is_empty());
         assert_eq!(ids("postgres://app:hunter2hunter2@db/prod"), vec!["connection-string-password"]);
+        // A random password may contain four x's in mixed case; that does not make it a placeholder.
+        assert_eq!(ids("mysql://root:XHGEVj_XxXx8Ax.LSl23@10.0.0.5:3306/shop"), vec!["connection-string-password"]);
     }
 
     #[test]

@@ -3,8 +3,12 @@
 /// `CARGO_BIN_EXE_vault` is set for binaries, not always for examples.
 fn example_bin() -> String {
     std::env::var("CARGO_BIN_EXE_vault").unwrap_or_else(|_| {
-        let target = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
-        format!("{target}/debug/examples/vault")
+        let target = match std::env::var("CARGO_TARGET_DIR") {
+            Ok(dir) => std::path::PathBuf::from(dir),
+            // Tests run with the crate folder as the working directory.
+            Err(_) => std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+        };
+        target.join("debug/examples/vault").display().to_string()
     })
 }
 

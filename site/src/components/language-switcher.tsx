@@ -6,15 +6,26 @@ import { changeLanguage } from '@/hooks/use-language'
 import { LANGUAGES } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
-export function LanguageSwitcher({ compact = false, className }: { compact?: boolean; className?: string }) {
+export function LanguageSwitcher({
+  compact = false,
+  className,
+  onLanguageChange,
+}: {
+  compact?: boolean
+  className?: string
+  onLanguageChange?: () => void
+}) {
   const { i18n } = useTranslation()
   const current = LANGUAGES.find((language) => language.code === i18n.language)
   const currentCode = current?.code ?? 'en'
 
   return (
-    <Select value={currentCode} onValueChange={(code) => changeLanguage(code)}>
+    <Select value={currentCode} onValueChange={(code) => {
+        changeLanguage(code)
+        onLanguageChange?.()
+      }}>
       <SelectTrigger
-        aria-label="Language"
+        aria-label={`Language, ${current?.label ?? 'English'}`}
         title="Language"
         className={cn(
           'h-11 shrink-0 gap-2 rounded-md border-transparent bg-transparent text-muted-foreground shadow-none transition-colors duration-[120ms] ease-vb hover:bg-surface-hover hover:text-foreground',

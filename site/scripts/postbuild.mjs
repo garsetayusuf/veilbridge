@@ -1,5 +1,9 @@
 import { copyFile } from 'node:fs/promises'
 
 // Vercel serves 404.html for unknown paths on a static deployment.
-await copyFile('dist/client/404/index.html', 'dist/client/404.html')
-console.log('postbuild: wrote dist/client/404.html')
+try {
+  await copyFile('dist/client/404/index.html', 'dist/client/404.html')
+  console.log('postbuild: wrote dist/client/404.html')
+} catch {
+  console.warn('postbuild: dist/client/404/index.html was not emitted; skipping 404.html')
+}

@@ -28,7 +28,7 @@ export function DocTitle({ eyebrow, title, intro }: { eyebrow?: string; title: s
         {title}
       </h1>
       {intro ? (
-        <div className="mt-4 max-w-[65ch] text-base leading-[27px] text-foreground text-pretty">{intro}</div>
+        <div className="mt-4 max-w-[65ch] text-base leading-[26px] text-foreground text-pretty">{intro}</div>
       ) : null}
     </header>
   )
@@ -70,7 +70,7 @@ export function DocH3({ id, children }: { id?: string; children: ReactNode }) {
 
 export function DocP({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <p className={cn('mt-4 max-w-[65ch] text-base leading-[27px] text-foreground text-pretty', className)}>
+    <p className={cn('mt-4 max-w-[65ch] text-base leading-[26px] text-foreground text-pretty', className)}>
       {children}
     </p>
   )
@@ -80,7 +80,7 @@ export function DocUl({ children, className }: { children: ReactNode; className?
   return (
     <ul
       className={cn(
-        'mt-4 max-w-[65ch] list-disc space-y-3 pl-5 text-base leading-[27px] text-foreground marker:text-muted-foreground',
+        'mt-4 max-w-[65ch] list-disc space-y-3 pl-5 text-base leading-[26px] text-foreground marker:text-muted-foreground',
         className,
       )}
     >

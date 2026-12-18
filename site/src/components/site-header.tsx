@@ -106,7 +106,8 @@ export function SiteHeader() {
                 <SheetTitle>Menu</SheetTitle>
                 <SheetDescription>Site navigation</SheetDescription>
               </SheetHeader>
-              <ul className="space-y-1 p-6">
+              <nav aria-label="Main" className="p-6">
+                <ul className="space-y-1">
                 {NAV.map((item, index) => (
                   <li
                     key={item.key}
@@ -134,8 +135,9 @@ export function SiteHeader() {
                   </li>
                 ))}
               </ul>
+                </nav>
               <div className="vb-menu-item border-t border-border px-6 py-4" style={{ animationDelay: '240ms' }}>
-                <LanguageSwitcher />
+                <LanguageSwitcher onLanguageChange={() => setOpen(false)} />
               </div>
             </SheetContent>
           </Sheet>

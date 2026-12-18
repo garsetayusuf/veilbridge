@@ -147,7 +147,10 @@ export function DocsShell({ children }: { children: ReactNode }) {
       <div className="flex min-h-[100dvh] flex-col">
         <SiteHeader />
         <div className="flex-1">
-          <SidebarProvider className="min-h-0 [--sidebar-width:15rem] [&_[data-slot=sidebar-gap]]:hidden">
+          <SidebarProvider
+          style={{ '--sidebar-width': '15rem' } as React.CSSProperties}
+          className="min-h-0 [&_[data-slot=sidebar-gap]]:hidden"
+        >
             <DocsSidebar />
             <SidebarInset id="content" className="min-w-0 bg-transparent">
               <div className="flex items-center gap-2 px-4 pb-4 lg:hidden">

@@ -150,9 +150,9 @@ export function RequestPath() {
       <div className="mb-3 flex justify-end">
         <button
           type="button"
-          aria-pressed={isPlaying}
+          aria-label={isPlaying ? 'Pause the request path animation' : 'Play the request path animation'}
           onClick={() => setPlaying(!isPlaying)}
-          className="flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs text-muted-foreground transition-colors duration-[120ms] ease-vb hover:border-border-strong hover:text-foreground"
+          className="flex h-11 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs text-muted-foreground transition-colors duration-[120ms] ease-vb hover:border-border-strong hover:text-foreground"
         >
           {isPlaying ? (
             <Pause aria-hidden="true" className="size-3.5" />

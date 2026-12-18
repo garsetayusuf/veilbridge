@@ -207,7 +207,7 @@ export function TerminalDemo() {
             autoCapitalize="off"
             spellCheck={false}
             placeholder="try help"
-            className="peer w-full border-0 bg-transparent p-0 font-mono text-[12px] leading-[20px] text-foreground caret-primary placeholder:text-faint focus-visible:outline-none"
+            className="peer w-full border-0 bg-transparent p-0 font-mono text-[12px] leading-[20px] text-foreground caret-primary placeholder:text-faint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           />
           <span
             aria-hidden="true"

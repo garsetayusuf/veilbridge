@@ -10,7 +10,7 @@
     "eyebrow": "Local-first · for AI coding agents",
     "headlineBefore": "The model sees",
     "headlineAfter": "Never the secret.",
-    "subline": "A local privacy boundary for AI coding agents. Prompts, files and tool results are checked, except a Cursor pasted prompt.",
+    "subline": "A local privacy boundary for AI coding agents. Prompts, files and tool results are checked, except a prompt pasted into Cursor.",
     "installCta": "Install Veilbridge",
     "docsCta": "Read the docs",
     "limits": "Linux CLI first. Fails closed by default."

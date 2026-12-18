@@ -71,7 +71,7 @@ const STATUSES = [
 
 const h2Class = 'text-[28px] font-semibold leading-9 tracking-[-0.01em] text-balance'
 const leadClass = 'mt-2 max-w-[65ch] text-sm leading-[22px] text-muted-foreground text-pretty'
-const featureTitle = 'text-lg font-semibold leading-6'
+const featureTitle = 'text-xl font-semibold leading-7'
 const featureBody = 'mt-1 text-sm leading-5 text-muted-foreground'
 const chipClass = 'rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 text-xs text-muted-foreground'
 const captionClass = 'mt-2 text-xs leading-4 text-faint'
@@ -373,7 +373,7 @@ function HowItWorks() {
       <h2 id="how-title" className={h2Class}>
         How it works
       </h2>
-      <p className={leadClass}>A request crosses five hops. Hover or focus one to see what it does.</p>
+      <p className={leadClass}>A request follows this path. Hover, focus or tap a hop to see what it does.</p>
       <div className="mt-6">
         <RequestPath />
       </div>

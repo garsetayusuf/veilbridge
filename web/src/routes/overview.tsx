@@ -17,7 +17,7 @@ import { getActivity, getAgents } from '@/lib/api'
 import { useConnection } from '@/lib/connection'
 import i18n from '@/lib/i18n'
 import { toast } from 'sonner'
-import { formatUptime } from '@/lib/uptime'
+import { formatUptimeCompact } from '@/lib/uptime'
 
 const caption = 'text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
 const headClass = 'px-4 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
@@ -49,18 +49,8 @@ function OverviewPage() {
     <div className="space-y-6">
       <PageHeader page="/" />
 
-      <section aria-label={i18n.t('overview.daemon')} className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
-        <StatCard
-          label={i18n.t('overview.daemon')}
-          loading={waiting}
-          value={status ? formatUptime(status.uptime_secs) : '—'}
-          badge={
-            <StatusBadge tone={offline ? 'danger' : waiting ? 'neutral' : 'success'}>
-              {offline ? i18n.t('overview.offline') : waiting ? i18n.t('connection.connecting') : i18n.t('overview.running')}
-            </StatusBadge>
-          }
-          hint={i18n.t('overview.uptimeHint')}
-        />
+      <section aria-label={i18n.t('overview.daemon')} className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <DaemonCard state={state} status={status} />
         <StatCard label={i18n.t('overview.secretsKnown')} loading={waiting} value={status?.secrets ?? '—'} hint={i18n.t('overview.namesOnly')} />
         <StatCard label={i18n.t('overview.vaultTokens')} loading={waiting} value={status?.tokens ?? '—'} hint={i18n.t('overview.vaultTokensHint')} />
         <StatCard
@@ -69,14 +59,9 @@ function OverviewPage() {
           value={protectedCount !== undefined && agentList?.length ? i18n.t('overview.agentsOf', { done: protectedCount, total: agentList.length }) : '—'}
           hint={i18n.t('overview.hooksHint')}
         />
-        <StatCard
-          label={i18n.t('overview.requests')}
-          loading={waiting}
-          value={status?.requests ?? '—'}
-          hint={i18n.t('overview.requestSeries')}
-          extra={<Sparkline values={requests} label={i18n.t('overview.requestSeries')} />}
-        />
       </section>
+
+      <RequestsCard status={status} values={requests} loading={waiting} />
 
       {offline ? (
         <Alert tone="danger" title={i18n.t('connection.offline')}>
@@ -129,6 +114,77 @@ function OverviewPage() {
   )
 }
 
+function DaemonCard({
+  state,
+  status,
+}: {
+  state: ReturnType<typeof useConnection>['state']
+  status: ReturnType<typeof useConnection>['status']
+}) {
+  const loading = state === 'connecting'
+  const offline = !loading && state !== 'connected'
+
+  return (
+    <Card className="h-full">
+      <CardContent className="flex h-full flex-col gap-1.5">
+        <p className={caption}>{i18n.t('overview.daemon')}</p>
+        {loading ? (
+          <>
+            <Skeleton className="h-7 w-28" />
+            <Skeleton className="h-4 w-20" />
+          </>
+        ) : (
+          <>
+            <p
+              className={`flex items-center gap-2 text-xl leading-7 font-semibold ${offline ? 'text-danger' : 'text-foreground'}`}
+            >
+              <span
+                aria-hidden="true"
+                className={`size-2 shrink-0 rounded-full ${offline ? 'bg-danger' : 'bg-success'}`}
+              />
+              {offline ? i18n.t('overview.offline') : i18n.t('overview.running')}
+            </p>
+            {offline ? null : (
+              <p className="text-[13px] whitespace-nowrap text-muted-foreground">
+                {status ? i18n.t('overview.uptimeLine', { uptime: formatUptimeCompact(status.uptime_secs) }) : '—'}
+              </p>
+            )}
+            {status ? <p className="font-mono text-xs text-faint">v{status.version}</p> : null}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function RequestsCard({
+  status,
+  values,
+  loading,
+}: {
+  status: ReturnType<typeof useConnection>['status']
+  values: number[]
+  loading: boolean
+}) {
+  return (
+    <Card>
+      <CardContent className="flex min-h-28 flex-wrap items-center justify-between gap-4 py-4">
+        <div className="flex min-w-0 items-baseline gap-3">
+          {loading ? (
+            <Skeleton className="h-8 w-16" />
+          ) : (
+            <p className="font-mono text-[28px] leading-8 font-semibold tabular-nums">{status?.requests ?? '—'}</p>
+          )}
+          <p className="truncate text-[13px] text-muted-foreground">{i18n.t('overview.requestSeries')}</p>
+        </div>
+        <div className="w-full max-w-64">
+          <Sparkline values={values} label={i18n.t('overview.requestSeries')} />
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
 function StatCard({
   label,
   value,
@@ -155,7 +211,7 @@ function StatCard({
         )}
         {badge}
         {extra}
-        {hint ? <p className="text-[13px] text-muted-foreground">{hint}</p> : null}
+        {hint ? <p className="truncate text-[13px] text-muted-foreground">{hint}</p> : null}
       </CardContent>
     </Card>
   )
@@ -349,7 +405,7 @@ function Sparkline({ values, label }: { values: number[]; label: string }) {
     return (
       <span className="block">
         <span className="sr-only">{label}</span>
-        <svg aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none" className="h-6 w-full max-w-32">
+        <svg aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none" className="h-6 w-full">
           <line
             x1="0"
             y1="26"
@@ -376,7 +432,7 @@ function Sparkline({ values, label }: { values: number[]; label: string }) {
   return (
     <span className="block">
       <span className="sr-only">{label}</span>
-      <svg aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none" className="h-6 w-full max-w-32">
+      <svg aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none" className="h-6 w-full">
         <polyline
           points={points}
           fill="none"

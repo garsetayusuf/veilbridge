@@ -225,13 +225,14 @@
     "doctorHint": "Dasbor belum punya endpoint doctor - jalankan veilbridge doctor di terminal.",
     "importEnv": "Impor .env",
     "installHooks": "Pasang hook",
-    "requestSeries": "permintaan sejak halaman ini dibuka",
+    "requestSeries": "permintaan sesi ini",
     "collecting": "mengumpulkan...",
     "quickActionsHint": "Pintasan untuk hal yang paling sering Anda lakukan.",
     "addSecretHint": "Simpan nilai di vault",
     "importEnvHint": "Baca berkas .env",
     "installHooksHint": "Pasang hook ke agen",
-    "playgroundHint": "Periksa teks sebelum keluar"
+    "playgroundHint": "Periksa teks sebelum keluar",
+    "uptimeLine": "aktif {{uptime}}"
   },
   "playground": {
     "fakeCaption": "Nilai contoh adalah data uji palsu - ganti dengan teks Anda sendiri.",

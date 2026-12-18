@@ -225,13 +225,14 @@
     "doctorHint": "O painel ainda não tem endpoint doctor - execute veilbridge doctor em um terminal.",
     "importEnv": "Importar .env",
     "installHooks": "Instalar hooks",
-    "requestSeries": "requisições desde que esta página abriu",
+    "requestSeries": "requisições desta sessão",
     "collecting": "coletando...",
     "quickActionsHint": "Atalhos para o que você mais faz.",
     "addSecretHint": "Guardar um valor no cofre",
     "importEnvHint": "Ler um arquivo .env",
     "installHooksHint": "Conectar um agente",
-    "playgroundHint": "Conferir o texto antes que ele saia"
+    "playgroundHint": "Conferir o texto antes que ele saia",
+    "uptimeLine": "ativo há {{uptime}}"
   },
   "playground": {
     "fakeCaption": "Os valores preenchidos são dados de teste falsos - substitua pelo seu próprio texto.",

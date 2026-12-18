@@ -225,13 +225,14 @@
     "doctorHint": "仪表板尚无 doctor 接口 - 请在终端运行 veilbridge doctor。",
     "importEnv": "导入 .env",
     "installHooks": "安装钩子",
-    "requestSeries": "自本页打开以来的请求",
+    "requestSeries": "本次会话的请求",
     "collecting": "正在采集...",
     "quickActionsHint": "常用操作快捷方式。",
     "addSecretHint": "将值存入保险库",
     "importEnvHint": "读取 .env 文件",
     "installHooksHint": "为代理安装钩子",
-    "playgroundHint": "在文本离开前检查"
+    "playgroundHint": "在文本离开前检查",
+    "uptimeLine": "已运行 {{uptime}}"
   },
   "playground": {
     "fakeCaption": "预填值是假测试数据 - 请替换为您自己的文本。",

@@ -196,7 +196,7 @@ function Hero() {
               <Button asChild className="h-11 w-full px-5 text-sm sm:w-auto">
                 <a href="#install">{t('hero.installCta')}</a>
               </Button>
-              <Button asChild variant="ghost" className="h-11 w-full px-5 text-sm sm:w-auto">
+              <Button asChild variant="outline" className="h-11 w-full px-5 text-sm sm:w-auto">
                 <Link to="/docs">{t('hero.docsCta')}</Link>
               </Button>
             </div>

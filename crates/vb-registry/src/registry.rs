@@ -189,6 +189,18 @@ impl Registry {
         self.insert(value.to_string(), class, Verdict::Secret, Reason::Manual, prov);
     }
 
+    /// Remove every item stored under `name`. Returns how many were removed.
+    pub fn remove(&mut self, name: &str) -> usize {
+        let before = self.items.len();
+        self.items.retain(|i| i.name() != name);
+        let removed = before - self.items.len();
+        if removed > 0 {
+            // Indices shifted: rebuild the de-duplication map.
+            self.by_hash = self.items.iter().enumerate().map(|(i, item)| (Sha256::digest(item.value().as_bytes()).into(), i)).collect();
+        }
+        removed
+    }
+
     fn insert(&mut self, mut value: String, class: ValueClass, verdict: Verdict, reason: Reason, prov: Provenance) {
         // The hash only de-duplicates in memory and is never stored or sent anywhere.
         let digest: [u8; 32] = Sha256::digest(value.as_bytes()).into();

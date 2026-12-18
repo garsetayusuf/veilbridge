@@ -26,8 +26,8 @@ use axum::{Json, Router};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use vb_ipc::{
-    Body as IpcBody, Client, DiscoverData, PolicyData, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, SessionListData, StatusData,
-    TokenListData,
+    Body as IpcBody, Client, DiscoverData, PolicyData, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, SecretRemoveData, SessionListData,
+    StatusData, TokenListData,
 };
 
 use crate::service;
@@ -136,6 +136,7 @@ pub fn run(config: DashboardConfig) -> Result<()> {
             .route("/api/session", get(api_session))
             .route("/api/session/exchange", post(api_exchange))
             .route("/api/secrets/add", post(api_secret_add))
+            .route("/api/secrets/remove", post(api_secret_remove))
             .route("/api/secrets/import", post(api_secret_import))
             .route("/api/secrets/import-content", post(api_secret_import_content))
             .route("/api/discover", get(api_discover))
@@ -626,6 +627,11 @@ struct AddSecretRequest {
 }
 
 #[derive(Deserialize)]
+struct RemoveSecretRequest {
+    name: String,
+}
+
+#[derive(Deserialize)]
 struct ImportSecretRequest {
     path: String,
 }
@@ -657,6 +663,22 @@ async fn api_secret_add(State(state): State<Arc<AppState>>, headers: HeaderMap, 
         return error(StatusCode::BAD_REQUEST, "class must be use_only, reversible or redact");
     }
     match daemon_reply::<SecretAddData>(state, IpcBody::SecretAdd { name: req.name, value: req.value, class: req.class }).await {
+        Ok(data) => Json(data).into_response(),
+        Err(response) => response,
+    }
+}
+
+/// Remove a stored secret by name. The name is validated here; whether it exists is
+/// the daemon's answer (a 404 through its not_found code).
+async fn api_secret_remove(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json(&headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
+    }
+    let Ok(req) = serde_json::from_slice::<RemoveSecretRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
+    if req.name.trim().is_empty() {
+        return error(StatusCode::BAD_REQUEST, "name must not be empty");
+    }
+    match daemon_reply::<SecretRemoveData>(state, IpcBody::SecretRemove { name: req.name }).await {
         Ok(data) => Json(data).into_response(),
         Err(response) => response,
     }

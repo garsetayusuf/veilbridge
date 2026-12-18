@@ -57,11 +57,20 @@ fn start_dashboard_with(home: &Path, envs: &[(&str, &str)]) -> Dashboard {
     Dashboard { child, port, token, launch }
 }
 
-/// A fake daemon on `home`'s socket, answering status and the secret list.
+/// A fake daemon on `home`'s socket, answering status, the secret list, add, remove and the token list.
 fn fake_daemon(home: &Path) -> vb_ipc::Server {
     let socket = home.join("daemon.sock");
     let listener = vb_ipc::bind(&socket).unwrap();
-    vb_ipc::Server::start(listener, socket, vb_ipc::ServeConfig::default(), |req| vb_ipc::Response {
+    // Mutable so an add or remove shows in the next list, like the real daemon.
+    let secrets = std::sync::Arc::new(std::sync::Mutex::new(vec![vb_ipc::SecretView {
+        name: "OPENAI_API_KEY".into(),
+        class: "use_only".into(),
+        verdict: "stored".into(),
+        reason: "added by hand".into(),
+        sources: vec!["test".into()],
+    }]));
+    let store = secrets.clone();
+    vb_ipc::Server::start(listener, socket, vb_ipc::ServeConfig::default(), move |req| vb_ipc::Response {
         v: vb_ipc::PROTOCOL_VERSION,
         id: req.id,
         outcome: match req.body {
@@ -78,15 +87,7 @@ fn fake_daemon(home: &Path) -> vb_ipc::Server {
                 projects: 2,
                 vault_bytes: 4096,
             }),
-            vb_ipc::Body::SecretList => vb_ipc::Outcome::ok(&vb_ipc::SecretListData {
-                secrets: vec![vb_ipc::SecretView {
-                    name: "OPENAI_API_KEY".into(),
-                    class: "use_only".into(),
-                    verdict: "stored".into(),
-                    reason: "added by hand".into(),
-                    sources: vec!["test".into()],
-                }],
-            }),
+            vb_ipc::Body::SecretList => vb_ipc::Outcome::ok(&vb_ipc::SecretListData { secrets: store.lock().unwrap().clone() }),
             vb_ipc::Body::TokenList { project } => {
                 let view = |project: &str, revoked: bool| vb_ipc::TokenView {
                     project: project.into(),
@@ -106,7 +107,24 @@ fn fake_daemon(home: &Path) -> vb_ipc::Server {
                 if name == "REFUSED" {
                     vb_ipc::Outcome::err("bad_request", "name must be 1 to 64 bytes")
                 } else {
+                    store.lock().unwrap().push(vb_ipc::SecretView {
+                        name: name.clone(),
+                        class: "use_only".into(),
+                        verdict: "stored".into(),
+                        reason: "added by hand".into(),
+                        sources: vec!["manual".into()],
+                    });
                     vb_ipc::Outcome::ok(&vb_ipc::SecretAddData { name, indexed: value.len() >= 12 })
+                }
+            }
+            vb_ipc::Body::SecretRemove { name } => {
+                let mut secrets = store.lock().unwrap();
+                let before = secrets.len();
+                secrets.retain(|s| s.name != name);
+                if secrets.len() == before {
+                    vb_ipc::Outcome::err("not_found", format!("no secret named {name:?}"))
+                } else {
+                    vb_ipc::Outcome::ok(&vb_ipc::SecretRemoveData { name, removed: true })
                 }
             }
             vb_ipc::Body::SecretImport { path } => {
@@ -1368,4 +1386,54 @@ fn settings_reports_and_manages_the_boot_service() {
     let origin = format!("http://127.0.0.1:{}", dashboard.port);
     let (status, _, _) = post_json(dashboard.port, "/api/service/install", "", &[("cookie", &cookie), ("origin", &origin)]);
     assert_eq!(status, 403, "the CSRF token is required too");
+}
+
+#[test]
+fn secret_remove_is_guarded_validated_and_proxied() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let _daemon = fake_daemon(&home);
+    let dashboard = start_dashboard(&home);
+
+    // No credential: the guard answers before the handler.
+    let remove = serde_json::json!({ "name": "OPENAI_API_KEY" }).to_string();
+    let (status, _, body) = post_json(dashboard.port, "/api/secrets/remove", &remove, &[]);
+    assert_eq!(status, 401, "{body}");
+
+    // A cookie session needs the same-origin signal and its CSRF token.
+    let (status, headers, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{body}");
+    let cookie_header = format!("vb_session={}", session_cookie(&headers).unwrap());
+    let csrf = csrf_of(&body);
+    let origin = format!("http://127.0.0.1:{}", dashboard.port);
+    let (status, _, reply) = post_json(dashboard.port, "/api/secrets/remove", &remove, &[("cookie", &cookie_header), ("origin", &origin)]);
+    assert_eq!(status, 403, "{reply}");
+    assert!(reply.contains("CSRF"), "{reply}");
+    let (status, _, _) =
+        post_json(dashboard.port, "/api/secrets/remove", &remove, &[("cookie", &cookie_header), ("origin", &origin), ("x-vb-csrf", &"0".repeat(64))]);
+    assert_eq!(status, 403);
+
+    // The bearer token needs no origin or CSRF; the content type and the name are checked here.
+    let auth = bearer(&dashboard.token);
+    let (status, _, _) = send(dashboard.port, "POST", "/api/secrets/remove", &[("authorization", &auth)], &remove);
+    assert_eq!(status, 415);
+    let (status, _, reply) =
+        post_json(dashboard.port, "/api/secrets/remove", &serde_json::json!({ "name": "  " }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 400, "{reply}");
+    // A daemon refusal keeps its code's status and message.
+    let (status, _, reply) =
+        post_json(dashboard.port, "/api/secrets/remove", &serde_json::json!({ "name": "NOPE" }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 404, "{reply}");
+    assert!(reply.contains("no secret named"), "{reply}");
+
+    // Happy path through a cookie write, and the next list no longer has it.
+    let (status, _, reply) =
+        post_json(dashboard.port, "/api/secrets/remove", &remove, &[("cookie", &cookie_header), ("origin", &origin), ("x-vb-csrf", &csrf)]);
+    assert_eq!(status, 200, "{reply}");
+    let v: serde_json::Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!((v["name"].as_str(), v["removed"].as_bool()), (Some("OPENAI_API_KEY"), Some(true)));
+    let (status, body) = request(dashboard.port, "/api/secrets", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["secrets"].as_array().unwrap().len(), 0, "{body}");
 }

@@ -423,6 +423,19 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
         Ok(())
     }
 
+    /// Delete every token of one entity in one project and scope, with the aliases and
+    /// revocation rows that point at them, so the value is gone from the vault. Returns
+    /// how many tokens were deleted. Used when the user removes a stored secret.
+    pub fn remove_entity(&self, project: &str, scope: &str, entity_type: &str) -> Result<usize, Error> {
+        let tx = self.immediate()?;
+        let matching = "SELECT token_id FROM token_mappings WHERE project_id = ?1 AND scope = ?2 AND entity_type = ?3";
+        tx.execute(&format!("DELETE FROM aliases WHERE token_id IN ({matching})"), params![project, scope, entity_type])?;
+        tx.execute(&format!("DELETE FROM revocations WHERE token_id IN ({matching})"), params![project, scope, entity_type])?;
+        let removed = tx.execute("DELETE FROM token_mappings WHERE project_id = ?1 AND scope = ?2 AND entity_type = ?3", params![project, scope, entity_type])?;
+        tx.commit()?;
+        Ok(removed)
+    }
+
     /// Hand every live token in `project` to `f` as `(entity type, class, original)` so
     /// the daemon can rebuild its index after a restart. Revoked tokens are skipped;
     /// unopenable ones are counted, not fatal. The one bulk exit of originals, for the

@@ -4,7 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use vb_canary::{Placement, ScratchProject, Signatures};
 use vb_core::Core;
-use vb_ipc::{Body, DiscoverData, Outcome, PolicyData, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, SessionListData, StatusData, TokenListData, code};
+use vb_ipc::{Body, DiscoverData, Outcome, PolicyData, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, SecretRemoveData, SessionListData, StatusData, TokenListData, code};
 use vb_vault::ValueClass;
 
 const KEY: &str = "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP";
@@ -551,4 +551,52 @@ fn session_list_counts_sanitize_display_and_exec_requests_newest_first() {
         "newest first: {:?}",
         data.sessions
     );
+}
+
+#[test]
+fn status_reports_the_crate_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let s: StatusData = core.handle(Body::Status).into_data().unwrap();
+    assert_eq!(s.version, env!("CARGO_PKG_VERSION"), "the daemon reports its package version, not a hard-coded one");
+}
+
+#[test]
+fn a_removed_secret_is_gone_from_the_list_the_vault_and_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut core = open(dir.path());
+        add(&mut core, "KEEP_KEY", KEY, "use_only");
+        add(&mut core, "GONE_KEY", DB, "use_only");
+        assert_eq!(core.secret_count(), 2);
+
+        let removed: SecretRemoveData = core.handle(Body::SecretRemove { name: "GONE_KEY".into() }).into_data().unwrap();
+        assert_eq!((removed.name.as_str(), removed.removed), ("GONE_KEY", true));
+
+        let list: SecretListData = core.handle(Body::SecretList).into_data().unwrap();
+        assert_eq!(list.secrets.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["KEEP_KEY"]);
+
+        // The vault token went with it: only the other secret is left in the registry project.
+        let tokens: TokenListData = core.handle(Body::TokenList { project: Some("_registry".into()) }).into_data().unwrap();
+        assert_eq!(tokens.tokens.len(), 1);
+        assert_eq!(tokens.tokens[0].entity_type, "keep_key");
+    }
+    let mut core = open(dir.path());
+    assert_eq!(core.secret_count(), 1, "the removed secret is not reloaded after a restart");
+    let list: SecretListData = core.handle(Body::SecretList).into_data().unwrap();
+    assert_eq!(list.secrets.len(), 1);
+    assert!(list.secrets[0].name.eq_ignore_ascii_case("keep_key"), "{}", list.secrets[0].name);
+    assert!(!list.secrets.iter().any(|s| s.name.eq_ignore_ascii_case("gone_key")));
+}
+
+#[test]
+fn removing_an_unknown_secret_is_not_found_and_leaves_the_others_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    add(&mut core, "KEEP_KEY", KEY, "use_only");
+    assert_eq!(err_code(core.handle(Body::SecretRemove { name: "NOPE".into() })), code::NOT_FOUND);
+    assert_eq!(err_code(core.handle(Body::SecretRemove { name: "  ".into() })), code::BAD_REQUEST);
+    assert_eq!(core.secret_count(), 1);
+    let list: SecretListData = core.handle(Body::SecretList).into_data().unwrap();
+    assert_eq!(list.secrets[0].name, "KEEP_KEY");
 }

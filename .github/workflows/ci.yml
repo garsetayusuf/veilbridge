@@ -19,3 +19,32 @@ jobs:
               rustup component add clippy &&
               cargo test -p vb-ipc -p vb-vault -p vb-core -p vb-detect -p vb-registry -p vb-canary -p veilbridge &&
               cargo clippy -p vb-ipc -p vb-vault -p vb-core -p vb-detect -p vb-registry -p vb-canary -p veilbridge --all-targets -- -D warnings'
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Web (dashboard)
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run typecheck
+          npm run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Site
+        working-directory: site
+        run: |
+          npm ci
+          npm run typecheck
+          # build also runs the postbuild script.
+          npm run build

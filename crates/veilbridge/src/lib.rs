@@ -36,7 +36,7 @@ use clap::{Parser, Subcommand};
 use vb_core::Core;
 use vb_ipc::{
     Body, Client, DiscoverData, IpcError, Outcome, PROTOCOL_VERSION, Response, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData,
-    ServeConfig, Server, StatusData, bind,
+    SecretRemoveData, ServeConfig, Server, StatusData, bind,
 };
 
 /// Keep secrets and personal data on this machine while using AI coding agents.
@@ -399,6 +399,8 @@ enum SecretCommand {
     },
     /// List the secrets, with where each came from. Values are never shown.
     List,
+    /// Remove a stored secret by name.
+    Remove { name: String },
 }
 
 /// Everything `veilbridge` does, as the program's entry point: parse the command line, run it, and
@@ -727,6 +729,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Secret(SecretCommand::Remove { name }) => {
+            let r: SecretRemoveData = call(&home, Body::SecretRemove { name })?;
+            println!("{} {}", if r.removed { "removed" } else { "not found:" }, r.name);
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Discover { dir, include_home } => {
             let root = match dir {
                 Some(d) => d,
@@ -1027,7 +1034,12 @@ fn opencode_major() -> u32 {
     if let Some(n) = std::env::var("VEILBRIDGE_OPENCODE_MAJOR").ok().and_then(|v| v.parse().ok()) {
         return n;
     }
-    Command_::new("opencode").arg("--version").output().ok().and_then(|o| String::from_utf8(o.stdout).ok()).and_then(|s| s.trim().trim_start_matches('v').split('.').next().and_then(|n| n.parse().ok())).unwrap_or(1)
+    // "1.19.6" and "opencode v2.6.4" both occur.
+    Command_::new("opencode").arg("--version").output().ok().and_then(|o| String::from_utf8(o.stdout).ok()).map(|s| parse_opencode_major(&s)).unwrap_or(1)
+}
+
+fn parse_opencode_major(text: &str) -> u32 {
+    text.split_whitespace().last().unwrap_or("").trim_start_matches('v').split('.').next().and_then(|n| n.parse().ok()).unwrap_or(1)
 }
 
 /// A desktop app's config folder on this OS (macOS: Application Support, else
@@ -1209,5 +1221,19 @@ fn run_hook(agent: &str, event: Option<&str>, home: Option<PathBuf>) -> ExitCode
             ExitCode::from(r.exit_code as u8)
         }
         Err(_) => fail("the hook hit an internal error"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_opencode_major;
+
+    #[test]
+    fn opencode_version_output_from_both_majors_parses() {
+        assert_eq!(parse_opencode_major("1.19.6\n"), 1);
+        assert_eq!(parse_opencode_major("v2.6.4\n"), 2);
+        assert_eq!(parse_opencode_major("opencode v2.6.4\n"), 2);
+        assert_eq!(parse_opencode_major("opencode 3.0.0-beta\n"), 3);
+        assert_eq!(parse_opencode_major("unknown\n"), 1);
     }
 }

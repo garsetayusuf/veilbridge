@@ -1,6 +1,6 @@
 [package]
 name = "vb-core"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
@@ -10,10 +10,10 @@ getrandom.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 toml = "1.2.3"
-vb-detect = { version = "0.1.0", path = "../vb-detect" }
-vb-ipc = { version = "0.1.0", path = "../vb-ipc" }
-vb-registry = { version = "0.1.0", path = "../vb-registry" }
-vb-vault = { version = "0.1.0", path = "../vb-vault" }
+vb-detect = { path = "../vb-detect" }
+vb-ipc = { path = "../vb-ipc" }
+vb-registry = { path = "../vb-registry" }
+vb-vault = { path = "../vb-vault" }
 zeroize.workspace = true
 
 [dev-dependencies]

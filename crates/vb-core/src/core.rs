@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use vb_detect::{DetectionKind, Engine, KnownSecrets};
 use vb_ipc::{
-    Body, CandidateView, DetectionView, DiscoverData, Outcome, ScanData, SecretAddData, SecretImportData, SecretListData, SecretView, SessionListData,
-    StatusData, TokenListData, TokenView, code,
+    Body, CandidateView, DetectionView, DiscoverData, Outcome, ScanData, SecretAddData, SecretImportData, SecretListData, SecretRemoveData, SecretView,
+    SessionListData, StatusData, TokenListData, TokenView, code,
 };
 use vb_registry::{Registry, Source, candidates};
 use vb_vault::{Error as VaultError, Keys, ValueClass, Vault};
@@ -218,6 +218,7 @@ impl Core {
             }
             Body::SecretAdd { name, value, class } => self.secret_add(&name, &value, &class),
             Body::SecretImport { path } => self.secret_import(&path),
+            Body::SecretRemove { name } => self.secret_remove(&name),
             Body::SecretList => Outcome::ok(&SecretListData {
                 secrets: self
                     .registry
@@ -288,6 +289,24 @@ impl Core {
         }
         self.reindex();
         Outcome::ok(&SecretAddData { name: name.to_string(), indexed: value.len() >= 12 })
+    }
+
+    /// Remove one stored secret: its registry entries and its vault token. A name that
+    /// is not stored is an explicit not-found, not a silent success.
+    fn secret_remove(&mut self, name: &str) -> Outcome {
+        if name.trim().is_empty() || name.len() > MAX_NAME {
+            return Outcome::err(code::BAD_REQUEST, format!("name must be 1 to {MAX_NAME} bytes"));
+        }
+        if !self.registry.items().iter().any(|i| i.name() == name) {
+            return Outcome::err(code::NOT_FOUND, format!("no secret named {name:?}"));
+        }
+        // The vault first: if it fails, the registry entry (and the index) is untouched.
+        if let Err(e) = self.vault.remove_entity(REGISTRY_PROJECT, REGISTRY_SCOPE, &entity_name(name)) {
+            return Outcome::err(code::INTERNAL, format!("could not remove the secret: {e}"));
+        }
+        let removed = self.registry.remove(name);
+        self.reindex();
+        Outcome::ok(&SecretRemoveData { name: name.to_string(), removed: removed > 0 })
     }
 
     fn secret_import(&mut self, path: &str) -> Outcome {

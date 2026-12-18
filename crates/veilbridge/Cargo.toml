@@ -1,6 +1,6 @@
 [package]
 name = "veilbridge"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
@@ -19,8 +19,8 @@ ctrlc = { version = "3.5.4", features = ["termination"] }
 serde.workspace = true
 serde_json.workspace = true
 toml_edit = "0.22"
-vb-core = { version = "0.1.0", path = "../vb-core" }
-vb-ipc = { version = "0.1.0", path = "../vb-ipc" }
+vb-core = { path = "../vb-core" }
+vb-ipc = { path = "../vb-ipc" }
 
 [dev-dependencies]
 serde_json.workspace = true

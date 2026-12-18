@@ -4,9 +4,11 @@
 #   curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh
 #
 # Needs a published GitHub release (with the binary tarballs and SHASUMS256.txt);
-# until the first release exists this refuses with a clear message.
+# with none published yet it refuses with a clear message.
 # Environment: VEILBRIDGE_VERSION (default latest), VEILBRIDGE_PREFIX (default ~/.local/bin),
 # VEILBRIDGE_BASE_URL (the releases URL, for mirrors and tests).
+# GitHub's "latest" skips pre-releases, so install one by pinning its tag:
+#   VEILBRIDGE_VERSION=v0.1.0-alpha.1 sh install.sh
 set -eu
 
 REPO="garsetayusuf/veilbridge"
@@ -29,14 +31,19 @@ command -v curl >/dev/null 2>&1 || die "curl is needed"
 command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || die "sha256sum or shasum is needed"
 
 ASSET="veilbridge-$TARGET.tar.gz"
-URL="$BASE/$VERSION/download/$ASSET"
-SUMS="$BASE/$VERSION/download/SHASUMS256.txt"
+# GitHub's layout: a tag lives at /releases/download/<tag>/<asset>, latest at /releases/latest/download/<asset>.
+case "$VERSION" in
+  latest) RELEASE="$BASE/latest/download" ;;
+  *) RELEASE="$BASE/download/$VERSION" ;;
+esac
+URL="$RELEASE/$ASSET"
+SUMS="$RELEASE/SHASUMS256.txt"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
 say "downloading $ASSET ($VERSION)"
-curl -fsSL --retry 3 -o "$TMP/$ASSET" "$URL" 2>/dev/null || die "no release at $URL - the first release is not published yet, so there is nothing to install (see https://github.com/$REPO)"
+curl -fsSL --retry 3 -o "$TMP/$ASSET" "$URL" 2>/dev/null || die "no release at $URL - that version does not exist, or no release has been published yet (see https://github.com/$REPO)"
 curl -fsSL --retry 3 -o "$TMP/SHASUMS256.txt" "$SUMS" || die "the release has no SHASUMS256.txt"
 
 EXPECTED="$(grep " $ASSET\$" "$TMP/SHASUMS256.txt" | awk '{print $1}')"

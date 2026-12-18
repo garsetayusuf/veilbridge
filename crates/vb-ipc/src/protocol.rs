@@ -39,6 +39,8 @@ pub enum Body {
     /// Read one credential file the user named, and record its secrets.
     SecretImport { path: String },
     SecretList,
+    /// Remove a stored secret by name: its registry entry and its vault token.
+    SecretRemove { name: String },
     /// The merged policy read model for `project`: every key any layer defines, with
     /// its source. Nothing here is enforced yet.
     PolicyGet { project: String },
@@ -75,6 +77,7 @@ impl fmt::Debug for Body {
             Body::SecretAdd { name, class, .. } => write!(f, "SecretAdd {{ name: {name:?}, class: {class:?}, value: [hidden] }}"),
             Body::SecretImport { path } => write!(f, "SecretImport {{ path: {path:?} }}"),
             Body::SecretList => write!(f, "SecretList"),
+            Body::SecretRemove { name } => write!(f, "SecretRemove {{ name: {name:?} }}"),
             Body::PolicyGet { project } => write!(f, "PolicyGet {{ project: {project:?} }}"),
             Body::SessionList => write!(f, "SessionList"),
             Body::TokenList { project } => write!(f, "TokenList {{ project: {project:?} }}"),
@@ -228,6 +231,13 @@ pub struct SecretListData {
     pub secrets: Vec<SecretView>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SecretRemoveData {
+    pub name: String,
+    /// True when the secret (and its vault token) was removed.
+    pub removed: bool,
+}
+
 /// One stored token's metadata. No value, envelope, fingerprint or token ID.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TokenView {
@@ -354,6 +364,17 @@ mod tests {
             serde_json::to_value(&data).unwrap(),
             serde_json::json!({"tokens": [{"project": "p", "entity_type": "api_key", "class": "use_only", "created_at": 7, "revoked": true}]})
         );
+    }
+
+    #[test]
+    fn secret_remove_round_trips_and_hides_nothing_but_values() {
+        let r = Request { v: 1, id: 5, body: Body::SecretRemove { name: "OPENAI_API_KEY".into() } };
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json, serde_json::json!({"v": 1, "id": 5, "op": "secret_remove", "name": "OPENAI_API_KEY"}));
+        assert_eq!(serde_json::from_value::<Request>(json).unwrap(), r);
+        assert_eq!(format!("{:?}", Body::SecretRemove { name: "K".into() }), "SecretRemove { name: \"K\" }");
+        let data = SecretRemoveData { name: "OPENAI_API_KEY".into(), removed: true };
+        assert_eq!(serde_json::to_value(&data).unwrap(), serde_json::json!({"name": "OPENAI_API_KEY", "removed": true}));
     }
 
     #[test]

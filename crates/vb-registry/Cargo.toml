@@ -1,6 +1,6 @@
 [package]
 name = "vb-registry"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
@@ -10,8 +10,8 @@ base64.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-vb-detect = { version = "0.1.0", path = "../vb-detect" }
-vb-vault = { version = "0.1.0", path = "../vb-vault" }
+vb-detect = { path = "../vb-detect" }
+vb-vault = { path = "../vb-vault" }
 zeroize.workspace = true
 
 [dev-dependencies]

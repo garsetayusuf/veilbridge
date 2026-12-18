@@ -433,3 +433,25 @@ fn reversible_aliases_lists_only_live_reversible_aliases_of_the_session_and_proj
     v.revoke(&email, "test").unwrap();
     assert!(v.reversible_aliases("s1", "p").unwrap().is_empty());
 }
+
+#[test]
+fn removing_an_entity_deletes_its_tokens_aliases_and_revocations_only() {
+    let v = mem();
+    let gone = v.tokenize("p", "s", "key", "value-0123456789abcdef", ValueClass::UseOnly).unwrap();
+    v.alias("sess", &gone).unwrap();
+    v.revoke(&gone, "test").unwrap();
+    let kept = v.tokenize("p", "s", "other", "value-fedcba9876543210", ValueClass::UseOnly).unwrap();
+    // The same value in another project is a different identity and must survive.
+    let elsewhere = v.tokenize("p2", "s", "key", "value-0123456789abcdef", ValueClass::UseOnly).unwrap();
+
+    assert_eq!(v.remove_entity("p", "s", "key").unwrap(), 1);
+    assert_eq!(v.remove_entity("p", "s", "key").unwrap(), 0, "already gone");
+    assert_eq!(v.token_count().unwrap(), 2);
+    let rows = |sql: &str| -> i64 { v.raw_connection().query_row(sql, [], |r| r.get(0)).unwrap() };
+    assert_eq!(rows("SELECT COUNT(*) FROM aliases"), 0);
+    assert_eq!(rows("SELECT COUNT(*) FROM revocations"), 0);
+    assert!(v.list_tokens(None).unwrap().iter().any(|t| t.entity_type == "other"));
+    assert!(v.resolve_alias("sess", "p2", &v.alias("sess", &elsewhere).unwrap()).is_ok());
+    // The surviving token still resolves in its own project.
+    assert!(v.resolve_alias("sess", "p", &v.alias("sess", &kept).unwrap()).is_ok());
+}

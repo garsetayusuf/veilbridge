@@ -22,7 +22,7 @@ function Table({ className, ...props }: React.ComponentProps<'table'>) {
       data-slot="table-container"
       // A tab stop only when it can actually scroll, so keyboard users never land on a dead one.
       tabIndex={scrollable ? 0 : undefined}
-      className="relative w-full overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="relative w-full overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
     >
       <table data-slot="table" className={cn('w-full caption-bottom text-sm', className)} {...props} />
     </div>

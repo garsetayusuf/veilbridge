@@ -32,7 +32,7 @@ function Switch({
       data-slot="switch"
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        'relative inline-flex h-5 w-9 shrink-0 items-center rounded-md p-0.5 transition-colors duration-150 after:absolute after:-inset-1.5 after:content-[""] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50',
+        'relative inline-flex h-5 w-9 shrink-0 items-center rounded-md p-0.5 transition-colors duration-150 after:absolute after:-inset-1.5 after:content-[""] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50',
         checked ? 'bg-primary' : 'border border-input bg-surface-hover',
         className,
       )}

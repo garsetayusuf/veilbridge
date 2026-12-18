@@ -6,9 +6,9 @@ type AlertTone = 'info' | 'warning' | 'danger' | 'success'
 
 const tones: Record<AlertTone, { box: string; title: string }> = {
   info: { box: 'border-l-primary bg-surface', title: 'text-foreground' },
-  warning: { box: 'border-l-warning bg-[#2A1F0E]', title: 'text-warning' },
-  danger: { box: 'border-l-danger bg-[#2C1416]', title: 'text-danger' },
-  success: { box: 'border-l-success bg-[#0E2A1D]', title: 'text-success' },
+  warning: { box: 'border-l-warning bg-alert-warning', title: 'text-warning' },
+  danger: { box: 'border-l-danger bg-alert-danger', title: 'text-danger' },
+  success: { box: 'border-l-success bg-alert-success', title: 'text-success' },
 }
 
 function Alert({

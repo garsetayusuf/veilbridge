@@ -40,7 +40,7 @@ void initSession().then(() => {
               success: '!border-[#1F5C3E] !bg-[#0E2A1D]',
               error: '!border-[#5C2430] !bg-[#2C1416]',
               warning: '!border-[#5C431C] !bg-[#2A1F0E]',
-              info: '!border-[#3B3266] !bg-[#1D1A2E]',
+              info: '!border-chip-border !bg-accent-subtle',
               title: 'font-medium',
               description: 'text-muted-foreground',
               actionButton:

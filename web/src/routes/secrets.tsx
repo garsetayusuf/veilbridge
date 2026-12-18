@@ -106,7 +106,7 @@ function TabList<T extends string>({
   onChange: (value: T) => void
 }) {
   return (
-    <div role="tablist" aria-label={label} className="flex gap-1 border-b border-border">
+    <div role="tablist" aria-label={label} className="inline-flex rounded-md bg-surface-raised p-1">
       {tabs.map((tab) => (
         <button
           key={tab.value}
@@ -126,9 +126,9 @@ function TabList<T extends string>({
             document.getElementById(`tab-${tabs[next].value}`)?.focus()
           }}
           className={cn(
-            '-mb-px h-9 border-b-2 px-3 text-sm font-medium transition-colors duration-150',
+            'h-7 rounded-sm border border-transparent px-3 text-[13px] font-medium transition-colors duration-150',
             value === tab.value
-              ? 'border-primary text-foreground'
+              ? 'border-border bg-surface text-foreground'
               : 'border-transparent text-muted-foreground hover:text-foreground',
           )}
         >

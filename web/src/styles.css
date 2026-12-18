@@ -16,10 +16,10 @@
   --vb-text: #e7e9ef;
   --vb-muted: #9aa0ac;
   --vb-faint: #7c8391;
-  --vb-accent: #9d8cff;
-  --vb-accent-hover: #b0a3ff;
-  --vb-accent-pressed: #8877f0;
-  --vb-accent-subtle: #1d1a2e;
+  --vb-accent: #00e5ff;
+  --vb-accent-hover: #5cf0ff;
+  --vb-accent-pressed: #00bfd4;
+  --vb-accent-subtle: #08262b;
   --vb-success: #3dd68c;
   --vb-warning: #f5b94a;
   --vb-danger: #ff6b6b;
@@ -84,6 +84,11 @@
   --color-primary-hover: var(--vb-accent-hover);
   --color-primary-pressed: var(--vb-accent-pressed);
   --color-accent-subtle: var(--vb-accent-subtle);
+  --color-chip-text: #a5f3fc;
+  --color-chip-border: #0f4f59;
+  --color-alert-warning: #2a1f0e;
+  --color-alert-danger: #2c1416;
+  --color-alert-success: #0e2a1d;
 
   /* Radius scale - DESIGN.md 4 */
   --radius-sm: 6px;
@@ -116,7 +121,7 @@
     scroll-margin-top: 4.5rem;
   }
   ::selection {
-    background: #9d8cff33;
+    background: #00e5ff33;
   }
   button:not(:disabled),
   [role='button']:not([aria-disabled='true']),

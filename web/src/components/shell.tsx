@@ -98,15 +98,23 @@ function Shell() {
             >
               <Menu />
             </Button>
-            <p className="truncate text-[13px] text-muted-foreground">
-              <span className="text-faint">{t(`shell.nav.${meta?.section ?? 'console'}`)}</span>
-              <span aria-hidden="true" className="px-1.5 text-faint">
-                /
-              </span>
-              <span>{meta ? t(meta.titleKey) : t('page.notFound')}</span>
-            </p>
+            <div className="flex min-w-0 items-baseline gap-3">
+              <h1 className="truncate text-xl leading-7 font-semibold">
+                {meta ? t(meta.titleKey) : t('page.notFound')}
+              </h1>
+              {meta ? (
+                <p className="hidden truncate text-[13px] text-muted-foreground md:block">{t(meta.descriptionKey)}</p>
+              ) : null}
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <span className="hidden items-center gap-1.5 rounded-sm border border-border bg-surface px-2 py-1 font-mono text-xs text-muted-foreground sm:flex">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
+              127.0.0.1
+            </span>
+            <span className="hidden text-xs font-medium tracking-[0.04em] text-faint uppercase md:inline">
+              {t('shell.localOnly')}
+            </span>
             <ConnectionBadge />
             <LanguageSwitcher />
             <AccountMenu />
@@ -234,8 +242,8 @@ function AccountMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="rounded-full" aria-label={t('shell.accountMenu')}>
-          <Avatar className="size-8">
+        <Button variant="ghost" size="icon" className="rounded-md" aria-label={t('shell.accountMenu')}>
+          <Avatar className="size-8 rounded-md">
             <AvatarFallback className="border border-border-strong bg-surface-raised text-xs font-semibold">
               {initials(name) ?? <UserRound className="size-4" aria-hidden="true" />}
             </AvatarFallback>

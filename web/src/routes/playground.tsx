@@ -449,7 +449,7 @@ function markedText(text: string, replacements: Replacement[]): ReactNode[] {
       <mark
         key={index}
         title={`Replaced with ${replacement.placeholder}`}
-        className="rounded-sm border border-[#3B3266] bg-accent-subtle px-1 text-[#CFC7FF]"
+        className="rounded-sm border border-chip-border bg-accent-subtle px-1 text-chip-text"
       >
         {replacement.placeholder}
       </mark>,

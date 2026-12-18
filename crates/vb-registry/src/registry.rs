@@ -57,9 +57,9 @@ impl Item {
         &self.provenance[0].key
     }
 
-    /// A name for the vault's entity type: lowercase letters, digits and underscores.
+    /// A name for the vault's entity type: letters, digits and underscores, case kept.
     fn entity_type(&self) -> String {
-        let mut s: String = self.name().chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+        let mut s: String = self.name().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
         s.truncate(64);
         s
     }

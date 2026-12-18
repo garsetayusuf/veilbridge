@@ -255,7 +255,7 @@ fn a_revoked_secret_is_still_removed_from_text() {
     let mut core = open(dir.path());
     add(&mut core, "KEY", KEY, "use_only");
     sanitize(&mut core, "s", KEY); // creates the token in project "proj"
-    let token = core.vault().tokenize("proj", "sanitize", "key", KEY, ValueClass::UseOnly).unwrap();
+    let token = core.vault().tokenize("proj", "sanitize", "KEY", KEY, ValueClass::UseOnly).unwrap();
     core.vault().revoke(&token, "test").unwrap();
     let s = sanitize(&mut core, "s", &format!("again {KEY}"));
     assert_eq!(s.text, "again <VB:REDACTED:KEY>");
@@ -579,14 +579,34 @@ fn a_removed_secret_is_gone_from_the_list_the_vault_and_a_restart() {
         // The vault token went with it: only the other secret is left in the registry project.
         let tokens: TokenListData = core.handle(Body::TokenList { project: Some("_registry".into()) }).into_data().unwrap();
         assert_eq!(tokens.tokens.len(), 1);
-        assert_eq!(tokens.tokens[0].entity_type, "keep_key");
+        assert_eq!(tokens.tokens[0].entity_type, "KEEP_KEY");
     }
     let mut core = open(dir.path());
     assert_eq!(core.secret_count(), 1, "the removed secret is not reloaded after a restart");
     let list: SecretListData = core.handle(Body::SecretList).into_data().unwrap();
     assert_eq!(list.secrets.len(), 1);
-    assert!(list.secrets[0].name.eq_ignore_ascii_case("keep_key"), "{}", list.secrets[0].name);
-    assert!(!list.secrets.iter().any(|s| s.name.eq_ignore_ascii_case("gone_key")));
+    assert_eq!(list.secrets[0].name, "KEEP_KEY", "the name keeps its case across a restart");
+    assert!(list.secrets.iter().all(|s| !s.name.eq_ignore_ascii_case("gone_key")));
+    // And the original spelling is still the one `secret remove` takes.
+    let removed: SecretRemoveData = core.handle(Body::SecretRemove { name: "KEEP_KEY".into() }).into_data().unwrap();
+    assert!(removed.removed);
+    assert_eq!(core.secret_count(), 0);
+}
+
+#[test]
+fn a_name_from_a_lowercase_vault_can_still_be_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    add(&mut core, "LEGACY_KEY", KEY, "use_only");
+    // Simulate a vault written by an earlier version, where the entity was lowercase.
+    let vault = core.vault();
+    vault.remove_entity("_registry", "registry", "LEGACY_KEY").unwrap();
+    vault.tokenize("_registry", "registry", "legacy_key", KEY, ValueClass::UseOnly).unwrap();
+    assert_eq!(vault.list_tokens(Some("_registry")).unwrap().len(), 1);
+    let removed: SecretRemoveData = core.handle(Body::SecretRemove { name: "LEGACY_KEY".into() }).into_data().unwrap();
+    assert!(removed.removed);
+    assert_eq!(core.secret_count(), 0);
+    assert!(core.vault().list_tokens(Some("_registry")).unwrap().is_empty(), "the lowercase token went with it");
 }
 
 #[test]

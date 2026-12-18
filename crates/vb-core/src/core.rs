@@ -297,16 +297,27 @@ impl Core {
         if name.trim().is_empty() || name.len() > MAX_NAME {
             return Outcome::err(code::BAD_REQUEST, format!("name must be 1 to {MAX_NAME} bytes"));
         }
-        if !self.registry.items().iter().any(|i| i.name() == name) {
-            return Outcome::err(code::NOT_FOUND, format!("no secret named {name:?}"));
-        }
+        let items = self.registry.items();
+        let resolved = match items.iter().find(|i| i.name() == name) {
+            Some(i) => i.name().to_string(),
+            None => {
+                // Names restored from a vault written by an older version come back lowercase.
+                let mut matches = items.iter().filter(|i| i.name().eq_ignore_ascii_case(name));
+                match (matches.next(), matches.next()) {
+                    (Some(one), None) => one.name().to_string(),
+                    _ => return Outcome::err(code::NOT_FOUND, format!("no secret named {name:?}")),
+                }
+            }
+        };
         // The vault first: if it fails, the registry entry (and the index) is untouched.
-        if let Err(e) = self.vault.remove_entity(REGISTRY_PROJECT, REGISTRY_SCOPE, &entity_name(name)) {
-            return Outcome::err(code::INTERNAL, format!("could not remove the secret: {e}"));
+        for entity in [entity_name(&resolved), legacy_entity_name(&resolved)] {
+            if let Err(e) = self.vault.remove_entity(REGISTRY_PROJECT, REGISTRY_SCOPE, &entity) {
+                return Outcome::err(code::INTERNAL, format!("could not remove the secret: {e}"));
+            }
         }
-        let removed = self.registry.remove(name);
+        let removed = self.registry.remove(&resolved);
         self.reindex();
-        Outcome::ok(&SecretRemoveData { name: name.to_string(), removed: removed > 0 })
+        Outcome::ok(&SecretRemoveData { name: resolved, removed: removed > 0 })
     }
 
     fn secret_import(&mut self, path: &str) -> Outcome {
@@ -364,11 +375,17 @@ pub(crate) fn parse_class(s: &str) -> Option<ValueClass> {
     s.parse().ok()
 }
 
-/// A name for the vault's entity type: lowercase letters, digits and underscores.
+/// A name for the vault's entity type: letters, digits and underscores. Case is kept
+/// so a name added as `MIXED_CASE_KEY` is still listed and removable after a restart.
 pub(crate) fn entity_name(name: &str) -> String {
-    let mut s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    let mut s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     s.truncate(64);
     s
+}
+
+/// The lowercase form earlier versions stored entity names in; removal checks it too.
+fn legacy_entity_name(name: &str) -> String {
+    entity_name(name).to_ascii_lowercase()
 }
 
 fn create_private_dir(path: &Path) -> std::io::Result<()> {

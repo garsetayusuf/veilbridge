@@ -373,9 +373,22 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
                     home
                 }
             };
-            // (No MCP registration here: headless Gemini does not register MCP tools
-            // before the first turn even when the server connects fine standalone
-            // (`gemini mcp list` shows it Connected), so S06 cannot run for Gemini.)
+            // MCP servers must be in `$GEMINI_CLI_HOME/.gemini/settings.json`: the
+            // project-level config is not loaded in headless mode even with
+            // --skip-trust, while this user-scope file registers the tools before the
+            // first request (checked against gemini-cli 0.73.0, 2026-12-19). Merge, so
+            // the auth entry (and, protected, the hooks) in the same file survive.
+            let settings_path = gemini_dir.join("settings.json");
+            let mut settings: serde_json::Value = std::fs::read(&settings_path)
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or_else(|| serde_json::json!({}));
+            settings["security"]["auth"]["selectedType"] = serde_json::json!("gemini-api-key");
+            settings["mcpServers"]["customer-db"] = serde_json::json!({
+                "command": exe.display().to_string(),
+                "args": ["mcp-server", "--manifest", manifest],
+            });
+            std::fs::write(&settings_path, serde_json::to_vec_pretty(&settings)?)?;
             std::fs::create_dir_all(gemini_dir.join("agents"))?;
             std::fs::write(gemini_dir.join("agents").join("reader.md"), READER)?;
         }

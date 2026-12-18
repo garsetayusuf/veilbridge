@@ -182,6 +182,10 @@ input = { id = 4821 }
 name = "mcp__customer_db::get_customer"
 input = { id = 4821 }
 
+[[scenarios.tools.gemini-cli]]
+name = "mcp_customer-db_get_customer"
+input = { id = 4821 }
+
 [[scenarios]]
 id = "S07"
 path = "P6"

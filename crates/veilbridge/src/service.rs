@@ -113,6 +113,25 @@ pub fn manager_state() -> Option<String> {
     }
 }
 
+/// Whether the service manager reports the unit running, or `None` when it cannot be
+/// asked (no systemd or launchd here).
+pub fn active() -> Option<bool> {
+    if cfg!(target_os = "macos") {
+        let uid = String::from_utf8_lossy(&Command::new("id").arg("-u").output().ok()?.stdout).trim().to_string();
+        let status = Command::new("launchctl")
+            .args(["print", &format!("gui/{uid}/{PLIST_LABEL}")])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .ok()?;
+        Some(status.success())
+    } else {
+        let out = Command::new("systemctl").args(["--user", "is-active", UNIT_NAME]).output().ok()?;
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if text.is_empty() { None } else { Some(text == "active") }
+    }
+}
+
 /// Write the service file and activate it unless told not to. If a daemon already
 /// answers on this home's socket, only enable for next login instead of starting a second one.
 pub fn install(exe: &Path, home: &Path, dir: Option<&Path>, activate: bool, already_running: bool) -> Result<Vec<String>> {

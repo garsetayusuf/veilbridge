@@ -27,6 +27,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use vb_ipc::{Body as IpcBody, Client, DiscoverData, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, StatusData, TokenListData};
 
+use crate::service;
+
 pub struct DashboardConfig {
     pub port: u16,
     pub home: PathBuf,
@@ -120,6 +122,9 @@ pub fn run(config: DashboardConfig) -> Result<()> {
             .route("/api/audit", get(api_audit))
             .route("/api/agents", get(api_agents))
             .route("/api/doctor", get(api_doctor))
+            .route("/api/settings", get(api_settings))
+            .route("/api/service/install", post(api_service_install))
+            .route("/api/service/uninstall", post(api_service_uninstall))
             .route("/api/setup", post(api_setup))
             .route("/api/login", post(api_login))
             .route("/api/logout", post(api_logout))
@@ -1047,6 +1052,92 @@ fn line_json(line: &crate::doctor::Line) -> serde_json::Value {
         Level::Info => "info",
     };
     serde_json::json!({ "level": level, "what": line.what, "detail": line.detail, "fix": line.fix })
+}
+
+/// The daemon home, the version, and the boot service's state.
+async fn api_settings(State(state): State<Arc<AppState>>) -> Response {
+    let home = state.home.clone();
+    match blocking(move || settings_json(&home)).await {
+        Ok(v) => Json(v).into_response(),
+        Err(response) => response,
+    }
+}
+
+fn settings_json(home: &Path) -> Result<serde_json::Value> {
+    Ok(serde_json::json!({
+        "home": canonical(home).display().to_string(),
+        "version": env!("CARGO_PKG_VERSION"),
+        "service": service_json(home)?,
+    }))
+}
+
+fn canonical(home: &Path) -> PathBuf {
+    std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf())
+}
+
+/// The boot service as `veilbridge service status` sees it, plus whether the manager
+/// reports it running (`null` where systemd/launchd cannot be asked).
+fn service_json(home: &Path) -> Result<serde_json::Value> {
+    let exe = std::env::current_exe().context("cannot find this program's own path")?;
+    let (_, state) = service::status(&exe, &canonical(home), None)?;
+    Ok(serde_json::json!({ "installed": state.is_some(), "active": service::active(), "manager": manager_name() }))
+}
+
+fn manager_name() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "launchd"
+    } else if cfg!(target_os = "linux") {
+        "systemd"
+    } else {
+        "unknown"
+    }
+}
+
+/// Install the user-level boot service, as `veilbridge service install` does (no root).
+async fn api_service_install(State(state): State<Arc<AppState>>) -> Response {
+    if let Err(e) = service::require_supported() {
+        return error(StatusCode::NOT_IMPLEMENTED, &format!("{e}"));
+    }
+    let home = state.home.clone();
+    match blocking(move || {
+        let exe = std::env::current_exe().context("cannot find this program's own path")?;
+        let home = canonical(&home);
+        let running = Client::connect(&crate::socket_path(&home)).is_ok();
+        service::install(&exe, &home, None, true, running)?;
+        service_json(&home)
+    })
+    .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(response) => response,
+    }
+}
+
+/// Stop and remove it again, as `veilbridge service uninstall` does.
+async fn api_service_uninstall(State(state): State<Arc<AppState>>) -> Response {
+    if let Err(e) = service::require_supported() {
+        return error(StatusCode::NOT_IMPLEMENTED, &format!("{e}"));
+    }
+    let home = state.home.clone();
+    match blocking(move || {
+        let home = canonical(&home);
+        service::uninstall(None, true)?;
+        service_json(&home)
+    })
+    .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(response) => response,
+    }
+}
+
+/// Run a blocking job off the async workers; its error becomes a 500 with the message.
+async fn blocking<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T, Response> {
+    match tokio::task::spawn_blocking(job).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(e)) => Err(error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}"))),
+        Err(_) => Err(error(StatusCode::INTERNAL_SERVER_ERROR, "internal error")),
+    }
 }
 
 #[cfg(unix)]

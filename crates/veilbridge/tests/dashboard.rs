@@ -1223,3 +1223,80 @@ fn doctor_returns_structured_lines_to_the_dashboard_and_the_cli() {
     assert_eq!(cli.status.code(), Some(1));
     assert_eq!(String::from_utf8_lossy(&cli.stdout), expected);
 }
+
+#[test]
+fn settings_reports_and_manages_the_boot_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let user_home = dir.path().join("user");
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&user_home).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    let unit = if cfg!(target_os = "macos") {
+        user_home.join("Library/LaunchAgents/dev.veilbridge.daemon.plist")
+    } else {
+        user_home.join(".config/systemd/user/veilbridge.service")
+    };
+    // Fake service managers: they say the unit is active only while its file exists.
+    let fake = |name: &str, body: &str| {
+        let p = bin.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    fake("id", "echo 501");
+    fake("systemctl", &format!("case \"$*\" in *is-active*) [ -f '{}' ] && echo active || echo inactive ;; *) exit 0 ;; esac", unit.display()));
+    fake("launchctl", &format!("case \"$1\" in print) [ -f '{}' ] && exit 0 || exit 1 ;; *) exit 0 ;; esac", unit.display()));
+    let xdg = user_home.join(".config");
+    let env = [
+        ("HOME", user_home.to_str().unwrap()),
+        ("XDG_CONFIG_HOME", xdg.to_str().unwrap()),
+        ("PATH", bin.to_str().unwrap()),
+    ];
+    let dashboard = start_dashboard_with(&home, &env);
+    let auth = bearer(&dashboard.token);
+    let settings = || -> serde_json::Value {
+        let (status, body) = request(dashboard.port, "/api/settings", &[("authorization", &auth)]);
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str(&body).unwrap()
+    };
+    let v = settings();
+    assert_eq!(v["home"], std::fs::canonicalize(&home).unwrap().display().to_string());
+    let cli = Command::new(env!("CARGO_BIN_EXE_veilbridge")).arg("--version").output().unwrap();
+    assert_eq!(v["version"], String::from_utf8_lossy(&cli.stdout).split_whitespace().nth(1).unwrap());
+    let manager = if cfg!(target_os = "macos") { "launchd" } else { "systemd" };
+    assert_eq!(v["service"]["manager"], manager);
+    assert_eq!(v["service"]["installed"], false);
+    assert_eq!(v["service"]["active"], false, "the fake manager is askable and says inactive: {v}");
+    // Install writes the unit, and the status reflects it.
+    let (status, _, body) = post_json(dashboard.port, "/api/service/install", "", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["installed"], true, "{v}");
+    assert_eq!(v["active"], true, "{v}");
+    assert!(unit.exists(), "no unit at {}", unit.display());
+    // A manager that cannot be asked yields active: null, not an error.
+    for name in ["systemctl", "launchctl", "id"] {
+        let _ = std::fs::remove_file(bin.join(name));
+    }
+    let v = settings();
+    assert_eq!(v["service"]["installed"], true, "{v}");
+    assert!(v["service"]["active"].is_null(), "{v}");
+    // Uninstall removes it again.
+    let (status, _, body) = post_json(dashboard.port, "/api/service/uninstall", "", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["installed"], false, "{v}");
+    assert!(!unit.exists());
+    // Cookie writes need a same-origin signal and the CSRF token.
+    let (status, headers, setup) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{setup}");
+    let cookie = format!("vb_session={}", session_cookie(&headers).unwrap());
+    let csrf = csrf_of(&setup);
+    let (status, _, _) = post_json(dashboard.port, "/api/service/install", "", &[("cookie", &cookie), ("origin", "https://evil.example"), ("x-vb-csrf", &csrf)]);
+    assert_eq!(status, 403);
+    let origin = format!("http://127.0.0.1:{}", dashboard.port);
+    let (status, _, _) = post_json(dashboard.port, "/api/service/install", "", &[("cookie", &cookie), ("origin", &origin)]);
+    assert_eq!(status, 403, "the CSRF token is required too");
+}

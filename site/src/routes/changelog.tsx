@@ -8,17 +8,25 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
+const VERSION = 'v0.1.0-alpha.1'
+const DATE = '2026-12-19'
+
 const ADDED = [
   'The daemon: a local secret registry and vault (sealed values, per-session aliases) over a private Unix-socket IPC with peer-credential checks, timeouts and fail-closed handling.',
-  'Secret detection and sanitization across 30 regions, every encoding of a known value, and format-valid stand-ins for reversible values.',
+  'Secret detection and sanitization: 40 secret and personal-data kinds across 30 regions, every encoding of a known value, and format-valid stand-ins for reversible values.',
   'Agent hooks for Claude Code, Codex, Gemini CLI, Copilot CLI, Cursor, OpenCode and oh-my-pi, as user-level or managed (system-wide) installs, with integrity checks.',
   'The provider gateway: sanitizes model requests for Anthropic, OpenAI and Gemini wire formats, streaming and not, and fails closed.',
   'The execution broker (veilbridge exec, the MCP exec tool): restores aliases inside one command only and sanitizes its output.',
   'The egress proxy: host allowlist and plain-HTTP body scanning.',
   "Landlock sealing in the launcher: the agent's file access is sealed so the daemon's key and vault stay unreadable to it.",
-  'The MCP server (veilbridge serve mcp): read_file, list_secrets and exec.',
-  "Display-only restoration on Claude Code's MessageDisplay hook, for projects that opt in.",
+  'The MCP server (veilbridge serve mcp): read_file, list_secrets and exec. veilbridge mcp install registers it, and veilbridge skill install writes standing instructions, for every agent.',
+  "Display-only restoration on Claude Code's MessageDisplay hook, only from the user's own ~/.veilbridge/display-policy.toml (mode 0600), toggled in the dashboard. A project file cannot opt in, and the model never receives the originals.",
   'veilbridge run and shell: launch an agent with a scrubbed environment, gateway, egress proxy, and continuous hook checks.',
+  'The web dashboard (veilbridge serve dashboard, started by veilbridge run): a loopback-only console with one account (first-run setup, login, password change and reset) and pages for overview, secrets, policy, agents, sessions, activity, audit, playground and settings.',
+  'The policy read model: project, user and managed layers merged with the source of each key, managed keys locked, and every file error reported by file and key. It is a read model: gateway, egress and value-class entries are not enforced yet.',
+  'Session tracking: per-session aliases, and a sessions page with each session, its project, first and last seen time and request count.',
+  'Secret removal from the vault by name.',
+  'The installer (install.sh) and the release workflow: Linux binaries for x86_64 and aarch64, SHA-256 checksums, and a GitHub Release with pre-release tags marked as such.',
   'The canary harness (vb-harness) and its committed baselines for measuring what an agent leaks.',
 ] as const
 
@@ -32,15 +40,21 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
-        <section aria-labelledby="unreleased" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+        <section aria-labelledby="v0-1-0-alpha-1" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 id="unreleased" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
-              Unreleased
+            <h2 id="v0-1-0-alpha-1" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
-              No release yet
+              Pre-release
             </Badge>
+            <time dateTime={DATE} className="font-mono text-xs text-faint">
+              {DATE}
+            </time>
           </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            The first public pre-release. It is early: do not rely on it with real secrets yet.
+          </p>
           <h3 className="mt-6 text-base font-semibold text-foreground">Added</h3>
           <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
             {ADDED.map((item) => (

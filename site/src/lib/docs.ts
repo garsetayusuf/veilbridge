@@ -45,6 +45,7 @@ export const DOCS_PAGES = [
       'MCP and skill registration',
       'Environment the launcher handles',
       'Display-only restoration',
+      'Policy layers (read model)',
     ],
   },
   {
@@ -71,7 +72,7 @@ export const DOCS_PAGES = [
     title: 'Changelog',
     group: 'Reference',
     snippet: 'What has changed so far.',
-    headings: ['Unreleased'],
+    headings: ['v0.1.0-alpha.1'],
   },
 ] as const
 

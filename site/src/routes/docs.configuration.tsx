@@ -120,10 +120,37 @@ function ConfigurationPage() {
 
       <DocH2>Display-only restoration</DocH2>
       <DocP>
-        A project can opt in to display-only restoration on Claude Code&apos;s MessageDisplay hook with a{' '}
-        <InlineCode>.veilbridge.toml</InlineCode> file at its root and{' '}
-        <InlineCode>restore_in_responses = &quot;display_only&quot;</InlineCode>. It is display-only: the model never
-        receives the originals, and there is no restore command on purpose.
+        The display policy is your own file, <InlineCode>~/.veilbridge/display-policy.toml</InlineCode> (mode 0600),
+        toggled from the dashboard&apos;s Policies page. It is read from the daemon home, not from a project: a
+        project folder is agent-writable, so a <InlineCode>.veilbridge.toml</InlineCode> there cannot opt itself in.
+      </DocP>
+      <DocP>
+        When it is on, Claude Code&apos;s MessageDisplay hook may show reversible values on your screen. It is
+        display-only: the model never receives the originals, secrets and redactions are never restored, and there is
+        no restore command on purpose.
+      </DocP>
+
+      <DocH2>Policy layers (read model)</DocH2>
+      <DocP>
+        Separately from the display policy, the daemon merges three policy layers for a project, lowest precedence
+        first:
+      </DocP>
+      <DocUl>
+        <li>
+          project: <InlineCode>&lt;project&gt;/.veilbridge.toml</InlineCode>, committed and agent-writable;
+        </li>
+        <li>
+          user: <InlineCode>&lt;daemon home&gt;/policy.toml</InlineCode>;
+        </li>
+        <li>
+          managed: <InlineCode>/etc/veilbridge/policy.d/*.toml</InlineCode>, root-owned, sorted with later files
+          winning.
+        </li>
+      </DocUl>
+      <DocP>
+        The highest layer that defines a key wins, and a key set by the managed layer is locked. This is a read model
+        only: gateway, egress and value-class entries are merged and reported, not enforced yet. A file that cannot
+        be read, parsed or validated is reported by file and key, and its entries must not be trusted.
       </DocP>
     </article>
   )

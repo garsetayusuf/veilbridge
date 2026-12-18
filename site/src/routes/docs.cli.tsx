@@ -19,6 +19,10 @@ const GROUPS: { title: string; commands: [command: string, description: string][
         'veilbridge serve daemon',
         'Run the daemon in the foreground. Stop it with Ctrl-C or SIGTERM. It also finds personal data.',
       ],
+      [
+        'veilbridge serve dashboard',
+        'The local web console and its API, bound to 127.0.0.1 only. --port N (default 8666); --no-open keeps it from opening a browser. veilbridge run starts one per run.',
+      ],
       ['veilbridge status', 'Is the daemon running, and how many secrets it holds.'],
     ],
   },
@@ -34,6 +38,7 @@ const GROUPS: { title: string; commands: [command: string, description: string][
         'Read credential files (.env, .npmrc, .pypirc, AWS, Docker, Kubernetes, git, Terraform) and record their secrets.',
       ],
       ['veilbridge secret list', 'List the secrets and where each came from. Values are never shown.'],
+      ['veilbridge secret remove NAME', 'Remove a secret from the vault by name.'],
       ['veilbridge discover [DIR]', 'List credential files without reading them. --include-home also looks in your home folder.'],
     ],
   },
@@ -114,6 +119,10 @@ const GROUPS: { title: string; commands: [command: string, description: string][
       [
         'veilbridge service install|uninstall|status',
         'Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS.',
+      ],
+      [
+        'veilbridge dashboard reset-password',
+        'Reset the dashboard account password. The new password is read twice from standard input, never from the command line.',
       ],
     ],
   },

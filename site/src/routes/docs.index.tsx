@@ -9,6 +9,11 @@ export const Route = createFileRoute('/docs/')({
   head: () => ({ meta: [{ title: 'Docs - Veilbridge' }, { name: 'description', content: 'Veilbridge documentation: what it is, quick start and common questions.' }] }),
 })
 
+const INSTALL_URL = 'https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh'
+const PRERELEASE = 'v0.1.0-alpha.1'
+// GitHub's "latest" skips pre-releases, so the first release has to be pinned by tag.
+const INSTALL_PRERELEASE_COMMAND = `curl -fsSL ${INSTALL_URL} | VEILBRIDGE_VERSION=${PRERELEASE} sh`
+
 const NEXT_PAGES = [
   { to: '/docs/cli', title: 'CLI reference', body: 'Every command, the agent ids and the exit codes.' },
   { to: '/docs/agents', title: 'Agents', body: 'The seven supported agents and what each integration gets.' },
@@ -31,7 +36,7 @@ const FAQ = [
   {
     question: 'Does it ever show my secret values?',
     answer:
-      'No. The model sees placeholders such as <S1>, never the value. Values are never rendered, not even masked, and there is no restore command on purpose.',
+      'Not in the dashboard or the model context: the dashboard shows names and sources only, and the model sees placeholders such as <S1>, never the value. Reversible values can be shown on your screen only when you enable display-only restoration in the dashboard (your own ~/.veilbridge/display-policy.toml); the broker also resolves placeholders inside a child command\u2019s environment when it runs one. There is no restore command on purpose.',
   },
   {
     question: 'What happens when the daemon is down?',
@@ -88,10 +93,10 @@ function DocsOverview() {
 
       <DocH2 id="quick-start">Quick start</DocH2>
       <DocP>
-        There is no release yet: nothing on crates.io, no installer, no prebuilt binary. For now everything runs by
-        hand through Docker from the repository (Docker is the only requirement); nothing needs a local Rust
-        toolchain on your machine.
+        The first pre-release, <InlineCode>{PRERELEASE}</InlineCode>, is on GitHub Releases and installs on Linux
+        (x86_64 or aarch64). GitHub&apos;s latest skips pre-releases, so pin the tag:
       </DocP>
+      <CommandBlock label="install" command={INSTALL_PRERELEASE_COMMAND} />
       <DocP>
         Start the daemon in one shell. It is the long-lived process that holds your secrets, and every other command
         talks to it over a private local socket.
@@ -107,6 +112,10 @@ function DocsOverview() {
       <DocP>
         The daemon and the commands must run in the same container or shell session, because they talk over a Unix
         socket in the daemon&apos;s home folder (<InlineCode>~/.veilbridge</InlineCode> by default).
+      </DocP>
+      <DocP>
+        Docker is for development and the canary harness, not for running a release: the installer gives you the
+        binary, and building from source needs the repository and a Rust toolchain.
       </DocP>
 
       <Callout title="For a setup the agent cannot undo" tone="info">

@@ -58,6 +58,28 @@ fn open_again(dir: &Path) -> Core {
     open(dir)
 }
 
+#[cfg(unix)]
+#[test]
+fn an_existing_home_is_tightened_to_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+
+    // A home made by hand (mkdir, mode 755) must not stay readable by other users.
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
+    drop(open(dir.path()));
+    assert_eq!(mode(&home), 0o700);
+
+    // One already private is left as it is.
+    let private = dir.path().join("private");
+    std::fs::create_dir(&private).unwrap();
+    std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(Core::open(&private).unwrap());
+    assert_eq!(mode(&private), 0o700);
+}
+
 
 #[test]
 fn a_secret_added_by_hand_is_found_and_replaced_in_text() {

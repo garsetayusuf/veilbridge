@@ -335,8 +335,16 @@ pub(crate) fn entity_name(name: &str) -> String {
 fn create_private_dir(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::DirBuilderExt;
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(path)
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(path)?;
+        // The mode above only applies when we create the folder: a home made earlier by hand
+        // can be group/other-readable, and the owner can still tighten it.
+        if std::fs::metadata(path)?.permissions().mode() & 0o077 != 0
+            && let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+        {
+            eprintln!("warning: {} is readable by other users and could not be restricted to mode 700: {e}", path.display());
+        }
+        Ok(())
     }
     #[cfg(not(unix))]
     {

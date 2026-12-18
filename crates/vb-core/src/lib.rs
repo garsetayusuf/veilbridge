@@ -8,7 +8,9 @@ mod core;
 mod display;
 mod error;
 mod keyfile;
+pub mod policy;
 mod sanitize;
+mod sessions;
 
 pub use core::Core;
 pub use display::DISPLAY_POLICY_FILE;

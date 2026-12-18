@@ -9,6 +9,7 @@ import {
   Settings,
   SlidersHorizontal,
   Stethoscope,
+  Users,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -49,6 +50,12 @@ export const pageMeta = {
     titleKey: 'page.activity.title',
     descriptionKey: 'page.activity.description',
     icon: Activity,
+    section: 'console',
+  },
+  '/sessions': {
+    titleKey: 'page.sessions.title',
+    descriptionKey: 'page.sessions.description',
+    icon: Users,
     section: 'console',
   },
   '/playground': {

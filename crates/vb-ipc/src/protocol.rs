@@ -39,6 +39,11 @@ pub enum Body {
     /// Read one credential file the user named, and record its secrets.
     SecretImport { path: String },
     SecretList,
+    /// The merged policy read model for `project`: every key any layer defines, with
+    /// its source. Nothing here is enforced yet.
+    PolicyGet { project: String },
+    /// The sessions the daemon has seen, newest first.
+    SessionList,
     /// List stored tokens' metadata (never values), for one project or all of them.
     TokenList { project: Option<String> },
     /// List credential files under `root` (and in `home`) without reading them.
@@ -70,6 +75,8 @@ impl fmt::Debug for Body {
             Body::SecretAdd { name, class, .. } => write!(f, "SecretAdd {{ name: {name:?}, class: {class:?}, value: [hidden] }}"),
             Body::SecretImport { path } => write!(f, "SecretImport {{ path: {path:?} }}"),
             Body::SecretList => write!(f, "SecretList"),
+            Body::PolicyGet { project } => write!(f, "PolicyGet {{ project: {project:?} }}"),
+            Body::SessionList => write!(f, "SessionList"),
             Body::TokenList { project } => write!(f, "TokenList {{ project: {project:?} }}"),
             Body::Exec { argv, env, .. } => write!(f, "Exec {{ argv: {} items, env: {} items }}", argv.len(), env.len()),
             Body::Discover { root, .. } => write!(f, "Discover {{ root: {root:?} }}"),
@@ -236,6 +243,52 @@ pub struct TokenListData {
     pub tokens: Vec<TokenView>,
 }
 
+/// One policy key as the merged layers leave it.
+///
+/// This is a read model: nothing enforces these values yet (the gateway, egress and
+/// value-class wiring is a later milestone). A non-empty `PolicyData::errors` is not a
+/// warning: at least one layer file could not be applied, so the effective entries must
+/// not be trusted and a consumer must fail closed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PolicyEntry {
+    /// `mode`, `strict`, `restore_in_responses`, `providers_allow`, `egress_allow`, or
+    /// `classes.<name>`.
+    pub key: String,
+    /// The effective value: a string for the scalar keys and each class, an array for the
+    /// allow lists.
+    pub value: serde_json::Value,
+    /// `project`, `user`, `managed`, or `default` when no layer defines the key.
+    pub source: String,
+    /// True when a managed file set this value: the dashboard must not offer to change it.
+    pub locked: bool,
+}
+
+/// The merged policy for one project. See [`PolicyEntry`]: read model only, and errors
+/// mean the entries cannot be trusted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PolicyData {
+    pub entries: Vec<PolicyEntry>,
+    pub errors: Vec<String>,
+}
+
+/// One session the daemon has served, with its project and request count.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionView {
+    pub session: String,
+    pub project: String,
+    /// Unix seconds.
+    pub first_seen: u64,
+    /// Unix seconds of the latest request.
+    pub last_seen: u64,
+    pub requests: u64,
+}
+
+/// The daemon's in-memory sessions, newest first. Bounded, never persisted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionListData {
+    pub sessions: Vec<SessionView>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CandidateView {
     pub path: String,
@@ -300,6 +353,31 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&data).unwrap(),
             serde_json::json!({"tokens": [{"project": "p", "entity_type": "api_key", "class": "use_only", "created_at": 7, "revoked": true}]})
+        );
+    }
+
+    #[test]
+    fn policy_and_session_messages_round_trip() {
+        let r = Request { v: 1, id: 4, body: Body::PolicyGet { project: "/p".into() } };
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json, serde_json::json!({"v": 1, "id": 4, "op": "policy_get", "project": "/p"}));
+        assert_eq!(serde_json::from_value::<Request>(json).unwrap(), r);
+        assert_eq!(serde_json::to_value(Body::SessionList).unwrap(), serde_json::json!({"op": "session_list"}));
+        assert!(format!("{:?}", Body::PolicyGet { project: "/p".into() }).contains("PolicyGet"));
+        assert_eq!(format!("{:?}", Body::SessionList), "SessionList");
+
+        let policy = PolicyData {
+            entries: vec![PolicyEntry { key: "mode".into(), value: serde_json::json!("policy"), source: "default".into(), locked: false }],
+            errors: vec!["/p/.veilbridge.toml: strict: unknown value".into()],
+        };
+        assert_eq!(
+            serde_json::to_value(&policy).unwrap(),
+            serde_json::json!({"entries": [{"key": "mode", "value": "policy", "source": "default", "locked": false}], "errors": ["/p/.veilbridge.toml: strict: unknown value"]})
+        );
+        let sessions = SessionListData { sessions: vec![SessionView { session: "s".into(), project: "p".into(), first_seen: 1, last_seen: 2, requests: 3 }] };
+        assert_eq!(
+            serde_json::to_value(&sessions).unwrap(),
+            serde_json::json!({"sessions": [{"session": "s", "project": "p", "first_seen": 1, "last_seen": 2, "requests": 3}]})
         );
     }
 

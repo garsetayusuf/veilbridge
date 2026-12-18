@@ -25,7 +25,10 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use vb_ipc::{Body as IpcBody, Client, DiscoverData, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, StatusData, TokenListData};
+use vb_ipc::{
+    Body as IpcBody, Client, DiscoverData, PolicyData, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, SessionListData, StatusData,
+    TokenListData,
+};
 
 use crate::service;
 
@@ -118,6 +121,8 @@ pub fn run(config: DashboardConfig) -> Result<()> {
             .route("/api/status", get(api_status))
             .route("/api/secrets", get(api_secrets))
             .route("/api/tokens", get(api_tokens))
+            .route("/api/policy", get(api_policy))
+            .route("/api/sessions", get(api_sessions))
             .route("/api/activity", get(api_activity))
             .route("/api/audit", get(api_audit))
             .route("/api/agents", get(api_agents))
@@ -352,6 +357,37 @@ struct TokensQuery {
 /// Stored tokens' metadata, for one project or all: the daemon never sends values.
 async fn api_tokens(State(state): State<Arc<AppState>>, Query(q): Query<TokensQuery>) -> Response {
     proxy::<TokenListData>(state, IpcBody::TokenList { project: q.project }).await
+}
+
+#[derive(Deserialize)]
+struct PolicyQuery {
+    project: Option<String>,
+}
+
+/// The merged policy read model for one project folder. The daemon merges the layers;
+/// this endpoint only passes the folder through and returns its answer (values, sources,
+/// locks and any layer errors). Without `?project=` it uses the dashboard's own current
+/// folder, so a first page load shows the policy of where the dashboard runs.
+async fn api_policy(State(state): State<Arc<AppState>>, Query(q): Query<PolicyQuery>) -> Response {
+    let project = match q.project.filter(|p| !p.trim().is_empty()) {
+        Some(explicit) => {
+            if !Path::new(&explicit).is_dir() {
+                return error(StatusCode::BAD_REQUEST, &format!("project {explicit:?} is not an existing folder"));
+            }
+            // An explicit folder is passed as the caller wrote it.
+            explicit
+        }
+        None => match std::env::current_dir().and_then(|d| std::fs::canonicalize(&d)) {
+            Ok(cwd) if cwd.is_dir() => cwd.display().to_string(),
+            _ => return error(StatusCode::BAD_REQUEST, "cannot find the dashboard's current folder; pass project"),
+        },
+    };
+    proxy::<PolicyData>(state, IpcBody::PolicyGet { project }).await
+}
+
+/// The sessions the daemon has seen, newest first. In memory only.
+async fn api_sessions(State(state): State<Arc<AppState>>) -> Response {
+    proxy::<SessionListData>(state, IpcBody::SessionList).await
 }
 
 /// The dashboard's one account, in <home>/dashboard-account.json (mode 0600). It is

@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use vb_detect::{DetectionKind, Engine, KnownSecrets};
 use vb_ipc::{
-    Body, CandidateView, DetectionView, DiscoverData, Outcome, ScanData, SecretAddData, SecretImportData, SecretListData, SecretView, StatusData,
-    TokenListData, TokenView, code,
+    Body, CandidateView, DetectionView, DiscoverData, Outcome, ScanData, SecretAddData, SecretImportData, SecretListData, SecretView, SessionListData,
+    StatusData, TokenListData, TokenView, code,
 };
 use vb_registry::{Registry, Source, candidates};
 use vb_vault::{Error as VaultError, Keys, ValueClass, Vault};
@@ -13,6 +13,7 @@ use zeroize::Zeroize;
 
 use crate::error::CoreError;
 use crate::keyfile::load_or_create_root_key;
+use crate::sessions::{Sessions, unix_now};
 
 /// Secrets the user added or imported are stored in the vault under this project, so they
 /// survive a restart. Tokens made while sanitizing text belong to the caller's project.
@@ -22,7 +23,7 @@ const REGISTRY_SCOPE: &str = "registry";
 const MAX_NAME: usize = 256;
 const MAX_VALUE: usize = 64 * 1024;
 /// Project names are folder paths, so this is the path limit, not a name limit.
-const MAX_PROJECT: usize = 4096;
+pub(crate) const MAX_PROJECT: usize = 4096;
 /// How many recent request durations the Status percentiles cover.
 const LATENCY_SAMPLES: usize = 256;
 
@@ -78,6 +79,8 @@ pub struct Core {
     pub(crate) home: PathBuf,
     /// For each secret the engine was given, the index of its item in the registry.
     pub(crate) indexed_items: Vec<usize>,
+    /// Sessions seen, for the dashboard. Bounded, in memory only.
+    pub(crate) sessions: Sessions,
     started: Instant,
     requests: u64,
     requests_failed: u64,
@@ -104,6 +107,7 @@ impl Core {
             vault,
             home: home.to_path_buf(),
             indexed_items: Vec::new(),
+            sessions: Sessions::default(),
             started: Instant::now(),
             requests: 0,
             requests_failed: 0,
@@ -166,6 +170,13 @@ impl Core {
         outcome
     }
 
+    /// Count a request in the session list when it names a usable session.
+    fn record_session(&mut self, project: &str, session: &str) {
+        if !project.is_empty() && !session.is_empty() && session.len() <= 128 {
+            self.sessions.record(session, project, unix_now());
+        }
+    }
+
     fn dispatch(&mut self, body: Body) -> Outcome {
         match body {
             Body::Ping => Outcome::ok(&"pong"),
@@ -189,6 +200,7 @@ impl Core {
                 Outcome::ok(&ScanData { detections: self.scan_views(&text) })
             }
             Body::Sanitize { project, session, text } => {
+                self.record_session(&project, &session);
                 if project.is_empty() || session.is_empty() || session.len() > 128 {
                     return Outcome::err(code::BAD_REQUEST, "project and session must be set (session at most 128 bytes)");
                 }
@@ -197,10 +209,13 @@ impl Core {
                     Err(outcome) => outcome,
                 }
             }
-            Body::Display { project, session, text } => match self.display(&project, &session, &text) {
-                Ok(data) => Outcome::ok(&data),
-                Err(outcome) => outcome,
-            },
+            Body::Display { project, session, text } => {
+                self.record_session(&project, &session);
+                match self.display(&project, &session, &text) {
+                    Ok(data) => Outcome::ok(&data),
+                    Err(outcome) => outcome,
+                }
+            }
             Body::SecretAdd { name, value, class } => self.secret_add(&name, &value, &class),
             Body::SecretImport { path } => self.secret_import(&path),
             Body::SecretList => Outcome::ok(&SecretListData {
@@ -223,10 +238,15 @@ impl Core {
                     .collect(),
             }),
             Body::TokenList { project } => self.token_list(project.as_deref()),
-            Body::Exec { project, session, cwd, argv, env } => match self.exec(&project, &session, &cwd, &argv, &env) {
-                Ok(data) => Outcome::ok(&data),
-                Err(outcome) => outcome,
-            },
+            Body::PolicyGet { project } => self.policy_get(&project),
+            Body::SessionList => Outcome::ok(&SessionListData { sessions: self.sessions.list() }),
+            Body::Exec { project, session, cwd, argv, env } => {
+                self.record_session(&project, &session);
+                match self.exec(&project, &session, &cwd, &argv, &env) {
+                    Ok(data) => Outcome::ok(&data),
+                    Err(outcome) => outcome,
+                }
+            }
             Body::Discover { root, home } => {
                 let found = candidates(Path::new(&root), home.as_deref().map(Path::new));
                 Outcome::ok(&DiscoverData {

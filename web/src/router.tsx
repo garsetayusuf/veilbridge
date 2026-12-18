@@ -13,6 +13,7 @@ import { OverviewPage } from './routes/overview'
 import { PlaygroundPage } from './routes/playground'
 import { PoliciesPage } from './routes/policies'
 import { SecretsPage } from './routes/secrets'
+import { SessionsPage } from './routes/sessions'
 import { SettingsPage } from './routes/settings'
 import { SetupPage } from './routes/setup'
 import { StatusPage } from './routes/status'
@@ -94,6 +95,12 @@ const activityRoute = createRoute({
   component: ActivityPage,
 })
 
+const sessionsRoute = createRoute({
+  getParentRoute: () => consoleRoute,
+  path: '/sessions',
+  component: SessionsPage,
+})
+
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/setup',
@@ -125,6 +132,7 @@ const routeTree = rootRoute.addChildren([
     doctorRoute,
     agentsRoute,
     activityRoute,
+    sessionsRoute,
     notFoundRoute,
   ]),
   setupRoute,

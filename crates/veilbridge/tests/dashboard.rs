@@ -125,6 +125,13 @@ fn fake_daemon(home: &Path) -> vb_ipc::Server {
                 }
                 vb_ipc::Outcome::ok(&vb_ipc::DiscoverData { candidates })
             }
+            vb_ipc::Body::PolicyGet { project } => vb_ipc::Outcome::ok(&vb_ipc::PolicyData {
+                entries: vec![vb_ipc::PolicyEntry { key: "project".into(), value: serde_json::json!(project), source: "project".into(), locked: false }],
+                errors: vec![],
+            }),
+            vb_ipc::Body::SessionList => vb_ipc::Outcome::ok(&vb_ipc::SessionListData {
+                sessions: vec![vb_ipc::SessionView { session: "sess-1".into(), project: "proj-a".into(), first_seen: 10, last_seen: 20, requests: 2 }],
+            }),
             _ => vb_ipc::Outcome::err("not_supported", "the dashboard only asks for status, the secret list and the token list"),
         },
     })
@@ -236,7 +243,7 @@ fn api_requires_the_token_and_rejects_a_wrong_one() {
     let _daemon = fake_daemon(&home);
     let dashboard = start_dashboard(&home);
     let wrong = bearer(&"0".repeat(64));
-    for path in ["/api/status", "/api/tokens"] {
+    for path in ["/api/status", "/api/tokens", "/api/policy?project=x", "/api/sessions"] {
         let (status, body) = request(dashboard.port, path, &[]);
         assert_eq!(status, 401, "{path}: {body}");
         assert!(body.contains("unauthorized"), "{path}: {body}");
@@ -300,13 +307,52 @@ fn status_and_secrets_are_proxied_from_the_daemon() {
 }
 
 #[test]
+fn policy_and_sessions_are_proxied_from_the_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let _daemon = fake_daemon(&home);
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+
+    let proj = dir.path().join("proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    let (status, body) = request(dashboard.port, &format!("/api/policy?project={}", proj.display()), &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["entries"][0]["key"], "project");
+    assert_eq!(v["entries"][0]["value"], proj.display().to_string(), "an explicit folder reaches the daemon as written");
+    assert_eq!((v["entries"][0]["source"].as_str(), v["entries"][0]["locked"].as_bool()), (Some("project"), Some(false)));
+    assert_eq!(v["errors"], serde_json::json!([]));
+
+    // No project: the dashboard's own current folder, canonicalized.
+    let (status, body) = request(dashboard.port, "/api/policy", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let cwd = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
+    assert_eq!(v["entries"][0]["value"], cwd.display().to_string(), "{body}");
+    let (status, body) = request(dashboard.port, "/api/policy?project=", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "an empty project means the default too: {body}");
+
+    // Only an explicitly bad folder is refused.
+    let (status, body) = request(dashboard.port, "/api/policy?project=/definitely/not/here", &[("authorization", &auth)]);
+    assert_eq!(status, 400, "{body}");
+    assert!(body.contains("not an existing folder"), "{body}");
+
+    let (status, body) = request(dashboard.port, "/api/sessions", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["sessions"][0]["session"], "sess-1");
+    assert_eq!(v["sessions"][0]["requests"], 2);
+}
+
+#[test]
 fn a_down_daemon_is_a_503() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let dashboard = start_dashboard(&home);
     let auth = bearer(&dashboard.token);
-    for path in ["/api/status", "/api/secrets", "/api/tokens", "/api/discover"] {
+    for path in ["/api/status", "/api/secrets", "/api/tokens", "/api/discover", "/api/policy", "/api/sessions"] {
         let (status, body) = request(dashboard.port, path, &[("authorization", &auth)]);
         assert_eq!(status, 503, "{path}: {body}");
         assert!(body.contains("daemon not running"), "{path}: {body}");

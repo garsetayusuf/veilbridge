@@ -7,7 +7,9 @@ publish.workspace = true
 
 [dependencies]
 getrandom.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+toml = "1.2.3"
 vb-detect = { version = "0.1.0", path = "../vb-detect" }
 vb-ipc = { version = "0.1.0", path = "../vb-ipc" }
 vb-registry = { version = "0.1.0", path = "../vb-registry" }

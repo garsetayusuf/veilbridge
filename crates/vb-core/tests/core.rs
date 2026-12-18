@@ -4,7 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use vb_canary::{Placement, ScratchProject, Signatures};
 use vb_core::Core;
-use vb_ipc::{Body, DiscoverData, Outcome, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, StatusData, TokenListData, code};
+use vb_ipc::{Body, DiscoverData, Outcome, PolicyData, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, SessionListData, StatusData, TokenListData, code};
 use vb_vault::ValueClass;
 
 const KEY: &str = "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP";
@@ -440,4 +440,115 @@ fn status_counts_failed_requests_and_projects() {
     assert_eq!(st.projects, 2, "two projects were tokenized in: {st:?}");
     assert_eq!(st.requests, 4);
     assert_eq!(st.requests_failed, 1, "the refused request counts as a failure: {st:?}");
+}
+#[test]
+fn policy_get_merges_the_project_file_and_the_daemon_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let mut core = open(dir.path());
+    let home = dir.path().join("home");
+    std::fs::write(home.join("policy.toml"), "mode = \"human_only\"\n").unwrap();
+    std::fs::write(project.join(".veilbridge.toml"), "strict = \"required\"\n").unwrap();
+
+    let data: PolicyData = core
+        .handle(Body::PolicyGet {
+            project: project.display().to_string(),
+        })
+        .into_data()
+        .unwrap();
+    assert!(data.errors.is_empty(), "{:?}", data.errors);
+    let entry = |key: &str| {
+        data.entries
+            .iter()
+            .find(|e| e.key == key)
+            .unwrap_or_else(|| panic!("no {key}"))
+    };
+    assert_eq!(
+        (entry("mode").source.as_str(), entry("mode").value.as_str()),
+        ("user", Some("human_only"))
+    );
+    assert_eq!(
+        (
+            entry("strict").source.as_str(),
+            entry("strict").value.as_str()
+        ),
+        ("project", Some("required"))
+    );
+    assert_eq!(entry("egress_allow").source, "default");
+    assert!(!entry("mode").locked && !entry("strict").locked);
+
+    // An empty project reads only the user (and managed) layers.
+    let global: PolicyData = core
+        .handle(Body::PolicyGet {
+            project: String::new(),
+        })
+        .into_data()
+        .unwrap();
+    assert_eq!(
+        global
+            .entries
+            .iter()
+            .find(|e| e.key == "mode")
+            .unwrap()
+            .source,
+        "user"
+    );
+    assert_eq!(
+        global
+            .entries
+            .iter()
+            .find(|e| e.key == "strict")
+            .unwrap()
+            .source,
+        "default"
+    );
+
+    assert_eq!(
+        err_code(core.handle(Body::PolicyGet {
+            project: "p".repeat(4097)
+        })),
+        code::BAD_REQUEST
+    );
+}
+
+#[test]
+fn session_list_counts_sanitize_display_and_exec_requests_newest_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    for _ in 0..2 {
+        sanitize(&mut core, "s1", "nothing secret here");
+    }
+    display(&mut core, "proj", "s1", "nothing secret here");
+    core.handle(Body::Exec {
+        project: "proj".into(),
+        session: "s1".into(),
+        cwd: String::new(),
+        argv: vec!["true".into()],
+        env: vec![],
+    })
+    .into_data::<vb_ipc::ExecData>()
+    .unwrap();
+    sanitize(&mut core, "s2", "nothing secret here");
+
+    let data: SessionListData = core.handle(Body::SessionList).into_data().unwrap();
+    assert_eq!(data.sessions.len(), 2);
+    let row = |session: &str| {
+        data.sessions
+            .iter()
+            .find(|s| s.session == session)
+            .unwrap_or_else(|| panic!("no {session}"))
+    };
+    assert_eq!(
+        (row("s1").project.as_str(), row("s1").requests),
+        ("proj", 4)
+    );
+    assert_eq!(row("s2").requests, 1);
+    assert!(row("s1").first_seen <= row("s1").last_seen);
+    let newest = data.sessions.iter().map(|s| s.last_seen).max().unwrap();
+    assert_eq!(
+        data.sessions[0].last_seen, newest,
+        "newest first: {:?}",
+        data.sessions
+    );
 }

@@ -328,6 +328,38 @@ export const importSecretsContent = (name: string, content: string): Promise<Imp
 export const discoverCandidates = (dir: string, includeHome: boolean): Promise<DiscoverResponse> =>
   getJson<DiscoverResponse>(`/api/discover?dir=${encodeURIComponent(dir)}&include_home=${includeHome}`)
 
+export type PolicySource = 'project' | 'user' | 'managed' | 'default'
+
+export interface PolicyEntry {
+  key: string
+  /** A JSON value: string, number, boolean, array or object. */
+  value: unknown
+  source: PolicySource
+  locked: boolean
+}
+
+export interface PolicyResponse {
+  entries: PolicyEntry[]
+  errors: string[]
+}
+
+export interface SessionEntry {
+  session: string
+  project: string
+  /** UNIX seconds (a number); a date string is tolerated. */
+  first_seen: number | string
+  last_seen: number | string
+  requests: number
+}
+
+export interface SessionsResponse {
+  sessions: SessionEntry[]
+}
+
+export const getPolicy = (project?: string): Promise<PolicyResponse> =>
+  getJson<PolicyResponse>(`/api/policy${project ? `?project=${encodeURIComponent(project)}` : ''}`)
+export const getSessions = (): Promise<SessionsResponse> => getJson<SessionsResponse>('/api/sessions')
+
 export const getDisplayPolicy = (): Promise<DisplayPolicy> => getJson<DisplayPolicy>('/api/display-policy')
 export const updateDisplayPolicy = (restore: RestoreInResponses): Promise<void> =>
   writeJson<void>('PUT', '/api/display-policy', { restore_in_responses: restore })

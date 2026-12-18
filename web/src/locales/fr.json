@@ -71,7 +71,11 @@
       "description": "Auto-vérifications du démon, avec un correctif pour chaque problème."
     },
     "notFoundBody": "Cette adresse n'existe pas dans le tableau de bord.",
-    "notFoundAction": "Aller à la console"
+    "notFoundAction": "Aller à la console",
+    "sessions": {
+      "title": "Sessions",
+      "description": "Sessions d'agents qui parlent au démon."
+    }
   },
   "auth": {
     "loginTitle": "Connexion",
@@ -133,7 +137,8 @@
     "protected": "Protégé",
     "blocked": "Bloqué",
     "withheld": "Retenu",
-    "now": "maintenant"
+    "now": "maintenant",
+    "refresh": "Actualiser"
   },
   "errors": {
     "sessionExpired": "Votre session a expiré. Reconnectez-vous.",
@@ -412,6 +417,38 @@
     "lockedOn": "activé (verrouillé)",
     "failClosedTitle": "Échec fermé",
     "locked": "Verrouillé",
-    "failClosedBody": "Quand le démon ne peut pas répondre, l'agent est bloqué."
+    "failClosedBody": "Quand le démon ne peut pas répondre, l'agent est bloqué.",
+    "badgeDisplayOnly": "affichage seul",
+    "badgeNever": "jamais",
+    "restoreHelp": "Affichage seul remet les valeurs réversibles à l'écran pour que vous puissiez les lire. Les valeurs à usage seul et masquées ne sont jamais restaurées.",
+    "restoreWarn": "Il ne restaure que les valeurs réversibles à l'écran - jamais dans le contexte de l'agent.",
+    "readModelHeading": "Entrées de politique",
+    "readModelNote": "Ceci est un modèle de lecture : les entrées gateway, egress et classe ne sont pas encore appliquées.",
+    "projectLabel": "Projet",
+    "projectPlaceholder": "/path/to/project",
+    "projectHint": "Laissez vide pour utiliser le projet par défaut du démon.",
+    "refresh": "Actualiser",
+    "errorsTitle": "Cette politique contient des erreurs et ne doit pas être fiable",
+    "colKey": "Clé",
+    "colValue": "Valeur",
+    "colSource": "Source",
+    "lockedTip": "Verrouillé par une couche supérieure - non modifiable ici",
+    "emptyTitle": "Aucune entrée de politique",
+    "emptyBody": "Rien n'est configuré pour ce projet - les valeurs par défaut s'appliquent.",
+    "sourceProject": "projet",
+    "sourceUser": "utilisateur",
+    "sourceManaged": "géré",
+    "sourceDefault": "défaut"
+  },
+  "sessions": {
+    "loading": "sessions",
+    "subject": "sessions",
+    "emptyTitle": "Aucune session pour l'instant",
+    "emptyBody": "Les sessions apparaissent quand un agent parle au démon.",
+    "colSession": "Session",
+    "colProject": "Projet",
+    "colFirstSeen": "Première vue",
+    "colLastSeen": "Dernière vue",
+    "colRequests": "Requêtes"
   }
 }

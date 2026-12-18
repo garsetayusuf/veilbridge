@@ -24,7 +24,7 @@ import { Spinner } from './ui/spinner'
 import { Wordmark } from './wordmark'
 
 const navGroups = [
-  { section: 'console', paths: ['/', '/secrets', '/policies', '/agents', '/activity', '/playground'] },
+  { section: 'console', paths: ['/', '/secrets', '/policies', '/agents', '/activity', '/sessions', '/playground'] },
   { section: 'system', paths: ['/settings', '/audit', '/status', '/doctor'] },
 ] as const
 

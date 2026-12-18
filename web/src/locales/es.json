@@ -71,7 +71,11 @@
       "description": "Autodiagnóstico del daemon, con una solución para cada problema."
     },
     "notFoundBody": "Esta dirección no existe en el panel.",
-    "notFoundAction": "Ir a la consola"
+    "notFoundAction": "Ir a la consola",
+    "sessions": {
+      "title": "Sesiones",
+      "description": "Sesiones de agentes que hablan con el daemon."
+    }
   },
   "auth": {
     "loginTitle": "Iniciar sesión",
@@ -133,7 +137,8 @@
     "protected": "Protegido",
     "blocked": "Bloqueado",
     "withheld": "Retenido",
-    "now": "ahora"
+    "now": "ahora",
+    "refresh": "Actualizar"
   },
   "errors": {
     "sessionExpired": "Tu sesión expiró. Inicia sesión de nuevo.",
@@ -412,6 +417,38 @@
     "lockedOn": "activado (bloqueado)",
     "failClosedTitle": "Fallo cerrado",
     "locked": "Bloqueado",
-    "failClosedBody": "Cuando el daemon no puede responder, el agente se bloquea."
+    "failClosedBody": "Cuando el daemon no puede responder, el agente se bloquea.",
+    "badgeDisplayOnly": "solo pantalla",
+    "badgeNever": "nunca",
+    "restoreHelp": "Solo pantalla devuelve los valores reversibles a esta pantalla para que puedas leerlos. Los valores de solo uso y redactados nunca se restauran.",
+    "restoreWarn": "Solo restaura valores reversibles en pantalla - nunca en el contexto del agente.",
+    "readModelHeading": "Entradas de política",
+    "readModelNote": "Esto es un modelo de lectura: las entradas de gateway, egress y clase aún no se aplican.",
+    "projectLabel": "Proyecto",
+    "projectPlaceholder": "/path/to/project",
+    "projectHint": "Déjalo vacío para usar el proyecto predeterminado del daemon.",
+    "refresh": "Actualizar",
+    "errorsTitle": "Esta política tiene errores y no se debe confiar en ella",
+    "colKey": "Clave",
+    "colValue": "Valor",
+    "colSource": "Origen",
+    "lockedTip": "Bloqueado por una capa superior - no se puede sobrescribir aquí",
+    "emptyTitle": "No hay entradas de política",
+    "emptyBody": "No hay nada configurado para este proyecto - se aplican los valores predeterminados.",
+    "sourceProject": "proyecto",
+    "sourceUser": "usuario",
+    "sourceManaged": "gestionado",
+    "sourceDefault": "predeterminado"
+  },
+  "sessions": {
+    "loading": "sesiones",
+    "subject": "sesiones",
+    "emptyTitle": "Aún no hay sesiones",
+    "emptyBody": "Las sesiones aparecen cuando un agente habla con el daemon.",
+    "colSession": "Sesión",
+    "colProject": "Proyecto",
+    "colFirstSeen": "Primera vez",
+    "colLastSeen": "Última vez",
+    "colRequests": "Peticiones"
   }
 }

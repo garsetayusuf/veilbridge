@@ -71,7 +71,11 @@
       "description": "守护进程自检，并为每个问题给出修复方法。"
     },
     "notFoundBody": "此地址在仪表板中不存在。",
-    "notFoundAction": "前往控制台"
+    "notFoundAction": "前往控制台",
+    "sessions": {
+      "title": "会话",
+      "description": "与守护进程通信的代理会话。"
+    }
   },
   "auth": {
     "loginTitle": "登录",
@@ -133,7 +137,8 @@
     "protected": "已保护",
     "blocked": "已阻止",
     "withheld": "已保留",
-    "now": "现在"
+    "now": "现在",
+    "refresh": "刷新"
   },
   "errors": {
     "sessionExpired": "会话已过期，请重新登录。",
@@ -412,6 +417,38 @@
     "lockedOn": "开启（已锁定）",
     "failClosedTitle": "失败即关闭",
     "locked": "已锁定",
-    "failClosedBody": "当守护进程无法应答时，代理会被阻止。"
+    "failClosedBody": "当守护进程无法应答时，代理会被阻止。",
+    "badgeDisplayOnly": "仅显示",
+    "badgeNever": "从不",
+    "restoreHelp": "仅显示会把可逆值放回此屏幕供你查看。仅使用和涂黑的值永远不会被恢复。",
+    "restoreWarn": "它只在屏幕上恢复可逆值 - 绝不会进入代理上下文。",
+    "readModelHeading": "策略条目",
+    "readModelNote": "这是只读模型：gateway、egress 和 class 条目尚未强制执行。",
+    "projectLabel": "项目",
+    "projectPlaceholder": "/path/to/project",
+    "projectHint": "留空则使用守护进程的默认项目。",
+    "refresh": "刷新",
+    "errorsTitle": "此策略存在错误，不可信任",
+    "colKey": "键",
+    "colValue": "值",
+    "colSource": "来源",
+    "lockedTip": "由更高层级锁定 - 无法在此覆盖",
+    "emptyTitle": "没有策略条目",
+    "emptyBody": "此项目未配置任何内容 - 使用默认值。",
+    "sourceProject": "项目",
+    "sourceUser": "用户",
+    "sourceManaged": "受管",
+    "sourceDefault": "默认"
+  },
+  "sessions": {
+    "loading": "会话",
+    "subject": "会话",
+    "emptyTitle": "尚无会话",
+    "emptyBody": "当代理与守护进程通信时，会话会出现在这里。",
+    "colSession": "会话",
+    "colProject": "项目",
+    "colFirstSeen": "首次出现",
+    "colLastSeen": "最近出现",
+    "colRequests": "请求"
   }
 }

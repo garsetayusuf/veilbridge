@@ -71,7 +71,11 @@
       "description": "Pemeriksaan mandiri daemon, dengan perbaikan untuk setiap masalah."
     },
     "notFoundBody": "Alamat ini tidak ada di dasbor.",
-    "notFoundAction": "Buka konsol"
+    "notFoundAction": "Buka konsol",
+    "sessions": {
+      "title": "Sesi",
+      "description": "Sesi agen yang berbicara dengan daemon."
+    }
   },
   "auth": {
     "loginTitle": "Masuk",
@@ -133,7 +137,8 @@
     "protected": "Terlindungi",
     "blocked": "Diblokir",
     "withheld": "Ditahan",
-    "now": "sekarang"
+    "now": "sekarang",
+    "refresh": "Muat ulang"
   },
   "errors": {
     "sessionExpired": "Sesi Anda berakhir. Masuk lagi.",
@@ -412,6 +417,38 @@
     "lockedOn": "aktif (terkunci)",
     "failClosedTitle": "Gagal tertutup",
     "locked": "Terkunci",
-    "failClosedBody": "Saat daemon tidak dapat menjawab, agen diblokir."
+    "failClosedBody": "Saat daemon tidak dapat menjawab, agen diblokir.",
+    "badgeDisplayOnly": "hanya tampilan",
+    "badgeNever": "tidak pernah",
+    "restoreHelp": "Hanya tampilan mengembalikan nilai yang dapat dibalik ke layar ini agar Anda dapat membacanya. Nilai hanya-pakai dan redaksi tidak pernah dipulihkan.",
+    "restoreWarn": "Ini hanya memulihkan nilai yang dapat dibalik di layar - tidak pernah ke konteks agen.",
+    "readModelHeading": "Entri kebijakan",
+    "readModelNote": "Ini adalah model baca: entri gateway, egress, dan kelas belum ditegakkan.",
+    "projectLabel": "Proyek",
+    "projectPlaceholder": "/path/to/project",
+    "projectHint": "Biarkan kosong untuk memakai proyek bawaan daemon.",
+    "refresh": "Muat ulang",
+    "errorsTitle": "Kebijakan ini memiliki kesalahan dan tidak boleh dipercaya",
+    "colKey": "Kunci",
+    "colValue": "Nilai",
+    "colSource": "Sumber",
+    "lockedTip": "Dikunci oleh lapisan lebih tinggi - tidak dapat ditimpa di sini",
+    "emptyTitle": "Tidak ada entri kebijakan",
+    "emptyBody": "Belum ada yang dikonfigurasi untuk proyek ini - nilai bawaan berlaku.",
+    "sourceProject": "proyek",
+    "sourceUser": "pengguna",
+    "sourceManaged": "terkelola",
+    "sourceDefault": "bawaan"
+  },
+  "sessions": {
+    "loading": "sesi",
+    "subject": "sesi",
+    "emptyTitle": "Belum ada sesi",
+    "emptyBody": "Sesi muncul saat agen berbicara dengan daemon.",
+    "colSession": "Sesi",
+    "colProject": "Proyek",
+    "colFirstSeen": "Pertama terlihat",
+    "colLastSeen": "Terakhir terlihat",
+    "colRequests": "Permintaan"
   }
 }

@@ -71,7 +71,11 @@
       "description": "Selbstprüfungen des Daemon, mit einer Lösung für jedes Problem."
     },
     "notFoundBody": "Diese Adresse existiert im Dashboard nicht.",
-    "notFoundAction": "Zur Konsole"
+    "notFoundAction": "Zur Konsole",
+    "sessions": {
+      "title": "Sitzungen",
+      "description": "Agentensitzungen, die mit dem Daemon sprechen."
+    }
   },
   "auth": {
     "loginTitle": "Anmelden",
@@ -133,7 +137,8 @@
     "protected": "Geschützt",
     "blocked": "Blockiert",
     "withheld": "Zurückgehalten",
-    "now": "jetzt"
+    "now": "jetzt",
+    "refresh": "Aktualisieren"
   },
   "errors": {
     "sessionExpired": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
@@ -412,6 +417,38 @@
     "lockedOn": "an (gesperrt)",
     "failClosedTitle": "Fail closed",
     "locked": "Gesperrt",
-    "failClosedBody": "Wenn der Daemon nicht antworten kann, wird der Agent blockiert."
+    "failClosedBody": "Wenn der Daemon nicht antworten kann, wird der Agent blockiert.",
+    "badgeDisplayOnly": "nur Anzeige",
+    "badgeNever": "nie",
+    "restoreHelp": "Nur Anzeige setzt umkehrbare Werte auf diesen Bildschirm zurück, damit du sie lesen kannst. Nur-Nutzung- und geschwärzte Werte werden nie wiederhergestellt.",
+    "restoreWarn": "Es stellt nur umkehrbare Werte auf dem Bildschirm wieder her - nie im Kontext des Agenten.",
+    "readModelHeading": "Richtlinieneinträge",
+    "readModelNote": "Dies ist ein Lesemodell: Die Einträge für Gateway, Egress und Klassen werden noch nicht durchgesetzt.",
+    "projectLabel": "Projekt",
+    "projectPlaceholder": "/path/to/project",
+    "projectHint": "Leer lassen, um das Standardprojekt des Daemon zu verwenden.",
+    "refresh": "Aktualisieren",
+    "errorsTitle": "Diese Richtlinie hat Fehler und darf nicht vertraut werden",
+    "colKey": "Schlüssel",
+    "colValue": "Wert",
+    "colSource": "Quelle",
+    "lockedTip": "Von einer höheren Ebene gesperrt - kann hier nicht überschrieben werden",
+    "emptyTitle": "Keine Richtlinieneinträge",
+    "emptyBody": "Für dieses Projekt ist nichts konfiguriert - es gelten die Standardwerte.",
+    "sourceProject": "Projekt",
+    "sourceUser": "Benutzer",
+    "sourceManaged": "verwaltet",
+    "sourceDefault": "Standard"
+  },
+  "sessions": {
+    "loading": "Sitzungen",
+    "subject": "Sitzungen",
+    "emptyTitle": "Noch keine Sitzungen",
+    "emptyBody": "Sitzungen erscheinen, sobald ein Agent mit dem Daemon spricht.",
+    "colSession": "Sitzung",
+    "colProject": "Projekt",
+    "colFirstSeen": "Erstmals gesehen",
+    "colLastSeen": "Zuletzt gesehen",
+    "colRequests": "Anfragen"
   }
 }

@@ -71,7 +71,11 @@
       "description": "Autoverificações do daemon, com uma correção para cada problema."
     },
     "notFoundBody": "Este endereço não existe no painel.",
-    "notFoundAction": "Ir para o console"
+    "notFoundAction": "Ir para o console",
+    "sessions": {
+      "title": "Sessões",
+      "description": "Sessões de agentes falando com o daemon."
+    }
   },
   "auth": {
     "loginTitle": "Entrar",
@@ -133,7 +137,8 @@
     "protected": "Protegido",
     "blocked": "Bloqueado",
     "withheld": "Retido",
-    "now": "agora"
+    "now": "agora",
+    "refresh": "Atualizar"
   },
   "errors": {
     "sessionExpired": "Sua sessão expirou. Entre de novo.",
@@ -412,6 +417,38 @@
     "lockedOn": "ativado (travado)",
     "failClosedTitle": "Falha fechada",
     "locked": "Travado",
-    "failClosedBody": "Quando o daemon não consegue responder, o agente é bloqueado."
+    "failClosedBody": "Quando o daemon não consegue responder, o agente é bloqueado.",
+    "badgeDisplayOnly": "somente exibição",
+    "badgeNever": "nunca",
+    "restoreHelp": "Somente exibição devolve valores reversíveis a esta tela para você lê-los. Valores de somente uso e redigidos nunca são restaurados.",
+    "restoreWarn": "Só restaura valores reversíveis na tela - nunca no contexto do agente.",
+    "readModelHeading": "Entradas de política",
+    "readModelNote": "Este é um modelo de leitura: as entradas de gateway, egress e classe ainda não são aplicadas.",
+    "projectLabel": "Projeto",
+    "projectPlaceholder": "/path/to/project",
+    "projectHint": "Deixe vazio para usar o projeto padrão do daemon.",
+    "refresh": "Atualizar",
+    "errorsTitle": "Esta política tem erros e não deve ser confiada",
+    "colKey": "Chave",
+    "colValue": "Valor",
+    "colSource": "Origem",
+    "lockedTip": "Travado por uma camada superior - não pode ser sobrescrito aqui",
+    "emptyTitle": "Nenhuma entrada de política",
+    "emptyBody": "Nada configurado para este projeto - os padrões se aplicam.",
+    "sourceProject": "projeto",
+    "sourceUser": "usuário",
+    "sourceManaged": "gerenciado",
+    "sourceDefault": "padrão"
+  },
+  "sessions": {
+    "loading": "sessões",
+    "subject": "sessões",
+    "emptyTitle": "Nenhuma sessão ainda",
+    "emptyBody": "As sessões aparecem quando um agente fala com o daemon.",
+    "colSession": "Sessão",
+    "colProject": "Projeto",
+    "colFirstSeen": "Primeira vez",
+    "colLastSeen": "Última vez",
+    "colRequests": "Requisições"
   }
 }

@@ -32,7 +32,8 @@
     "protected": "Protected",
     "blocked": "Blocked",
     "withheld": "Withheld",
-    "now": "now"
+    "now": "now",
+    "refresh": "Refresh"
   },
   "shell": {
     "nav": {
@@ -106,7 +107,11 @@
       "description": "Daemon self-checks, with a fix for every problem."
     },
     "notFoundBody": "This address does not exist in the dashboard.",
-    "notFoundAction": "Go to the console"
+    "notFoundAction": "Go to the console",
+    "sessions": {
+      "title": "Sessions",
+      "description": "Agent sessions talking to the daemon."
+    }
   },
   "auth": {
     "setupTitle": "Set up the dashboard",
@@ -412,6 +417,38 @@
     "lockedOn": "on (locked)",
     "failClosedTitle": "Fail closed",
     "locked": "Locked",
-    "failClosedBody": "When the daemon cannot answer, the agent is blocked."
+    "failClosedBody": "When the daemon cannot answer, the agent is blocked.",
+    "badgeDisplayOnly": "display only",
+    "badgeNever": "never",
+    "restoreHelp": "Display only puts reversible values back on this screen so you can read them. Use-only and redacted values are never restored.",
+    "restoreWarn": "It only restores reversible values on screen - never into the agent's context.",
+    "readModelHeading": "Policy entries",
+    "readModelNote": "This is a read model: the gateway, egress and class entries are not enforced yet.",
+    "projectLabel": "Project",
+    "projectPlaceholder": "/path/to/project",
+    "projectHint": "Leave empty to use the daemon's default project.",
+    "refresh": "Refresh",
+    "errorsTitle": "This policy has errors and must not be trusted",
+    "colKey": "Key",
+    "colValue": "Value",
+    "colSource": "Source",
+    "lockedTip": "Locked by a higher layer - cannot be overridden here",
+    "emptyTitle": "No policy entries",
+    "emptyBody": "Nothing is configured for this project - the defaults apply.",
+    "sourceProject": "project",
+    "sourceUser": "user",
+    "sourceManaged": "managed",
+    "sourceDefault": "default"
+  },
+  "sessions": {
+    "loading": "sessions",
+    "subject": "sessions",
+    "emptyTitle": "No sessions yet",
+    "emptyBody": "Sessions appear when an agent talks to the daemon.",
+    "colSession": "Session",
+    "colProject": "Project",
+    "colFirstSeen": "First seen",
+    "colLastSeen": "Last seen",
+    "colRequests": "Requests"
   }
 }

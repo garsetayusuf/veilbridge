@@ -1,0 +1,688 @@
+//! The policy read model: three layers merged for one project, with where each value
+//! came from and which keys a managed file locks.
+//!
+//! Layers, lowest precedence first:
+//!
+//! - project: `<project>/.veilbridge.toml` (committed, agent-writable)
+//! - user: `<daemon home>/policy.toml`
+//! - managed: `<system dir>/policy.d/*.toml`, sorted, later files winning
+//!
+//! The highest layer that defines a key wins; a key set by the managed layer is locked.
+//!
+//! READ MODEL ONLY: nothing is enforced yet. The gateway, egress proxy and value-class
+//! behaviour this describes is a later milestone; for now the values are merged and
+//! reported, never applied. A layer file that cannot be read, parsed or validated is
+//! reported in [`Loaded::errors`] and its keys are not applied: a consumer must fail
+//! closed when there is any error rather than trust the entries.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde_json::json;
+use vb_ipc::PolicyData;
+use vb_vault::ValueClass;
+
+use crate::core::Core;
+
+/// The project layer: a file in the project folder.
+pub const PROJECT_POLICY_FILE: &str = ".veilbridge.toml";
+/// The user layer: a file in the daemon home, out of the agent's reach.
+pub const USER_POLICY_FILE: &str = "policy.toml";
+/// The managed layer: root-owned files, the highest precedence.
+pub const MANAGED_POLICY_DIR: &str = "/etc/veilbridge/policy.d";
+
+/// Who decides what the agent may do automatically.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    Policy,
+    HumanOnly,
+}
+
+impl Mode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::Policy => "policy",
+            Mode::HumanOnly => "human_only",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Mode> {
+        match s {
+            "policy" => Some(Mode::Policy),
+            "human_only" => Some(Mode::HumanOnly),
+            _ => None,
+        }
+    }
+}
+
+/// How hard integration is pushed towards a sealed agent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Strict {
+    #[default]
+    Off,
+    Preferred,
+    Required,
+}
+
+impl Strict {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Strict::Off => "off",
+            Strict::Preferred => "preferred",
+            Strict::Required => "required",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Strict> {
+        match s {
+            "off" => Some(Strict::Off),
+            "preferred" => Some(Strict::Preferred),
+            "required" => Some(Strict::Required),
+            _ => None,
+        }
+    }
+}
+
+/// Whether originals may ever be shown on the user's screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Restore {
+    #[default]
+    Never,
+    DisplayOnly,
+}
+
+impl Restore {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Restore::Never => "never",
+            Restore::DisplayOnly => "display_only",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Restore> {
+        match s {
+            "never" => Some(Restore::Never),
+            "display_only" => Some(Restore::DisplayOnly),
+            _ => None,
+        }
+    }
+}
+
+/// The effective policy values. Read model only: nothing reads these to make decisions
+/// yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Policy {
+    pub mode: Mode,
+    pub strict: Strict,
+    pub restore_in_responses: Restore,
+    pub providers_allow: Vec<String>,
+    pub egress_allow: Vec<String>,
+    pub classes: BTreeMap<String, ValueClass>,
+}
+
+/// The layer a value came from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Source {
+    #[default]
+    Default,
+    Project,
+    User,
+    Managed,
+}
+
+impl Source {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Source::Default => "default",
+            Source::Project => "project",
+            Source::User => "user",
+            Source::Managed => "managed",
+        }
+    }
+}
+
+/// One key as the layers leave it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub key: String,
+    pub value: serde_json::Value,
+    pub source: Source,
+    pub locked: bool,
+}
+
+/// The merged policy, the entries the dashboard shows, and every layer problem.
+#[derive(Clone, Debug, Default)]
+pub struct Loaded {
+    pub policy: Policy,
+    pub entries: Vec<Entry>,
+    pub errors: Vec<String>,
+}
+
+/// Load the three layers for `project`, with the system managed folder.
+pub fn load(project: &Path, home: &Path) -> Loaded {
+    load_with(project, home, Path::new(MANAGED_POLICY_DIR))
+}
+
+/// [`load`] with the managed folder named, for tests and alternate installs.
+pub fn load_with(project: &Path, home: &Path, managed: &Path) -> Loaded {
+    let mut layers = Layers::default();
+    if !project.as_os_str().is_empty() {
+        layers.read(Source::Project, &project.join(PROJECT_POLICY_FILE));
+    }
+    layers.read(Source::User, &home.join(USER_POLICY_FILE));
+    match std::fs::read_dir(managed) {
+        Ok(dir) => {
+            let mut files: Vec<PathBuf> = dir
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "toml") && p.is_file())
+                .collect();
+            // Sorted so a later file can override an earlier one, like conf.d.
+            files.sort();
+            for file in files {
+                layers.read(Source::Managed, &file);
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => layers.errors.push(format!(
+            "{}: cannot read the managed policy folder: {e}",
+            managed.display()
+        )),
+    }
+    layers.finish()
+}
+
+#[derive(Default)]
+struct Layers {
+    policy: Policy,
+    /// Where each effective value came from. `classes.<name>` entries are per class.
+    sources: BTreeMap<String, Source>,
+    errors: Vec<String>,
+}
+
+impl Layers {
+    fn read(&mut self, source: Source, path: &Path) {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => {
+                self.error(path, None, format!("cannot read: {e}"));
+                return;
+            }
+        };
+        let table: toml::Table = match toml::from_str(&text) {
+            Ok(table) => table,
+            Err(e) => {
+                self.error(path, None, format!("not valid TOML: {e}"));
+                return;
+            }
+        };
+        for (key, value) in &table {
+            self.key(source, path, key, value);
+        }
+    }
+
+    fn key(&mut self, source: Source, path: &Path, key: &str, value: &toml::Value) {
+        match key {
+            "mode" => {
+                if let Some(s) = self.string(path, key, value) {
+                    match Mode::parse(s) {
+                        Some(mode) => {
+                            self.policy.mode = mode;
+                            self.set(source, "mode");
+                        }
+                        None => self.error(
+                            path,
+                            Some(key),
+                            format!("unknown mode {s:?} (policy or human_only)"),
+                        ),
+                    }
+                }
+            }
+            "strict" => {
+                if let Some(s) = self.string(path, key, value) {
+                    match Strict::parse(s) {
+                        Some(strict) => {
+                            self.policy.strict = strict;
+                            self.set(source, "strict");
+                        }
+                        None => self.error(
+                            path,
+                            Some(key),
+                            format!("unknown strictness {s:?} (off, preferred or required)"),
+                        ),
+                    }
+                }
+            }
+            "restore_in_responses" => {
+                if let Some(s) = self.string(path, key, value) {
+                    match Restore::parse(s) {
+                        Some(restore) => {
+                            self.policy.restore_in_responses = restore;
+                            self.set(source, "restore_in_responses");
+                        }
+                        None => self.error(
+                            path,
+                            Some(key),
+                            format!("unknown value {s:?} (never or display_only)"),
+                        ),
+                    }
+                }
+            }
+            "providers_allow" => {
+                if let Some(list) = self.strings(path, key, value) {
+                    let bad: Vec<&String> = list.iter().filter(|p| !valid_provider(p)).collect();
+                    for p in bad {
+                        self.error(path, Some(key), format!("{p:?} is not a provider name (lowercase letters, digits, '.', '_' or '-')"));
+                    }
+                    if list.iter().all(|p| valid_provider(p)) {
+                        self.policy.providers_allow = list.clone();
+                        self.set(source, key);
+                    }
+                }
+            }
+            "egress_allow" => {
+                if let Some(list) = self.strings(path, key, value) {
+                    for host in list.iter().filter(|h| !valid_host(h)) {
+                        self.error(path, Some(key), format!("{host:?} is not a hostname (lowercase, no scheme, path, port or space)"));
+                    }
+                    if list.iter().all(|h| valid_host(h)) {
+                        self.policy.egress_allow = list.clone();
+                        self.set(source, key);
+                    }
+                }
+            }
+            "classes" => {
+                let Some(table) = value.as_table() else {
+                    self.error(
+                        path,
+                        Some(key),
+                        "expected a table of class names to use_only, reversible or redact",
+                    );
+                    return;
+                };
+                for (name, class) in table {
+                    if name.trim().is_empty() || name.chars().any(char::is_control) {
+                        self.error(path, Some(key), format!("{name:?} is not a class name"));
+                        continue;
+                    }
+                    let Some(class) = class.as_str().and_then(|s| s.parse::<ValueClass>().ok())
+                    else {
+                        self.error(
+                            path,
+                            Some(key),
+                            format!("{name}: expected use_only, reversible or redact"),
+                        );
+                        continue;
+                    };
+                    self.policy.classes.insert(name.clone(), class);
+                    self.set(source, &format!("classes.{name}"));
+                }
+            }
+            other => self.error(path, Some(other), "unknown policy key"),
+        }
+    }
+
+    /// A string value, or an error when the key is not one.
+    fn string<'a>(&mut self, path: &Path, key: &str, value: &'a toml::Value) -> Option<&'a str> {
+        match value.as_str() {
+            Some(s) => Some(s),
+            None => {
+                self.error(path, Some(key), "expected a string");
+                None
+            }
+        }
+    }
+
+    /// An array of strings, or an error when the key is not one.
+    fn strings(&mut self, path: &Path, key: &str, value: &toml::Value) -> Option<Vec<String>> {
+        let Some(items) = value.as_array() else {
+            self.error(path, Some(key), "expected an array of strings");
+            return None;
+        };
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            match item.as_str() {
+                Some(s) => out.push(s.to_string()),
+                None => {
+                    self.error(path, Some(key), "expected an array of strings");
+                    return None;
+                }
+            }
+        }
+        Some(out)
+    }
+
+    fn set(&mut self, source: Source, key: &str) {
+        self.sources.insert(key.to_string(), source);
+    }
+
+    fn error(&mut self, path: &Path, key: Option<&str>, why: impl std::fmt::Display) {
+        self.errors.push(match key {
+            Some(key) => format!("{}: {key}: {why}", path.display()),
+            None => format!("{}: {why}", path.display()),
+        });
+    }
+
+    fn finish(self) -> Loaded {
+        let mut entries = Vec::new();
+        for (key, value) in [
+            ("mode", json!(self.policy.mode.as_str())),
+            ("strict", json!(self.policy.strict.as_str())),
+            (
+                "restore_in_responses",
+                json!(self.policy.restore_in_responses.as_str()),
+            ),
+            ("providers_allow", json!(self.policy.providers_allow)),
+            ("egress_allow", json!(self.policy.egress_allow)),
+        ] {
+            entries.push(self.entry(key, value));
+        }
+        // Classes have no default rows: each entry exists because a layer set it.
+        for (name, class) in &self.policy.classes {
+            entries.push(self.entry(&format!("classes.{name}"), json!(class.as_str())));
+        }
+        Loaded {
+            policy: self.policy,
+            entries,
+            errors: self.errors,
+        }
+    }
+
+    fn entry(&self, key: &str, value: serde_json::Value) -> Entry {
+        let source = self.sources.get(key).copied().unwrap_or(Source::Default);
+        Entry {
+            key: key.to_string(),
+            value,
+            source,
+            locked: source == Source::Managed,
+        }
+    }
+}
+
+/// A provider name: lowercase, and no punctuation that is not part of a real name.
+fn valid_provider(p: &str) -> bool {
+    !p.is_empty()
+        && p.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')
+        })
+}
+
+/// A hostname as the egress allow list takes it: lowercase, no scheme, path, port or space.
+fn valid_host(h: &str) -> bool {
+    !h.is_empty()
+        && h == h.to_ascii_lowercase()
+        && !h.contains("://")
+        && !h.contains('/')
+        && !h.contains(':')
+        && !h.chars().any(char::is_whitespace)
+}
+
+impl Core {
+    /// Merge the policy layers for `project`. Read model only: the values are reported,
+    /// not enforced. An empty project reads just the user and managed layers.
+    pub(crate) fn policy_get(&self, project: &str) -> vb_ipc::Outcome {
+        if project.len() > crate::core::MAX_PROJECT {
+            return vb_ipc::Outcome::err(
+                vb_ipc::code::BAD_REQUEST,
+                format!("project must be at most {} bytes", crate::core::MAX_PROJECT),
+            );
+        }
+        let loaded = load(Path::new(project), &self.home);
+        vb_ipc::Outcome::ok(&PolicyData {
+            entries: loaded
+                .entries
+                .into_iter()
+                .map(|e| vb_ipc::PolicyEntry {
+                    key: e.key,
+                    value: e.value,
+                    source: e.source.as_str().to_string(),
+                    locked: e.locked,
+                })
+                .collect(),
+            errors: loaded.errors,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn entry<'a>(loaded: &'a Loaded, key: &str) -> &'a Entry {
+        loaded
+            .entries
+            .iter()
+            .find(|e| e.key == key)
+            .unwrap_or_else(|| panic!("no entry {key}: {:?}", loaded.entries))
+    }
+
+    #[test]
+    fn with_no_files_every_default_is_shown() {
+        let d = tempfile::tempdir().unwrap();
+        let loaded = load_with(
+            &d.path().join("p"),
+            &d.path().join("home"),
+            &d.path().join("managed"),
+        );
+        assert_eq!(loaded.policy, Policy::default());
+        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+        let keys: Vec<&str> = loaded.entries.iter().map(|e| e.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "mode",
+                "strict",
+                "restore_in_responses",
+                "providers_allow",
+                "egress_allow"
+            ]
+        );
+        assert!(
+            loaded
+                .entries
+                .iter()
+                .all(|e| e.source == Source::Default && !e.locked)
+        );
+        assert_eq!(
+            (
+                entry(&loaded, "mode").value.clone(),
+                entry(&loaded, "strict").value.clone()
+            ),
+            (json!("policy"), json!("off"))
+        );
+        assert_eq!(entry(&loaded, "egress_allow").value, json!([]));
+    }
+
+    #[test]
+    fn the_highest_layer_wins_and_a_managed_key_is_locked() {
+        let d = tempfile::tempdir().unwrap();
+        let (project, home, managed) = (
+            d.path().join("p"),
+            d.path().join("home"),
+            d.path().join("managed"),
+        );
+        write(
+            &project.join(PROJECT_POLICY_FILE),
+            "mode = \"human_only\"\nstrict = \"preferred\"\nproviders_allow = [\"openai\"]\n[classes]\nDATABASE_URL = \"use_only\"\n",
+        );
+        write(
+            &home.join(USER_POLICY_FILE),
+            "mode = \"policy\"\negress_allow = [\"github.com\"]\n[classes]\nDATABASE_URL = \"reversible\"\n",
+        );
+        write(&managed.join("20-strict.toml"), "strict = \"required\"\n");
+        write(&managed.join("10-mode.toml"), "mode = \"human_only\"\n");
+        let loaded = load_with(&project, &home, &managed);
+        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+        // Managed beats user beats project.
+        assert_eq!(entry(&loaded, "mode").value, json!("human_only"));
+        assert_eq!(
+            (entry(&loaded, "mode").source, entry(&loaded, "mode").locked),
+            (Source::Managed, true)
+        );
+        assert_eq!(entry(&loaded, "strict").value, json!("required"));
+        assert!(entry(&loaded, "strict").locked);
+        // User beats project.
+        assert_eq!(entry(&loaded, "egress_allow").value, json!(["github.com"]));
+        assert_eq!(entry(&loaded, "egress_allow").source, Source::User);
+        assert_eq!(
+            entry(&loaded, "classes.DATABASE_URL").value,
+            json!("reversible")
+        );
+        // Project only.
+        assert_eq!(entry(&loaded, "providers_allow").value, json!(["openai"]));
+        assert_eq!(
+            (
+                entry(&loaded, "providers_allow").source,
+                entry(&loaded, "providers_allow").locked
+            ),
+            (Source::Project, false)
+        );
+        assert_eq!(
+            loaded.policy.classes.get("DATABASE_URL"),
+            Some(&ValueClass::Reversible)
+        );
+    }
+
+    #[test]
+    fn managed_files_are_sorted_so_the_last_one_wins() {
+        let d = tempfile::tempdir().unwrap();
+        let managed = d.path().join("managed");
+        write(&managed.join("a.toml"), "strict = \"preferred\"\n");
+        write(&managed.join("b.toml"), "strict = \"required\"\n");
+        write(&managed.join("ignored.conf"), "strict = \"off\"\n");
+        let loaded = load_with(&d.path().join("p"), &d.path().join("home"), &managed);
+        assert_eq!(entry(&loaded, "strict").value, json!("required"));
+        assert_eq!(entry(&loaded, "strict").source, Source::Managed);
+    }
+
+    #[test]
+    fn an_invalid_file_is_an_error_naming_the_file_and_key_and_is_not_applied() {
+        let d = tempfile::tempdir().unwrap();
+        let (project, home) = (d.path().join("p"), d.path().join("home"));
+        let file = project.join(PROJECT_POLICY_FILE);
+        write(&file, "mode = \"bogus\"\nstrict = \"required\"\n");
+        let loaded = load_with(&project, &home, &d.path().join("managed"));
+        assert_eq!(
+            entry(&loaded, "mode").value,
+            json!("policy"),
+            "the bad value is not applied"
+        );
+        assert_eq!(
+            entry(&loaded, "strict").value,
+            json!("required"),
+            "the good key beside it is"
+        );
+        assert_eq!(loaded.errors.len(), 1);
+        assert!(
+            loaded.errors[0].contains(&file.display().to_string())
+                && loaded.errors[0].contains("mode"),
+            "{:?}",
+            loaded.errors
+        );
+
+        write(&home.join(USER_POLICY_FILE), "not = toml\n");
+        let loaded = load_with(&project, &home, &d.path().join("managed"));
+        assert!(
+            loaded.errors.iter().any(|e| e.contains("not valid TOML")),
+            "{:?}",
+            loaded.errors
+        );
+
+        write(&home.join(USER_POLICY_FILE), "stric = \"required\"\n");
+        let loaded = load_with(&project, &home, &d.path().join("managed"));
+        assert!(
+            loaded
+                .errors
+                .iter()
+                .any(|e| e.contains("stric") && e.contains("unknown policy key")),
+            "{:?}",
+            loaded.errors
+        );
+
+        write(&home.join(USER_POLICY_FILE), "mode = 1\n");
+        let loaded = load_with(&project, &home, &d.path().join("managed"));
+        assert!(
+            loaded
+                .errors
+                .iter()
+                .any(|e| e.contains("mode") && e.contains("expected a string")),
+            "{:?}",
+            loaded.errors
+        );
+    }
+
+    #[test]
+    fn hosts_and_providers_are_validated() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let file = home.join(USER_POLICY_FILE);
+        for (text, ok) in [
+            (
+                "egress_allow = [\"github.com\", \"registry.npmjs.org\"]\n",
+                true,
+            ),
+            ("egress_allow = [\"GitHub.com\"]\n", false),
+            ("egress_allow = [\"https://github.com\"]\n", false),
+            ("egress_allow = [\"github.com/api\"]\n", false),
+            ("egress_allow = [\"github.com 443\"]\n", false),
+            ("egress_allow = [\"github.com:443\"]\n", false),
+            ("egress_allow = []\n", true),
+            ("providers_allow = [\"anthropic\", \"openai\"]\n", true),
+            ("providers_allow = [\"Anthropic\"]\n", false),
+            ("providers_allow = [\"openai/gpt\"]\n", false),
+            ("providers_allow = \"openai\"\n", false),
+        ] {
+            write(&file, text);
+            let loaded = load_with(&d.path().join("p"), &home, &d.path().join("managed"));
+            assert_eq!(
+                loaded.errors.is_empty(),
+                ok,
+                "{text:?}: {:?}",
+                loaded.errors
+            );
+        }
+    }
+
+    #[test]
+    fn classes_are_validated_per_name() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("home").join(USER_POLICY_FILE);
+        write(
+            &file,
+            "[classes]\nA = \"use_only\"\nB = \"reversible\"\nC = \"redact\"\nD = \"allow\"\n",
+        );
+        let loaded = load_with(
+            &d.path().join("p"),
+            &d.path().join("home"),
+            &d.path().join("managed"),
+        );
+        assert_eq!(loaded.policy.classes.len(), 3);
+        assert_eq!(loaded.errors.len(), 1);
+        assert!(
+            loaded.errors[0].contains("D") && loaded.errors[0].contains("classes"),
+            "{:?}",
+            loaded.errors
+        );
+        assert_eq!(entry(&loaded, "classes.C").value, json!("redact"));
+        assert!(!loaded.entries.iter().any(|e| e.key == "classes.D"));
+
+        write(&file, "classes = [\"use_only\"]\n");
+        let loaded = load_with(
+            &d.path().join("p"),
+            &d.path().join("home"),
+            &d.path().join("managed"),
+        );
+        assert!(
+            loaded.errors[0].contains("expected a table"),
+            "{:?}",
+            loaded.errors
+        );
+    }
+}

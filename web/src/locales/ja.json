@@ -71,7 +71,11 @@
       "description": "デーモンの自己診断と、問題ごとの対処法。"
     },
     "notFoundBody": "このアドレスはダッシュボードに存在しません。",
-    "notFoundAction": "コンソールへ移動"
+    "notFoundAction": "コンソールへ移動",
+    "sessions": {
+      "title": "セッション",
+      "description": "デーモンと通信するエージェントのセッション。"
+    }
   },
   "auth": {
     "loginTitle": "サインイン",
@@ -133,7 +137,8 @@
     "protected": "保護済み",
     "blocked": "ブロック",
     "withheld": "保留",
-    "now": "現在"
+    "now": "現在",
+    "refresh": "更新"
   },
   "errors": {
     "sessionExpired": "セッションの有効期限が切れました。再度サインインしてください。",
@@ -412,6 +417,38 @@
     "lockedOn": "オン（ロック）",
     "failClosedTitle": "フェイルクローズ",
     "locked": "ロック済み",
-    "failClosedBody": "デーモンが応答できないとき、エージェントはブロックされます。"
+    "failClosedBody": "デーモンが応答できないとき、エージェントはブロックされます。",
+    "badgeDisplayOnly": "表示のみ",
+    "badgeNever": "なし",
+    "restoreHelp": "表示のみでは、可逆値をこの画面に戻して読めるようにします。使用のみと墨塗りの値は復元されません。",
+    "restoreWarn": "画面上の可逆値のみを復元します - エージェントのコンテキストには決して入りません。",
+    "readModelHeading": "ポリシーエントリ",
+    "readModelNote": "これは読み取りモデルです: gateway、egress、クラスのエントリはまだ強制されていません。",
+    "projectLabel": "プロジェクト",
+    "projectPlaceholder": "/path/to/project",
+    "projectHint": "空欄にするとデーモンの既定プロジェクトを使います。",
+    "refresh": "更新",
+    "errorsTitle": "このポリシーにはエラーがあり、信頼できません",
+    "colKey": "キー",
+    "colValue": "値",
+    "colSource": "ソース",
+    "lockedTip": "上位レイヤーでロック済み - ここでは上書きできません",
+    "emptyTitle": "ポリシーエントリはありません",
+    "emptyBody": "このプロジェクトには設定がありません - 既定値が適用されます。",
+    "sourceProject": "プロジェクト",
+    "sourceUser": "ユーザー",
+    "sourceManaged": "管理",
+    "sourceDefault": "既定"
+  },
+  "sessions": {
+    "loading": "セッション",
+    "subject": "セッション",
+    "emptyTitle": "セッションはまだありません",
+    "emptyBody": "エージェントがデーモンと通信するとセッションが表示されます。",
+    "colSession": "セッション",
+    "colProject": "プロジェクト",
+    "colFirstSeen": "初回",
+    "colLastSeen": "最終",
+    "colRequests": "リクエスト"
   }
 }

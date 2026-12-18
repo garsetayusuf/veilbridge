@@ -69,7 +69,9 @@
     "doctor": {
       "title": "Doctor",
       "description": "Selbstprüfungen des Daemon, mit einer Lösung für jedes Problem."
-    }
+    },
+    "notFoundBody": "Diese Adresse existiert im Dashboard nicht.",
+    "notFoundAction": "Zur Konsole"
   },
   "auth": {
     "loginTitle": "Anmelden",
@@ -92,10 +94,6 @@
     "passwordHint": "Mindestens 8 Zeichen.",
     "creatingAccount": "Konto wird erstellt...",
     "signingIn": "Wird angemeldet...",
-    "sessionExpiredTitle": "Sitzung abgelaufen",
-    "sessionExpiredBody": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
-    "passwordChangedTitle": "Passwort geändert",
-    "passwordChangedBody": "Alle Sitzungen wurden beendet - melde dich mit dem neuen Passwort an.",
     "checkingSession": "Sitzung wird geprüft",
     "redirecting": "Weiterleitung",
     "requiredName": "Dein Name ist erforderlich.",
@@ -112,7 +110,6 @@
     "noMatchBody": "Hier passt nichts zu den aktuellen Filtern.",
     "clearFilters": "Filter löschen",
     "pageNumber": "Seite {{number}}",
-    "refresh": "Aktualisieren",
     "close": "Schließen",
     "copy": "Kopieren",
     "copied": "Kopiert",
@@ -175,8 +172,6 @@
     "account": "Konto",
     "name": "Name",
     "email": "E-Mail",
-    "dashboard": "Dashboard",
-    "localNote": "Ein lokales Konto. Es verlässt diese Maschine nie.",
     "changePassword": "Passwort ändern",
     "currentPasswordPlaceholder": "Dein aktuelles Passwort",
     "notReported": "nicht gemeldet",
@@ -201,7 +196,8 @@
     "currentPassword": "Aktuelles Passwort",
     "newPassword": "Neues Passwort",
     "confirmPassword": "Neues Passwort bestätigen",
-    "changing": "Wird geändert..."
+    "changing": "Wird geändert...",
+    "currentPasswordRequired": "Das aktuelle Passwort ist erforderlich."
   },
   "agents": {
     "agent": "Agent",
@@ -214,22 +210,25 @@
     "emptyTitle": "Keine Agenten gemeldet",
     "managed": "Systemweit",
     "user": "Benutzerebene",
-    "notInstalled": "Nicht installiert"
+    "notInstalled": "Nicht installiert",
+    "install": "Hooks installieren",
+    "installing": "Wird installiert...",
+    "repair": "Reparieren",
+    "repairing": "Wird repariert...",
+    "uninstall": "Deinstallieren",
+    "removing": "Wird deinstalliert...",
+    "problemOne": "1 Problem",
+    "problemMany": "{{count}} Probleme",
+    "showAll": "Alle {{count}} Probleme anzeigen",
+    "showFewer": "Weniger anzeigen"
   },
   "overview": {
     "agentsProtected": "Geschützte Agenten",
-    "hooksInPlace": "Hooks für die installierten Agenten vorhanden.",
     "secrets": "Geheimnisse",
-    "noSecrets": "Noch keine Geheimnisse registriert.",
-    "requests": "Anfragen",
-    "recentRefusals": "Letzte Ablehnungen",
-    "agentCoverage": "Agenten-Abdeckung",
-    "getStarted": "Erste Schritte",
     "quickActions": "Schnellaktionen",
     "daemon": "Daemon",
     "running": "Läuft",
     "offline": "Offline",
-    "uptimeHint": "seit dem letzten Neustart",
     "secretsKnown": "Bekannte Geheimnisse",
     "namesOnly": "nur Namen",
     "vaultTokens": "Tresor-Tokens",
@@ -251,7 +250,6 @@
     "daemonReachable": "Daemon erreichbar",
     "notReported": "Nicht gemeldet",
     "runDoctor": "Doctor ausführen",
-    "doctorHint": "Das Dashboard hat noch keinen Doctor-Endpunkt - führe veilbridge doctor in einem Terminal aus.",
     "importEnv": ".env importieren",
     "installHooks": "Hooks installieren",
     "requestSeries": "Anfragen dieser Sitzung",
@@ -262,7 +260,11 @@
     "installHooksHint": "Einen Agenten anbinden",
     "playgroundHint": "Text prüfen, bevor er rausgeht",
     "uptimeLine": "läuft {{uptime}}",
-    "runningDoctor": "Doctor wird ausgeführt..."
+    "runningDoctor": "Doctor wird ausgeführt...",
+    "agentsUnavailable": "Agenten-Abdeckung derzeit nicht verfügbar.",
+    "refusalsUnavailable": "Ablehnungen derzeit nicht verfügbar.",
+    "openAgents": "Agenten öffnen",
+    "openActivity": "Aktivität öffnen"
   },
   "playground": {
     "fakeCaption": "Die vorausgefüllten Werte sind falsche Testdaten - ersetze sie durch deinen eigenen Text.",
@@ -277,7 +279,12 @@
     "savedSnippets": "Gespeicherte Schnipsel",
     "textPlaceholder": "Prompt, Datei oder Tool-Ergebnis einfügen...",
     "loadExampleLabel": "Beispiel laden",
-    "snippetName": "Schnipselname"
+    "snippetName": "Schnipselname",
+    "run": "Ausführen",
+    "running": "Wird ausgeführt...",
+    "saveResult": "Ergebnis speichern",
+    "saveSnippet": "Schnipsel speichern",
+    "load": "Laden"
   },
   "secrets": {
     "addSecret": "Geheimnis hinzufügen",
@@ -312,7 +319,10 @@
     "fileRequired": "Wähle zuerst eine Datei.",
     "advancedPath": "Erweitert: per Pfad importieren",
     "importPath": "Per Pfad importieren",
-    "importing": "Wird importiert..."
+    "importing": "Wird importiert...",
+    "adding": "Wird hinzugefügt...",
+    "discover": "Finden",
+    "discovering": "Wird gesucht..."
   },
   "activity": {
     "searchPlaceholder": "Ablehnungen durchsuchen",
@@ -352,8 +362,6 @@
   "doctor": {
     "allPass": "Alle Prüfungen bestanden",
     "summary": "{{problems}} Probleme, {{warnings}} Warnungen",
-    "hide": "Ausblenden",
-    "show": "Anzeigen",
     "empty": "Keine Prüfungen gemeldet.",
     "level": {
       "ok": "ok",
@@ -361,6 +369,17 @@
       "problem": "Problem",
       "info": "Info"
     },
-    "runAgain": "Erneut ausführen"
+    "runAgain": "Erneut ausführen",
+    "status": "Status",
+    "check": "Prüfung",
+    "detail": "Detail",
+    "fix": "Lösung"
+  },
+  "policies": {
+    "display": "Anzeige",
+    "effectiveConfig": "Effektive Konfiguration",
+    "restoreTitle": "Reversible Werte in Antworten wiederherstellen",
+    "saving": "Wird gespeichert...",
+    "lockedOn": "an (gesperrt)"
   }
 }

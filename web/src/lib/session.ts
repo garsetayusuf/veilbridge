@@ -59,8 +59,9 @@ export function useLogout() {
       toast.success(i18n.t('toast.signedOut'))
       clearToken()
       try {
-        // Playground history must not outlive the session.
+        // Pasted text must not outlive the session: both playground stores go.
         localStorage.removeItem('vb-playground-history-v1')
+        localStorage.removeItem('vb-playground-snippets-v1')
       } catch {
         // Private mode can deny storage.
       }

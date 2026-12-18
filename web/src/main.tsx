@@ -18,6 +18,13 @@ const queryClient = new QueryClient({
 // one toast, then the redirect.
 setUnauthorizedHandler(() => {
   clearToken()
+  try {
+    // A dead session must not leave pasted text behind.
+    localStorage.removeItem('vb-playground-history-v1')
+    localStorage.removeItem('vb-playground-snippets-v1')
+  } catch {
+    // Private mode can deny storage.
+  }
   queryClient.setQueryData<Session>(['session'], (old) => (old ? { ...old, authenticated: false } : old))
   toastMessage('errors.sessionExpired')
   void router.navigate({ to: '/login' })

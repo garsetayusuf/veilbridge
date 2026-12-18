@@ -73,6 +73,7 @@ function Shell() {
       </a>
 
       <aside
+        id="app-sidebar"
         className={cn(
           'sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-border bg-surface transition-[width] duration-200 ease-out motion-reduce:transition-none lg:flex',
           collapsed ? 'w-14' : 'w-60',
@@ -120,7 +121,7 @@ function Shell() {
             <AccountMenu />
           </div>
         </header>
-        <main id="main" className="mx-auto w-full max-w-[1280px] flex-1 scroll-mt-16 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1280px] flex-1 scroll-mt-16 px-4 py-6 focus-visible:outline-none sm:px-6 lg:px-8 lg:py-8">
           <Outlet />
         </main>
       </div>
@@ -151,6 +152,7 @@ function SidebarContent({
             size="icon"
             aria-label={collapsed ? t('shell.expandSidebar') : t('shell.collapseSidebar')}
             aria-expanded={!collapsed}
+            aria-controls="app-sidebar"
             onClick={onToggleCollapsed}
           >
             {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}

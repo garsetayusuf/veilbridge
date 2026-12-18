@@ -125,9 +125,9 @@ function ChangePasswordCard() {
   })
 
   const errors = {
-    current: current ? '' : 'Current password is required.',
-    next: nextPassword.length >= 8 ? '' : 'Use at least 8 characters.',
-    confirm: confirm === nextPassword ? '' : 'Passwords do not match.',
+    current: current ? '' : i18n.t('settings.currentPasswordRequired'),
+    next: nextPassword.length >= 8 ? '' : i18n.t('auth.shortPassword'),
+    confirm: confirm === nextPassword ? '' : i18n.t('auth.passwordMismatch'),
   }
 
   const submit = (event: FormEvent) => {
@@ -172,7 +172,7 @@ function ChangePasswordCard() {
           onChange={(event) => setConfirm(event.target.value)}
           error={submitted ? errors.confirm : ''}
         />
-        <Button type="submit" loading={change.isPending}>
+        <Button type="submit" className="w-full sm:w-auto" loading={change.isPending}>
           {change.isPending ? i18n.t('settings.changing') : i18n.t('settings.changePassword')}
         </Button>
       </form>
@@ -236,11 +236,14 @@ function BootServiceCard({
 
             <div className="flex items-center gap-2">
               {pending(install) || pending(uninstall) ? <Spinner className="size-3" /> : null}
+              <label htmlFor="boot-service" className="text-[13px] text-muted-foreground">
+                {i18n.t('settings.bootServiceToggle')}
+              </label>
               <Switch
+                id="boot-service"
                 checked={service.installed}
                 onCheckedChange={(next) => (next ? install.mutate() : setConfirmOpen(true))}
                 disabled={install.isPending || uninstall.isPending}
-                aria-label={i18n.t('settings.bootServiceToggle')}
               />
             </div>
           </div>

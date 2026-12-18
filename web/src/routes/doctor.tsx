@@ -49,7 +49,7 @@ function DoctorPage() {
         {doctor.isPending ? (
           <LoadingRows label="doctor" />
         ) : doctor.isError && !doctor.data ? (
-          <ErrorState error={doctor.error} subject="the doctor" onRetry={() => void doctor.refetch()} />
+          <ErrorState error={doctor.error} subject={i18n.t('page.doctor.title')} onRetry={() => void doctor.refetch()} />
         ) : doctor.data ? (
           <>
             <p className="border-b border-border px-4 py-3 text-[13px] font-medium">
@@ -67,10 +67,10 @@ function DoctorPage() {
                   <Table className="min-w-[720px]">
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead className={caption}>Status</TableHead>
-                        <TableHead className={caption}>Check</TableHead>
-                        <TableHead className={caption}>Detail</TableHead>
-                        <TableHead className={caption}>Fix</TableHead>
+                        <TableHead className={caption}>{i18n.t('doctor.status')}</TableHead>
+                        <TableHead className={caption}>{i18n.t('doctor.check')}</TableHead>
+                        <TableHead className={caption}>{i18n.t('doctor.detail')}</TableHead>
+                        <TableHead className={caption}>{i18n.t('doctor.fix')}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>

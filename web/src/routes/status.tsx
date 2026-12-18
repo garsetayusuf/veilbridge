@@ -24,6 +24,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { getAgents, getStatus, type AgentEntry } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { formatUptime } from '@/lib/uptime'
 
 const caption = 'text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
@@ -165,7 +166,7 @@ function useSeries(value?: number): number[] {
 
 function Sparkline({ values, label }: { values: number[]; label: string }) {
   if (values.length < 2) {
-    return <p className="font-mono text-xs text-faint">collecting...</p>
+    return <p className="font-mono text-xs text-faint">{i18n.t('overview.collecting')}</p>
   }
 
   const min = Math.min(...values)
@@ -317,7 +318,7 @@ function AgentsCard({
           </TableBody>
         </Table>
       ) : (
-        <p className="px-6 py-10 text-center text-[13px] text-muted-foreground">No agents reported.</p>
+        <p className="px-6 py-10 text-center text-[13px] text-muted-foreground">{i18n.t('agents.emptyTitle')}</p>
       )}
     </Card>
   )

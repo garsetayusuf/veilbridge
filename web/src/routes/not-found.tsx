@@ -6,12 +6,12 @@ function NotFoundPage() {
 
   return (
     <div className="flex flex-col items-center px-6 py-24 text-center">
-      <h1 className="text-xl font-semibold">{t('page.notFound')}</h1>
+      <h2 className="text-xl font-semibold">{t('page.notFound')}</h2>
       <p className="mt-1 max-w-sm text-[13px] text-muted-foreground">
-        This address does not exist in the dashboard.
+        {t('page.notFoundBody')}
       </p>
       <Link to="/" className="mt-4 text-[13px] font-medium text-primary hover:underline">
-        Go to the console
+        {t('page.notFoundAction')}
       </Link>
     </div>
   )

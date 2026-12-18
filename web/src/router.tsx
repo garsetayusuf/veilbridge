@@ -22,7 +22,7 @@ const rootRoute = createRootRoute({
     <main className="flex min-h-dvh flex-col items-center justify-center gap-2 bg-background px-6 text-sm text-muted-foreground">
       <p>{i18n.t('page.notFound')}</p>
       <Link to="/" className="text-primary hover:underline">
-        Go to the console
+        {i18n.t('page.notFoundAction')}
       </Link>
     </main>
   ),

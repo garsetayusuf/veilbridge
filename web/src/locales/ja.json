@@ -69,7 +69,9 @@
     "doctor": {
       "title": "ドクター",
       "description": "デーモンの自己診断と、問題ごとの対処法。"
-    }
+    },
+    "notFoundBody": "このアドレスはダッシュボードに存在しません。",
+    "notFoundAction": "コンソールへ移動"
   },
   "auth": {
     "loginTitle": "サインイン",
@@ -92,10 +94,6 @@
     "passwordHint": "8 文字以上にしてください。",
     "creatingAccount": "アカウント作成中...",
     "signingIn": "サインイン中...",
-    "sessionExpiredTitle": "セッション切れ",
-    "sessionExpiredBody": "セッションの有効期限が切れました。再度サインインしてください。",
-    "passwordChangedTitle": "パスワード変更済み",
-    "passwordChangedBody": "すべてのセッションが終了しました - 新しいパスワードでサインインしてください。",
     "checkingSession": "セッションを確認中",
     "redirecting": "リダイレクト中",
     "requiredName": "名前を入力してください。",
@@ -112,7 +110,6 @@
     "noMatchBody": "現在のフィルターに一致する項目はありません。",
     "clearFilters": "フィルターをクリア",
     "pageNumber": "{{number}} ページ",
-    "refresh": "更新",
     "close": "閉じる",
     "copy": "コピー",
     "copied": "コピーしました",
@@ -175,8 +172,6 @@
     "account": "アカウント",
     "name": "名前",
     "email": "メールアドレス",
-    "dashboard": "ダッシュボード",
-    "localNote": "ローカルアカウント 1 つ。マシンの外には出ません。",
     "changePassword": "パスワードを変更",
     "currentPasswordPlaceholder": "現在のパスワード",
     "notReported": "未報告",
@@ -201,7 +196,8 @@
     "currentPassword": "現在のパスワード",
     "newPassword": "新しいパスワード",
     "confirmPassword": "新しいパスワード（確認）",
-    "changing": "変更中..."
+    "changing": "変更中...",
+    "currentPasswordRequired": "現在のパスワードを入力してください。"
   },
   "agents": {
     "agent": "エージェント",
@@ -214,22 +210,25 @@
     "emptyTitle": "報告されたエージェントはありません",
     "managed": "システム全体",
     "user": "ユーザーレベル",
-    "notInstalled": "未インストール"
+    "notInstalled": "未インストール",
+    "install": "フックをインストール",
+    "installing": "インストール中...",
+    "repair": "修復",
+    "repairing": "修復中...",
+    "uninstall": "アンインストール",
+    "removing": "削除中...",
+    "problemOne": "問題 1 件",
+    "problemMany": "{{count}} 件の問題",
+    "showAll": "{{count}} 件すべて表示",
+    "showFewer": "折りたたむ"
   },
   "overview": {
     "agentsProtected": "保護済みエージェント",
-    "hooksInPlace": "インストール済みエージェントにフックがあります。",
     "secrets": "シークレット",
-    "noSecrets": "シークレットはまだ登録されていません。",
-    "requests": "リクエスト",
-    "recentRefusals": "最近の拒否",
-    "agentCoverage": "エージェントのカバレッジ",
-    "getStarted": "はじめに",
     "quickActions": "クイック操作",
     "daemon": "デーモン",
     "running": "稼働中",
     "offline": "オフライン",
-    "uptimeHint": "前回の再起動から",
     "secretsKnown": "登録シークレット",
     "namesOnly": "名前のみ",
     "vaultTokens": "ボールトのトークン",
@@ -251,7 +250,6 @@
     "daemonReachable": "デーモンへの到達",
     "notReported": "未報告",
     "runDoctor": "doctor を実行",
-    "doctorHint": "ダッシュボードにはまだ doctor エンドポイントがありません - ターミナルで veilbridge doctor を実行してください。",
     "importEnv": ".env をインポート",
     "installHooks": "フックをインストール",
     "requestSeries": "このセッションのリクエスト",
@@ -262,7 +260,11 @@
     "installHooksHint": "エージェントにフックを導入",
     "playgroundHint": "送信前にテキストを確認",
     "uptimeLine": "稼働 {{uptime}}",
-    "runningDoctor": "doctor を実行中..."
+    "runningDoctor": "doctor を実行中...",
+    "agentsUnavailable": "エージェントのカバレッジを取得できません。",
+    "refusalsUnavailable": "拒否記録を取得できません。",
+    "openAgents": "エージェントを開く",
+    "openActivity": "アクティビティを開く"
   },
   "playground": {
     "fakeCaption": "プリセット値は偽のテストデータです - 自分のテキストに置き換えてください。",
@@ -277,7 +279,12 @@
     "savedSnippets": "保存済みスニペット",
     "textPlaceholder": "プロンプト、ファイル、ツール結果を貼り付け...",
     "loadExampleLabel": "例を読み込む",
-    "snippetName": "スニペット名"
+    "snippetName": "スニペット名",
+    "run": "実行",
+    "running": "実行中...",
+    "saveResult": "結果を保存",
+    "saveSnippet": "スニペットを保存",
+    "load": "読み込む"
   },
   "secrets": {
     "addSecret": "シークレットを追加",
@@ -312,7 +319,10 @@
     "fileRequired": "先にファイルを選択してください。",
     "advancedPath": "詳細: パスからインポート",
     "importPath": "パスからインポート",
-    "importing": "インポート中..."
+    "importing": "インポート中...",
+    "adding": "追加中...",
+    "discover": "検出",
+    "discovering": "検出中..."
   },
   "activity": {
     "searchPlaceholder": "拒否を検索",
@@ -352,8 +362,6 @@
   "doctor": {
     "allPass": "すべてのチェックに合格",
     "summary": "{{problems}} 件の問題、{{warnings}} 件の警告",
-    "hide": "隠す",
-    "show": "表示",
     "empty": "チェック結果はありません。",
     "level": {
       "ok": "OK",
@@ -361,6 +369,17 @@
       "problem": "問題",
       "info": "情報"
     },
-    "runAgain": "再実行"
+    "runAgain": "再実行",
+    "status": "ステータス",
+    "check": "チェック",
+    "detail": "詳細",
+    "fix": "修正"
+  },
+  "policies": {
+    "display": "表示",
+    "effectiveConfig": "有効な設定",
+    "restoreTitle": "レスポンス内の可逆値を復元",
+    "saving": "保存中...",
+    "lockedOn": "オン（ロック）"
   }
 }

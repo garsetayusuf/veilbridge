@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 
 import { useSession } from '@/lib/session'
+import i18n from '@/lib/i18n'
 
 import { ErrorState } from './query-states'
 import { Shell } from './shell'
@@ -59,9 +60,9 @@ function ConsoleLayout() {
   useRedirectOnce(registered === false, '/setup')
   useRedirectOnce(registered === true && authenticated === false, '/login')
 
-  if (session.isPending) return <LoadingScreen label="Connecting to the dashboard" />
+  if (session.isPending) return <LoadingScreen label={i18n.t('auth.checkingSession')} />
   if (session.isError) return <SessionError error={session.error} onRetry={() => void session.refetch()} />
-  if (registered !== true || authenticated !== true) return <LoadingScreen label="Redirecting" />
+  if (registered !== true || authenticated !== true) return <LoadingScreen label={i18n.t('auth.redirecting')} />
   return <Shell />
 }
 

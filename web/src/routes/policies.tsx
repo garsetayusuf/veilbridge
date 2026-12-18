@@ -32,7 +32,7 @@ function PoliciesPage() {
 
       <section aria-labelledby="display-heading" className="space-y-3">
         <h2 id="display-heading" className="text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
-          Display
+          {i18n.t('policies.display')}
         </h2>
         <Card>
           {query.isPending ? (
@@ -48,7 +48,7 @@ function PoliciesPage() {
               <div className="min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 id="restore-title" className="text-base font-semibold">
-                    Restore reversible values in responses
+                    {i18n.t('policies.restoreTitle')}
                   </h3>
                   <StatusBadge tone={displayOnly ? 'warning' : 'neutral'}>
                     {displayOnly ? 'display only' : 'never'}
@@ -66,7 +66,7 @@ function PoliciesPage() {
                 {update.isPending ? (
                   <span className="flex items-center gap-1.5 text-xs text-faint">
                     <Spinner className="size-3" />
-                    Saving...
+                    {i18n.t('policies.saving')}
                   </span>
                 ) : null}
                 <Switch
@@ -84,13 +84,13 @@ function PoliciesPage() {
 
       <section aria-labelledby="config-heading" className="space-y-3">
         <h2 id="config-heading" className="text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
-          Effective configuration
+          {i18n.t('policies.effectiveConfig')}
         </h2>
         <Card>
           <CardContent>
             <dl className="grid grid-cols-[auto_1fr] gap-x-8 gap-y-1.5 font-mono text-[13px]">
               <dt className="text-muted-foreground">fail_closed</dt>
-              <dd>on (locked)</dd>
+              <dd>{i18n.t('policies.lockedOn')}</dd>
               <dt className="text-muted-foreground">restore_in_responses</dt>
               <dd>{query.data?.restore_in_responses ?? '—'}</dd>
             </dl>

@@ -1,7 +1,6 @@
 {
   "common": {
     "retry": "Retry",
-    "refresh": "Refresh",
     "cancel": "Cancel",
     "close": "Close",
     "copy": "Copy",
@@ -105,7 +104,9 @@
     "doctor": {
       "title": "Doctor",
       "description": "Daemon self-checks, with a fix for every problem."
-    }
+    },
+    "notFoundBody": "This address does not exist in the dashboard.",
+    "notFoundAction": "Go to the console"
   },
   "auth": {
     "setupTitle": "Set up the dashboard",
@@ -125,10 +126,6 @@
     "creatingAccount": "Creating account...",
     "signIn": "Sign in",
     "signingIn": "Signing in...",
-    "sessionExpiredTitle": "Session expired",
-    "sessionExpiredBody": "Your session expired. Sign in again.",
-    "passwordChangedTitle": "Password changed",
-    "passwordChangedBody": "Every session ended - sign in with the new password.",
     "checkingSession": "Checking the session",
     "redirecting": "Redirecting",
     "requiredName": "Your name is required.",
@@ -175,8 +172,6 @@
     "account": "Account",
     "name": "Name",
     "email": "Email",
-    "dashboard": "Dashboard",
-    "localNote": "One local account. It never leaves this machine.",
     "changePassword": "Change password",
     "currentPasswordPlaceholder": "Your current password",
     "notReported": "not reported",
@@ -201,7 +196,8 @@
     "currentPassword": "Current password",
     "newPassword": "New password",
     "confirmPassword": "Confirm new password",
-    "changing": "Changing..."
+    "changing": "Changing...",
+    "currentPasswordRequired": "Current password is required."
   },
   "agents": {
     "agent": "Agent",
@@ -214,22 +210,25 @@
     "emptyTitle": "No agents reported",
     "managed": "System-wide",
     "user": "User-level",
-    "notInstalled": "Not installed"
+    "notInstalled": "Not installed",
+    "install": "Install hooks",
+    "installing": "Installing...",
+    "repair": "Repair",
+    "repairing": "Repairing...",
+    "uninstall": "Uninstall",
+    "removing": "Removing...",
+    "problemOne": "1 problem",
+    "problemMany": "{{count}} problems",
+    "showAll": "Show all {{count}} problems",
+    "showFewer": "Show fewer"
   },
   "overview": {
     "agentsProtected": "Agents protected",
-    "hooksInPlace": "Hooks in place for the installed agents.",
     "secrets": "Secrets",
-    "noSecrets": "No secrets registered yet.",
-    "requests": "Requests",
-    "recentRefusals": "Recent refusals",
-    "agentCoverage": "Agent coverage",
-    "getStarted": "Get started",
     "quickActions": "Quick actions",
     "daemon": "Daemon",
     "running": "Running",
     "offline": "Offline",
-    "uptimeHint": "since last restart",
     "secretsKnown": "Secrets known",
     "namesOnly": "names only",
     "vaultTokens": "Vault tokens",
@@ -251,7 +250,6 @@
     "daemonReachable": "Daemon reachable",
     "notReported": "Not reported",
     "runDoctor": "Run doctor",
-    "doctorHint": "The dashboard has no doctor endpoint yet - run veilbridge doctor in a terminal.",
     "importEnv": "Import .env",
     "installHooks": "Install hooks",
     "requestSeries": "requests this session",
@@ -262,7 +260,11 @@
     "installHooksHint": "Hook an agent",
     "playgroundHint": "Check text before it leaves",
     "uptimeLine": "up {{uptime}}",
-    "runningDoctor": "Running doctor..."
+    "runningDoctor": "Running doctor...",
+    "agentsUnavailable": "Agent coverage unavailable right now.",
+    "refusalsUnavailable": "Refusals unavailable right now.",
+    "openAgents": "Open agents",
+    "openActivity": "Open activity"
   },
   "playground": {
     "fakeCaption": "The prefilled values are fake test data - replace them with your own text.",
@@ -277,7 +279,12 @@
     "savedSnippets": "Saved snippets",
     "textPlaceholder": "Paste a prompt, a file or a tool result...",
     "loadExampleLabel": "Load an example",
-    "snippetName": "Snippet name"
+    "snippetName": "Snippet name",
+    "run": "Run",
+    "running": "Running...",
+    "saveResult": "Save result",
+    "saveSnippet": "Save snippet",
+    "load": "Load"
   },
   "secrets": {
     "addSecret": "Add secret",
@@ -312,7 +319,10 @@
     "fileRequired": "Choose a file first.",
     "advancedPath": "Advanced: import by path",
     "importPath": "Import by path",
-    "importing": "Importing..."
+    "importing": "Importing...",
+    "adding": "Adding...",
+    "discover": "Discover",
+    "discovering": "Discovering..."
   },
   "activity": {
     "searchPlaceholder": "Search refusals",
@@ -352,8 +362,6 @@
   "doctor": {
     "allPass": "All checks pass",
     "summary": "{{problems}} problems, {{warnings}} warnings",
-    "hide": "Hide",
-    "show": "Show",
     "empty": "No checks reported.",
     "level": {
       "ok": "ok",
@@ -361,6 +369,17 @@
       "problem": "problem",
       "info": "info"
     },
-    "runAgain": "Run again"
+    "runAgain": "Run again",
+    "status": "Status",
+    "check": "Check",
+    "detail": "Detail",
+    "fix": "Fix"
+  },
+  "policies": {
+    "display": "Display",
+    "effectiveConfig": "Effective configuration",
+    "restoreTitle": "Restore reversible values in responses",
+    "saving": "Saving...",
+    "lockedOn": "on (locked)"
   }
 }

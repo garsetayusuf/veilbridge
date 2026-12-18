@@ -69,7 +69,9 @@
     "doctor": {
       "title": "诊断",
       "description": "守护进程自检，并为每个问题给出修复方法。"
-    }
+    },
+    "notFoundBody": "此地址在仪表板中不存在。",
+    "notFoundAction": "前往控制台"
   },
   "auth": {
     "loginTitle": "登录",
@@ -92,10 +94,6 @@
     "passwordHint": "至少 8 个字符。",
     "creatingAccount": "正在创建账户...",
     "signingIn": "正在登录...",
-    "sessionExpiredTitle": "会话已过期",
-    "sessionExpiredBody": "您的会话已过期，请重新登录。",
-    "passwordChangedTitle": "密码已更改",
-    "passwordChangedBody": "所有会话已结束 - 请使用新密码登录。",
     "checkingSession": "正在检查会话",
     "redirecting": "正在重定向",
     "requiredName": "请输入姓名。",
@@ -112,7 +110,6 @@
     "noMatchBody": "此处没有内容匹配当前筛选条件。",
     "clearFilters": "清除筛选",
     "pageNumber": "第 {{number}} 页",
-    "refresh": "刷新",
     "close": "关闭",
     "copy": "复制",
     "copied": "已复制",
@@ -175,8 +172,6 @@
     "account": "账户",
     "name": "姓名",
     "email": "邮箱",
-    "dashboard": "仪表板",
-    "localNote": "一个本地账户。永远不会离开本机。",
     "changePassword": "更改密码",
     "currentPasswordPlaceholder": "当前密码",
     "notReported": "未报告",
@@ -201,7 +196,8 @@
     "currentPassword": "当前密码",
     "newPassword": "新密码",
     "confirmPassword": "确认新密码",
-    "changing": "正在更改..."
+    "changing": "正在更改...",
+    "currentPasswordRequired": "请输入当前密码。"
   },
   "agents": {
     "agent": "代理",
@@ -214,22 +210,25 @@
     "emptyTitle": "没有代理报告",
     "managed": "系统级",
     "user": "用户级",
-    "notInstalled": "未安装"
+    "notInstalled": "未安装",
+    "install": "安装钩子",
+    "installing": "正在安装...",
+    "repair": "修复",
+    "repairing": "正在修复...",
+    "uninstall": "卸载",
+    "removing": "正在卸载...",
+    "problemOne": "1 个问题",
+    "problemMany": "{{count}} 个问题",
+    "showAll": "显示全部 {{count}} 个问题",
+    "showFewer": "收起"
   },
   "overview": {
     "agentsProtected": "受保护的代理",
-    "hooksInPlace": "已安装的代理已配置钩子。",
     "secrets": "密钥",
-    "noSecrets": "尚未注册密钥。",
-    "requests": "请求",
-    "recentRefusals": "最近的拒绝",
-    "agentCoverage": "代理覆盖",
-    "getStarted": "开始使用",
     "quickActions": "快捷操作",
     "daemon": "守护进程",
     "running": "运行中",
     "offline": "离线",
-    "uptimeHint": "自上次重启",
     "secretsKnown": "已知密钥",
     "namesOnly": "仅名称",
     "vaultTokens": "保险库令牌",
@@ -251,7 +250,6 @@
     "daemonReachable": "守护进程可达",
     "notReported": "未报告",
     "runDoctor": "运行 doctor",
-    "doctorHint": "仪表板尚无 doctor 接口 - 请在终端运行 veilbridge doctor。",
     "importEnv": "导入 .env",
     "installHooks": "安装钩子",
     "requestSeries": "本次会话的请求",
@@ -262,7 +260,11 @@
     "installHooksHint": "为代理安装钩子",
     "playgroundHint": "在文本离开前检查",
     "uptimeLine": "已运行 {{uptime}}",
-    "runningDoctor": "正在运行 doctor..."
+    "runningDoctor": "正在运行 doctor...",
+    "agentsUnavailable": "当前无法获取代理覆盖情况。",
+    "refusalsUnavailable": "当前无法获取拒绝记录。",
+    "openAgents": "打开代理",
+    "openActivity": "打开活动"
   },
   "playground": {
     "fakeCaption": "预填值是假测试数据 - 请替换为您自己的文本。",
@@ -277,7 +279,12 @@
     "savedSnippets": "已保存的片段",
     "textPlaceholder": "粘贴提示词、文件或工具结果...",
     "loadExampleLabel": "加载示例",
-    "snippetName": "片段名称"
+    "snippetName": "片段名称",
+    "run": "运行",
+    "running": "正在运行...",
+    "saveResult": "保存结果",
+    "saveSnippet": "保存片段",
+    "load": "加载"
   },
   "secrets": {
     "addSecret": "添加密钥",
@@ -312,7 +319,10 @@
     "fileRequired": "请先选择文件。",
     "advancedPath": "高级：按路径导入",
     "importPath": "按路径导入",
-    "importing": "正在导入..."
+    "importing": "正在导入...",
+    "adding": "正在添加...",
+    "discover": "发现",
+    "discovering": "正在扫描..."
   },
   "activity": {
     "searchPlaceholder": "搜索拒绝记录",
@@ -352,8 +362,6 @@
   "doctor": {
     "allPass": "所有检查通过",
     "summary": "{{problems}} 个问题，{{warnings}} 个警告",
-    "hide": "隐藏",
-    "show": "显示",
     "empty": "没有检查结果。",
     "level": {
       "ok": "正常",
@@ -361,6 +369,17 @@
       "problem": "问题",
       "info": "信息"
     },
-    "runAgain": "再次运行"
+    "runAgain": "再次运行",
+    "status": "状态",
+    "check": "检查项",
+    "detail": "详情",
+    "fix": "修复"
+  },
+  "policies": {
+    "display": "显示",
+    "effectiveConfig": "生效配置",
+    "restoreTitle": "在响应中恢复可逆值",
+    "saving": "正在保存...",
+    "lockedOn": "开启（已锁定）"
   }
 }

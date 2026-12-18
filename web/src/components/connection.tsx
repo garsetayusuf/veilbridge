@@ -28,7 +28,7 @@ function ConnectionBadge() {
   const { t } = useTranslation()
 
   return (
-    <span aria-live="polite">
+    <span aria-live="polite" title={t(`connection.${state}`)}>
       <StatusBadge tone={tones[state]}>
         {/* Below sm the badge is its dot plus an accessible label. */}
         <span className="sr-only sm:not-sr-only">{t(`connection.${state}`)}</span>

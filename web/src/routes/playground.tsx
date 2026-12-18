@@ -191,7 +191,7 @@ function PlaygroundPage() {
             />
 
             <Button onClick={run} disabled={!text.trim()} loading={active.isPending}>
-              {active.isPending ? 'Running...' : 'Run'}
+              {active.isPending ? i18n.t('playground.running') : i18n.t('playground.run')}
             </Button>
             <p className="text-xs text-faint">Ctrl/Cmd+Enter</p>
 
@@ -316,7 +316,7 @@ function ScanResults({ detections, onSave }: { detections: Detection[]; onSave: 
           </p>
           <Button variant="secondary" size="sm" className="mt-4" onClick={onSave}>
             <Download aria-hidden="true" />
-            Save result
+            {i18n.t('playground.saveResult')}
           </Button>
         </div>
       </Card>
@@ -334,7 +334,7 @@ function ScanResults({ detections, onSave }: { detections: Detection[]; onSave: 
         </div>
         <Button variant="secondary" size="sm" onClick={onSave}>
           <Download aria-hidden="true" />
-          Save result
+          {i18n.t('playground.saveResult')}
         </Button>
       </div>
       <Table className="min-w-[640px]">
@@ -400,7 +400,7 @@ function SanitizeResults({
         <div className="flex items-center gap-2">
           <Button variant="secondary" size="sm" onClick={onSave}>
             <Download aria-hidden="true" />
-            Save result
+            {i18n.t('playground.saveResult')}
           </Button>
           <CopyButton text={result.text} />
         </div>
@@ -594,7 +594,7 @@ function SnippetsPanel({
             onChange={(event) => setName(event.target.value)}
           />
           <Button type="submit" variant="secondary" size="sm" disabled={!name.trim() || !canSave}>
-            Save snippet
+            {i18n.t('playground.saveSnippet')}
           </Button>
         </form>
         {snippets.length === 0 ? (
@@ -610,7 +610,7 @@ function SnippetsPanel({
                   <p className="truncate font-mono text-xs text-muted-foreground">{snippet.text.length} characters</p>
                 </div>
                 <Button variant="secondary" size="sm" onClick={() => onLoad(snippet)}>
-                  Load
+                  {i18n.t('playground.load')}
                 </Button>
                 <Button
                   variant="ghost"

@@ -86,8 +86,8 @@ function AgentRow({ agent }: { agent: AgentEntry }) {
   const layer = agent.layer ? layers[agent.layer] : { tone: 'neutral' as Tone, label: 'Not installed' }
 
   return (
-    <TableRow className="hover:bg-surface-raised">
-      <TableCell className="px-4 font-mono text-[13px]">{agent.agent}</TableCell>
+    <TableRow className="group hover:bg-surface-raised">
+      <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-[13px] group-hover:bg-surface-raised">{agent.agent}</TableCell>
       <TableCell className="px-4">
         <StatusBadge tone={layer.tone}>{layer.label}</StatusBadge>
       </TableCell>
@@ -114,7 +114,7 @@ function ProblemList({ problems }: { problems: string[] }) {
 
   return (
     <div className="space-y-1.5">
-      <StatusBadge tone="danger">{problems.length === 1 ? '1 problem' : `${problems.length} problems`}</StatusBadge>
+      <StatusBadge tone="danger">{problems.length === 1 ? i18n.t('agents.problemOne') : i18n.t('agents.problemMany', { count: problems.length })}</StatusBadge>
       <ul className="list-disc space-y-0.5 pl-4 text-[13px] text-danger">
         {visible.map((problem, index) => (
           <li key={`${index}-${problem}`}>{problem}</li>
@@ -127,7 +127,7 @@ function ProblemList({ problems }: { problems: string[] }) {
           onClick={() => setExpanded((value) => !value)}
           className="text-[13px] font-medium text-primary hover:underline"
         >
-          {expanded ? 'Show fewer' : `Show all ${problems.length} problems`}
+          {expanded ? i18n.t('agents.showFewer') : i18n.t('agents.showAll', { count: problems.length })}
         </button>
       ) : null}
     </div>
@@ -168,7 +168,7 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
   if (agent.layer === null) {
     return (
       <Button size="sm" variant="secondary" onClick={() => install.mutate()} loading={install.isPending}>
-        {install.isPending ? 'Installing...' : 'Install hooks'}
+        {install.isPending ? i18n.t('agents.installing') : i18n.t('agents.install')}
       </Button>
     )
   }
@@ -178,10 +178,10 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
       <>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" onClick={() => repair.mutate()} loading={repair.isPending}>
-            {repair.isPending ? 'Repairing...' : 'Repair'}
+            {repair.isPending ? i18n.t('agents.repairing') : i18n.t('agents.repair')}
           </Button>
           <Button size="sm" variant="secondary" onClick={() => setConfirmOpen(true)} loading={uninstall.isPending}>
-            {uninstall.isPending ? 'Removing...' : 'Uninstall'}
+            {uninstall.isPending ? i18n.t('agents.removing') : i18n.t('agents.uninstall')}
           </Button>
         </div>
         <Dialog
@@ -218,7 +218,7 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
   return (
     <div className="max-w-72 space-y-1.5">
       <Button size="sm" variant="secondary" disabled>
-        Repair
+        {i18n.t('agents.repair')}
       </Button>
       <p className="text-[13px] text-muted-foreground">
         System-wide: run{' '}

@@ -79,9 +79,6 @@ function PaginationBar({
         </PaginationContent>
       </PaginationRoot>
 
-      <p aria-live="polite" className="sr-only">
-        {t('common.pageOf', { page, count: pageCount })}
-      </p>
     </div>
   )
 }

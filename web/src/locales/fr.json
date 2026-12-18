@@ -69,7 +69,9 @@
     "doctor": {
       "title": "Doctor",
       "description": "Auto-vérifications du démon, avec un correctif pour chaque problème."
-    }
+    },
+    "notFoundBody": "Cette adresse n'existe pas dans le tableau de bord.",
+    "notFoundAction": "Aller à la console"
   },
   "auth": {
     "loginTitle": "Connexion",
@@ -92,10 +94,6 @@
     "passwordHint": "Au moins 8 caractères.",
     "creatingAccount": "Création du compte...",
     "signingIn": "Connexion...",
-    "sessionExpiredTitle": "Session expirée",
-    "sessionExpiredBody": "Votre session a expiré. Reconnectez-vous.",
-    "passwordChangedTitle": "Mot de passe changé",
-    "passwordChangedBody": "Toutes les sessions ont pris fin - reconnectez-vous avec le nouveau mot de passe.",
     "checkingSession": "Vérification de la session",
     "redirecting": "Redirection",
     "requiredName": "Votre nom est requis.",
@@ -112,7 +110,6 @@
     "noMatchBody": "Rien ici ne correspond aux filtres actuels.",
     "clearFilters": "Effacer les filtres",
     "pageNumber": "Page {{number}}",
-    "refresh": "Actualiser",
     "close": "Fermer",
     "copy": "Copier",
     "copied": "Copié",
@@ -175,8 +172,6 @@
     "account": "Compte",
     "name": "Nom",
     "email": "E-mail",
-    "dashboard": "Tableau de bord",
-    "localNote": "Un compte local. Il ne quitte jamais cette machine.",
     "changePassword": "Changer le mot de passe",
     "currentPasswordPlaceholder": "Votre mot de passe actuel",
     "notReported": "non signalé",
@@ -201,7 +196,8 @@
     "currentPassword": "Mot de passe actuel",
     "newPassword": "Nouveau mot de passe",
     "confirmPassword": "Confirmer le nouveau mot de passe",
-    "changing": "Modification..."
+    "changing": "Modification...",
+    "currentPasswordRequired": "Le mot de passe actuel est requis."
   },
   "agents": {
     "agent": "Agent",
@@ -214,22 +210,25 @@
     "emptyTitle": "Aucun agent signalé",
     "managed": "À l'échelle du système",
     "user": "Niveau utilisateur",
-    "notInstalled": "Non installé"
+    "notInstalled": "Non installé",
+    "install": "Installer les hooks",
+    "installing": "Installation...",
+    "repair": "Réparer",
+    "repairing": "Réparation...",
+    "uninstall": "Désinstaller",
+    "removing": "Désinstallation...",
+    "problemOne": "1 problème",
+    "problemMany": "{{count}} problèmes",
+    "showAll": "Afficher les {{count}} problèmes",
+    "showFewer": "Afficher moins"
   },
   "overview": {
     "agentsProtected": "Agents protégés",
-    "hooksInPlace": "Hooks en place pour les agents installés.",
     "secrets": "Secrets",
-    "noSecrets": "Aucun secret enregistré pour l'instant.",
-    "requests": "Requêtes",
-    "recentRefusals": "Refus récents",
-    "agentCoverage": "Couverture des agents",
-    "getStarted": "Premiers pas",
     "quickActions": "Actions rapides",
     "daemon": "Démon",
     "running": "En cours",
     "offline": "Hors ligne",
-    "uptimeHint": "depuis le dernier redémarrage",
     "secretsKnown": "Secrets connus",
     "namesOnly": "noms seulement",
     "vaultTokens": "Jetons du coffre",
@@ -251,7 +250,6 @@
     "daemonReachable": "Démon joignable",
     "notReported": "Non signalé",
     "runDoctor": "Lancer doctor",
-    "doctorHint": "Le tableau de bord n'a pas encore de point d'accès doctor - lancez veilbridge doctor dans un terminal.",
     "importEnv": "Importer .env",
     "installHooks": "Installer les hooks",
     "requestSeries": "requêtes de cette session",
@@ -262,7 +260,11 @@
     "installHooksHint": "Brancher un agent",
     "playgroundHint": "Vérifier le texte avant qu'il ne sorte",
     "uptimeLine": "actif {{uptime}}",
-    "runningDoctor": "Exécution de doctor..."
+    "runningDoctor": "Exécution de doctor...",
+    "agentsUnavailable": "Couverture des agents indisponible pour l'instant.",
+    "refusalsUnavailable": "Refus indisponibles pour l'instant.",
+    "openAgents": "Ouvrir les agents",
+    "openActivity": "Ouvrir l'activité"
   },
   "playground": {
     "fakeCaption": "Les valeurs préremplies sont de fausses données de test - remplacez-les par votre texte.",
@@ -277,7 +279,12 @@
     "savedSnippets": "Extraits enregistrés",
     "textPlaceholder": "Collez un prompt, un fichier ou un résultat d'outil...",
     "loadExampleLabel": "Charger un exemple",
-    "snippetName": "Nom de l'extrait"
+    "snippetName": "Nom de l'extrait",
+    "run": "Exécuter",
+    "running": "Exécution...",
+    "saveResult": "Enregistrer le résultat",
+    "saveSnippet": "Enregistrer l'extrait",
+    "load": "Charger"
   },
   "secrets": {
     "addSecret": "Ajouter un secret",
@@ -312,7 +319,10 @@
     "fileRequired": "Choisissez d'abord un fichier.",
     "advancedPath": "Avancé : importer par chemin",
     "importPath": "Importer par chemin",
-    "importing": "Importation..."
+    "importing": "Importation...",
+    "adding": "Ajout...",
+    "discover": "Découvrir",
+    "discovering": "Recherche..."
   },
   "activity": {
     "searchPlaceholder": "Rechercher les refus",
@@ -352,8 +362,6 @@
   "doctor": {
     "allPass": "Toutes les vérifications passent",
     "summary": "{{problems}} problèmes, {{warnings}} avertissements",
-    "hide": "Masquer",
-    "show": "Afficher",
     "empty": "Aucune vérification signalée.",
     "level": {
       "ok": "ok",
@@ -361,6 +369,17 @@
       "problem": "problème",
       "info": "info"
     },
-    "runAgain": "Relancer"
+    "runAgain": "Relancer",
+    "status": "Statut",
+    "check": "Vérification",
+    "detail": "Détail",
+    "fix": "Correctif"
+  },
+  "policies": {
+    "display": "Affichage",
+    "effectiveConfig": "Configuration effective",
+    "restoreTitle": "Restaurer les valeurs réversibles dans les réponses",
+    "saving": "Enregistrement...",
+    "lockedOn": "activé (verrouillé)"
   }
 }

@@ -516,6 +516,7 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
         <Field
           id="secret-name"
           label="Name"
+          data-autofocus
           className="font-mono"
           placeholder="OPENAI_API_KEY"
           autoComplete="off"
@@ -550,12 +551,12 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
           hint="Read once and stored encrypted. It is never shown again."
           error={submitted ? errors.value : ''}
         />
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" onClick={close}>
             Cancel
           </Button>
           <Button type="submit" loading={add.isPending}>
-            {add.isPending ? 'Adding...' : 'Add secret'}
+            {add.isPending ? i18n.t('secrets.adding') : i18n.t('secrets.addSecret')}
           </Button>
         </div>
       </form>
@@ -734,7 +735,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
                   disabled={!dir.trim()}
                   loading={discover.isPending}
                 >
-                  {discover.isPending ? 'Discovering...' : 'Discover'}
+                  {discover.isPending ? i18n.t('secrets.discovering') : i18n.t('secrets.discover')}
                 </Button>
               </div>
 
@@ -778,7 +779,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
 
         {summary ? <ImportSummaryAlert summary={summary} /> : null}
 
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" onClick={close}>
             {summary ? i18n.t('common.close') : i18n.t('common.cancel')}
           </Button>

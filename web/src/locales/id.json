@@ -69,7 +69,9 @@
     "doctor": {
       "title": "Doctor",
       "description": "Pemeriksaan mandiri daemon, dengan perbaikan untuk setiap masalah."
-    }
+    },
+    "notFoundBody": "Alamat ini tidak ada di dasbor.",
+    "notFoundAction": "Buka konsol"
   },
   "auth": {
     "loginTitle": "Masuk",
@@ -92,10 +94,6 @@
     "passwordHint": "Minimal 8 karakter.",
     "creatingAccount": "Membuat akun...",
     "signingIn": "Masuk...",
-    "sessionExpiredTitle": "Sesi berakhir",
-    "sessionExpiredBody": "Sesi Anda berakhir. Masuk lagi.",
-    "passwordChangedTitle": "Kata sandi diubah",
-    "passwordChangedBody": "Semua sesi berakhir - masuk dengan kata sandi baru.",
     "checkingSession": "Memeriksa sesi",
     "redirecting": "Mengalihkan",
     "requiredName": "Nama Anda wajib diisi.",
@@ -112,7 +110,6 @@
     "noMatchBody": "Tidak ada yang cocok dengan filter saat ini.",
     "clearFilters": "Hapus filter",
     "pageNumber": "Halaman {{number}}",
-    "refresh": "Muat ulang",
     "close": "Tutup",
     "copy": "Salin",
     "copied": "Tersalin",
@@ -175,8 +172,6 @@
     "account": "Akun",
     "name": "Nama",
     "email": "Email",
-    "dashboard": "Dasbor",
-    "localNote": "Satu akun lokal. Tidak pernah meninggalkan mesin ini.",
     "changePassword": "Ubah kata sandi",
     "currentPasswordPlaceholder": "Kata sandi Anda saat ini",
     "notReported": "tidak dilaporkan",
@@ -201,7 +196,8 @@
     "currentPassword": "Kata sandi saat ini",
     "newPassword": "Kata sandi baru",
     "confirmPassword": "Konfirmasi kata sandi baru",
-    "changing": "Mengubah..."
+    "changing": "Mengubah...",
+    "currentPasswordRequired": "Kata sandi saat ini wajib diisi."
   },
   "agents": {
     "agent": "Agen",
@@ -214,22 +210,25 @@
     "emptyTitle": "Tidak ada agen yang dilaporkan",
     "managed": "System-wide",
     "user": "Tingkat pengguna",
-    "notInstalled": "Belum terpasang"
+    "notInstalled": "Belum terpasang",
+    "install": "Pasang hook",
+    "installing": "Memasang...",
+    "repair": "Perbaiki",
+    "repairing": "Memperbaiki...",
+    "uninstall": "Copot pemasangan",
+    "removing": "Mencopot...",
+    "problemOne": "1 masalah",
+    "problemMany": "{{count}} masalah",
+    "showAll": "Tampilkan semua {{count}} masalah",
+    "showFewer": "Tampilkan lebih sedikit"
   },
   "overview": {
     "agentsProtected": "Agen terlindungi",
-    "hooksInPlace": "Hook terpasang untuk agen yang terinstal.",
     "secrets": "Rahasia",
-    "noSecrets": "Belum ada rahasia terdaftar.",
-    "requests": "Permintaan",
-    "recentRefusals": "Penolakan terbaru",
-    "agentCoverage": "Cakupan agen",
-    "getStarted": "Mulai",
     "quickActions": "Tindakan cepat",
     "daemon": "Daemon",
     "running": "Berjalan",
     "offline": "Mati",
-    "uptimeHint": "sejak mulai ulang terakhir",
     "secretsKnown": "Rahasia diketahui",
     "namesOnly": "hanya nama",
     "vaultTokens": "Token vault",
@@ -251,7 +250,6 @@
     "daemonReachable": "Daemon dapat dijangkau",
     "notReported": "Tidak dilaporkan",
     "runDoctor": "Jalankan doctor",
-    "doctorHint": "Dasbor belum punya endpoint doctor - jalankan veilbridge doctor di terminal.",
     "importEnv": "Impor .env",
     "installHooks": "Pasang hook",
     "requestSeries": "permintaan sesi ini",
@@ -262,7 +260,11 @@
     "installHooksHint": "Pasang hook ke agen",
     "playgroundHint": "Periksa teks sebelum keluar",
     "uptimeLine": "aktif {{uptime}}",
-    "runningDoctor": "Menjalankan doctor..."
+    "runningDoctor": "Menjalankan doctor...",
+    "agentsUnavailable": "Cakupan agen tidak tersedia saat ini.",
+    "refusalsUnavailable": "Penolakan tidak tersedia saat ini.",
+    "openAgents": "Buka agen",
+    "openActivity": "Buka aktivitas"
   },
   "playground": {
     "fakeCaption": "Nilai contoh adalah data uji palsu - ganti dengan teks Anda sendiri.",
@@ -277,7 +279,12 @@
     "savedSnippets": "Cuplikan tersimpan",
     "textPlaceholder": "Tempelkan prompt, berkas, atau hasil alat...",
     "loadExampleLabel": "Muat contoh",
-    "snippetName": "Nama cuplikan"
+    "snippetName": "Nama cuplikan",
+    "run": "Jalankan",
+    "running": "Menjalankan...",
+    "saveResult": "Simpan hasil",
+    "saveSnippet": "Simpan cuplikan",
+    "load": "Muat"
   },
   "secrets": {
     "addSecret": "Tambah rahasia",
@@ -312,7 +319,10 @@
     "fileRequired": "Pilih berkas terlebih dahulu.",
     "advancedPath": "Lanjutan: impor lewat jalur",
     "importPath": "Impor lewat jalur",
-    "importing": "Mengimpor..."
+    "importing": "Mengimpor...",
+    "adding": "Menambahkan...",
+    "discover": "Temukan",
+    "discovering": "Menemukan..."
   },
   "activity": {
     "searchPlaceholder": "Cari penolakan",
@@ -352,8 +362,6 @@
   "doctor": {
     "allPass": "Semua pemeriksaan lolos",
     "summary": "{{problems}} masalah, {{warnings}} peringatan",
-    "hide": "Sembunyikan",
-    "show": "Tampilkan",
     "empty": "Tidak ada pemeriksaan dilaporkan.",
     "level": {
       "ok": "ok",
@@ -361,6 +369,17 @@
       "problem": "masalah",
       "info": "info"
     },
-    "runAgain": "Jalankan lagi"
+    "runAgain": "Jalankan lagi",
+    "status": "Status",
+    "check": "Pemeriksaan",
+    "detail": "Detail",
+    "fix": "Perbaikan"
+  },
+  "policies": {
+    "display": "Tampilan",
+    "effectiveConfig": "Konfigurasi efektif",
+    "restoreTitle": "Pulihkan nilai yang dapat dibalik dalam respons",
+    "saving": "Menyimpan...",
+    "lockedOn": "aktif (terkunci)"
   }
 }

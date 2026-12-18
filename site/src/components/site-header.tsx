@@ -25,7 +25,7 @@ const NAV = [
 ] as const
 
 const navLinkClass =
-  'relative inline-flex h-11 items-center text-sm text-muted-foreground transition-colors duration-150 ease-vb after:absolute after:bottom-2 after:left-0 after:h-px after:w-full after:origin-left after:scale-x-0 after:bg-foreground after:transition-transform after:duration-300 after:ease-vb hover:text-foreground hover:after:scale-x-100 data-[status=active]:text-foreground data-[status=active]:after:scale-x-100'
+  'relative inline-flex h-11 items-center text-sm text-muted-foreground transition-colors duration-[120ms] ease-vb after:absolute after:bottom-2 after:left-0 after:h-px after:w-full after:origin-left after:scale-x-0 after:bg-foreground after:transition-transform after:duration-[240ms] after:ease-vb hover:text-foreground hover:after:scale-x-100 data-[status=active]:text-foreground data-[status=active]:after:scale-x-100'
 
 export function SiteHeader() {
   const { t } = useTranslation()
@@ -73,24 +73,24 @@ export function SiteHeader() {
               <button
                 type="button"
                 aria-label={open ? 'Close menu' : 'Open menu'}
-                className="flex size-11 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 ease-vb hover:bg-surface-hover hover:text-foreground md:hidden"
+                className="flex size-11 items-center justify-center rounded-md text-muted-foreground transition-colors duration-[120ms] ease-vb hover:bg-surface-hover hover:text-foreground md:hidden"
               >
                 <span className="relative block h-4 w-5" aria-hidden="true">
                   <span
                     className={cn(
-                      'absolute left-0 top-0.5 h-px w-5 bg-current transition-transform duration-300 ease-vb',
+                      'absolute left-0 top-0.5 h-px w-5 bg-current transition-transform duration-[240ms] ease-vb',
                       open && 'translate-y-[6px] rotate-45',
                     )}
                   />
                   <span
                     className={cn(
-                      'absolute left-0 top-[7px] h-px w-5 bg-current transition-opacity duration-200 ease-vb',
+                      'absolute left-0 top-[7px] h-px w-5 bg-current transition-opacity duration-[180ms] ease-vb',
                       open && 'opacity-0',
                     )}
                   />
                   <span
                     className={cn(
-                      'absolute left-0 top-[13px] h-px w-5 bg-current transition-transform duration-300 ease-vb',
+                      'absolute left-0 top-[13px] h-px w-5 bg-current transition-transform duration-[240ms] ease-vb',
                       open && '-translate-y-[6px] -rotate-45',
                     )}
                   />
@@ -117,7 +117,7 @@ export function SiteHeader() {
                       <a
                         href={item.href}
                         onClick={() => setOpen(false)}
-                        className="flex h-12 items-center rounded-md px-3 text-lg font-medium text-foreground transition-colors duration-150 ease-vb hover:bg-surface-hover"
+                        className="flex h-12 items-center rounded-md px-3 text-lg font-medium text-foreground transition-colors duration-[120ms] ease-vb hover:bg-surface-hover"
                       >
                         {t(item.key)}
                       </a>
@@ -126,7 +126,7 @@ export function SiteHeader() {
                         to={item.to}
                         hash={'hash' in item ? item.hash : undefined}
                         onClick={() => setOpen(false)}
-                        className="flex h-12 items-center rounded-md px-3 text-lg font-medium text-foreground transition-colors duration-150 ease-vb hover:bg-surface-hover"
+                        className="flex h-12 items-center rounded-md px-3 text-lg font-medium text-foreground transition-colors duration-[120ms] ease-vb hover:bg-surface-hover"
                       >
                         {t(item.key)}
                       </Link>

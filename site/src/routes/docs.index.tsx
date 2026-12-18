@@ -6,7 +6,7 @@ import { FlowStrip } from '@/components/flow-strip'
 
 export const Route = createFileRoute('/docs/')({
   component: DocsOverview,
-  head: () => ({ meta: [{ title: 'Docs - Veilbridge' }] }),
+  head: () => ({ meta: [{ title: 'Docs - Veilbridge' }, { name: 'description', content: 'Veilbridge documentation: what it is, quick start and common questions.' }] }),
 })
 
 const NEXT_PAGES = [
@@ -121,7 +121,7 @@ function DocsOverview() {
               {item.question}
               <Plus
                 aria-hidden="true"
-                className="size-4 shrink-0 text-muted-foreground transition-transform duration-300 ease-vb group-open:rotate-45"
+                className="size-4 shrink-0 text-muted-foreground transition-transform duration-[240ms] ease-vb group-open:rotate-45"
               />
             </summary>
             <p className="pb-4 text-sm leading-[22px] text-muted-foreground">{item.answer}</p>

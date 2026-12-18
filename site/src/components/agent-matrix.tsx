@@ -51,6 +51,7 @@ const MATRIX: { name: string; values: Record<ColumnKey, Value> }[] = [
 const NOTES: Record<string, string> = {
   'Cursor-rewrite':
     'MCP results are rewritten; shell commands are rerouted through the broker so their output is sanitized; a built-in read result cannot be rewritten, so reads are blocked beforehand.',
+  'Gemini CLI-mcp': 'registration only: the MCP-result scenario never ran in headless mode.',
   'Claude Code-skill': 'native skill (~/.claude/skills/veilbridge/SKILL.md).',
   'Cursor-skill': 'always-applied rule (rules/veilbridge.mdc).',
   'Codex-skill': 'AGENTS.md instructions block.',
@@ -107,8 +108,8 @@ export function AgentMatrix() {
         </TableHeader>
         <TableBody>
           {MATRIX.map((agent) => (
-            <TableRow key={agent.name}>
-              <TableCell className="sticky left-0 z-10 bg-background">
+            <TableRow key={agent.name} className="group/row hover:bg-surface-raised">
+              <TableCell className="sticky left-0 z-10 bg-background transition-colors group-hover/row:bg-surface-raised">
                 <span className="flex items-center gap-2 font-mono text-[13px] text-foreground">
                   <AgentMark name={agent.name} className="size-3.5 text-muted-foreground" />
                   {agent.name}

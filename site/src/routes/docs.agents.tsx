@@ -5,7 +5,7 @@ import { Callout, DocH2, DocP, DocTitle, DocUl, InlineCode } from '@/components/
 
 export const Route = createFileRoute('/docs/agents')({
   component: AgentsPage,
-  head: () => ({ meta: [{ title: 'Agents - Veilbridge' }] }),
+  head: () => ({ meta: [{ title: 'Agents - Veilbridge' }, { name: 'description', content: 'The seven supported CLI agents and their integrations.' }] }),
 })
 
 const AGENT_DETAILS = [
@@ -129,7 +129,7 @@ function AgentsPage() {
           <a
             key={agent.id}
             href={`#${agent.id}`}
-            className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-surface px-2 py-1 font-mono text-xs text-muted-foreground transition-colors duration-150 ease-vb hover:border-border-strong hover:text-foreground"
+            className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-surface px-2 py-1 font-mono text-xs text-muted-foreground transition-colors duration-[120ms] ease-vb hover:border-border-strong hover:text-foreground"
           >
             <AgentMark name={agent.name} className="size-3.5" />
             {agent.name}

@@ -10,7 +10,7 @@
     "eyebrow": "Local primeiro · para agentes de código com IA",
     "headlineBefore": "O modelo vê",
     "headlineAfter": "Nunca o segredo.",
-    "subline": "Uma fronteira de privacidade local para agentes de código com IA. Prompts, arquivos e resultados de ferramentas são verificados antes de chegar ao modelo.",
+    "subline": "Uma fronteira de privacidade local para agentes de código com IA. Prompts, arquivos e resultados são verificados, exceto um prompt colado no Cursor.",
     "installCta": "Instalar o Veilbridge",
     "docsCta": "Ler a documentação",
     "limits": "CLI Linux primeiro. Falha fechado por padrão."

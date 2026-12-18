@@ -6,7 +6,7 @@ import { slugify } from '@/lib/docs'
 
 export const Route = createFileRoute('/docs/cli')({
   component: CliReference,
-  head: () => ({ meta: [{ title: 'CLI reference - Veilbridge' }] }),
+  head: () => ({ meta: [{ title: 'CLI reference - Veilbridge' }, { name: 'description', content: 'Every Veilbridge command, agent ids and exit codes.' }] }),
 })
 
 const AGENTS = ['claude-code', 'codex', 'gemini-cli', 'copilot-cli', 'opencode', 'omp', 'cursor'] as const

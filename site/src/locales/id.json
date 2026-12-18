@@ -10,7 +10,7 @@
     "eyebrow": "Lokal dulu · untuk agen pengkodean AI",
     "headlineBefore": "Model hanya melihat",
     "headlineAfter": "Tidak pernah rahasianya.",
-    "subline": "Batas privasi lokal untuk agen pengkodean AI. Prompt, berkas, dan hasil alat diperiksa sebelum mencapai model.",
+    "subline": "Batas privasi lokal untuk agen pengkodean AI. Prompt, berkas, dan hasil alat diperiksa, kecuali prompt yang ditempel di Cursor.",
     "installCta": "Pasang Veilbridge",
     "docsCta": "Baca dokumentasi",
     "limits": "CLI Linux dulu. Gagal menutup secara default."

@@ -72,14 +72,21 @@ const h2Class = 'text-[28px] font-semibold leading-9 tracking-[-0.01em] text-bal
 const leadClass = 'mt-2 max-w-[65ch] text-sm leading-[22px] text-muted-foreground text-pretty'
 const featureTitle = 'text-lg font-semibold leading-6'
 const featureBody = 'mt-1 text-sm leading-5 text-muted-foreground'
-const bentoHover = 'transition-[transform,border-color] duration-300 ease-vb hover:-translate-y-0.5 hover:border-border-strong'
 const chipClass = 'rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 text-xs text-muted-foreground'
 const captionClass = 'mt-2 text-xs leading-4 text-faint'
 const hoverSpring = { type: 'spring', stiffness: 400, damping: 30 } as const
 
 const CHIP_LABELS = ['S1', 'E1', 'S2'] as const
 
-export const Route = createFileRoute('/')({ component: LandingPage })
+export const Route = createFileRoute('/')({
+  component: LandingPage,
+  head: () => ({
+    meta: [
+      { title: 'Veilbridge' },
+      { name: 'description', content: 'A local privacy boundary for AI coding agents.' },
+    ],
+  }),
+})
 
 function LandingPage() {
   return (
@@ -123,10 +130,10 @@ function DynamicPlaceholderChip() {
   const [index, setIndex] = useState(0)
 
   useEffect(() => {
-    if (reduceMotion) return
-    const timer = setInterval(() => setIndex((value) => (value + 1) % CHIP_LABELS.length), 3200)
+    if (reduceMotion || index >= CHIP_LABELS.length * 2) return
+    const timer = setInterval(() => setIndex((value) => value + 1), 3200)
     return () => clearInterval(timer)
-  }, [reduceMotion])
+  }, [reduceMotion, index])
 
   return (
     <span
@@ -135,14 +142,14 @@ function DynamicPlaceholderChip() {
     >
       <AnimatePresence mode="wait" initial={false}>
         <motion.span
-          key={CHIP_LABELS[index]}
+          key={CHIP_LABELS[index % CHIP_LABELS.length]}
           initial={reduceMotion ? false : { opacity: 0, y: 4, rotateX: -60 }}
           animate={{ opacity: 1, y: 0, rotateX: 0 }}
           exit={reduceMotion ? undefined : { opacity: 0, y: -4, rotateX: 60 }}
           transition={{ duration: 0.25, ease: EASE }}
           className="inline-block"
         >
-          &lt;{CHIP_LABELS[index]}&gt;
+          &lt;{CHIP_LABELS[index % CHIP_LABELS.length]}&gt;
         </motion.span>
       </AnimatePresence>
     </span>
@@ -216,7 +223,7 @@ function WhatItDoes() {
       </h2>
       <p className={leadClass}>What the hooks do on every path, and how each agent is measured.</p>
       <div className="mt-8 grid gap-3 sm:grid-cols-2 md:grid-cols-6">
-        <Card className={cn('h-full sm:col-span-2 md:col-span-3 [--card-spacing:--spacing(4)]', bentoHover)}>
+        <Card className={cn('h-full sm:col-span-2 md:col-span-3 [--card-spacing:--spacing(4)]')}>
           <CardContent className="flex h-full flex-col gap-3">
             <FeatureIcon icon={ShieldCheck} />
             <div>
@@ -243,7 +250,7 @@ function WhatItDoes() {
           </CardContent>
         </Card>
 
-        <Card className={cn('h-full sm:col-span-1 md:col-span-3 [--card-spacing:--spacing(4)]', bentoHover)}>
+        <Card className={cn('h-full sm:col-span-1 md:col-span-3 [--card-spacing:--spacing(4)]')}>
           <CardContent className="flex h-full flex-col gap-3">
             <FeatureIcon icon={OctagonX} />
             <div>
@@ -269,7 +276,7 @@ function WhatItDoes() {
           </CardContent>
         </Card>
 
-        <Card className={cn('h-full sm:col-span-1 md:col-span-2 [--card-spacing:--spacing(4)]', bentoHover)}>
+        <Card className={cn('h-full sm:col-span-1 md:col-span-2 [--card-spacing:--spacing(4)]')}>
           <CardContent className="flex h-full flex-col justify-between gap-2">
             <ul className="space-y-2">
               {STATUSES.map(({ label, icon: Icon, meaning, variant }) => (
@@ -285,7 +292,7 @@ function WhatItDoes() {
           </CardContent>
         </Card>
 
-        <Card className={cn('h-full sm:col-span-1 md:col-span-2 [--card-spacing:--spacing(4)]', bentoHover)}>
+        <Card className={cn('h-full sm:col-span-1 md:col-span-2 [--card-spacing:--spacing(4)]')}>
           <CardContent className="flex h-full flex-col justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
               {AGENTS.map((agent) => (
@@ -304,7 +311,7 @@ function WhatItDoes() {
           </CardContent>
         </Card>
 
-        <Card className={cn('h-full sm:col-span-2 md:col-span-2 [--card-spacing:--spacing(4)]', bentoHover)}>
+        <Card className={cn('h-full sm:col-span-2 md:col-span-2 [--card-spacing:--spacing(4)]')}>
           <CardContent className="flex h-full flex-col justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <PlaceholderChip label="S1" />
@@ -322,7 +329,7 @@ function WhatItDoes() {
 
         <div className="sm:col-span-2 md:col-span-6">
           <Link to="/docs/security" className="group block rounded-lg">
-            <Card className={cn('h-full [--card-spacing:--spacing(4)]', bentoHover)}>
+            <Card className="h-full [--card-spacing:--spacing(4)] transition-colors duration-[120ms] hover:bg-surface-raised">
               <CardContent className="flex flex-col gap-3 md:flex-row md:items-center md:gap-6">
                 <FeatureIcon icon={Gauge} />
                 <div>
@@ -336,7 +343,7 @@ function WhatItDoes() {
                   Read the security notes
                   <ArrowRight
                     aria-hidden="true"
-                    className="size-4 transition-transform duration-300 ease-vb group-hover:translate-x-0.5"
+                    className="size-4 transition-transform duration-[240ms] ease-vb group-hover:translate-x-0.5"
                   />
                 </span>
               </CardContent>
@@ -459,7 +466,7 @@ function AgentRow({ name, mechanism }: { name: string; mechanism: string }) {
     >
       <Link
         to="/docs/agents"
-        className="group flex items-center justify-between gap-4 px-2 py-3.5 transition-colors duration-150 ease-vb hover:bg-surface-raised/60"
+        className="group flex items-center justify-between gap-4 px-2 py-3.5 transition-colors duration-[120ms] ease-vb hover:bg-surface-raised/60"
       >
         <span className="flex items-center gap-2 text-base font-medium">
           <AgentMark name={name} className="text-muted-foreground" />
@@ -469,7 +476,7 @@ function AgentRow({ name, mechanism }: { name: string; mechanism: string }) {
           <span className="truncate font-mono text-xs text-faint">{mechanism}</span>
           <ArrowUpRight
             aria-hidden="true"
-            className="size-3.5 shrink-0 text-faint transition-transform duration-300 ease-vb group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+            className="size-3.5 shrink-0 text-faint transition-transform duration-[240ms] ease-vb group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
           />
         </span>
       </Link>

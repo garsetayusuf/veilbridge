@@ -5,7 +5,7 @@ import { SitePage } from '@/components/site-page'
 
 export const Route = createFileRoute('/license')({
   component: LicensePage,
-  head: () => ({ meta: [{ title: 'License - Veilbridge' }] }),
+  head: () => ({ meta: [{ title: 'License - Veilbridge' }, { name: 'description', content: 'Veilbridge is released under the Apache License 2.0.' }] }),
 })
 
 const LICENSE_URL = 'https://github.com/garsetayusuf/veilbridge/blob/main/LICENSE'

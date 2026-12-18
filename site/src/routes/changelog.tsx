@@ -5,17 +5,17 @@ import { Badge } from '@/components/ui/badge'
 
 export const Route = createFileRoute('/changelog')({
   component: ChangelogPage,
-  head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }] }),
+  head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
 const ADDED = [
   'The daemon: a local secret registry and vault (sealed values, per-session aliases) over a private Unix-socket IPC with peer-credential checks, timeouts and fail-closed handling.',
-  'Secret detection and sanitization: 40 secret and personal-data kinds across 30 regions, every encoding of a known value, and format-valid stand-ins for reversible values.',
+  'Secret detection and sanitization across 30 regions, every encoding of a known value, and format-valid stand-ins for reversible values.',
   'Agent hooks for Claude Code, Codex, Gemini CLI, Copilot CLI, Cursor, OpenCode and oh-my-pi, as user-level or managed (system-wide) installs, with integrity checks.',
   'The provider gateway: sanitizes model requests for Anthropic, OpenAI and Gemini wire formats, streaming and not, and fails closed.',
   'The execution broker (veilbridge exec, the MCP exec tool): restores aliases inside one command only and sanitizes its output.',
   'The egress proxy: host allowlist and plain-HTTP body scanning.',
-  "Landlock file sealing for the daemon's key and vault.",
+  "Landlock sealing in the launcher: the agent's file access is sealed so the daemon's key and vault stay unreadable to it.",
   'The MCP server (veilbridge serve mcp): read_file, list_secrets and exec.',
   "Display-only restoration on Claude Code's MessageDisplay hook, for projects that opt in.",
   'veilbridge run and shell: launch an agent with a scrubbed environment, gateway, egress proxy, and continuous hook checks.',

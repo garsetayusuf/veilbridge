@@ -227,15 +227,15 @@
 }
 
 .vb-reveal {
-  animation: vb-rise 500ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: vb-rise 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
 .vb-page-in {
-  animation: vb-page-in 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: vb-page-in 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
 .vb-fade-in {
-  animation: vb-fade-in 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: vb-fade-in 180ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
 .vb-menu-item {

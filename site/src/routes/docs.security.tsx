@@ -5,7 +5,7 @@ import { FlowStrip } from '@/components/flow-strip'
 
 export const Route = createFileRoute('/docs/security')({
   component: SecurityPage,
-  head: () => ({ meta: [{ title: 'Security - Veilbridge' }] }),
+  head: () => ({ meta: [{ title: 'Security - Veilbridge' }, { name: 'description', content: "How Veilbridge's boundary works and what it does not cover." }] }),
 })
 
 function SecurityPage() {

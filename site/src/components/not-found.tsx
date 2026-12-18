@@ -16,6 +16,7 @@ export function NotFound() {
         id="content"
         className={cn(CONTAINER, 'flex flex-col items-center py-24 text-center md:py-32')}
       >
+        <title>Page not found - Veilbridge</title>
         <p className="font-mono text-sm text-primary">404</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-[-0.02em]">Page not found</h1>
         <p className="mt-3 max-w-[48ch] text-base leading-[26px] text-muted-foreground text-pretty">

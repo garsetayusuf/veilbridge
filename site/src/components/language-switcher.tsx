@@ -14,7 +14,7 @@ export function LanguageSwitcher({ compact = false, className }: { compact?: boo
       <SelectTrigger
         aria-label="Language"
         className={cn(
-          'h-11 gap-2 border-transparent bg-transparent text-muted-foreground shadow-none transition-colors duration-150 ease-vb hover:bg-surface-hover hover:text-foreground',
+          'h-11 gap-2 border-transparent bg-transparent text-muted-foreground shadow-none transition-colors duration-[120ms] ease-vb hover:bg-surface-hover hover:text-foreground',
           compact ? 'w-11 justify-center px-0 [&>span]:hidden' : 'w-full px-3',
           className,
         )}

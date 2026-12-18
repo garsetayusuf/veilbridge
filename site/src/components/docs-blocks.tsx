@@ -49,7 +49,7 @@ export function DocH2({ id, children }: { id?: string; children: ReactNode }) {
           <a
             href={`#${headingId}`}
             aria-label={typeof children === 'string' ? `Link to the ${children} section` : 'Link to this section'}
-            className="text-faint opacity-0 transition-opacity duration-150 ease-vb group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100"
+            className="text-faint opacity-0 transition-opacity duration-[120ms] ease-vb group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100"
           >
             #
           </a>
@@ -101,7 +101,7 @@ export function DocLink({ href, children }: { href: string; children: ReactNode 
   return (
     <a
       href={href}
-      className="font-medium text-primary underline decoration-primary/40 underline-offset-4 transition-colors duration-150 ease-vb hover:text-primary-hover hover:decoration-primary"
+      className="font-medium text-primary underline decoration-primary/40 underline-offset-4 transition-colors duration-[120ms] ease-vb hover:text-primary-hover hover:decoration-primary"
     >
       {children}
     </a>

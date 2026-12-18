@@ -20,7 +20,7 @@ export function DocsSearch() {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [isMac, setIsMac] = useState(false)
+  const [isMac, setIsMac] = useState<boolean | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
 
@@ -80,13 +80,15 @@ export function DocsSearch() {
         onClick={() => setOpen(true)}
         aria-label="Search docs"
         aria-keyshortcuts="Control+K Meta+K"
-        className="flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-md border border-input bg-background text-sm text-muted-foreground transition-colors duration-150 ease-vb hover:border-border-strong hover:text-foreground lg:w-auto lg:justify-start lg:px-3"
+        className="flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-md border border-input bg-background text-sm text-muted-foreground transition-colors duration-[120ms] ease-vb hover:border-border-strong hover:text-foreground lg:w-auto lg:justify-start lg:px-3"
       >
         <Search aria-hidden="true" className="size-4 text-faint" />
         <span className="hidden lg:inline">Search docs</span>
-        <kbd className="ml-2 hidden items-center rounded-sm border border-border bg-surface-raised px-1.5 font-mono text-[11px] leading-5 text-faint lg:inline-flex">
-          {isMac ? '⌘K' : 'Ctrl K'}
-        </kbd>
+        {isMac === null ? null : (
+          <kbd className="ml-2 hidden items-center rounded-sm border border-border bg-surface-raised px-1.5 font-mono text-[11px] leading-5 text-faint lg:inline-flex">
+            {isMac ? '⌘K' : 'Ctrl K'}
+          </kbd>
+        )}
       </button>
 
       <CommandDialog

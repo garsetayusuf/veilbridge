@@ -39,7 +39,7 @@ const FOOTER_GROUPS: { titleKey: string; links: FooterLink[] }[] = [
 ]
 
 const linkClass =
-  'inline-flex min-h-9 items-center text-[13px] text-muted-foreground transition-colors duration-150 ease-vb hover:text-foreground'
+  'inline-flex min-h-9 items-center text-[13px] text-muted-foreground transition-colors duration-[120ms] ease-vb hover:text-foreground'
 
 export function SiteFooter() {
   const { t } = useTranslation()

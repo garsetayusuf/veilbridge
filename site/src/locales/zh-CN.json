@@ -10,7 +10,7 @@
     "eyebrow": "本地优先 · 面向 AI 编程代理",
     "headlineBefore": "模型看到的是",
     "headlineAfter": "永远看不到密钥。",
-    "subline": "面向 AI 编程代理的本地隐私边界。提示词、文件和工具结果在到达模型之前都会被检查。",
+    "subline": "面向 AI 编程代理的本地隐私边界。提示词、文件和工具结果都会被检查，但在 Cursor 中粘贴的提示词除外。",
     "installCta": "安装 Veilbridge",
     "docsCta": "阅读文档",
     "limits": "优先支持 Linux 命令行。默认关闭即拒绝。"

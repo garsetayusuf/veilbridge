@@ -152,7 +152,7 @@ export function RequestPath() {
           type="button"
           aria-pressed={isPlaying}
           onClick={() => setPlaying(!isPlaying)}
-          className="flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs text-muted-foreground transition-colors duration-150 ease-vb hover:border-border-strong hover:text-foreground"
+          className="flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs text-muted-foreground transition-colors duration-[120ms] ease-vb hover:border-border-strong hover:text-foreground"
         >
           {isPlaying ? (
             <Pause aria-hidden="true" className="size-3.5" />
@@ -219,7 +219,7 @@ export function RequestPath() {
                 }}
                 transition={reduceMotion ? { duration: 0 } : spring}
                 className={cn(
-                  'h-11 rounded-md border px-2.5 font-mono text-xs transition-colors duration-150 ease-vb',
+                  'h-11 rounded-md border px-2.5 font-mono text-xs transition-colors duration-[120ms] ease-vb',
                   isActive
                     ? 'border-primary/60 bg-accent-subtle text-foreground'
                     : 'border-border bg-surface text-muted-foreground hover:border-border-strong hover:text-foreground',

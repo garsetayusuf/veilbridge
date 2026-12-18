@@ -32,11 +32,22 @@ export const Route = createRootRoute({
         name: 'theme-color',
         content: '#0A0B0E',
       },
+      { property: 'og:title', content: 'Veilbridge' },
+      { property: 'og:description', content: 'A local privacy boundary for AI coding agents.' },
+      { property: 'og:type', content: 'website' },
+      { name: 'twitter:card', content: 'summary' },
+      { name: 'twitter:title', content: 'Veilbridge' },
+      { name: 'twitter:description', content: 'A local privacy boundary for AI coding agents.' },
     ],
     links: [
       {
         rel: 'stylesheet',
         href: appCss,
+      },
+      {
+        rel: 'icon',
+        href: '/favicon.svg',
+        type: 'image/svg+xml',
       },
     ],
   }),
@@ -77,6 +88,7 @@ function RootError({ error }: ErrorComponentProps) {
         id="content"
         className="mx-auto flex w-full max-w-[1152px] flex-col items-center px-4 py-24 text-center sm:px-5 md:py-32 lg:px-6"
       >
+        <title>Error - Veilbridge</title>
         <p className="font-mono text-sm text-danger">error</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-[-0.02em]">Something went wrong</h1>
         <p className="mt-3 max-w-[48ch] text-base leading-[26px] text-muted-foreground text-pretty">

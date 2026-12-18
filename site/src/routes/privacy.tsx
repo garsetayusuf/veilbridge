@@ -5,7 +5,7 @@ import { SitePage } from '@/components/site-page'
 
 export const Route = createFileRoute('/privacy')({
   component: PrivacyPage,
-  head: () => ({ meta: [{ title: 'Privacy - Veilbridge' }] }),
+  head: () => ({ meta: [{ title: 'Privacy - Veilbridge' }, { name: 'description', content: 'Veilbridge is local by design; this site collects nothing.' }] }),
 })
 
 function PrivacyPage() {

@@ -149,7 +149,7 @@ export function TerminalDemo() {
           type="button"
           onClick={reset}
           aria-label="Clear demo output"
-          className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 ease-vb hover:bg-surface-hover hover:text-foreground"
+          className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors duration-[120ms] ease-vb hover:bg-surface-hover hover:text-foreground"
         >
           <RotateCcw aria-hidden="true" className="size-3.5" />
         </button>
@@ -211,13 +211,13 @@ export function TerminalDemo() {
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 -bottom-1 h-px origin-left scale-x-0 bg-primary/50 transition-transform duration-200 ease-vb peer-focus:scale-x-100"
+            className="pointer-events-none absolute inset-x-0 -bottom-1 h-px origin-left scale-x-0 bg-primary/50 transition-transform duration-[180ms] ease-vb peer-focus:scale-x-100"
           />
         </div>
         <button
           type="submit"
           aria-label="Run command"
-          className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 ease-vb hover:bg-surface-hover hover:text-foreground"
+          className="relative flex size-8 shrink-0 items-center justify-center rounded-md after:absolute after:-inset-1.5 after:content-[''] text-muted-foreground transition-colors duration-[120ms] ease-vb hover:bg-surface-hover hover:text-foreground"
         >
           <CornerDownLeft aria-hidden="true" className="size-3.5" />
         </button>
@@ -229,7 +229,7 @@ export function TerminalDemo() {
             key={command}
             type="button"
             onClick={() => run(command)}
-            className="h-7 rounded-sm border border-border bg-surface px-2 font-mono text-[12px] text-muted-foreground transition-colors duration-150 ease-vb hover:border-border-strong hover:text-foreground"
+            className="h-7 rounded-sm border border-border bg-surface px-2 font-mono text-[12px] text-muted-foreground transition-colors duration-[120ms] ease-vb hover:border-border-strong hover:text-foreground"
           >
             {command}
           </button>

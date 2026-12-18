@@ -46,7 +46,7 @@ export function DocsToc({ containerId }: { containerId: string }) {
                 href={`#${item.id}`}
                 aria-current={active === item.id ? 'true' : undefined}
                 className={cn(
-                  '-ml-px block border-l py-1 text-sm transition-colors duration-150 ease-vb',
+                  '-ml-px block border-l py-1 text-sm transition-colors duration-[120ms] ease-vb',
                   item.level === 2 ? 'pl-6' : 'pl-3',
                   active === item.id
                     ? 'border-primary text-primary'

@@ -4,7 +4,7 @@ import { Callout, CommandBlock, DocH2, DocP, DocTitle, DocUl, InlineCode } from 
 
 export const Route = createFileRoute('/docs/configuration')({
   component: ConfigurationPage,
-  head: () => ({ meta: [{ title: 'Configuration - Veilbridge' }] }),
+  head: () => ({ meta: [{ title: 'Configuration - Veilbridge' }, { name: 'description', content: 'Home directory, hook installs, MCP and skills, environment.' }] }),
 })
 
 function ConfigurationPage() {

@@ -10,7 +10,7 @@ const buttonVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-pressed",
         outline: "border-input bg-transparent text-foreground hover:bg-surface-hover",
-        secondary: "bg-secondary text-secondary-foreground hover:bg-surface-hover",
+        secondary: "border border-border bg-surface-raised text-foreground hover:bg-surface-hover",
         ghost: "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
         destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
         link: "text-primary underline-offset-4 hover:underline",

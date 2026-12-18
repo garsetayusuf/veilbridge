@@ -224,7 +224,7 @@ function WhatItDoes() {
         What it does
       </h2>
       <p className={leadClass}>What the hooks do on every path, and how each agent is measured.</p>
-      <div className="mt-8 grid gap-3 sm:grid-cols-2 md:grid-cols-6">
+      <div className="mt-8 grid gap-4 sm:grid-cols-2 md:grid-cols-6">
         <Card className={cn('h-full sm:col-span-2 md:col-span-3 [--card-spacing:--spacing(4)]')}>
           <CardContent className="flex h-full flex-col gap-3">
             <FeatureIcon icon={ShieldCheck} />
@@ -449,11 +449,11 @@ function AgentsSupported() {
         Agents supported
       </h2>
       <p className="mt-2 text-sm text-muted-foreground">Seven agents today. Each one gets its own hook protocol.</p>
-      <ul className="mt-8 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 lg:grid-cols-4">
+      <ul className="mt-8 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 lg:grid-cols-4">
         {AGENTS.map((agent) => (
           <li
             key={agent.name}
-            className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3.5 transition-colors duration-[120ms] ease-vb hover:border-border-strong"
+            className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface p-5 transition-colors md:p-6 duration-[120ms] ease-vb hover:border-border-strong"
           >
             <span className="flex items-center gap-2 text-base font-medium">
               <AgentMark name={agent.name} className="text-muted-foreground" />

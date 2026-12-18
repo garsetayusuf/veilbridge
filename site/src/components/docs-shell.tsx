@@ -183,7 +183,7 @@ export function DocsShell({ children }: { children: ReactNode }) {
                     <p className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
                       Next steps
                     </p>
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div className="mt-3 grid gap-4 sm:grid-cols-2">
                       {previous ? (
                         <Link
                           to={previous.to}

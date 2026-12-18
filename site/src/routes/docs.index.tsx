@@ -134,7 +134,7 @@ function DocsOverview() {
       </DocP>
 
       <DocH2>Where to go next</DocH2>
-      <nav aria-label="Documentation pages" className="mt-4 grid gap-3 sm:grid-cols-2">
+      <nav aria-label="Documentation pages" className="mt-4 grid gap-4 sm:grid-cols-2">
         {NEXT_PAGES.map((page) => (
           <Link
             key={page.to}

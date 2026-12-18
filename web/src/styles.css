@@ -81,8 +81,8 @@
   --color-surface-hover: var(--vb-surface-hover);
   --color-border-strong: var(--vb-border-strong);
   --color-faint: var(--vb-faint);
-  --color-primary-hover: var(--vb-accent-hover);
-  --color-primary-pressed: var(--vb-accent-pressed);
+  --color-accent-hover: var(--vb-accent-hover);
+  --color-accent-pressed: var(--vb-accent-pressed);
   --color-accent-subtle: var(--vb-accent-subtle);
   --color-chip-text: #a5f3fc;
   --color-chip-border: #0f4f59;

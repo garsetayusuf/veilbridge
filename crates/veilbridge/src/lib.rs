@@ -636,12 +636,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         #[cfg(unix)]
         Command::Doctor => {
-            let exe = std::env::current_exe().context("cannot find this program's own path")?;
-            let socket = socket_path(&home);
-            let up = Client::connect(&socket).ok().and_then(|mut c| c.call(Body::Status).ok().and_then(|o| o.into_data::<StatusData>().ok())).map(|s| s.secrets);
-            let svc = if service::require_supported().is_ok() { service::status(&exe, &std::fs::canonicalize(&home).unwrap_or(home.clone()), None).ok().map(|(_, s)| s) } else { None };
-            let managed_dir = PathBuf::from("/opt/veilbridge/managed");
-            let lines = doctor::run(&home, up, &|agent| where_for(agent, None, None, managed_dir.clone()).unwrap_or_else(|_| integrity::Where { config_dir: PathBuf::new(), paths: managed::Paths { system_dir: PathBuf::new(), managed_dir: managed_dir.clone() }, project: PathBuf::new() }), svc);
+            let lines = doctor_lines(&home, &PathBuf::from("/opt/veilbridge/managed"))?;
             let (text, bad) = doctor::render(&lines);
             print!("{text}");
             Ok(if bad { ExitCode::from(1) } else { ExitCode::SUCCESS })
@@ -910,6 +905,28 @@ fn where_for(agent: &str, config_dir: Option<PathBuf>, system_dir: Option<PathBu
         _ => PathBuf::new(),
     };
     Ok(integrity::Where { config_dir, paths: managed::Paths { system_dir: system_dir_for(agent, system_dir)?, managed_dir }, project: std::env::current_dir().unwrap_or_default() })
+}
+
+/// The doctor's checks for this machine: the daemon's answer, the boot service and the
+/// hooks of every agent. Shared by `veilbridge doctor` and the dashboard, so the two
+/// cannot drift. Unix only, like the checks themselves.
+#[cfg(unix)]
+pub(crate) fn doctor_lines(home: &Path, managed_dir: &Path) -> Result<Vec<doctor::Line>> {
+    let exe = std::env::current_exe().context("cannot find this program's own path")?;
+    let up = Client::connect(&socket_path(home)).ok().and_then(|mut c| c.call(Body::Status).ok().and_then(|o| o.into_data::<StatusData>().ok())).map(|s| s.secrets);
+    let service = if service::require_supported().is_ok() {
+        service::status(&exe, &std::fs::canonicalize(home).unwrap_or(home.to_path_buf()), None).ok().map(|(_, s)| s)
+    } else {
+        None
+    };
+    let where_ = |agent: &str| {
+        where_for(agent, None, None, managed_dir.to_path_buf()).unwrap_or_else(|_| integrity::Where {
+            config_dir: PathBuf::new(),
+            paths: managed::Paths { system_dir: PathBuf::new(), managed_dir: managed_dir.to_path_buf() },
+            project: PathBuf::new(),
+        })
+    };
+    Ok(doctor::run(home, up, &where_, service))
 }
 
 #[cfg(unix)]

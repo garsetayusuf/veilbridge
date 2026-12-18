@@ -1169,3 +1169,57 @@ fn an_uploaded_credential_file_is_imported_and_the_temp_file_is_gone() {
     assert_eq!(status, 413);
     assert!(left_behind(&home).is_empty(), "{:?}", left_behind(&home));
 }
+
+#[test]
+fn doctor_returns_structured_lines_to_the_dashboard_and_the_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let user_home = dir.path().join("user");
+    let bin = dir.path().join("bin"); // an empty PATH: no agent programs
+    std::fs::create_dir_all(&user_home).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(&home).unwrap();
+    }
+    let env = [("HOME", user_home.to_str().unwrap()), ("PATH", bin.to_str().unwrap())];
+    let dashboard = start_dashboard_with(&home, &env);
+    // The token rules apply.
+    let (status, _) = request(dashboard.port, "/api/doctor", &[]);
+    assert_eq!(status, 401);
+    let auth = bearer(&dashboard.token);
+    let (status, body) = request(dashboard.port, "/api/doctor", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let lines = v["lines"].as_array().unwrap();
+    let find = |what: &str| lines.iter().find(|l| l["what"] == what).unwrap_or_else(|| panic!("no {what} line: {body}")).clone();
+    // The home folder is fine, the daemon is not running: at least one ok and one problem.
+    assert_eq!(find("home folder")["level"], "ok", "{body}");
+    assert_eq!(find("daemon")["level"], "problem", "{body}");
+    assert!(lines.iter().any(|l| l["level"] == "ok"), "{body}");
+    assert!(lines.iter().any(|l| l["level"] == "problem"), "{body}");
+    for l in lines {
+        assert!(l["what"].is_string() && l["detail"].is_string(), "{l}");
+        assert!(l["fix"].is_string() || l["fix"].is_null(), "{l}");
+    }
+    // The CLI renders exactly the same lines (one helper, the same environment).
+    let cli = common::vb(&home).arg("doctor").env("HOME", env[0].1).env("PATH", env[1].1).output().unwrap();
+    let typed: Vec<veilbridge::doctor::Line> = lines
+        .iter()
+        .map(|l| veilbridge::doctor::Line {
+            level: match l["level"].as_str().unwrap() {
+                "ok" => veilbridge::doctor::Level::Ok,
+                "warn" => veilbridge::doctor::Level::Warn,
+                "problem" => veilbridge::doctor::Level::Problem,
+                _ => veilbridge::doctor::Level::Info,
+            },
+            what: l["what"].as_str().unwrap().to_string(),
+            detail: l["detail"].as_str().unwrap().to_string(),
+            fix: l["fix"].as_str().map(str::to_string),
+        })
+        .collect();
+    let (expected, bad) = veilbridge::doctor::render(&typed);
+    assert!(bad, "the daemon is down, so there is a problem");
+    assert_eq!(cli.status.code(), Some(1));
+    assert_eq!(String::from_utf8_lossy(&cli.stdout), expected);
+}

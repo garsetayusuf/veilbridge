@@ -119,6 +119,7 @@ pub fn run(config: DashboardConfig) -> Result<()> {
             .route("/api/activity", get(api_activity))
             .route("/api/audit", get(api_audit))
             .route("/api/agents", get(api_agents))
+            .route("/api/doctor", get(api_doctor))
             .route("/api/setup", post(api_setup))
             .route("/api/login", post(api_login))
             .route("/api/logout", post(api_logout))
@@ -1015,6 +1016,37 @@ async fn api_agents() -> Response {
     {
         error(StatusCode::NOT_IMPLEMENTED, "agent checks are only available on macOS and Linux")
     }
+}
+
+/// The whole setup's health: the same checks as `veilbridge doctor`.
+async fn api_doctor(State(state): State<Arc<AppState>>) -> Response {
+    #[cfg(unix)]
+    {
+        let home = state.home.clone();
+        // On a blocking thread: the checks start programs and must not stall the server.
+        match tokio::task::spawn_blocking(move || crate::doctor_lines(&home, Path::new("/opt/veilbridge/managed"))).await {
+            Ok(Ok(lines)) => Json(serde_json::json!({ "lines": lines.iter().map(line_json).collect::<Vec<_>>() })).into_response(),
+            Ok(Err(e)) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}")),
+            Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = state;
+        error(StatusCode::NOT_IMPLEMENTED, "the doctor is only available on macOS and Linux")
+    }
+}
+
+#[cfg(unix)]
+fn line_json(line: &crate::doctor::Line) -> serde_json::Value {
+    use crate::doctor::Level;
+    let level = match line.level {
+        Level::Ok => "ok",
+        Level::Warn => "warn",
+        Level::Problem => "problem",
+        Level::Info => "info",
+    };
+    serde_json::json!({ "level": level, "what": line.what, "detail": line.detail, "fix": line.fix })
 }
 
 #[cfg(unix)]

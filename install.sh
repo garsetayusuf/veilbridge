@@ -1,0 +1,61 @@
+#!/bin/sh
+# Install Veilbridge: download the release binary for this machine, verify it, put it on PATH.
+#
+#   curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh
+#
+# Needs a published GitHub release (with the binary tarballs and SHASUMS256.txt);
+# until the first release exists this refuses with a clear message.
+# Environment: VEILBRIDGE_VERSION (default latest), VEILBRIDGE_PREFIX (default ~/.local/bin),
+# VEILBRIDGE_BASE_URL (the releases URL, for mirrors and tests).
+set -eu
+
+REPO="garsetayusuf/veilbridge"
+VERSION="${VEILBRIDGE_VERSION:-latest}"
+PREFIX="${VEILBRIDGE_PREFIX:-$HOME/.local/bin}"
+BASE="${VEILBRIDGE_BASE_URL:-https://github.com/$REPO/releases}"
+
+say() { printf '%s\n' "$*" >&2; }
+die() { say "veilbridge install: $*"; exit 1; }
+
+# One platform for now: Linux on x86_64 or aarch64. Refuse the rest by name.
+[ "$(uname -s)" = "Linux" ] || die "this release runs on Linux only ($(uname -s) is not supported yet). See https://github.com/$REPO"
+case "$(uname -m)" in
+  x86_64|amd64) TARGET="x86_64-unknown-linux-gnu" ;;
+  aarch64|arm64) TARGET="aarch64-unknown-linux-gnu" ;;
+  *) die "no binary for this machine ($(uname -m)); builds are for x86_64 and aarch64 Linux" ;;
+esac
+
+command -v curl >/dev/null 2>&1 || die "curl is needed"
+command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || die "sha256sum or shasum is needed"
+
+ASSET="veilbridge-$TARGET.tar.gz"
+URL="$BASE/$VERSION/download/$ASSET"
+SUMS="$BASE/$VERSION/download/SHASUMS256.txt"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT INT TERM
+
+say "downloading $ASSET ($VERSION)"
+curl -fsSL --retry 3 -o "$TMP/$ASSET" "$URL" 2>/dev/null || die "no release at $URL - the first release is not published yet, so there is nothing to install (see https://github.com/$REPO)"
+curl -fsSL --retry 3 -o "$TMP/SHASUMS256.txt" "$SUMS" || die "the release has no SHASUMS256.txt"
+
+EXPECTED="$(grep " $ASSET\$" "$TMP/SHASUMS256.txt" | awk '{print $1}')"
+[ -n "$EXPECTED" ] || die "the checksum list does not name $ASSET"
+if command -v sha256sum >/dev/null 2>&1; then
+  ACTUAL="$(sha256sum "$TMP/$ASSET" | awk '{print $1}')"
+else
+  ACTUAL="$(shasum -a 256 "$TMP/$ASSET" | awk '{print $1}')"
+fi
+[ "$EXPECTED" = "$ACTUAL" ] || die "checksum mismatch: refusing to install (expected $EXPECTED, got $ACTUAL)"
+
+tar -xzf "$TMP/$ASSET" -C "$TMP"
+[ -x "$TMP/veilbridge" ] || die "the archive does not contain a veilbridge binary"
+mkdir -p "$PREFIX"
+install -m 0755 "$TMP/veilbridge" "$PREFIX/veilbridge"
+
+say "installed $PREFIX/veilbridge"
+case ":$PATH:" in
+  *":$PREFIX:"*) ;;
+  *) say "add it to PATH: export PATH=\"$PREFIX:\$PATH\"" ;;
+esac
+"$PREFIX/veilbridge" --version

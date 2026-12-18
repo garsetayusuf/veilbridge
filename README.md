@@ -63,7 +63,7 @@ The agents were all at their latest release when the run was made (Claude Code 2
 ## Quick start
 
 > [!NOTE]
-> **There is no release yet.** Nothing on crates.io, no installer, no prebuilt binary. For now you run everything by hand through Docker, exactly as shown; nothing needs a local Rust toolchain. When the project is stable it will be released as a package and these steps replaced by a normal install.
+> **There is no release yet.** Nothing on crates.io, no prebuilt binary. The repo carries `install.sh`, which checks the platform, verifies the SHA-256 of the download and puts `veilbridge` on your PATH - it works from the first published release (`curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh`), and refuses with a clear message until then. For now you run everything by hand through Docker, exactly as shown; nothing needs a local Rust toolchain. When the project is stable it will be released as a package and these steps replaced by a normal install.
 
 **1. Try the daemon and command line.** This builds `veilbridge` in a container, starts the daemon, adds a secret, and sanitizes some text:
 

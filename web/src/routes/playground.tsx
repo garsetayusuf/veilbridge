@@ -284,7 +284,7 @@ function Segmented<T extends string>({
           aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}
           className={cn(
-            'h-8 rounded-sm border border-transparent px-3 text-[13px] font-medium transition-colors duration-150',
+            'h-8 rounded-sm border border-transparent px-3 text-[13px] font-medium transition-colors duration-[120ms]',
             value === option.value
               ? 'border-border-strong bg-surface-hover text-foreground'
               : 'text-muted-foreground hover:text-foreground',
@@ -342,7 +342,7 @@ function ScanResults({ detections, onSave }: { detections: Detection[]; onSave: 
       <Table className="min-w-[640px]">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className={headClass}>{i18n.t('playground.kind')}</TableHead>
+            <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>{i18n.t('playground.kind')}</TableHead>
             <TableHead className={headClass}>{i18n.t('playground.detail')}</TableHead>
             <TableHead className={headClass}>{i18n.t('playground.region')}</TableHead>
             <TableHead className={`${headClass} text-right`}>{i18n.t('playground.confidence')}</TableHead>
@@ -351,7 +351,7 @@ function ScanResults({ detections, onSave }: { detections: Detection[]; onSave: 
         <TableBody>
           {detections.map((detection, index) => (
             <TableRow key={`${index}-${detection.start}-${detection.kind}`} className="hover:bg-surface-raised">
-              <TableCell className="px-4 font-mono text-[13px]">{detection.kind}</TableCell>
+              <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-[13px]">{detection.kind}</TableCell>
               <TableCell className="max-w-72 px-4 font-mono text-[13px] whitespace-normal text-muted-foreground">
                 {detection.detail}
               </TableCell>
@@ -451,6 +451,7 @@ function markedText(text: string, replacements: Replacement[]): ReactNode[] {
       <mark
         key={index}
         title={`Replaced with ${replacement.placeholder}`}
+        aria-label={`${replacement.placeholder}, secret placeholder`}
         className="rounded-sm border border-chip-border bg-accent-subtle px-1 text-chip-text"
       >
         {replacement.placeholder}

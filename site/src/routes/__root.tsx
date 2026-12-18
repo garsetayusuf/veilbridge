@@ -49,6 +49,11 @@ export const Route = createRootRoute({
         href: '/favicon.svg',
         type: 'image/svg+xml',
       },
+      { rel: 'icon', href: '/favicon-32.png', type: 'image/png', sizes: '32x32' },
+      { rel: 'icon', href: '/favicon-16.png', type: 'image/png', sizes: '16x16' },
+      { rel: 'apple-touch-icon', href: '/apple-touch-icon.png', sizes: '180x180' },
+      { rel: 'icon', href: '/icon-192.png', type: 'image/png', sizes: '192x192' },
+      { rel: 'icon', href: '/icon-512.png', type: 'image/png', sizes: '512x512' },
     ],
   }),
   shellComponent: RootDocument,
@@ -65,9 +70,6 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
-          <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(231,233,239,0.03)_1px,transparent_1px),linear-gradient(to_bottom,rgba(231,233,239,0.03)_1px,transparent_1px)] bg-[size:56px_56px] [mask-image:radial-gradient(ellipse_70%_60%_at_50%_0%,black,transparent)]" />
-        </div>
         {children}
 
         <Scripts />

@@ -36,7 +36,7 @@ function LanguageSwitcher() {
   const current = languages.find((language) => language.code === i18n.language)?.code ?? 'en'
 
   return (
-    <span className="relative flex h-8 items-center gap-1.5 rounded-md border border-input bg-surface px-2 text-muted-foreground transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring hover:bg-surface-hover">
+    <span className="relative flex h-8 items-center gap-1.5 rounded-md border border-input bg-surface px-2 text-muted-foreground transition-colors duration-[120ms] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring hover:bg-surface-hover">
       <Globe className="size-3.5 shrink-0" aria-hidden="true" />
       <span aria-hidden="true" className="text-xs font-medium text-foreground">
         {shortCodes[current]}

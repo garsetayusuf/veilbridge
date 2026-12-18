@@ -75,7 +75,7 @@ function Shell() {
       <aside
         id="app-sidebar"
         className={cn(
-          'sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-border bg-surface transition-[width] duration-200 ease-out motion-reduce:transition-none lg:flex',
+          'sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-border bg-surface transition-[width] duration-[180ms] ease-out motion-reduce:transition-none lg:flex',
           collapsed ? 'w-14' : 'w-60',
         )}
       >
@@ -121,7 +121,7 @@ function Shell() {
           </div>
         </header>
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1280px] flex-1 scroll-mt-16 px-4 py-6 focus-visible:outline-none lg:px-5 lg:py-8">
-          <div key={pathname} className="animate-[vb-page-in_180ms_cubic-bezier(0.2,0,0,1)]">
+          <div key={pathname} >
             <Outlet />
           </div>
         </main>
@@ -184,7 +184,7 @@ function SidebarContent({
                       to={path}
                       title={collapsed ? title : undefined}
                       className={cn(
-                        'relative flex h-9 items-center gap-2 rounded-md text-sm font-normal text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-foreground',
+                        'relative flex h-9 items-center gap-2 rounded-md text-sm font-normal text-muted-foreground transition-colors duration-[120ms] hover:bg-surface-hover hover:text-foreground',
                         collapsed ? 'justify-center' : 'px-3',
                         pathname === path &&
                           'bg-surface-hover font-medium text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary',

@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Copy, Laptop, Power, Stethoscope, UserRound, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Copy, Info, Laptop, Power, Stethoscope, UserRound, XCircle, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { PageHeader } from '@/components/page-header'
@@ -60,7 +60,7 @@ function SettingsPage() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-7 shrink-0"
+                className="size-8 shrink-0"
                 aria-label={i18n.t('common.copy')}
                 title={i18n.t('common.copy')}
                 onClick={() => {
@@ -91,6 +91,13 @@ function SettingsPage() {
       <DiagnosticsCard />
     </div>
   )
+}
+
+const doctorLevels: Record<string, { icon: LucideIcon; tone: string; labelKey: string }> = {
+  ok: { icon: CheckCircle2, tone: 'text-success', labelKey: 'doctor.level.ok' },
+  warn: { icon: AlertTriangle, tone: 'text-warning', labelKey: 'doctor.level.warn' },
+  problem: { icon: XCircle, tone: 'text-danger', labelKey: 'doctor.level.problem' },
+  info: { icon: Info, tone: 'text-muted-foreground', labelKey: 'doctor.level.info' },
 }
 
 function Section({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
@@ -307,15 +314,39 @@ function DiagnosticsCard() {
       {doctor.isPending ? (
         <Skeleton className="h-5 w-56" />
       ) : doctor.data ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[13px]">
-            {problems === 0 && warnings === 0
-              ? i18n.t('doctor.allPass')
-              : i18n.t('doctor.summary', { problems, warnings })}
-          </p>
-          <Link to="/doctor" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-            {i18n.t('settings.openDoctor')}
-          </Link>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[13px] font-medium">
+              {problems === 0 && warnings === 0
+                ? i18n.t('doctor.allPass')
+                : i18n.t('doctor.summary', { problems, warnings })}
+            </p>
+            <Link to="/doctor" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              {i18n.t('settings.openDoctor')}
+            </Link>
+          </div>
+          {lines.length === 0 ? (
+            <p className="text-[13px] text-muted-foreground">{i18n.t('doctor.empty')}</p>
+          ) : (
+            <ul className="divide-y divide-border rounded-md border border-border">
+              {lines.map((line, index) => {
+                const level = doctorLevels[line.level] ?? doctorLevels.info
+                const Icon = level.icon
+                return (
+                  <li key={index} className="flex gap-3 px-3 py-2">
+                    <span className={`flex shrink-0 items-center gap-1.5 text-xs ${level.tone}`}>
+                      <Icon className="size-4" aria-hidden="true" />
+                      {i18n.t(level.labelKey)}
+                    </span>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[13px] font-medium">{line.what}</p>
+                      {line.detail ? <p className="text-[13px] text-muted-foreground">{line.detail}</p> : null}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -228,7 +228,7 @@ export function RequestPath() {
                   <motion.span
                     layoutId="hop-packet"
                     transition={reduceMotion ? { duration: 0 } : spring}
-                    className="block size-2.5 rounded-full border border-primary bg-primary shadow-[0_0_0_3px_rgba(0,229,255,0.15)]"
+                    className="block size-2.5 rounded-full border border-primary bg-primary shadow-[0_0_0_3px_var(--vb-accent-ring)]"
                   />
                 ) : (
                   <span className="block size-2.5 rounded-full border border-border bg-surface" />

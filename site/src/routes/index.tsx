@@ -1,11 +1,10 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { ArrowRight, ArrowUpRight, Ban, Check, EyeOff, Gauge, OctagonX, ShieldCheck } from 'lucide-react'
+import { ArrowRight, Ban, Check, EyeOff, Gauge, OctagonX, ShieldCheck } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 
 import { AgentMark } from '@/components/agent-mark'
-import { AgentMatrix } from '@/components/agent-matrix'
 import { Tok } from '@/components/code-tokens'
 import { PageTransition } from '@/components/page-transition'
 import { Reveal } from '@/components/reveal'
@@ -75,7 +74,6 @@ const featureTitle = 'text-xl font-semibold leading-7'
 const featureBody = 'mt-1 text-sm leading-5 text-muted-foreground'
 const chipClass = 'rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 text-xs text-muted-foreground'
 const captionClass = 'mt-2 text-xs leading-4 text-faint'
-const hoverSpring = { type: 'spring', stiffness: 400, damping: 30 } as const
 
 const CHIP_LABELS = ['S1', 'S2', 'S3'] as const
 
@@ -232,7 +230,7 @@ function WhatItDoes() {
             <FeatureIcon icon={ShieldCheck} />
             <div>
               <h3 className={featureTitle}>Stops secrets before they leave</h3>
-              <p className={featureBody}>Prompts, files and tool calls are checked before anything goes out.</p>
+              <p className={featureBody}>Prompts, mentioned files and tool calls are checked first. A secret is blocked; a tool result is rewritten to a placeholder.</p>
             </div>
             <div className="mt-auto overflow-x-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-[12px] leading-5">
               <p className="whitespace-nowrap">
@@ -259,7 +257,7 @@ function WhatItDoes() {
             <FeatureIcon icon={OctagonX} />
             <div>
               <h3 className={featureTitle}>Fails closed</h3>
-              <p className={featureBody}>Daemon down, hook unreadable, timeout: the answer is no.</p>
+              <p className={featureBody}>Daemon down, hook unreadable, timeout - the answer is no. The agent is blocked, not let through.</p>
             </div>
             <div className="mt-auto flex flex-wrap items-center gap-2">
               <Badge variant="blocked" className="gap-1.5">
@@ -339,8 +337,7 @@ function WhatItDoes() {
                 <div>
                   <h3 className={featureTitle}>Measured, not claimed</h3>
                   <p className={featureBody}>
-                    Every supported agent is run against planted fake secrets with and without Veilbridge. One
-                    exception: a prompt pasted into Cursor.
+                    Every supported agent is run against planted fake secrets with and without Veilbridge. The reports are published.
                   </p>
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-sm font-medium text-primary md:ml-auto">
@@ -387,7 +384,8 @@ function HowItWorks() {
               index < STEPS.length - 1 && 'md:pr-8',
             )}
           >
-            <h3 className="text-xl font-semibold leading-7">{step.title}</h3>
+            <span className="font-mono text-sm text-primary">{String(index + 1).padStart(2, '0')}</span>
+            <h3 className="mt-2 text-xl font-semibold leading-7">{step.title}</h3>
             <p className="mt-2 max-w-[65ch] text-sm leading-[22px] text-muted-foreground">{step.body}</p>
             <code className="mt-auto inline-block self-start rounded-sm border border-border bg-surface px-2 py-1 font-mono text-[13px] leading-5 text-foreground">
               {step.command}
@@ -426,6 +424,10 @@ function Install() {
         <p className="mt-3 font-mono text-xs leading-5 text-faint">
           planned installer, not released yet: curl -fsSL {INSTALL_URL} | sh
         </p>
+        <div className="mt-4 space-y-1.5 font-mono text-[13px] leading-5 text-muted-foreground">
+          <p>veilbridge hooks install claude-code</p>
+          <p>veilbridge run claude</p>
+        </div>
         <div className="mt-5">
           <Button asChild variant="outline" className="h-11 px-5">
             <Link to="/docs">
@@ -447,12 +449,18 @@ function AgentsSupported() {
         Agents supported
       </h2>
       <p className="mt-2 text-sm text-muted-foreground">Seven agents today. Each one gets its own hook protocol.</p>
-      <div className="mt-8">
-        <AgentMatrix />
-      </div>
-      <ul className="mt-10 grid list-none gap-x-12 border-t border-border p-0 sm:grid-cols-2">
+      <ul className="mt-8 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 lg:grid-cols-4">
         {AGENTS.map((agent) => (
-          <AgentRow key={agent.name} {...agent} />
+          <li
+            key={agent.name}
+            className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3.5 transition-colors duration-[120ms] ease-vb hover:border-border-strong"
+          >
+            <span className="flex items-center gap-2 text-base font-medium">
+              <AgentMark name={agent.name} className="text-muted-foreground" />
+              {agent.name}
+            </span>
+            <span className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">CLI</span>
+          </li>
         ))}
       </ul>
       <p className="mt-6 text-sm text-muted-foreground">Desktop apps are not covered yet.</p>
@@ -460,30 +468,3 @@ function AgentsSupported() {
   )
 }
 
-function AgentRow({ name, mechanism }: { name: string; mechanism: string }) {
-  const reduceMotion = useReducedMotion() ?? false
-
-  return (
-    <motion.li
-      className="border-b border-border"
-      whileHover={reduceMotion ? undefined : { y: -1, transition: hoverSpring }}
-    >
-      <Link
-        to="/docs/agents"
-        className="group flex items-center justify-between gap-4 px-2 py-3.5 transition-colors duration-[120ms] ease-vb hover:bg-surface-raised/60"
-      >
-        <span className="flex items-center gap-2 text-base font-medium">
-          <AgentMark name={name} className="text-muted-foreground" />
-          {name}
-        </span>
-        <span className="ml-auto flex min-w-0 items-center gap-3">
-          <span className="truncate font-mono text-xs text-faint">{mechanism}</span>
-          <ArrowUpRight
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-faint transition-transform duration-[240ms] ease-vb group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
-          />
-        </span>
-      </Link>
-    </motion.li>
-  )
-}

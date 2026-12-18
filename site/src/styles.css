@@ -33,6 +33,9 @@
   --vb-chip-text: #a5f3fc;
   --vb-chip-border: #0f4f59;
   --vb-selection: #00e5ff33;
+  --vb-overlay: rgba(4, 5, 8, 0.72);
+  --vb-accent-ring: rgba(0, 229, 255, 0.15);
+  --vb-dialog-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
   --vb-protected: #5be49b;
   --vb-protected-bg: #0e2a1d;
   --vb-protected-border: #1f5c3e;

@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Copy } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { PageHeader } from '@/components/page-header'
 import { ErrorState } from '@/components/query-states'
 import { StatusBadge } from '@/components/status-badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -82,10 +84,38 @@ function PoliciesPage() {
         </Card>
       </section>
 
+      <Card>
+        <CardContent className="flex items-start justify-between gap-6">
+          <div className="min-w-0 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-semibold">{i18n.t('policies.failClosedTitle')}</h3>
+              <StatusBadge tone="success">{i18n.t('policies.locked')}</StatusBadge>
+            </div>
+            <p className="max-w-2xl text-[13px] text-muted-foreground">{i18n.t('policies.failClosedBody')}</p>
+          </div>
+          <Switch checked onCheckedChange={() => {}} disabled aria-label={i18n.t('policies.failClosedTitle')} />
+        </CardContent>
+      </Card>
+
       <section aria-labelledby="config-heading" className="space-y-3">
-        <h2 id="config-heading" className="text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
-          {i18n.t('policies.effectiveConfig')}
-        </h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="config-heading" className="text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
+            {i18n.t('policies.effectiveConfig')}
+          </h2>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              void navigator.clipboard
+                .writeText(`fail_closed: on (locked)\nrestore_in_responses: ${query.data?.restore_in_responses ?? 'unknown'}`)
+                .then(() => toast.success(i18n.t('common.copied')))
+                .catch(() => toast.error(i18n.t('errors.requestFailed')))
+            }}
+          >
+            <Copy className="size-3.5" aria-hidden="true" />
+            {i18n.t('common.copy')}
+          </Button>
+        </div>
         <Card>
           <CardContent>
             <dl className="grid grid-cols-[auto_1fr] gap-x-8 gap-y-1.5 font-mono text-[13px]">

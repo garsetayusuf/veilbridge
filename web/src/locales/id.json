@@ -409,6 +409,9 @@
     "effectiveConfig": "Konfigurasi efektif",
     "restoreTitle": "Pulihkan nilai yang dapat dibalik dalam respons",
     "saving": "Menyimpan...",
-    "lockedOn": "aktif (terkunci)"
+    "lockedOn": "aktif (terkunci)",
+    "failClosedTitle": "Gagal tertutup",
+    "locked": "Terkunci",
+    "failClosedBody": "Saat daemon tidak dapat menjawab, agen diblokir."
   }
 }

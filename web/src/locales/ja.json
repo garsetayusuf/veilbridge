@@ -409,6 +409,9 @@
     "effectiveConfig": "有効な設定",
     "restoreTitle": "レスポンス内の可逆値を復元",
     "saving": "保存中...",
-    "lockedOn": "オン（ロック）"
+    "lockedOn": "オン（ロック）",
+    "failClosedTitle": "フェイルクローズ",
+    "locked": "ロック済み",
+    "failClosedBody": "デーモンが応答できないとき、エージェントはブロックされます。"
   }
 }

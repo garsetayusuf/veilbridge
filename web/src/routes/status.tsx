@@ -283,7 +283,7 @@ function AgentsCard({
         <Table className="min-w-[640px]">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className={headClass}>{t('status.agent')}</TableHead>
+              <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>{t('status.agent')}</TableHead>
               <TableHead className={headClass}>{t('status.hooksLayer')}</TableHead>
               <TableHead className={headClass}>{t('status.mcp')}</TableHead>
               <TableHead className={`${headClass} text-right`}>{t('status.problems')}</TableHead>
@@ -294,7 +294,7 @@ function AgentsCard({
               const layer = agent.layer ? layers[agent.layer] : null
               return (
                 <TableRow key={agent.agent} className="h-12 hover:bg-surface-raised">
-                  <TableCell className="px-4 font-mono text-[13px]">{agent.agent}</TableCell>
+                  <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-[13px]">{agent.agent}</TableCell>
                   <TableCell className="px-4">
                     <StatusBadge tone={layer?.tone ?? 'neutral'}>
                       {layer ? t(layer.labelKey) : t('agents.notInstalled')}

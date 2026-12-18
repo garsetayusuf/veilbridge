@@ -409,6 +409,9 @@
     "effectiveConfig": "Effektive Konfiguration",
     "restoreTitle": "Reversible Werte in Antworten wiederherstellen",
     "saving": "Wird gespeichert...",
-    "lockedOn": "an (gesperrt)"
+    "lockedOn": "an (gesperrt)",
+    "failClosedTitle": "Fail closed",
+    "locked": "Gesperrt",
+    "failClosedBody": "Wenn der Daemon nicht antworten kann, wird der Agent blockiert."
   }
 }

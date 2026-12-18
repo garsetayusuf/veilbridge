@@ -134,7 +134,7 @@ function TabList<T extends string>({
             document.getElementById(`tab-${tabs[next].value}`)?.focus()
           }}
           className={cn(
-            'h-8 rounded-sm border border-transparent px-3 text-[13px] font-medium transition-colors duration-150',
+            'h-8 rounded-sm border border-transparent px-3 text-[13px] font-medium transition-colors duration-[120ms]',
             value === tab.value
               ? 'border-border bg-surface text-foreground'
               : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -675,7 +675,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
           className={cn(
-            'flex flex-col items-center gap-2 rounded-md border border-dashed border-border px-4 py-8 text-center transition-colors duration-150',
+            'flex flex-col items-center gap-2 rounded-md border border-dashed border-border px-4 py-8 text-center transition-colors duration-[120ms]',
             dragging && 'border-primary bg-accent-subtle',
           )}
         >

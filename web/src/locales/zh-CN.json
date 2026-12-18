@@ -409,6 +409,9 @@
     "effectiveConfig": "生效配置",
     "restoreTitle": "在响应中恢复可逆值",
     "saving": "正在保存...",
-    "lockedOn": "开启（已锁定）"
+    "lockedOn": "开启（已锁定）",
+    "failClosedTitle": "失败即关闭",
+    "locked": "已锁定",
+    "failClosedBody": "当守护进程无法应答时，代理会被阻止。"
   }
 }

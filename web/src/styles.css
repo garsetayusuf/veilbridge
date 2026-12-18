@@ -138,9 +138,9 @@
 @media (prefers-reduced-motion: reduce) {
   /* Essential progress indicators keep moving (WCAG 2.3.3); everything else stops. */
   *:not([data-slot='spinner']) {
+    animation: none !important;
+    transition-property: color, background-color, border-color, fill, stroke, opacity !important;
     transition-duration: 120ms !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
   }
 }
 

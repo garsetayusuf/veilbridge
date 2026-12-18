@@ -283,7 +283,7 @@ function RequestsChart({ samples }: { samples: Sample[] }) {
         <span>-{Math.round(spanSeconds / 2)}s</span>
         <span>{i18n.t('common.now')}</span>
       </div>
-      <p aria-live="polite" className="min-h-4 font-mono text-xs text-muted-foreground">
+      <p className="min-h-4 font-mono text-xs text-muted-foreground">
         {activeSample
           ? i18n.t('overview.requestPoint', {
               count: activeSample.value,
@@ -366,7 +366,7 @@ function RecentActivity({
         <Table className="min-w-[640px]">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className={headClass}>{i18n.t('overview.time')}</TableHead>
+              <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>{i18n.t('overview.time')}</TableHead>
               <TableHead className={headClass}>{i18n.t('overview.agent')}</TableHead>
               <TableHead className={headClass}>{i18n.t('overview.event')}</TableHead>
               <TableHead className={headClass}>{i18n.t('overview.decision')}</TableHead>
@@ -378,7 +378,7 @@ function RecentActivity({
               const decision = entry.event ? decisionTones[entry.event] : undefined
               return (
                 <TableRow key={`${index}-${line}`} className="h-12 hover:bg-surface-raised">
-                  <TableCell className="px-4 font-mono text-xs text-faint">{entry.time}</TableCell>
+                  <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-xs text-faint">{entry.time}</TableCell>
                   <TableCell className="px-4 font-mono text-[13px]">{entry.agent ?? '—'}</TableCell>
                   <TableCell className="px-4 text-[13px] text-muted-foreground">{entry.event ?? '—'}</TableCell>
                   <TableCell className="px-4">
@@ -487,7 +487,7 @@ function QuickAction({
   return (
     <Link
       to={to}
-      className="flex h-16 flex-col justify-center gap-1 rounded-md border border-input px-3 text-left transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="flex h-16 flex-col justify-center gap-1 rounded-md border border-input px-3 text-left transition-colors duration-[120ms] hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       <span className="flex items-center gap-2 text-sm font-medium text-foreground">
         <Icon className="size-4 shrink-0" aria-hidden="true" />

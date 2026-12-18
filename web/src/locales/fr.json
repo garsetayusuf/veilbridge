@@ -409,6 +409,9 @@
     "effectiveConfig": "Configuration effective",
     "restoreTitle": "Restaurer les valeurs réversibles dans les réponses",
     "saving": "Enregistrement...",
-    "lockedOn": "activé (verrouillé)"
+    "lockedOn": "activé (verrouillé)",
+    "failClosedTitle": "Échec fermé",
+    "locked": "Verrouillé",
+    "failClosedBody": "Quand le démon ne peut pas répondre, l'agent est bloqué."
   }
 }

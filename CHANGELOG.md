@@ -2,18 +2,33 @@
 
 All notable changes to this project are documented here. The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
+
+## [0.1.0-alpha.1] - 2026-12-19
+
+First public pre-release. Linux x86_64 and aarch64 only. Early development — do not rely on it with real secrets yet.
 
 ### Added
 
 - The daemon: a local secret registry and vault (sealed values, per-session aliases) over a private Unix-socket IPC with peer-credential checks, timeouts and fail-closed handling.
 - Secret detection and sanitization: 40 secret and personal-data kinds across 30 regions, every encoding of a known value, and format-valid stand-ins for reversible values.
+- Personal-data detection for emails, payment cards, IBANs, phone numbers, public IP addresses, Bitcoin addresses and national identity numbers from 30 regions, each with its standard's check; scan filters by region group and country.
 - Agent hooks for Claude Code, Codex, Gemini CLI, Copilot CLI, Cursor, OpenCode and oh-my-pi, as user-level or managed (system-wide) installs, with integrity checks.
 - The provider gateway: sanitizes model requests for Anthropic, OpenAI and Gemini wire formats, streaming and not, and fails closed.
 - The execution broker (`veilbridge exec`, the MCP `exec` tool): restores aliases inside one command only and sanitizes its output.
-- The egress proxy: host allowlist and plain-HTTP body scanning.
+- The egress proxy: host allowlist and plain-HTTP body scanning, started per run by `veilbridge run` (`--egress-allow`, `--no-egress`).
 - Landlock file sealing for the daemon's key and vault.
-- The MCP server (`veilbridge serve mcp`): `read_file`, `list_secrets` and `exec`.
-- Display-only restoration on Claude Code's `MessageDisplay` hook, for projects that opt in.
-- `veilbridge run` and `shell`: launch an agent with a scrubbed environment, gateway, egress proxy, and continuous hook checks.
+- The MCP server (`veilbridge serve mcp`): `read_file`, `list_secrets` and `exec`, with `mcp install` / `mcp remove` registration for the agents.
+- Skill instructions (`skill install` / `skill remove`): optional, cooperative guidance to use the sanitized MCP `read_file` tool instead of reading credential files raw.
+- Display-only restoration on Claude Code's `MessageDisplay` hook: reversible values can be shown as their originals on the user's screen while the model still sees the stand-ins. It is the user's policy, stored in `~/.veilbridge/display-policy.toml` (owner-only) and set with the dashboard Policies switch; it is off by default, secrets and redactions are never restored, and a project file cannot opt itself in.
+- The local web dashboard console (`veilbridge serve dashboard`, also started per run by `veilbridge run`): loopback-only, one local account with first-run setup, a one-time launch link exchanged for an HttpOnly session cookie, a separate API bearer token, 15-minute idle / 8-hour absolute sessions, and a per-session CSRF header on cookie-authenticated writes. Pages: Overview, Secrets (add, import, remove), Policies, Agents, Activity, Sessions, Playground, Audit, Status, Doctor and Settings. `veilbridge dashboard reset-password` resets the account password from standard input.
+- The policy read model: project `.veilbridge.toml`, user `<home>/policy.toml` and managed `/etc/veilbridge/policy.d/*.toml` are merged per project and shown in the dashboard, with the source of each key and managed keys locked. It is a read model only — gateway, egress and value-class entries are not enforced yet; invalid, unknown or unreadable files are reported as errors and must make the read model untrusted (fail closed).
+- Session tracking in the daemon: in-memory, bounded sessions with project, first/last seen time and request count, shown on the dashboard Sessions page and through `GET /api/sessions`.
+- Secret removal: `veilbridge secret remove NAME` removes a registered secret by name (registry entry and vault token), and the dashboard Secret remove action calls `POST /api/secrets/remove`.
+- `veilbridge run` launches an agent with a scrubbed environment, a provider gateway, an egress proxy, the dashboard and continuous hook checks; `veilbridge shell` does the same scrubbing for a shell. `veilbridge run` also refuses a command-line prompt that holds a secret and agent flags that would strip Veilbridge's plugin.
+- `veilbridge doctor` and `veilbridge service install|uninstall|status`: setup checks with fix commands, and a systemd user service or launchd agent for the daemon.
+- The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
+
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.1.0-alpha.1...HEAD
+[0.1.0-alpha.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-alpha.1

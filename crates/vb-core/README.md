@@ -35,5 +35,5 @@ export OPENAI_API_KEY=sk-proj-Zx81...    ──>   export OPENAI_API_KEY=<S1>
 - **One lock.** Requests are handled one at a time behind a mutex.
 - **The index is rebuilt whole after each change** to the set of secrets, with a fresh key. That takes tens of milliseconds for thousands of secrets and is rare, but it is not incremental.
 - **Registry state is kept in memory and in the vault only.** Provenance (which file a secret came from) is not stored: after a restart a secret's source reads `vault`.
-- **No policy.** Every secret found is replaced. Per-project policy, allow lists and human-only mode do not exist yet.
+- **Policy is a read model only.** Project, user and managed policy files are merged and shown in the dashboard with their source and managed locks, but nothing enforces them yet. Every secret found is replaced; per-project enforcement, allow lists and human-only mode are not applied.
 - **Windows is type-checked, not run.**

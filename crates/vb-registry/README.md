@@ -77,7 +77,7 @@ docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR
 
 ## Limits
 
-- **Environment of launched processes is not read yet.** Only files and manual entries are sources; capturing the environment of agents Veilbridge launches belongs to the launcher.
+- **Environment of launched processes is not a registry source.** Only files and manual entries are sources; the launcher registers scrubbed environment variables with the daemon directly.
 - **Not every cloud credential file is covered.** The formats above are; others (for example Google Cloud, Azure) are not, and can be added by hand.
 - **YAML and HCL are read line by line, not parsed in full.** That is enough for the `key: value` and `name = "value"` forms credential files use, and it will miss a secret split across lines in those formats.
 - **The classifier is heuristic.** It was checked against fixtures for every format and a table of real and non-secret values, not against a large corpus of real `.env` files, so expect both misses and false alarms. That is what the reasons and overrides are for.

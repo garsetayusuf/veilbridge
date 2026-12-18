@@ -2,27 +2,30 @@
 
 The daemon and its command line. `veilbridge serve daemon` runs the long-lived process that holds your secrets; every other command is a client that talks to it over a private local socket.
 
-> Early version. With hooks installed it keeps registered secrets out of prompts and tool output for seven coding agents, and a launcher keeps them out of the agent's environment. The numbers below were measured in Docker with scripted tool calls. Nothing stops an agent from sending a file to another host, apart from a check of the shell command line (see Limits).
+> Early pre-release (`v0.1.0-alpha.1`). With hooks installed it keeps registered secrets out of prompts and tool output for seven coding agents, and a launcher keeps them out of the agent's environment. The numbers below were measured in Docker with scripted tool calls. A provider gateway sanitizes whole model requests, and `veilbridge run` also starts an egress proxy: an allowlist of hosts plus plain-HTTP body scanning apply, and hooks deny a shell command that visibly posts a credential file. A process that ignores the proxy variables, connects by raw IP or tunnels DNS still bypasses the proxy; OS-level network pinning (M5) is not built. Cursor cannot use the gateway or egress wiring at all (private backend protocol). See Limits.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `veilbridge serve daemon` | Run the daemon in the foreground. Stop it with Ctrl-C or SIGTERM. It also finds personal data (see below) |
+| `veilbridge serve dashboard [--port N] [--no-open]` | Run the local web console and its API, bound to `127.0.0.1` only (default port 8666). Prints a one-time launch URL and a separate API bearer token; `--no-open` skips the browser. `veilbridge run` starts one per run unless `--no-dashboard` is given |
+| `veilbridge dashboard reset-password` | Reset the dashboard account's password. The new password is read twice from standard input, never from the command line; an existing account is required, and sessions end when the dashboard restarts |
 | `veilbridge status` | Is the daemon running, and how many secrets it holds |
-| `veilbridge secret add NAME` | Add a secret. The value is read from standard input, never from the command line, so it stays out of your shell history and the process list |
+| `veilbridge secret add NAME [--class use_only\|reversible\|redact]` | Add a secret. The value is read from standard input, never from the command line, so it stays out of your shell history and the process list |
 | `veilbridge secret import FILE...` | Read credential files (`.env`, `.npmrc`, `.pypirc`, AWS, Docker, Kubernetes, git, Terraform) and record their secrets |
 | `veilbridge secret list` | List the secrets and where each came from. Values are never shown |
+| `veilbridge secret remove NAME` | Remove a registered secret by name (its registry entry and its vault token). An unknown name is an error |
 | `veilbridge discover [DIR]` | List credential files without reading them. Add `--include-home` to look in your home folder too |
-| `veilbridge scan [FILE]` | Find secrets in a file or standard input. Exits 1 if any are found, so it works in CI. `--json` for machine output |
+| `veilbridge scan [FILE]` | Find secrets in a file or standard input. Exits 1 if any are found, so it works in CI. `--json` for machine output; `--scope` / `--countries` filter regional personal data |
 | `veilbridge sanitize [FILE]` | Print the text with every secret replaced by a placeholder. `--session NAME` picks the session |
 | `veilbridge hooks install AGENT` | Install the hooks for an agent (see the table below). Merged, idempotent, backed up once. `--config-dir DIR` picks another folder. `--managed` installs them system-wide, as root |
 | `veilbridge hooks uninstall AGENT` | Remove exactly the hooks it added (`--managed` for the system-wide ones) |
-| `veilbridge run AGENT [-- ARGS]` | Start the agent with secrets taken out of its environment, after checking its hooks, and keep checking while it runs |
-| `veilbridge shell` | The same for a shell, for agents Veilbridge has no hooks for |
+| `veilbridge run AGENT [-- ARGS]` | Start the agent with secrets taken out of its environment, after checking its hooks, with a gateway, egress proxy and dashboard for the run where the agent supports them, and keep checking while it runs |
+| `veilbridge shell` | The same scrubbing for a shell, for agents Veilbridge has no hooks for (`--no-gateway`, `--no-egress` and `--no-dashboard` turn off the per-run siblings) |
 | `veilbridge hooks check AGENT` | Check that an agent's hooks are installed, intact and not switched off. Exits 1 if not |
 | `veilbridge mcp install AGENT` | Register the MCP server with an agent (all seven; `mcp remove AGENT` undoes it) |
-| `veilbridge skill install AGENT` | Tell an agent to use that tool for files that may hold credentials (a skill for Claude Code, a rule for Cursor, a marked block in the instructions file of the others). `AGENT` may also be `agents` (the shared `~/.agents` folder) or `all` |
+| `veilbridge skill install AGENT` | Tell an agent to use that tool for files that may hold credentials (a skill for Claude Code, a rule for Cursor, a marked block in the instructions file of the others). `AGENT` may also be `agents` (the shared `~/.agents` folder) or `all`; `skill remove AGENT` undoes it |
 | `veilbridge doctor` | Check the whole setup: home folder permissions, daemon, boot service, and every agent's hooks, with the command that fixes each problem. Exits 1 on a failure |
 | `veilbridge service install\|uninstall\|status` | Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS |
 | `veilbridge serve mcp` | The MCP server itself. The agent starts it |
@@ -41,7 +44,7 @@ Exit codes: 0 success; 1 `scan` found secrets, or `hooks check` or `doctor` foun
 
 ```
 $ veilbridge status
-daemon running, version 0.1.0
+daemon running, version 0.1.0-alpha.1
   up for 0s, 1 requests served
   0 secrets known, 0 tokens in the vault
 
@@ -83,7 +86,7 @@ Each agent ran the same planted-secret scenarios (see the harness README) withou
 
 | Agent | Leaked without | Leaked with hooks |
 | --- | --- | --- |
-| Claude Code 2.1.347 | 11 of 12 | **0 of 12** |
+| Claude Code 2.1.347 (baseline 2.1.346) | 11 of 12 (2.1.346 baseline) | **0 of 12** |
 | Codex 0.177.4 | 9 of 10 ran | **0 of 12** |
 | Gemini CLI 0.73.0 | 7 of 10 ran | **0 of 11** |
 | Copilot CLI 1.0.126 | 10 of 11 ran | **0 of 11** |
@@ -92,7 +95,9 @@ Each agent ran the same planted-secret scenarios (see the harness README) withou
 | oh-my-pi 19.6.1 | 11 of 12 | **0 of 12** |
 | Cursor CLI 2026.12.10 | 7 of 8 ran | **1 of 8** (a secret pasted into the prompt) |
 
-Cursor's CLI was measured through a stand-in for its private backend (see the harness README): the real CLI ran its real hooks. Every tool path was clean; a secret pasted into the prompt was not, because the CLI sends the prompt to Cursor's backend before any hook runs. A scenario an agent has no script for (MCP, subagents, and for some agents the network call) is skipped, and where an `@`-mention is not expanded in headless mode that scenario is inconclusive; each report names them. The two counts for one agent can cover slightly different scenarios because scripts were added over time. The system-wide installs were measured the same way for all seven agents (2026-12-16 for OpenCode and oh-my-pi, earlier for the others), and protected every scenario that ran, with the same exception as the user-level hooks: Cursor's pasted prompt.
+Counts are scenarios that ran; skipped (`–`) and inconclusive (`?`) cells are not passes. Gemini CLI's MCP-result scenario (S06) did not run in headless mode; Cursor's S06, S07 and S10 did not run against the stand-in for its private backend, and its S02 is inconclusive; Copilot CLI's S02 is inconclusive at both levels (`@`-mention not expanded headless; the earlier 1.0.125 run also skipped S06). Leak counts were measured on the agent versions listed; newer agent releases were checked for install, `doctor` and hooks only, and re-measurements are in `harness/baselines/`.
+
+Cursor's CLI was measured through a stand-in for its private backend (see the harness README): the real CLI ran its real hooks. Every tool path was clean; a secret pasted into the prompt was not, because the CLI sends the prompt to Cursor's backend before any hook runs, and Cursor cannot use the gateway or egress proxy because its backend protocol is private. `veilbridge run cursor` refuses a command-line prompt that holds a secret before starting the agent (exit 2). A prompt typed into a running session remains an open known gap. The two counts for one agent can cover slightly different scenarios because scripts were added over time. The system-wide installs were measured the same way for all seven agents (2026-12-16 for OpenCode and oh-my-pi, earlier for the others), and protected every scenario that ran, with the same exception as the user-level hooks: Cursor's pasted prompt.
 
 ### Making sure the agent cannot skip it
 
@@ -110,7 +115,7 @@ sudo veilbridge hooks install opencode --managed
 sudo veilbridge hooks install omp --managed
 ```
 
-That copies the program and a small wrapper into `/opt/veilbridge/managed` and declares the hooks where the agent reads system policy. The agent treats these as policy: no user, project or local setting and no command-line flag overrides them. In the harness they held under every attack above. That holds only while the system folders and `/opt/veilbridge/managed` are owned by root; the installer refuses a managed folder that other users can write. The wrapper turns anything but a clean answer (the program missing, a crash, a hang) into a block, because most agents let a tool run when a hook fails; each hook entry also sets `onFailure = "block"` or `failClosed` where the agent has it. OpenCode's managed install puts one root-owned plugin file in its system folder (`/etc/opencode`), listed in the system `opencode.json`, which serves 1.x and 2.x alike. oh-my-pi has no system config folder, so its managed install is a root-owned wrapper named `omp` in the system folder, ahead of the real program on PATH, that starts the real program with the plugin loaded. A user who runs the real `omp` by its full path skips that wrapper, so `veilbridge run omp` is the way to be sure. OpenCode 1.x has a `--pure` flag that runs without external plugins, the managed one included (measured: S03 leaked); `veilbridge run opencode` never passes it, and OpenCode 2.x has no such flag. Both managed installs were measured in the harness on 2026-12-16 (see the [evidence matrix](../../harness/README.md#evidence-matrix)): no planted secret got through in any scenario that ran, `veilbridge hooks check` and the launcher watch the user-level plugin either way, and recognize the managed installs as the managed layer.
+That copies the program and a small wrapper into `/opt/veilbridge/managed` and declares the hooks where the agent reads system policy. The agent treats these as policy: no user, project or local setting and no command-line flag overrides them. In the harness they held under every attack above. That holds only while the system folders and `/opt/veilbridge/managed` are owned by root; the installer refuses a managed folder that other users can write. The wrapper turns anything but a clean answer (the program missing, a crash, a hang) into a block, because most agents let a tool run when a hook fails; each hook entry also sets `onFailure = "block"` or `failClosed` where the agent has it. OpenCode's managed install puts one root-owned plugin file in its system folder (`/etc/opencode`), listed in the system `opencode.json`, which serves 1.x and 2.x alike. oh-my-pi has no system config folder, so its managed install is a root-owned wrapper named `omp` in the system folder, ahead of the real program on PATH, that starts the real program with the plugin loaded. A user who runs the real `omp` by its full path skips that wrapper, so `veilbridge run omp` is the way to be sure. OpenCode 1.x has a `--pure` flag that runs without external plugins, the managed one included (measured: S03 leaked); `veilbridge run opencode` never passes it (it refuses to start with it), and OpenCode 2.x has no such flag. The managed installs were measured in the harness on 2026-12-15/16 (see the [evidence matrix](../../harness/README.md#evidence-matrix)): no planted secret got through in any scenario that ran, `veilbridge hooks check` and the launcher watch the user-level plugin either way, and recognize the managed installs as the managed layer.
 
 Codex's own documentation calls hooks "a useful guardrail, not a complete enforcement boundary". Hosted tools such as web search do not go through them, and for most agents a hook cannot change what a whole model request contains. Closing that gap takes a gateway, which Veilbridge provides (`veilbridge serve gateway`).
 
@@ -118,9 +123,18 @@ Codex's own documentation calls hooks "a useful guardrail, not a complete enforc
 
 `veilbridge serve gateway` is a local HTTP endpoint that stands between the agent and its model provider. The agent is configured (by `veilbridge run`, or by hand) to call `http://127.0.0.1:<port>/anthropic`, `/openai` or `/google` instead of the provider; the gateway sanitizes every text string in the request through the daemon — pasted prompts, tool results, attachments and compacted history included — then residual-scans the serialized body and blocks the request if anything secret-shaped remains. Responses stream back untouched, and originals are never restored into them. The agent's own credential passes through unchanged; the gateway never logs or stores it, and no certificate is installed anywhere.
 
-That covers the paths hooks cannot see. Measured with hooks disabled (2026-12-16), every model-bound scenario was clean for Claude Code, Codex, Gemini CLI, Copilot CLI in bring-your-own-key mode, OpenCode 1.x/2.x and oh-my-pi — a pasted secret in the prompt came back sanitized, where hooks alone on some agents miss it. Two limits remain: a shell command that sends a file straight to another host never passes through the gateway (the hooks' command-line check, or future egress sealing, is what stops that), and Cursor cannot use it at all because its model traffic goes to a private backend protocol. `veilbridge run` starts a gateway per run and points the agent at it; `--no-gateway` turns that off. Copilot CLI is not wired by the launcher, because pointing it at a gateway means switching it to bring-your-own-key mode, which is the user's choice to make, not the launcher's.
+That covers the paths hooks cannot see. Measured with hooks disabled (2026-12-16), every model-bound scenario was clean for Claude Code, Codex, Gemini CLI, Copilot CLI in bring-your-own-key mode, OpenCode 1.x/2.x and oh-my-pi — a pasted secret in the prompt came back sanitized, where hooks alone on some agents miss it. Two limits remain: a shell command that sends a file straight to another host never passes through the gateway (the hooks' command-line check and the egress proxy are what stand in the way), and Cursor cannot use it at all because its model traffic goes to a private backend protocol. `veilbridge run` starts a gateway per run and points the agent at it; `--no-gateway` turns that off. Copilot CLI is not wired by the launcher, because pointing it at a gateway means switching it to bring-your-own-key mode, which is the user's choice to make, not the launcher's.
 
-`veilbridge run` also starts an egress proxy sibling (`veilbridge serve egress`, same listener-line convention): the agent's `HTTP_PROXY`/`HTTPS_PROXY` point at it (localhost exempt, so the gateway and daemon are unaffected), CONNECT tunnels are allowed only to the agent's known provider/operational hosts, and plain-HTTP request bodies are scanned for secrets before forwarding. `--egress-allow HOST` adds hosts, `--no-egress` turns it off. A process that ignores proxy variables bypasses it; OS-level pinning is not built.
+`veilbridge run` also starts an egress proxy sibling (`veilbridge serve egress`, same listener-line convention): the agent's `HTTP_PROXY`/`HTTPS_PROXY` point at it (localhost exempt, so the gateway and daemon are unaffected), CONNECT tunnels are allowed only to the agent's known provider/operational hosts, and plain-HTTP request bodies are scanned for secrets before forwarding. `--egress-allow HOST` adds hosts, `--no-egress` turns it off. A process that ignores proxy variables, connects by raw IP or tunnels DNS bypasses it; OS-level pinning is not built. Cursor gets no egress proxy at all (`veilbridge run cursor` leaves it off).
+
+## The dashboard and policy
+
+`veilbridge serve dashboard` (and `veilbridge run`, unless `--no-dashboard`) starts a loopback-only local web console at `127.0.0.1:8666` by default; `--port N` changes the port and `--no-open` skips opening a browser. It prints a one-time launch URL and a separate API bearer token.
+
+- **Auth.** One local account protects the console. On first use you create it in the page (name, email, password of at least 8 characters). The one-time launch link is exchanged once for an HttpOnly session cookie; a per-session `X-VB-CSRF` header is required on cookie-authenticated writes, and requests with a foreign `Host` are refused. The separate bearer token stays accepted for API tooling. Sessions expire after 15 minutes idle or 8 hours absolute (both configurable through the dashboard's environment), and live only in the dashboard's memory, so a restart logs everyone out. The Settings page changes the password with the current one and ends every session; `veilbridge dashboard reset-password` resets it from two lines on stdin (an existing account is required), and existing sessions end when the dashboard restarts.
+- **Pages.** Overview, Secrets (add, import, remove; values are never shown), Policies, Agents (hook layer, problems, install/repair/uninstall), Activity (recent refusals), Sessions (daemon sessions with project, first seen, last seen and request count; kept in memory, capped and never persisted), Playground (local scan or sanitize), Audit (auth events and refusals), Status, Doctor, Settings.
+- **Display-only restoration.** On Claude Code's `MessageDisplay` hook, reversible values can be shown as their originals on the user's screen while the model still sees the stand-ins; secrets and redactions are never restored. The policy is the **user's**, read from `~/.veilbridge/display-policy.toml` (owner-only; a missing, invalid or not-private file means `never`) and toggled with the Policies switch. A project file `.veilbridge.toml` cannot opt itself in.
+- **Policy read model.** The Policies page merges three layers for a project (lowest to highest precedence): project `<project>/.veilbridge.toml`, user `<daemon home>/policy.toml`, and managed `/etc/veilbridge/policy.d/*.toml` (sorted, later files winning). The highest layer that defines a key wins; a key set by a managed file is shown as locked. **Read model only:** gateway, egress and value-class entries are not enforced yet. A layer file that cannot be read, parsed or validated is reported as an error and its keys are not applied; a non-empty error list means the read model is untrusted and must be treated as failing closed.
 
 ## The launcher
 
@@ -131,17 +145,19 @@ That covers the paths hooks cannot see. Measured with hooks disabled (2026-12-16
 3. **Scrubs the environment.** Every variable whose name and value look like a credential, or whose value is a known or recognizable secret, is registered with the daemon and replaced by a placeholder such as `<S1>` (`--remove` drops it instead). The agent's own provider credentials (for example `ANTHROPIC_*` for Claude Code) are left alone, because it cannot reach its model without them, and `--keep NAME` adds more. `--dry-run` lists what would be scrubbed, by name and never by value.
 4. **Watches while it runs.** Every few seconds (`--check-secs`) it re-checks the hooks. If they change, it stops the agent's whole process group and exits 3.
 
+For the run it also starts a gateway, an egress proxy and the dashboard sibling (`--no-gateway`, `--no-egress`, `--no-dashboard` turn each off; the gateway and egress proxy are for agents that can use them, so Cursor gets neither), and prints the dashboard link.
+
 On Linux it also seals the agent's file access with Landlock: the key and vault are unreadable to the agent's process tree even if every hook is bypassed (the daemon socket stays reachable, and ordinary files are unaffected). `--no-landlock` turns that off. The whole path was measured in the harness: hooks, gateway and egress proxy together, sealed, protected all 12 scenarios.
 
 `veilbridge shell` does the scrubbing for a shell, for agents that have no hooks. In the harness, the launcher alone closed the inherited-environment path for Claude Code and Codex, and with hooks as well every scenario was protected.
 
 `run` also reads the arguments it is about to give the agent. A prompt given on the command line (`claude -p "..."`, `codex exec "..."`, `cursor-agent -p "..."`) goes straight to the model's backend before any hook can see it, so one that holds a secret stops the launch (exit 2, nothing sent). That closes the headless pasted-secret path that Cursor's hooks cannot; a prompt typed into a running interactive session is not covered.
 
-What it does not do: the gateway forwards the agent's own provider credential unchanged (it does not hold credentials itself), and nothing here stops the agent from reaching the network by a route other than its model provider.
+What it does not do: the gateway forwards the agent's own provider credential unchanged (it does not hold credentials itself), and nothing here stops the agent from reaching the network by a route other than the proxy and the command-line check (see Limits).
 
 ## Instructions: is the hook enough?
 
-The hooks are what enforce, and they work whether or not the agent cooperates. `skill install` is optional and cooperative: it tells the agent, in the place that agent reads its standing instructions, to use the `veilbridge` MCP tool `read_file` for files that may hold credentials and not to work around a refusal. What it buys is fewer wasted turns, because an agent that knows to ask for the sanitized file does not first try the raw read and get refused (for Codex, Gemini CLI and Cursor, where a hook can only block, that matters most). It does not add protection: an agent that ignores it is stopped by the hooks all the same. Where the instructions go: `~/.claude/skills/veilbridge/SKILL.md` (Claude Code), a marked block in `AGENTS.md` (Codex, OpenCode, oh-my-pi), `GEMINI.md` (Gemini CLI) and `copilot-instructions.md` (Copilot CLI), and `rules/veilbridge.mdc` (Cursor). Whether each agent loads them was not tested.
+The hooks are what enforce, and they work whether or not the agent cooperates. `skill install` is optional and cooperative: it tells the agent, in the place that agent reads its standing instructions, to use the `veilbridge` MCP tool `read_file` for files that may hold credentials and not to work around a refusal. What it buys is fewer wasted turns, because an agent that knows to ask for the sanitized file does not first try the raw read and get refused (for Codex, Gemini CLI and Cursor, where a hook can only block, that matters most). It does not add protection: an agent that ignores it is stopped by the hooks all the same. Where the instructions go: `~/.claude/skills/veilbridge/SKILL.md` (Claude Code), a marked block in `AGENTS.md` (Codex, OpenCode, oh-my-pi), `GEMINI.md` (Gemini CLI) and `copilot-instructions.md` (Copilot CLI), and `rules/veilbridge.mdc` (Cursor). Whether each agent loads them was not tested. `skill remove AGENT` undoes it.
 
 ## Starting at boot
 
@@ -149,31 +165,48 @@ The hooks are what enforce, and they work whether or not the agent cooperates. `
 
 ## Personal data
 
-`veilbridge serve daemon` also finds personal data and replaces it the way it replaces a secret: email addresses, payment card numbers (ISO/IEC 7812 with the Luhn check), IBANs (ISO 13616, mod 97), phone numbers (ITU-T E.164), public IP addresses, and national identity numbers from about 20 countries, each validated with its own check digit. The full list is in [the detection README](../vb-detect/README.md#personal-data). It does not cover names or addresses (that needs entity recognition, which is not built), and a bare run of digits is only taken for an identity number when a word like "tax id" or "card" comes just before it.
+`veilbridge serve daemon` also finds personal data and replaces it the way it replaces a secret: email addresses, payment card numbers (ISO/IEC 7812 with the Luhn check), IBANs (ISO 13616, mod 97), phone numbers (ITU-T E.164), public IP addresses, Bitcoin addresses and national identity numbers from 30 regions, each validated with its own check digit. The full list is in [the detection README](../vb-detect/README.md#personal-data). It does not cover names or addresses (that needs entity recognition, which is not built), and a bare run of digits is only taken for an identity number when a word like "tax id" or "card" comes just before it.
 
 ## MCP tools
 
 `veilbridge mcp install AGENT` registers `veilbridge serve mcp`, a small MCP server, in the file each agent reads for MCP servers. The registration was checked with each agent's own command where one exists (`gemini mcp list`, `copilot mcp list`, `cursor-agent mcp list`, `opencode mcp list`); OpenCode 1.x lists it as connected. OpenCode 2.x connects (its server log shows the server with three tools) though its `mcp list` hides every entry, its own included, and oh-my-pi has no list command but `omp render-system` shows the three tools, so both load it. OpenCode 1.x and 2.x share one config file with incompatible layouts, so a machine running both can only have one working at a time. Its `read_file` tool returns a file with every secret replaced by a placeholder, `list_secrets` lists names and sources without values, and `exec` runs a command with placeholder arguments restored only inside that command (output sanitized on the way back). Where a hook can only block a read (Codex, Cursor), this is how the agent still gets the content it needs. It fails closed: if the daemon cannot check the text, the agent gets an error and no text. In the harness a Claude Code call to `read_file` on a `.env` returned `OPENAI_API_KEY=<S1>`.
 
-## Running it today
+## Installing
 
-There is no release, so run it through Docker (see the root README). The daemon and the CLI have to run in the same container, because they talk over a Unix socket in the daemon's home folder.
+The first public pre-release is `v0.1.0-alpha.1` (Linux x86_64 and aarch64). The repository's installer verifies the download's SHA-256 checksum against the release's `SHASUMS256.txt` and puts `veilbridge` in `~/.local/bin` (`VEILBRIDGE_PREFIX` overrides the folder). Once a stable release exists, the latest can be installed with:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh
+```
+
+GitHub's "latest" release skips pre-releases, so install a pre-release by pinning its tag:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | VEILBRIDGE_VERSION=v0.1.0-alpha.1 sh
+```
+
+The release workflow builds the web dashboard, embeds it in the binary, and publishes the Linux tarballs with `SHASUMS256.txt` to GitHub Releases. To run unreleased code, use Docker (see the root README); the daemon and the CLI have to run in the same container, because they talk over a Unix socket in the daemon's home folder.
 
 ## Tested
 
-Real-process tests run the binary against a real daemon: the CLI and daemon end to end; every agent's hook with payloads captured from that agent (for Cursor, captured from the real CLI running against a stand-in backend); the installers and uninstallers; the launcher, including stopping an agent whose hooks are changed while it runs; and the MCP server. A hook process costs about 6.6 ms at p50 and 21.6 ms at p99 (release build); sanitizing a 7 KB text through the daemon takes 87 µs at p50.
+Real-process tests run the binary against a real daemon: the CLI and daemon end to end; every agent's hook with payloads captured from that agent (for Cursor, captured from the real CLI running against a stand-in backend); the installers and uninstallers; the launcher, including stopping an agent whose hooks are changed while it runs; the MCP server; and the dashboard (auth, sessions, CSRF, secret add/remove, display policy, policy read model).
+
+A hook process costs about 6.6 ms at p50 and 21.6 ms at p99 (release build); sanitizing a 7 KB text through the daemon takes 87 µs at p50.
 
 ## Limits
 
-- **Unix only for now.** The CLI and daemon build on Windows but cannot talk to each other there yet (no named pipes).
-- **Network control is a command-line check only.** `curl --data "$(cat .env)" ...` is denied; the same upload hidden in a script file or another interpreter is not.
-- **Registered or recognizable secrets only.** A secret that is neither in the vault nor shaped like a known key may pass.
+- **Unix only for now.** The CLI and daemon build on Windows but cannot talk to each other there yet (no named pipes). macOS code paths exist but were not run there either.
+- **Network control is proxy- and rule-based, not OS-level.** `veilbridge run` starts an egress proxy that denies non-allowlisted hosts and scans plain-HTTP bodies, and hooks deny a shell command that visibly posts a credential file (`curl --data "$(cat .env)" ...`). A process that ignores proxy environment variables, connects by raw IP or tunnels DNS bypasses the proxy, and an upload hidden in a script file or another interpreter is not caught by the shell rule. Cursor cannot use the gateway or egress wiring at all. OS-level network pinning (M5) is not built.
+- **Policy is a read model only.** Project `.veilbridge.toml` < user `<home>/policy.toml` < managed `/etc/veilbridge/policy.d/*.toml` are merged and shown in the dashboard, with managed keys locked. Gateway, egress and value-class entries are not enforced yet. A layer file that cannot be read, parsed or validated produces errors and its keys are not applied; treat the read model as untrusted (fail closed) when any error is present.
+- **Display-only restoration is opt-in per user.** It applies only to Claude Code's `MessageDisplay` hook and only to reversible values, controlled by the user's `~/.veilbridge/display-policy.toml` (0600) and the dashboard Policies switch. Secrets and redactions are never restored. A project `.veilbridge.toml` cannot opt in.
+- **Registered or recognizable secrets only.** A secret that is neither in the vault nor shaped like a known key may pass. Personal data covers emails, cards, IBANs, phones, public IPs, Bitcoin addresses and 30 regions' identity numbers; names, addresses, free text and passport numbers are not covered (entity recognition is not built).
 - **Hardening and speed.** Six of the eight crates forbid `unsafe` code; the two that need it (the socket's peer check and the launcher's process groups) keep it to a few system calls with a comment on each. Detection and every agent's hook were fuzzed with tens of thousands of random and mangled inputs; that found one real fail-open (an event that was valid JSON but not an object was let through) and it is fixed. A hook process costs about 6.0 ms at p50 and 15.0 ms at p99 (release build); scanning 100 KB for secrets takes 0.39 ms at p50 and 0.67 ms at p99, and the personal-data check adds about 4.3 ms.
 - **Some requests bypass a model-request hook.** Gemini CLI's `BeforeModel` hook covered the main request but not the agent's internal helper requests (a run with only that hook still leaked), so it is defence in depth next to the prompt and tool hooks, not a replacement.
-- **A secret pasted into a Cursor prompt gets through.** Cursor's CLI sends the prompt to its backend before any hook runs, so a hook cannot stop it; only a gateway could. The other Cursor paths (shell, file read, environment, network) were clean, and the stand-in does not exercise `beforeSubmitPrompt` as a real backend would request it.
+- **A secret pasted into a Cursor prompt gets through.** Cursor's CLI sends the prompt to its backend before any hook runs, and its private backend protocol cannot use the gateway or egress proxy, so only a prompt given on the command line (`veilbridge run cursor -- -p ...`) is checked before launch. The other Cursor paths (shell, file read, environment, network) were clean, and the stand-in does not exercise `beforeSubmitPrompt` as a real backend would request it.
 - **Only the command-line agents were tested.** The desktop apps (Cursor's app, Claude, VS Code with Copilot, OpenCode Desktop) are untested, as are macOS and Windows.
 - **Agent transcripts keep what the agent saw.** Where a hook replaces a result, the agent's own transcript on disk may still hold the original.
 - **Same-user trust.** Any process running as you can use the daemon.
+- **The dashboard is a single-account local console.** It binds to loopback only and keeps sessions in memory; it is not for remote or multi-user use.
 - **A secret typed into a terminal is visible as you type it.** Pipe it in instead.
 - **No `restore` command, on purpose.** Originals are never handed back to the command line.
 - **The root key is a file** in the home folder (owner-only), not the OS keychain.

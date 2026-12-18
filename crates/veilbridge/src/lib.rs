@@ -553,9 +553,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     let major = opencode_major();
                     let Some((path, entry)) = install::mcp_shape(other, major, &exe, &home) else { bail!("no MCP registration for {other:?}") };
                     let file = mcp_json_file(other, config_dir)?;
+                    // OpenCode 2 ignores the whole file while a server from the 1.x layout lingers under `mcp`.
+                    let legacy = (other == "opencode" && major >= 2).then_some(["mcp"]);
                     if remove {
-                        report(&file, Some(install::uninstall_mcp_json(&file, &path)?));
+                        let gone = install::uninstall_mcp_json(&file, &path)?;
+                        let old = match legacy { Some(p) => install::uninstall_mcp_json(&file, &p)?, None => false };
+                        report(&file, Some(gone || old));
                     } else {
+                        if let Some(p) = legacy {
+                            install::uninstall_mcp_json(&file, &p)?;
+                        }
                         install::install_mcp_json(&file, &path, entry)?;
                         report(&file, None);
                     }

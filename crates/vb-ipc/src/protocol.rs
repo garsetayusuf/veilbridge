@@ -31,8 +31,9 @@ pub enum Body {
     /// Replace every secret in `text` with its placeholder for `session`.
     Sanitize { project: String, session: String, text: String },
     /// Restore reversible session aliases in `text` for a user-facing display path:
-    /// only reversible values, and only when the project policy allows display-only
-    /// restoration. The reply is for the screen and must never enter the agent's context.
+    /// only reversible values, and only when the user's display policy
+    /// (`<daemon home>/display-policy.toml`) allows display-only restoration. The reply
+    /// is for the screen and must never enter the agent's context.
     Display { project: String, session: String, text: String },
     /// Add a secret by hand. `class` is `use_only`, `reversible` or `redact`.
     SecretAdd { name: String, value: String, class: String },

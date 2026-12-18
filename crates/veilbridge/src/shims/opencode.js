@@ -44,7 +44,15 @@ export default {
       if (a.args && e.input) Object.assign(e.input, a.args);
     });
     await ctx.tool.hook("execute.after", (e) => {
-      const a = ask("scrub", { cwd, session: e.sessionID, tool: e.tool, value: e.result });
+      // A failed tool call has no result; scrub the error text instead of sending an empty value.
+      if (e && e.status === "error") {
+        if (e.error && typeof e.error.message === "string") {
+          const a = ask("scrub", { cwd, session: e.sessionID, tool: e.tool, value: e.error.message });
+          if (a.value !== undefined) e.error.message = a.value;
+        }
+        return;
+      }
+      const a = ask("scrub", { cwd, session: e.sessionID, tool: e.tool, value: e ? e.result : undefined });
       if (a.value !== undefined) e.result = a.value;
     });
     await ctx.session.hook("prompt", (e) => {

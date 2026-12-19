@@ -40,9 +40,46 @@ use vb_ipc::{
     SecretRemoveData, ServeConfig, Server, StatusData, bind,
 };
 
+/// The four commands a new user needs first.
+const QUICK_START: &str = "\
+Quick start:
+  veilbridge doctor
+  veilbridge hooks install claude-code
+  veilbridge secret import .env
+  veilbridge run claude
+";
+
+/// The command groups and the exit codes, shown after the options by `--help`. The
+/// hidden `hook` command (agents run it) is left out on purpose. Kept in sync with the
+/// enum by `grouped_help_lists_every_command`.
+const HELP_FOOTER: &str = "\
+Commands (each has its own --help; `veilbridge help <command>` prints it):
+  Everyday:     run, shell, secret, status, doctor
+  Agents:       hooks, mcp, skill
+  Text tools:   scan, sanitize, scrub, display
+  Broker:       exec, approvals
+  Processes:    serve, service, dashboard
+  Maintenance:  update
+
+Exit codes:
+  0  success
+  1  scan found secrets, or hooks check/doctor found a problem
+  2  any error (including run refusing to start)
+  3  run stopped the agent because its hooks changed";
+
 /// Keep secrets and personal data on this machine while using AI coding agents.
 #[derive(Parser)]
-#[command(name = "veilbridge", version, about, long_about = None)]
+#[command(
+    name = "veilbridge",
+    version,
+    about,
+    long_about = None,
+    // The default template prints the subcommands as one flat list; the grouped list
+    // above replaces it, so the template leaves that section out.
+    help_template = "{about-with-newline}\n{usage-heading} {usage}\n\n{before-help}{options}{after-help}",
+    before_help = QUICK_START,
+    after_help = HELP_FOOTER,
+)]
 struct Cli {
     /// Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge).
     #[arg(long, global = true, value_name = "DIR")]
@@ -1473,6 +1510,33 @@ mod tests {
     use super::{IpcDaemon, parse_opencode_major};
     use crate::hook::Daemon;
     use vb_ipc::{Body, Outcome, Response, SecretListData, ServeConfig, Server, PROTOCOL_VERSION};
+
+    #[test]
+    fn grouped_help_lists_every_command() {
+        use clap::CommandFactory;
+        let mut cmd = super::Cli::command();
+        let mut expected: Vec<String> = cmd
+            .get_subcommands_mut()
+            // `help` is clap's own; `discover` is the deprecated alias of `secret discover`,
+            // which the grouped list does not show (first visible, then hidden).
+            .filter(|c| !c.is_hide_set() && !matches!(c.get_name(), "help" | "discover"))
+            .map(|c| c.get_name().to_string())
+            .collect();
+        expected.sort();
+        let help = cmd.render_help().to_string();
+        let mut listed: Vec<String> = help
+            .lines()
+            .filter_map(|l| l.strip_prefix("  "))
+            .filter(|l| l.split(':').next().is_some_and(|g| g.chars().next().is_some_and(char::is_uppercase)))
+            .filter(|l| l.contains(": "))
+            .flat_map(|l| l.split_once(':').expect("filtered for a colon").1.split(','))
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(str::to_string)
+            .collect();
+        listed.sort();
+        assert_eq!(listed, expected, "the grouped command list and the CLI disagree");
+    }
 
     #[test]
     fn opencode_version_output_from_both_majors_parses() {

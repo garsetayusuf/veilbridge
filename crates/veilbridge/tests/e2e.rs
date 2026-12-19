@@ -513,3 +513,74 @@ fn update_replaces_the_binary_only_after_the_checksum_matches() {
     assert!(String::from_utf8_lossy(&o.stdout).contains("already up to date"), "{}", String::from_utf8_lossy(&o.stdout));
     assert_eq!(std::fs::read_to_string(&dest).unwrap(), "old");
 }
+
+/// Every screen in the committed baseline, split into (arguments, help text).
+fn baseline_sections() -> Vec<(String, String)> {
+    let baseline = include_str!("fixtures/help_baseline.txt");
+    let mut sections: Vec<(String, String)> = Vec::new();
+    for line in baseline.lines() {
+        if let Some(args) = line.strip_prefix("### ") {
+            sections.push((args.trim().to_string(), String::new()));
+        } else if let Some((_, text)) = sections.last_mut() {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    sections
+}
+
+/// The visible commands the baseline's top-level help lists.
+fn baseline_commands(help: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut inside = false;
+    for line in help.lines() {
+        if line.trim() == "Commands:" {
+            inside = true;
+            continue;
+        }
+        if inside {
+            if line.trim().is_empty() {
+                break;
+            }
+            if let Some(rest) = line.strip_prefix("  ")
+                && let Some(name) = rest.split_whitespace().next()
+                && name != "help"
+            {
+                names.push(name.to_string());
+            }
+        }
+    }
+    names
+}
+
+#[test]
+fn every_baseline_help_screen_keeps_its_commands_and_options() {
+    let sections = baseline_sections();
+    assert!(sections.len() > 30, "the baseline did not parse ({} sections)", sections.len());
+    for (args, old) in sections {
+        let argv: Vec<&str> = args.split_whitespace().collect();
+        let output = std::process::Command::new(BIN).args(&argv).arg("--help").output().unwrap();
+        assert!(output.status.success(), "`veilbridge {args} --help` failed");
+        let new = String::from_utf8_lossy(&output.stdout);
+        let mut options: Vec<&str> = old
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .filter(|word| word.starts_with("--") && word.len() > 2)
+            .collect();
+        options.sort();
+        options.dedup();
+        for option in options {
+            assert!(new.contains(option), "`veilbridge {args} --help` no longer mentions {option}:\n{new}");
+        }
+        if argv.is_empty() {
+            for name in baseline_commands(&old) {
+                // `discover` is the documented exception: a hidden, deprecated alias of
+                // `secret discover` (its behavior is covered by its own test).
+                if name == "discover" {
+                    continue;
+                }
+                let output = std::process::Command::new(BIN).arg(&name).arg("--help").output().unwrap();
+                assert!(output.status.success(), "the command {name} is gone");
+            }
+        }
+    }
+}

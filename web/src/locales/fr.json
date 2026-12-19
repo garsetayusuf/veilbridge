@@ -431,7 +431,7 @@
     "restoreHelp": "Affichage seul remet les valeurs réversibles à l'écran pour que vous puissiez les lire. Les valeurs à usage seul et masquées ne sont jamais restaurées.",
     "restoreWarn": "Il ne restaure que les valeurs réversibles à l'écran - jamais dans le contexte de l'agent.",
     "readModelHeading": "Entrées de politique",
-    "readModelNote": "Ceci est un modèle de lecture : les entrées gateway, egress et classe ne sont pas encore appliquées.",
+    "readModelNote": "egress_allow et providers_allow sont appliqués depuis les couches de politique utilisateur et géré. mode, strict, restore_in_responses et les entrées de classe sont seulement affichés (pas encore appliqués).",
     "projectLabel": "Projet",
     "projectPlaceholder": "/path/to/project",
     "projectHint": "Laissez vide pour utiliser le projet par défaut du démon.",

@@ -45,7 +45,7 @@ export const DOCS_PAGES = [
       'MCP and skill registration',
       'Environment the launcher handles',
       'Display-only restoration',
-      'Policy layers (read model)',
+      'Policy layers',
     ],
   },
   {

@@ -170,6 +170,34 @@ fn a_secret_in_the_query_or_a_header_is_blocked_but_the_credential_is_not() {
 }
 
 #[test]
+fn providers_allow_restricts_routes_before_the_body_is_read() {
+    let (up_port, rx) = stub_upstream();
+    let (_dir, home, _daemon) = common::setup();
+    std::fs::write(home.join("policy.toml"), "providers_allow = [\"anthropic\"]\n").unwrap();
+    let (mut gw, port) = start_gateway(up_port, &home);
+    let body = r#"{"messages":[{"role":"user","content":"hello there world"}]}"#;
+    let refused = post(port, "/openai/v1/responses", body);
+    assert!(refused.contains("403") && refused.contains("veilbridge_blocked"), "{refused}");
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "the refused route reached the upstream");
+    let allowed = post(port, "/anthropic/v1/messages", body);
+    let _ = gw.kill();
+    assert!(allowed.contains("\"ok\":true}"), "{allowed}");
+    assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap().contains("POST /v1/messages"));
+}
+
+#[test]
+fn an_invalid_policy_makes_serve_gateway_fail_to_start() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("policy.toml"), "providers_allow = [\"Anthropic\"]\n").unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_veilbridge")).arg("--home").arg(&home).args(["serve", "gateway", "--port", "0"]).output().unwrap();
+    assert!(!o.status.success(), "the gateway started anyway");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("policy.toml") && err.contains("providers_allow"), "{err}");
+}
+
+#[test]
 fn daemon_down_blocks_and_forwards_nothing() {
     let (up_port, rx) = stub_upstream();
     let home = tempfile::tempdir().unwrap();

@@ -1,18 +1,23 @@
 //! Egress proxy: only allowlisted hosts may be reached directly; plain HTTP is scanned.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use vb_core::policy::{MANAGED_POLICY_DIR, Policy, load_enforced};
 
 pub struct EgressConfig {
     pub port: u16,
     pub home: PathBuf,
     pub allow: Vec<String>,
 }
+
+/// Loopback names the agent always needs (the daemon, the gateway): a policy
+/// allow list never takes them away.
+pub(crate) const LOOPBACK: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 
 struct State {
     allow: Vec<String>,
@@ -86,6 +91,11 @@ const MAX_HEAD: usize = 64 * 1024;
 const MAX_BODY: usize = 32 * 1024 * 1024;
 
 pub fn run(config: EgressConfig) -> Result<()> {
+    // The policy is read from the user and managed layers only; any error in them
+    // means nothing can be trusted, so the proxy refuses to start.
+    let policy = load_enforced(&config.home, Path::new(MANAGED_POLICY_DIR))
+        .map_err(|errors| anyhow::anyhow!("the policy has errors, so the egress proxy refuses to start: {}", errors.join("; ")))?;
+    let allow = effective_allow(&config.allow, &policy);
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async move {
         let listener = TcpListener::bind(("127.0.0.1", config.port)).await.context("binding egress proxy")?;
@@ -96,7 +106,7 @@ pub fn run(config: EgressConfig) -> Result<()> {
             // Do not chain to ourselves.
             upstream = None;
         }
-        let state = Arc::new(State { allow: config.allow, daemon: Mutex::new(None), home: config.home, upstream, no_proxy: env_no_proxy() });
+        let state = Arc::new(State { allow, daemon: Mutex::new(None), home: config.home, upstream, no_proxy: env_no_proxy() });
         loop {
             let (sock, _) = listener.accept().await?;
             let st = state.clone();
@@ -105,6 +115,21 @@ pub fn run(config: EgressConfig) -> Result<()> {
             });
         }
     })
+}
+
+/// The hosts the proxy allows: the CLI list, and when the policy names any, the
+/// policy's list plus loopback (the policy can only restrict, never be widened by
+/// the agent's own defaults; the CLI may still add hosts).
+fn effective_allow(cli: &[String], policy: &Policy) -> Vec<String> {
+    if policy.egress_allow.is_empty() {
+        return cli.to_vec();
+    }
+    let mut allow = policy.egress_allow.clone();
+    allow.extend(cli.iter().cloned());
+    allow.extend(LOOPBACK.iter().map(|h| h.to_string()));
+    allow.sort();
+    allow.dedup();
+    allow
 }
 
 fn allowed(allow: &[String], host: &str) -> bool {
@@ -352,5 +377,16 @@ mod tests {
         assert!(!allowed(&allow, "notgithub.com"));
         assert!(!allowed(&allow, "github.com.evil.example"));
         assert!(!allowed(&allow, "paste.example"));
+    }
+
+    #[test]
+    fn a_policy_allowlist_adds_loopback_and_keeps_the_cli_hosts() {
+        let cli = vec!["cli.example".to_string()];
+        assert_eq!(effective_allow(&cli, &Policy::default()), cli);
+        let policy = Policy { egress_allow: vec!["policy.example".to_string()], ..Default::default() };
+        let allow = effective_allow(&cli, &policy);
+        for host in ["policy.example", "cli.example", "127.0.0.1", "localhost", "::1"] {
+            assert!(allow.contains(&host.to_string()), "{host} missing: {allow:?}");
+        }
     }
 }

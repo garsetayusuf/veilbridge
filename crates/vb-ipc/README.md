@@ -31,7 +31,7 @@ A request is `{"v": 1, "id": 7, "op": "sanitize", "project": "...", "session": "
 | `exec` | Run a command in the broker with aliases resolved inside it, and sanitize its output |
 | `secret_add`, `secret_import`, `secret_list`, `secret_remove` | Manage the secrets the daemon knows |
 | `token_list` | List stored token metadata, never values |
-| `policy_get` | Merge the policy layers for a project (read model only) |
+| `policy_get` | Merge the policy layers for a project for display; `egress_allow` and `providers_allow` are enforced directly from the user + managed layers |
 | `session_list` | List the in-memory sessions the daemon has served |
 | `discover` | List credential files without reading them |
 

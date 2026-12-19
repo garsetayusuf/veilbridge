@@ -431,7 +431,7 @@
     "restoreHelp": "Somente exibição devolve valores reversíveis a esta tela para você lê-los. Valores de somente uso e redigidos nunca são restaurados.",
     "restoreWarn": "Só restaura valores reversíveis na tela - nunca no contexto do agente.",
     "readModelHeading": "Entradas de política",
-    "readModelNote": "Este é um modelo de leitura: as entradas de gateway, egress e classe ainda não são aplicadas.",
+    "readModelNote": "egress_allow e providers_allow são aplicados a partir das camadas de política usuário e gerenciado. mode, strict, restore_in_responses e as entradas de classe são apenas exibidos (ainda não aplicados).",
     "projectLabel": "Projeto",
     "projectPlaceholder": "/path/to/project",
     "projectHint": "Deixe vazio para usar o projeto padrão do daemon.",

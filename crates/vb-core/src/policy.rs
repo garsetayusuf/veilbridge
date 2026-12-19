@@ -9,11 +9,14 @@
 //!
 //! The highest layer that defines a key wins; a key set by the managed layer is locked.
 //!
-//! READ MODEL ONLY: nothing is enforced yet. The gateway, egress proxy and value-class
-//! behaviour this describes is a later milestone; for now the values are merged and
-//! reported, never applied. A layer file that cannot be read, parsed or validated is
-//! reported in [`Loaded::errors`] and its keys are not applied: a consumer must fail
-//! closed when there is any error rather than trust the entries.
+//! `egress_allow` and `providers_allow` are enforced, by the launcher, the egress proxy
+//! and the gateway, from the user and managed layers only ([`load_enforced`]): the
+//! project file is agent-writable and must never widen or weaken a control. Enforcement
+//! fails closed. A layer file that cannot be read, parsed or validated is reported in
+//! [`Loaded::errors`] and its keys are not applied: a consumer must refuse to run when
+//! there is any error rather than trust the entries. `mode`, `strict`,
+//! `restore_in_responses` and `classes` are still a read model: merged and reported,
+//! never applied.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -109,8 +112,11 @@ impl Restore {
     }
 }
 
-/// The effective policy values. Read model only: nothing reads these to make decisions
-/// yet.
+/// The effective policy values.
+///
+/// `egress_allow` and `providers_allow` are enforced (user and managed layers only,
+/// fail closed) by the launcher, the egress proxy and the gateway. The other keys are a
+/// read model: nothing reads them to make decisions yet.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Policy {
     pub mode: Mode,
@@ -191,6 +197,18 @@ pub fn load_with(project: &Path, home: &Path, managed: &Path) -> Loaded {
         )),
     }
     layers.finish()
+}
+
+/// Load the layers a control may enforce: user and managed only, never the
+/// agent-writable project file. Returns the policy, or every layer error: a consumer
+/// enforcing a control must fail closed rather than trust a partial merge.
+pub fn load_enforced(home: &Path, managed: &Path) -> Result<Policy, Vec<String>> {
+    let loaded = load_with(Path::new(""), home, managed);
+    if loaded.errors.is_empty() {
+        Ok(loaded.policy)
+    } else {
+        Err(loaded.errors)
+    }
 }
 
 #[derive(Default)]
@@ -420,8 +438,10 @@ fn valid_host(h: &str) -> bool {
 }
 
 impl Core {
-    /// Merge the policy layers for `project`. Read model only: the values are reported,
-    /// not enforced. An empty project reads just the user and managed layers.
+    /// Merge the policy layers for `project` for the read model. `egress_allow` and
+    /// `providers_allow` are enforced in the processes that act on them, from the user
+    /// and managed layers only ([`load_enforced`]). An empty project reads just the
+    /// user and managed layers.
     pub(crate) fn policy_get(&self, project: &str) -> vb_ipc::Outcome {
         if project.len() > crate::core::MAX_PROJECT {
             return vb_ipc::Outcome::err(
@@ -560,6 +580,21 @@ mod tests {
         let loaded = load_with(&d.path().join("p"), &d.path().join("home"), &managed);
         assert_eq!(entry(&loaded, "strict").value, json!("required"));
         assert_eq!(entry(&loaded, "strict").source, Source::Managed);
+    }
+
+    #[test]
+    fn enforced_loading_skips_the_project_layer_and_fails_closed() {
+        let d = tempfile::tempdir().unwrap();
+        let (home, managed) = (d.path().join("home"), d.path().join("managed"));
+        write(&home.join(USER_POLICY_FILE), "egress_allow = [\"github.com\"]\n");
+        let policy = load_enforced(&home, &managed).unwrap();
+        assert_eq!(policy.egress_allow, ["github.com"]);
+        write(&managed.join("10-bad.toml"), "providers_allow = [\"OpenAI\"]\n");
+        let errors = load_enforced(&home, &managed).unwrap_err();
+        assert!(
+            errors.iter().any(|e| e.contains("10-bad.toml") && e.contains("providers_allow")),
+            "{errors:?}"
+        );
     }
 
     #[test]

@@ -181,6 +181,32 @@ fn non_allowlisted_hosts_are_denied() {
 }
 
 #[test]
+fn the_policy_allowlist_is_enforced_without_cli_allow() {
+    let (up_port, rx) = stub();
+    let (_dir, home, _daemon) = setup();
+    std::fs::write(home.join("policy.toml"), "egress_allow = [\"127.0.0.1\"]\n").unwrap();
+    let (mut px, port) = start_egress(&home, &[]);
+    let allowed = request(port, &format!("POST http://127.0.0.1:{up_port}/x HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-length: 5\r\n\r\nhello"));
+    let denied = request(port, "POST http://paste.example/upload HTTP/1.1\r\nhost: paste.example\r\ncontent-length: 5\r\n\r\nhello");
+    let _ = px.kill();
+    assert!(allowed.contains("\"ok\":true}"), "{allowed}");
+    assert!(denied.contains("403"), "{denied}");
+    assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap().contains("POST /x"));
+}
+
+#[test]
+fn an_invalid_policy_makes_serve_egress_exit_non_zero() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("policy.toml"), "egress_allow = [\"https://github.com\"]\n").unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_veilbridge")).arg("--home").arg(&home).args(["serve", "egress", "--port", "0"]).output().unwrap();
+    assert!(!o.status.success(), "the egress proxy started anyway");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("policy.toml") && err.contains("egress_allow"), "{err}");
+}
+
+#[test]
 fn connect_tunnels_to_allowed_hosts() {
     let up_port = echo_stub();
     let (_dir, home, _daemon) = setup();

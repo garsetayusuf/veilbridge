@@ -431,7 +431,7 @@
     "restoreHelp": "Nur Anzeige setzt umkehrbare Werte auf diesen Bildschirm zurück, damit du sie lesen kannst. Nur-Nutzung- und geschwärzte Werte werden nie wiederhergestellt.",
     "restoreWarn": "Es stellt nur umkehrbare Werte auf dem Bildschirm wieder her - nie im Kontext des Agenten.",
     "readModelHeading": "Richtlinieneinträge",
-    "readModelNote": "Dies ist ein Lesemodell: Die Einträge für Gateway, Egress und Klassen werden noch nicht durchgesetzt.",
+    "readModelNote": "egress_allow und providers_allow werden aus den Richtlinienebenen Benutzer und verwaltet durchgesetzt. mode, strict, restore_in_responses und Klassen-Einträge werden nur angezeigt (noch nicht durchgesetzt).",
     "projectLabel": "Projekt",
     "projectPlaceholder": "/path/to/project",
     "projectHint": "Leer lassen, um das Standardprojekt des Daemon zu verwenden.",

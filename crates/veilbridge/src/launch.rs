@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use vb_core::policy::{MANAGED_POLICY_DIR, Policy, load_enforced};
 use vb_ipc::{Body, SanitizeData, ScanData, SecretAddData};
 
 use crate::hook::Daemon;
@@ -335,6 +336,20 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     // Copilot CLI in bring-your-own-key mode also has a base URL that the gateway can
     // front, like the other agents' provider settings.
     let copilot_byok: Option<String> = (t.agent == Some("copilot-cli")).then(|| std::env::var("COPILOT_PROVIDER_BASE_URL").ok().filter(|u| !u.trim().is_empty())).flatten();
+    let egress_wanted = t.agent != Some("cursor");
+    // The policy is enforced from the user and managed layers only. A policy error
+    // stops the run before any sibling starts: nothing can be trusted then.
+    let policy = if egress_wanted {
+        match enforced_policy(&opts.home) {
+            Ok(policy) => Some(policy),
+            Err(e) => {
+                stop_daemon(started, opts.keep_daemon, socket);
+                return Err(e);
+            }
+        }
+    } else {
+        None
+    };
     // The gateway only applies to agents with a base-URL setting that reaches a
     // standard-format provider; Cursor's private backend and unknown programs skip it.
     let gateway_wanted = opts.gateway && (matches!(t.agent, Some("claude-code" | "codex" | "gemini-cli" | "opencode" | "omp")) || copilot_byok.is_some());
@@ -353,11 +368,10 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     } else {
         None
     };
-    let egress_wanted = t.agent != Some("cursor");
     let mut egress_child: Option<std::process::Child> = None;
     let egress_port: Option<u16> = if egress_wanted {
         let byok_host = copilot_byok.as_deref().and_then(host_of);
-        let allow = egress_allowlist(&t, &opts.egress_allow, gateway_port.is_some(), byok_host.as_deref());
+        let allow = egress_allowlist(&t, &opts.egress_allow, gateway_port.is_some(), byok_host.as_deref(), policy.as_ref().expect("loaded when the egress proxy is wanted"));
         match start_egress(&opts.home, &allow) {
             Ok((child, port)) => {
                 egress_child = Some(child);
@@ -553,7 +567,23 @@ fn host_of(url: &str) -> Option<String> {
 
 /// The hosts an agent may reach directly: its own list, the user's extras, and a
 /// bring-your-own-key provider host. Provider hosts the gateway fronts are dropped.
-fn egress_allowlist(t: &Target, extra: &[String], gateway: bool, byok_host: Option<&str>) -> Vec<String> {
+///
+/// `policy` comes from the user and managed layers only. When it names any host it is
+/// authoritative: the agent's built-in list is not used, and only the policy, the
+/// user's extras, loopback and a BYOK host are allowed.
+fn egress_allowlist(t: &Target, extra: &[String], gateway: bool, byok_host: Option<&str>, policy: &Policy) -> Vec<String> {
+    if !policy.egress_allow.is_empty() {
+        let mut allow = policy.egress_allow.clone();
+        allow.extend(extra.iter().cloned());
+        allow.extend(crate::egress::LOOPBACK.iter().map(|h| h.to_string()));
+        if let Some(host) = byok_host
+            && !host.is_empty()
+            && !allow.iter().any(|a| a == host)
+        {
+            allow.push(host.to_string());
+        }
+        return allow;
+    }
     let mut allow: Vec<String> = t.egress.iter().map(|h| h.to_string()).collect();
     allow.extend(extra.iter().cloned());
     if gateway {
@@ -570,6 +600,17 @@ fn egress_allowlist(t: &Target, extra: &[String], gateway: bool, byok_host: Opti
         allow.push(host.to_string());
     }
     allow
+}
+
+/// The policy for the layers a control may trust, or an error naming every policy
+/// problem. The project layer is agent-writable and is never read here.
+fn enforced_policy(home: &Path) -> Result<Policy> {
+    enforced_policy_with(home, Path::new(MANAGED_POLICY_DIR))
+}
+
+/// [`enforced_policy`] with the managed folder named, for tests.
+fn enforced_policy_with(home: &Path, managed: &Path) -> Result<Policy> {
+    load_enforced(home, managed).map_err(|errors| anyhow::anyhow!("the policy has errors, so the launch refuses to start: {}", errors.join("; ")))
 }
 
 /// Signal a whole process group (`kill(2)` with a negative pid; no memory effects).
@@ -649,11 +690,36 @@ mod tests {
     #[test]
     fn the_egress_allowlist_keeps_a_byok_provider_and_drops_gateway_fronted_hosts() {
         let t = target("claude");
-        let fronted = egress_allowlist(&t, &[], true, Some("api.byok.example"));
+        let fronted = egress_allowlist(&t, &[], true, Some("api.byok.example"), &Policy::default());
         assert!(fronted.contains(&"api.byok.example".to_string()), "{fronted:?}");
         assert!(!fronted.contains(&"api.anthropic.com".to_string()), "the gateway fronts it: {fronted:?}");
-        let direct = egress_allowlist(&t, &["extra.example".to_string()], false, None);
+        let direct = egress_allowlist(&t, &["extra.example".to_string()], false, None, &Policy::default());
         assert!(direct.contains(&"api.anthropic.com".to_string()) && direct.contains(&"extra.example".to_string()), "{direct:?}");
+    }
+
+    #[test]
+    fn a_policy_egress_allowlist_is_authoritative_and_keeps_extras_and_loopback() {
+        let t = target("claude");
+        let policy = Policy { egress_allow: vec!["policy.example".to_string()], ..Default::default() };
+        let allow = egress_allowlist(&t, &["extra.example".to_string()], true, Some("api.byok.example"), &policy);
+        for host in ["policy.example", "extra.example", "api.byok.example", "127.0.0.1", "localhost", "::1"] {
+            assert!(allow.contains(&host.to_string()), "{host} missing: {allow:?}");
+        }
+        assert!(!allow.contains(&"api.anthropic.com".to_string()), "the agent's built-in host survived: {allow:?}");
+    }
+
+    #[test]
+    fn an_invalid_policy_file_stops_the_launch() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let managed = d.path().join("managed");
+        std::fs::write(home.join("policy.toml"), "egress_allow = [\"https://github.com\"]\n").unwrap();
+        let err = format!("{:#}", enforced_policy_with(&home, &managed).unwrap_err());
+        assert!(err.contains("policy.toml") && err.contains("egress_allow"), "{err}");
+        // The same file with a valid value loads.
+        std::fs::write(home.join("policy.toml"), "egress_allow = [\"github.com\"]\n").unwrap();
+        assert_eq!(enforced_policy_with(&home, &managed).unwrap().egress_allow, ["github.com"]);
     }
 
     #[test]

@@ -431,7 +431,7 @@
     "restoreHelp": "Solo pantalla devuelve los valores reversibles a esta pantalla para que puedas leerlos. Los valores de solo uso y redactados nunca se restauran.",
     "restoreWarn": "Solo restaura valores reversibles en pantalla - nunca en el contexto del agente.",
     "readModelHeading": "Entradas de política",
-    "readModelNote": "Esto es un modelo de lectura: las entradas de gateway, egress y clase aún no se aplican.",
+    "readModelNote": "egress_allow y providers_allow se aplican desde las capas de política usuario y gestionado. mode, strict, restore_in_responses y las entradas de clase solo se muestran (aún no se aplican).",
     "projectLabel": "Proyecto",
     "projectPlaceholder": "/path/to/project",
     "projectHint": "Déjalo vacío para usar el proyecto predeterminado del daemon.",

@@ -42,8 +42,9 @@ pub enum Body {
     SecretList,
     /// Remove a stored secret by name: its registry entry and its vault token.
     SecretRemove { name: String },
-    /// The merged policy read model for `project`: every key any layer defines, with
-    /// its source. Nothing here is enforced yet.
+    /// The merged policy for `project`: every key any layer defines, with its source.
+    /// `egress_allow` and `providers_allow` are enforced elsewhere from the user and
+    /// managed layers only; the other keys are a read model.
     PolicyGet { project: String },
     /// The sessions the daemon has seen, newest first.
     SessionList,
@@ -256,10 +257,10 @@ pub struct TokenListData {
 
 /// One policy key as the merged layers leave it.
 ///
-/// This is a read model: nothing enforces these values yet (the gateway, egress and
-/// value-class wiring is a later milestone). A non-empty `PolicyData::errors` is not a
-/// warning: at least one layer file could not be applied, so the effective entries must
-/// not be trusted and a consumer must fail closed.
+/// `egress_allow` and `providers_allow` are enforced from the user and managed layers;
+/// the other keys are a read model. A non-empty `PolicyData::errors` is not a warning:
+/// at least one layer file could not be applied, so the effective entries must not be
+/// trusted and a consumer must fail closed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PolicyEntry {
     /// `mode`, `strict`, `restore_in_responses`, `providers_allow`, `egress_allow`, or
@@ -274,8 +275,8 @@ pub struct PolicyEntry {
     pub locked: bool,
 }
 
-/// The merged policy for one project. See [`PolicyEntry`]: read model only, and errors
-/// mean the entries cannot be trusted.
+/// The merged policy for one project. See [`PolicyEntry`]: two keys are enforced, the
+/// rest are a read model, and errors mean the entries cannot be trusted.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PolicyData {
     pub entries: Vec<PolicyEntry>,

@@ -131,7 +131,7 @@ function ConfigurationPage() {
         no restore command on purpose.
       </DocP>
 
-      <DocH2>Policy layers (read model)</DocH2>
+      <DocH2>Policy layers</DocH2>
       <DocP>
         Separately from the display policy, the daemon merges three policy layers for a project, lowest precedence
         first:
@@ -149,9 +149,17 @@ function ConfigurationPage() {
         </li>
       </DocUl>
       <DocP>
-        The highest layer that defines a key wins, and a key set by the managed layer is locked. This is a read model
-        only: gateway, egress and value-class entries are merged and reported, not enforced yet. A file that cannot
-        be read, parsed or validated is reported by file and key, and its entries must not be trusted.
+        The highest layer that defines a key wins, and a key set by the managed layer is locked. Two keys are
+        enforced, from the user and managed layers only (the project file is agent-writable and cannot widen them): a
+        non-empty <InlineCode>egress_allow</InlineCode> replaces the agent&apos;s default egress hosts (plus
+        <InlineCode>--egress-allow</InlineCode>, loopback and a bring-your-own-key host), and a non-empty{' '}
+        <InlineCode>providers_allow</InlineCode> restricts the gateway to those provider routes. Any policy error makes
+        the launcher, gateway and egress proxy refuse to start (fail closed).
+      </DocP>
+      <DocP>
+        <InlineCode>mode</InlineCode>, <InlineCode>strict</InlineCode>, <InlineCode>restore_in_responses</InlineCode>{' '}
+        and class entries are a read model only: merged and reported, not enforced yet. A file that cannot be read,
+        parsed or validated is reported by file and key, and its entries must not be trusted.
       </DocP>
     </article>
   )

@@ -1,6 +1,6 @@
 //! Provider gateway: model requests are sanitized here, then forwarded.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -9,6 +9,7 @@ use axum::extract::{Request, State};
 use axum::http::Response;
 use axum::response::IntoResponse;
 use axum::{Router, http::header};
+use vb_core::policy::{MANAGED_POLICY_DIR, load_enforced};
 
 pub struct GatewayConfig {
     pub port: u16,
@@ -25,18 +26,24 @@ struct AppState {
     cfg: GatewayConfig,
     client: reqwest::Client,
     session: String,
+    /// Provider route names the policy allows; empty means every route.
+    providers_allow: Vec<String>,
     // One shared daemon connection: reconnecting per check costs milliseconds
     // (the daemon's accept loop polls), and checks are sequential per request.
     daemon: std::sync::Mutex<Option<vb_ipc::Client>>,
 }
 
 pub fn run(config: GatewayConfig) -> Result<()> {
+    // The policy is read from the user and managed layers only; any error in them
+    // means nothing can be trusted, so the gateway refuses to start.
+    let policy = load_enforced(&config.home, Path::new(MANAGED_POLICY_DIR))
+        .map_err(|errors| anyhow::anyhow!("the policy has errors, so the gateway refuses to start: {}", errors.join("; ")))?;
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async move {
         let client = reqwest::Client::builder().no_proxy().build().context("building HTTP client")?;
         let session = format!("gateway-{}", std::process::id());
         let port = config.port;
-        let state = Arc::new(AppState { cfg: config, client, session, daemon: std::sync::Mutex::new(None) });
+        let state = Arc::new(AppState { cfg: config, client, session, providers_allow: policy.providers_allow, daemon: std::sync::Mutex::new(None) });
         let app = Router::new().fallback(handle).with_state(state);
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.context("binding gateway")?;
         println!("veilbridge serve gateway listening on {}", listener.local_addr()?);
@@ -54,6 +61,25 @@ async fn handle(State(st): State<Arc<AppState>>, req: Request) -> Response<Body>
 
 async fn handle_inner(st: Arc<AppState>, req: Request) -> Result<Response<Body>> {
     let (mut parts, body) = req.into_parts();
+    let path = parts.uri.path().to_string();
+    let query = parts.uri.query().unwrap_or("").to_string();
+    let mut segments = path.trim_start_matches('/').splitn(2, '/');
+    let provider = segments.next().unwrap_or("").to_string();
+    let rest = format!("/{}", segments.next().unwrap_or(""));
+    // A provider route the policy does not name is refused before its body is read
+    // or anything is forwarded.
+    if !provider_allowed(&st.providers_allow, &provider) {
+        return Ok(problem_response(
+            axum::http::StatusCode::FORBIDDEN,
+            &format!("Veilbridge's policy does not allow the {provider:?} provider, so this request was not forwarded."),
+        ));
+    }
+    let upstream = match provider.as_str() {
+        "anthropic" => &st.cfg.upstream_anthropic,
+        "openai" => &st.cfg.upstream_openai,
+        "google" => &st.cfg.upstream_google,
+        other => anyhow::bail!("unknown route prefix {other:?} (anthropic, openai or google)"),
+    };
     let body = axum::body::to_bytes(body, MAX_BODY).await.context("reading request body")?;
     // A compressed body would otherwise reach the sanitizer as bytes it cannot parse,
     // and be forwarded unscanned text. Decode what we can; refuse the rest.
@@ -72,17 +98,6 @@ async fn handle_inner(st: Arc<AppState>, req: Request) -> Result<Response<Body>>
     };
     // The body is now plain: the upstream must not be told to decode it again.
     parts.headers.remove(header::CONTENT_ENCODING);
-    let path = parts.uri.path().to_string();
-    let query = parts.uri.query().unwrap_or("").to_string();
-    let mut segments = path.trim_start_matches('/').splitn(2, '/');
-    let provider = segments.next().unwrap_or("").to_string();
-    let rest = format!("/{}", segments.next().unwrap_or(""));
-    let upstream = match provider.as_str() {
-        "anthropic" => &st.cfg.upstream_anthropic,
-        "openai" => &st.cfg.upstream_openai,
-        "google" => &st.cfg.upstream_google,
-        other => anyhow::bail!("unknown route prefix {other:?} (anthropic, openai or google)"),
-    };
     let body = match prepare_body(&st, &body).await {
         Ok(b) => b,
         Err(reason) => return Ok(block_response(&reason)),
@@ -119,6 +134,12 @@ async fn handle_inner(st: Arc<AppState>, req: Request) -> Result<Response<Body>>
 fn block_response(reason: &str) -> Response<Body> {
     let body = serde_json::json!({ "error": { "type": "veilbridge_blocked", "message": reason } }).to_string();
     Response::builder().status(403).header(header::CONTENT_TYPE, "application/json").body(Body::from(body)).expect("response builds")
+}
+
+/// Is this provider route allowed? An empty policy list allows every route; names
+/// match case-insensitively and unknown ones are inert.
+fn provider_allowed(allow: &[String], provider: &str) -> bool {
+    allow.is_empty() || allow.iter().any(|p| p.eq_ignore_ascii_case(provider))
 }
 
 /// A request the gateway refuses to forward, in the same JSON shape as a block.

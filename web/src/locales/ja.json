@@ -431,7 +431,7 @@
     "restoreHelp": "表示のみでは、可逆値をこの画面に戻して読めるようにします。使用のみと墨塗りの値は復元されません。",
     "restoreWarn": "画面上の可逆値のみを復元します - エージェントのコンテキストには決して入りません。",
     "readModelHeading": "ポリシーエントリ",
-    "readModelNote": "これは読み取りモデルです: gateway、egress、クラスのエントリはまだ強制されていません。",
+    "readModelNote": "egress_allow と providers_allow はユーザーおよび管理ポリシーレイヤーで強制されます。mode、strict、restore_in_responses、クラスのエントリは表示のみです（まだ強制されていません）。",
     "projectLabel": "プロジェクト",
     "projectPlaceholder": "/path/to/project",
     "projectHint": "空欄にするとデーモンの既定プロジェクトを使います。",

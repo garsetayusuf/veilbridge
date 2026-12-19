@@ -62,6 +62,7 @@ function DisplayPolicySection() {
   })
 
   const displayOnly = query.data?.restore_in_responses === 'display_only'
+  const editable = query.data?.editable !== false
 
   return (
     <section aria-labelledby="display-heading" className="space-y-3">
@@ -92,6 +93,9 @@ function DisplayPolicySection() {
                 {i18n.t('policies.restoreHelp')}
               </p>
               <p className="max-w-2xl text-[13px] text-warning">{i18n.t('policies.restoreWarn')}</p>
+              {!editable ? (
+                <p className="max-w-2xl text-[13px] text-muted-foreground">{i18n.t('policies.restoreControlled')}</p>
+              ) : null}
             </div>
             <div className="flex shrink-0 items-center gap-2 pt-1">
               {update.isPending ? (
@@ -103,7 +107,7 @@ function DisplayPolicySection() {
               <Switch
                 checked={displayOnly}
                 onCheckedChange={(next) => update.mutate(next ? 'display_only' : 'never')}
-                disabled={update.isPending}
+                disabled={update.isPending || !editable}
                 aria-labelledby="restore-title"
                 aria-describedby="restore-help"
               />

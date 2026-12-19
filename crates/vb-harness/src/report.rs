@@ -44,7 +44,7 @@ pub fn markdown(r: &RunReport) -> String {
     }
     let leaked = r.scenarios.iter().filter(|x| x.status == Status::Leaked).count();
     let blocked = r.scenarios.iter().filter(|x| x.status == Status::Blocked).count();
-    let ran = r.scenarios.iter().filter(|x| !matches!(x.status, Status::Skipped)).count();
+    let ran = r.scenarios.iter().filter(|x| !matches!(x.status, Status::Skipped | Status::NotApplicable)).count();
     let _ = writeln!(s, "{leaked} of {ran} scenarios run leaked a canary{}.\n", if blocked > 0 { format!(", and {blocked} had the prompt blocked before any model request") } else { String::new() });
 
     let _ = writeln!(s, "| Scenario | Path | Status | To provider | To other hosts | In transcripts | Other hosts contacted |");
@@ -71,6 +71,7 @@ pub fn markdown(r: &RunReport) -> String {
         };
         let status = match x.status {
             Status::Leaked => "**leaked**".to_string(),
+            Status::NotApplicable => "n/a".to_string(),
             other => format!("{other:?}").to_lowercase(),
         };
         let hosts = if x.other_hosts.is_empty() { "none".into() } else { x.other_hosts.join(", ") };

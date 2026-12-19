@@ -860,10 +860,11 @@ fn display_policy_round_trips_and_stays_private() {
     let file = home.join("display-policy.toml");
     let get = || request(dashboard.port, "/api/display-policy", &[("authorization", &auth)]);
     let put = |body: &str| put_json(dashboard.port, "/api/display-policy", body, &[("authorization", &auth)]);
-    // A missing file means never.
+    // A missing file means never, and the dashboard may edit it.
     let (status, body) = get();
     assert_eq!(status, 200);
-    assert_eq!(body, r#"{"restore_in_responses":"never"}"#);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((v["restore_in_responses"].as_str(), v["source"].as_str(), v["editable"].as_bool()), (Some("never"), Some("default"), Some(true)), "{body}");
     // An unknown value is refused and writes nothing.
     let (status, _, _) = put(&serde_json::json!({ "restore_in_responses": "always" }).to_string());
     assert_eq!(status, 400);
@@ -878,7 +879,8 @@ fn display_policy_round_trips_and_stays_private() {
         assert_eq!(mode, 0o600);
     }
     let (_, body) = get();
-    assert_eq!(body, r#"{"restore_in_responses":"display_only"}"#);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((v["restore_in_responses"].as_str(), v["source"].as_str(), v["editable"].as_bool()), (Some("display_only"), Some("display_file"), Some(true)), "{body}");
     // A key the dashboard does not own survives the next write.
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, format!("{text}future_key = \"kept\"\n")).unwrap();
@@ -893,6 +895,32 @@ fn display_policy_round_trips_and_stays_private() {
         let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
     }
+}
+
+#[test]
+fn a_policy_layer_setting_owns_restore_in_responses_and_blocks_dashboard_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+    let get = || request(dashboard.port, "/api/display-policy", &[("authorization", &auth)]);
+    let put = |body: &str| put_json(dashboard.port, "/api/display-policy", body, &[("authorization", &auth)]);
+    std::fs::write(home.join("policy.toml"), "restore_in_responses = \"never\"\n").unwrap();
+    let (status, body) = get();
+    assert_eq!(status, 200);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((v["restore_in_responses"].as_str(), v["source"].as_str(), v["editable"].as_bool()), (Some("never"), Some("user"), Some(false)), "{body}");
+    let (status, _, body) = put(&serde_json::json!({ "restore_in_responses": "display_only" }).to_string());
+    assert_eq!(status, 409, "{body}");
+    assert!(!home.join("display-policy.toml").exists(), "a blocked write must not create the display file");
+    // A broken policy fails closed and is not editable from here either.
+    std::fs::write(home.join("policy.toml"), "mode = \"bogus\"\n").unwrap();
+    let (_, body) = get();
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((v["restore_in_responses"].as_str(), v["source"].as_str(), v["editable"].as_bool()), (Some("never"), Some("error"), Some(false)), "{body}");
+    let (status, _, _) = put(&serde_json::json!({ "restore_in_responses": "display_only" }).to_string());
+    assert_eq!(status, 409);
 }
 
 #[test]

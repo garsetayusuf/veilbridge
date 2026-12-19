@@ -620,3 +620,113 @@ fn removing_an_unknown_secret_is_not_found_and_leaves_the_others_alone() {
     let list: SecretListData = core.handle(Body::SecretList).into_data().unwrap();
     assert_eq!(list.secrets[0].name, "KEEP_KEY");
 }
+
+fn exec(core: &mut Core, project: &str, session: &str, argv: &[&str]) -> Outcome {
+    core.handle(Body::Exec {
+        project: project.into(),
+        session: session.into(),
+        cwd: String::new(),
+        argv: argv.iter().map(|s| s.to_string()).collect(),
+        env: Vec::new(),
+    })
+}
+
+#[test]
+fn policy_class_overrides_apply_to_sanitize_and_fail_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let mut core = open(dir.path());
+    let home = dir.path().join("home");
+    add(&mut core, "DATABASE_URL", DB, "use_only");
+
+    let first = sanitize(&mut core, "s1", &format!("db {DB}"));
+    assert!(first.text.contains("<S1>"), "{}", first.text);
+
+    // User policy: an exact name and a `*` wildcard both override the class, including
+    // for a value that was already tokenized as use_only.
+    std::fs::write(home.join("policy.toml"), "[classes]\nDATABASE_URL = \"redact\"\n").unwrap();
+    let redacted = sanitize(&mut core, "s1", &format!("db {DB}"));
+    assert_eq!(redacted.text, "db <VB:REDACTED:DATABASE_URL>");
+    std::fs::write(home.join("policy.toml"), "[classes]\n\"*_URL\" = \"redact\"\n").unwrap();
+    assert_eq!(sanitize(&mut core, "s1", &format!("db {DB}")).text, "db <VB:REDACTED:DATABASE_URL>");
+
+    // A redact override also refuses broker restoration of an existing <S1>.
+    std::fs::write(home.join("policy.toml"), "[classes]\nDATABASE_URL = \"redact\"\n").unwrap();
+    assert_eq!(err_code(exec(&mut core, "proj", "s1", &["/bin/echo", "<S1>"])), code::BAD_REQUEST);
+
+    // The project layer is agent-writable and is never applied as an enforcement control.
+    std::fs::write(home.join("policy.toml"), "").unwrap();
+    add(&mut core, "OTHER_NAME", "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoQ", "use_only");
+    std::fs::write(project.join(".veilbridge.toml"), "[classes]\nOTHER_NAME = \"redact\"\n").unwrap();
+    let project_layer = sanitize(&mut core, "s1", "k sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoQ");
+    assert!(project_layer.text.starts_with("k <S") && !project_layer.text.contains("REDACTED"), "{}", project_layer.text);
+
+    // Any policy error makes sanitize fail closed.
+    std::fs::write(home.join("policy.toml"), "mode = \"bogus\"\n").unwrap();
+    let before = core.secret_count();
+    let err = core.handle(Body::Sanitize { project: "proj".into(), session: "s1".into(), text: DB.into() });
+    assert_eq!(err_code(err), code::INTERNAL);
+    assert_eq!(core.secret_count(), before);
+}
+
+#[test]
+fn human_only_mode_refuses_alias_restoration_but_runs_plain_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let p = project.to_str().unwrap();
+    let mut core = open(dir.path());
+    let home = dir.path().join("home");
+    add(&mut core, "KEY", KEY, "use_only");
+    let clean = sanitize(&mut core, "s1", &format!("k {KEY}")).text;
+    assert!(clean.contains("<S1>"), "{clean}");
+    std::fs::write(home.join("policy.toml"), "mode = \"human_only\"\n").unwrap();
+
+    assert_eq!(err_code(exec(&mut core, p, "s1", &["/bin/echo", "<S1>"])), code::NOT_PERMITTED);
+    let plain = exec(&mut core, p, "s1", &["/bin/echo", "hello"]).into_data::<vb_ipc::ExecData>().unwrap();
+    assert!(plain.stdout.contains("hello"), "{:?}", plain.stdout);
+
+    // A project file cannot opt back into automatic restoration.
+    std::fs::write(project.join(".veilbridge.toml"), "mode = \"policy\"\n").unwrap();
+    assert_eq!(err_code(exec(&mut core, p, "s1", &["/bin/echo", "<S1>"])), code::NOT_PERMITTED);
+
+    // A broken policy fails closed for restoration too.
+    std::fs::write(home.join("policy.toml"), "mode = \"bogus\"\n").unwrap();
+    assert_eq!(err_code(exec(&mut core, p, "s1", &["/bin/echo", "<S1>"])), code::INTERNAL);
+}
+
+#[test]
+fn policy_layer_restore_setting_and_class_override_rule_display() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let home = dir.path().join("home");
+    add(&mut core, "EMAIL", "ada.lovelace@example.com", "reversible");
+    let clean = sanitize(&mut core, "s1", "mail ada.lovelace@example.com").text;
+    assert!(clean.contains("@vb.invalid"), "{clean}");
+
+    // Legacy private display file still opts in when no policy layer sets the key.
+    let file = home.join(vb_core::DISPLAY_POLICY_FILE);
+    std::fs::write(&file, "restore_in_responses = \"display_only\"\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    assert_eq!(display(&mut core, "proj", "s1", &clean).restored, 1);
+
+    // An explicit policy layer wins over the legacy file (never forbids it).
+    std::fs::write(home.join("policy.toml"), "restore_in_responses = \"never\"\n").unwrap();
+    assert_eq!(display(&mut core, "proj", "s1", &clean).restored, 0, "user policy never beats the display file");
+
+    // Explicit display_only enables it, and a class override takes the value off screen.
+    std::fs::write(home.join("policy.toml"), "restore_in_responses = \"display_only\"\n[classes]\nEMAIL = \"use_only\"\n").unwrap();
+    assert_eq!(display(&mut core, "proj", "s1", &clean).restored, 0, "class override blocks display");
+
+    std::fs::write(home.join("policy.toml"), "restore_in_responses = \"display_only\"\n").unwrap();
+    assert_eq!(display(&mut core, "proj", "s1", &clean).restored, 1);
+
+    // A broken policy means no restoration.
+    std::fs::write(home.join("policy.toml"), "mode = \"bogus\"\n").unwrap();
+    assert_eq!(display(&mut core, "proj", "s1", &clean).restored, 0);
+}

@@ -112,6 +112,63 @@ impl Restore {
     }
 }
 
+/// Where the effective `restore_in_responses` value came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RestoreSource {
+    Default,
+    DisplayFile,
+    User,
+    Managed,
+    /// A policy layer has errors, so restoration is off and cannot be edited here.
+    Error,
+}
+
+impl RestoreSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RestoreSource::Default => "default",
+            RestoreSource::DisplayFile => "display_file",
+            RestoreSource::User => "user",
+            RestoreSource::Managed => "managed",
+            RestoreSource::Error => "error",
+        }
+    }
+}
+
+/// The effective `restore_in_responses` for screen display and the dashboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EffectiveRestore {
+    pub restore: Restore,
+    pub source: RestoreSource,
+    /// Whether the dashboard may change it by writing the legacy display-policy file.
+    /// False when a policy layer sets the key explicitly or the policy has errors.
+    pub editable: bool,
+}
+
+/// The enforced `restore_in_responses`: user + managed layers win when they set the key
+/// explicitly; otherwise the legacy private display-policy file applies. Any policy
+/// error means `never` and no dashboard edit can change that (fail closed).
+pub fn effective_restore(home: &Path, managed: &Path) -> EffectiveRestore {
+    let Ok(loaded) = load_enforced_loaded(home, managed) else {
+        return EffectiveRestore { restore: Restore::Never, source: RestoreSource::Error, editable: false };
+    };
+    let explicit = loaded
+        .entries
+        .iter()
+        .find(|e| e.key == "restore_in_responses")
+        .filter(|e| matches!(e.source, Source::User | Source::Managed));
+    if let Some(e) = explicit {
+        let restore = if e.value.as_str() == Some("display_only") { Restore::DisplayOnly } else { Restore::Never };
+        let source = if e.source == Source::Managed { RestoreSource::Managed } else { RestoreSource::User };
+        return EffectiveRestore { restore, source, editable: false };
+    }
+    if crate::display::display_policy_allows(home) {
+        return EffectiveRestore { restore: Restore::DisplayOnly, source: RestoreSource::DisplayFile, editable: true };
+    }
+    let source = if home.join(crate::display::DISPLAY_POLICY_FILE).exists() { RestoreSource::DisplayFile } else { RestoreSource::Default };
+    EffectiveRestore { restore: Restore::Never, source, editable: true }
+}
+
 /// The effective policy values.
 ///
 /// `egress_allow` and `providers_allow` are enforced (user and managed layers only,
@@ -125,6 +182,48 @@ pub struct Policy {
     pub providers_allow: Vec<String>,
     pub egress_allow: Vec<String>,
     pub classes: BTreeMap<String, ValueClass>,
+}
+
+impl Policy {
+    /// The class a policy layer assigns to an entity type (`DATABASE_URL`, `pii_email`,
+    /// ...), if any. An exact name wins; otherwise a `*` wildcard in a name matches any
+    /// run of characters (the longest matching pattern wins, ties broken lexically).
+    pub fn class_for(&self, entity: &str) -> Option<ValueClass> {
+        if let Some(class) = self.classes.get(entity) {
+            return Some(*class);
+        }
+        let mut matches: Vec<(&String, &ValueClass)> =
+            self.classes.iter().filter(|(name, _)| glob_match(name, entity)).collect();
+        matches.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.0.cmp(b.0)));
+        matches.first().map(|(_, class)| **class)
+    }
+}
+
+/// A simple `*` glob: `*` matches any run of characters.
+fn glob_match(pattern: &str, text: &str) -> bool {
+    let (p, t) = (pattern.as_bytes(), text.as_bytes());
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star, mut mark) = (None, 0usize);
+    while ti < t.len() {
+        if pi < p.len() && p[pi] == b'*' {
+            star = Some(pi);
+            pi += 1;
+            mark = ti;
+        } else if pi < p.len() && p[pi] == t[ti] {
+            pi += 1;
+            ti += 1;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == b'*' {
+        pi += 1;
+    }
+    pi == p.len()
 }
 
 /// The layer a value came from.
@@ -223,9 +322,16 @@ pub fn load_with(project: &Path, home: &Path, managed: &Path) -> Loaded {
 /// agent-writable project file. Returns the policy, or every layer error: a consumer
 /// enforcing a control must fail closed rather than trust a partial merge.
 pub fn load_enforced(home: &Path, managed: &Path) -> Result<Policy, Vec<String>> {
+    load_enforced_loaded(home, managed).map(|loaded| loaded.policy)
+}
+
+/// [`load_enforced`] keeping the entries and their sources, so a consumer can tell
+/// whether a key was set explicitly by a layer it trusts (the display policy needs
+/// this to fall back to its legacy file when no layer sets `restore_in_responses`).
+pub fn load_enforced_loaded(home: &Path, managed: &Path) -> Result<Loaded, Vec<String>> {
     let loaded = load_with(Path::new(""), home, managed);
     if loaded.errors.is_empty() {
-        Ok(loaded.policy)
+        Ok(loaded)
     } else {
         Err(loaded.errors)
     }
@@ -458,6 +564,12 @@ fn valid_host(h: &str) -> bool {
 }
 
 impl Core {
+    /// The policy the daemon may enforce: user and managed layers only, every error
+    /// joined into one message. Consumers fail closed on `Err`.
+    pub(crate) fn enforced_policy(&self) -> Result<Policy, String> {
+        load_enforced(&self.home, Path::new(MANAGED_POLICY_DIR)).map_err(|errors| errors.join("; "))
+    }
+
     /// Merge the policy layers for `project` for the read model. `egress_allow` and
     /// `providers_allow` are enforced in the processes that act on them, from the user
     /// and managed layers only ([`load_enforced`]). An empty project reads just the

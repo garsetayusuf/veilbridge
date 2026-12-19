@@ -428,7 +428,7 @@ fn reversible_aliases_lists_only_live_reversible_aliases_of_the_session_and_proj
 
     let list = v.reversible_aliases("s1", "p").unwrap();
     assert_eq!(list.len(), 1, "use-only and other projects are left out");
-    assert_eq!((list[0].0.as_str(), list[0].1.as_str()), (alias.as_str(), "jane@corp.example"));
+    assert_eq!((list[0].0.as_str(), list[0].1.as_str(), list[0].2.as_str()), (alias.as_str(), "email", "jane@corp.example"));
     assert!(v.reversible_aliases("s2", "p").unwrap().is_empty());
     v.revoke(&email, "test").unwrap();
     assert!(v.reversible_aliases("s1", "p").unwrap().is_empty());

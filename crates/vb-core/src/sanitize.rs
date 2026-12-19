@@ -4,7 +4,7 @@
 
 use vb_detect::DetectionKind;
 use vb_ipc::{Outcome, ReplacementView, SanitizeData, code};
-use vb_vault::{Error as VaultError, TokenId, ValueClass};
+use vb_vault::{Error as VaultError, ValueClass};
 use zeroize::Zeroizing;
 
 use crate::core::{Core, entity_name, parse_class};
@@ -24,6 +24,11 @@ struct Span {
 
 impl Core {
     pub(crate) fn sanitize(&self, project: &str, session: &str, text: &str) -> Result<SanitizeData, Outcome> {
+        // The enforced policy decides class overrides (`classes.<name>`) and fails
+        // closed: a broken policy refuses to sanitize anything.
+        let policy = self
+            .enforced_policy()
+            .map_err(|e| Outcome::err(code::INTERNAL, format!("the policy has errors, so nothing was returned: {e}")))?;
         let mut spans: Vec<Span> = Vec::new();
         for d in self.engine.scan(text.as_bytes()) {
             let (start, end) = char_boundaries(text, d.start, d.end);
@@ -59,6 +64,11 @@ impl Core {
             };
             spans.push(span);
         }
+        for span in &mut spans {
+            if let Some(class) = policy.class_for(&span.entity) {
+                span.class = class;
+            }
+        }
         let spans = merge(spans);
 
         let mut out = String::with_capacity(text.len());
@@ -79,25 +89,22 @@ impl Core {
     }
 
     fn placeholder_for(&self, project: &str, session: &str, span: &Span) -> Result<String, VaultError> {
-        let token = match self.tokenize(project, span) {
+        let token = match self.vault.tokenize(project, "sanitize", &span.entity, &span.value, span.class) {
             Ok(t) => t,
             // The value was revoked: still remove it, with a marker that cannot be restored.
             Err(VaultError::Revoked) => return Ok(redacted_marker(&span.entity)),
+            Err(VaultError::ClassConflict { existing }) => {
+                // Values already tokenized keep their stored class, except that a policy
+                // override to redact always wins: the value never becomes restorable.
+                if span.class == ValueClass::Redact {
+                    return Ok(redacted_marker(&span.entity));
+                }
+                let class = parse_class(existing).unwrap_or(ValueClass::Redact);
+                self.vault.tokenize(project, "sanitize", &span.entity, &span.value, class)?
+            }
             Err(e) => return Err(e),
         };
         self.vault.placeholder(session, &token)
-    }
-
-    fn tokenize(&self, project: &str, span: &Span) -> Result<TokenId, VaultError> {
-        match self.vault.tokenize(project, "sanitize", &span.entity, &span.value, span.class) {
-            // The value was tokenized before under another class. The class is fixed at
-            // the first sight of a value, so use that one.
-            Err(VaultError::ClassConflict { existing }) => {
-                let class = parse_class(existing).unwrap_or(ValueClass::Redact);
-                self.vault.tokenize(project, "sanitize", &span.entity, &span.value, class)
-            }
-            other => other,
-        }
     }
 }
 

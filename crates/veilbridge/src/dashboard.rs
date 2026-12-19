@@ -836,26 +836,19 @@ async fn api_discover(State(state): State<Arc<AppState>>, Query(q): Query<Discov
     }
 }
 
-/// The effective policy, read the way the daemon reads it: a missing, invalid or
-/// not-private file means never.
-fn read_display_policy(home: &Path) -> &'static str {
-    let file = home.join(vb_core::DISPLAY_POLICY_FILE);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        match std::fs::metadata(&file) {
-            Ok(m) if m.permissions().mode() & 0o077 == 0 => {}
-            _ => return "never",
-        }
-    }
-    match std::fs::read_to_string(&file).ok().and_then(|t| t.parse::<toml_edit::DocumentMut>().ok()) {
-        Some(doc) if doc.get("restore_in_responses").and_then(|i| i.as_str()) == Some("display_only") => "display_only",
-        _ => "never",
-    }
+/// The effective policy, read the way the daemon reads it (policy layers first, then
+/// the private display file), with where it came from and whether this page may edit it.
+fn display_policy_view(home: &Path) -> serde_json::Value {
+    let eff = vb_core::policy::effective_restore(home, Path::new(vb_core::policy::MANAGED_POLICY_DIR));
+    serde_json::json!({
+        "restore_in_responses": eff.restore.as_str(),
+        "source": eff.source.as_str(),
+        "editable": eff.editable,
+    })
 }
 
 async fn api_display_policy(State(state): State<Arc<AppState>>) -> Response {
-    Json(serde_json::json!({ "restore_in_responses": read_display_policy(&state.home) })).into_response()
+    Json(display_policy_view(&state.home)).into_response()
 }
 
 /// Change the one policy key, keeping anything else the file holds, in a private atomic
@@ -867,6 +860,13 @@ async fn api_set_display_policy(State(state): State<Arc<AppState>>, headers: Hea
     let Ok(req) = serde_json::from_slice::<DisplayPolicyRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
     if !matches!(req.restore_in_responses.as_str(), "never" | "display_only") {
         return error(StatusCode::BAD_REQUEST, "restore_in_responses must be never or display_only");
+    }
+    let eff = vb_core::policy::effective_restore(&state.home, Path::new(vb_core::policy::MANAGED_POLICY_DIR));
+    if !eff.editable {
+        return error(
+            StatusCode::CONFLICT,
+            "restore_in_responses is set by the policy layers (policy.toml or /etc/veilbridge/policy.d), or the policy has errors; edit the policy file instead",
+        );
     }
     let file = state.home.join(vb_core::DISPLAY_POLICY_FILE);
     let mut doc = match std::fs::read_to_string(&file) {
@@ -881,7 +881,7 @@ async fn api_set_display_policy(State(state): State<Arc<AppState>>, headers: Hea
     if write_private(&file, doc.to_string().as_bytes()).is_err() {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "cannot write the display policy file");
     }
-    Json(serde_json::json!({ "restore_in_responses": req.restore_in_responses })).into_response()
+    Json(display_policy_view(&state.home)).into_response()
 }
 
 #[derive(Deserialize)]

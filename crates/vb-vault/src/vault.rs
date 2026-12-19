@@ -374,11 +374,11 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
     }
 
     /// Every reversible alias of one session (a `<E1>` marker or a look-alike stand-in)
-    /// with its original, for display-only restore. Only live tokens of `project` are
-    /// returned, so callers never see another project's value.
-    pub fn reversible_aliases(&self, session: &str, project: &str) -> Result<Vec<(String, Zeroizing<String>)>, Error> {
+    /// with its entity type and original, for display-only restore. Only live tokens of
+    /// `project` are returned, so callers never see another project's value.
+    pub fn reversible_aliases(&self, session: &str, project: &str) -> Result<Vec<(String, String, Zeroizing<String>)>, Error> {
         let mut stmt = self.conn.prepare(
-            "SELECT a.alias, t.token_id, t.project_id, t.value_class, t.envelope, t.revoked_at
+            "SELECT a.alias, t.token_id, t.project_id, t.value_class, t.envelope, t.revoked_at, t.entity_type
              FROM aliases a JOIN token_mappings t ON t.token_id = a.token_id
              WHERE a.session_id = ?1",
         )?;
@@ -390,11 +390,12 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
                 r.get::<_, String>(3)?,
                 r.get::<_, String>(4)?,
                 r.get::<_, Option<i64>>(5)?,
+                r.get::<_, String>(6)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (alias, id, token_project, class, sealed, revoked_at) = row?;
+            let (alias, id, token_project, class, sealed, revoked_at, entity) = row?;
             if token_project != project || revoked_at.is_some() {
                 continue;
             }
@@ -404,7 +405,7 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
             let token = token_from(&id)?;
             let plain = envelope::open(&self.keys, &aad(&token, &token_project, ValueClass::Reversible), &sealed)?;
             let value = String::from_utf8(plain.to_vec()).map_err(|_| Error::Corrupt("value is not UTF-8".into()))?;
-            out.push((alias, Zeroizing::new(value)));
+            out.push((alias, entity, Zeroizing::new(value)));
         }
         Ok(out)
     }

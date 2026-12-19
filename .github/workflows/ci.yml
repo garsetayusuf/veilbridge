@@ -48,3 +48,18 @@ jobs:
           npm run typecheck
           # build also runs the postbuild script.
           npm run build
+
+  cross-platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test and check (${{ matrix.os }})
+        shell: bash
+        run: |
+          cargo check --workspace --all-targets
+          cargo test -p vb-ipc -p vb-vault -p vb-core -p vb-detect -p vb-registry -p vb-canary -p veilbridge

@@ -73,6 +73,9 @@ enum Command {
     /// The launcher starts agents through it; not meant to be run by hand.
     #[command(hide = true)]
     SealExec {
+        /// TCP ports the sealed process may connect to (Landlock ABI 4+; repeatable).
+        #[arg(long = "net-port", value_name = "PORT")]
+        net_port: Vec<u16>,
         /// The command and its arguments, after `--`.
         #[arg(last = true, required = true)]
         argv: Vec<String>,
@@ -371,6 +374,14 @@ struct LaunchArgs {
     /// key and vault are then protected only by the hooks.
     #[arg(long)]
     no_landlock: bool,
+    /// Do not pin outbound TCP connections on Linux (Landlock ABI 4+): the egress
+    /// proxy is then advisory for a process that ignores it.
+    #[arg(long)]
+    no_net_seal: bool,
+    /// A TCP port the sealed agent may connect to besides the gateway and egress
+    /// proxy (repeatable), for example a local service it needs.
+    #[arg(long = "net-allow", value_name = "PORT")]
+    net_allow: Vec<u16>,
     /// Refuse to start unless file sealing is in place (a strict mode).
     #[arg(long)]
     require_seal: bool,
@@ -500,10 +511,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
             mcp::serve(std::io::stdin().lock(), std::io::stdout().lock(), &mut server)?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::SealExec { argv } => {
+        Command::SealExec { net_port, argv } => {
             let protected = protected_files(&home);
-            if let Err(e) = landlock::seal(&protected) {
-                if std::env::var_os("VEILBRIDGE_REQUIRE_SEAL").is_some() {
+            let require_net = std::env::var_os("VEILBRIDGE_REQUIRE_SEAL").is_some();
+            if let Err(e) = landlock::seal(&protected, &net_port, require_net) {
+                if require_net {
                     bail!("could not seal file access ({e}), and --require-seal was given");
                 }
                 eprintln!("veilbridge: could not seal file access ({e}); running unsealed");
@@ -849,7 +861,10 @@ fn active_scope(scope: Option<&str>, countries: Option<&str>) -> Result<std::col
 /// one of them: the agent's hooks have to connect to it.
 fn protected_files(home: &Path) -> Vec<PathBuf> {
     let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
-    ["root.key", "vault.db", "vault.db-wal", "vault.db-shm", vb_core::DISPLAY_POLICY_FILE, dashboard::ACCOUNT_FILE].iter().map(|n| home.join(n)).collect()
+    ["root.key", "vault.db", "vault.db-wal", "vault.db-shm", vb_core::DISPLAY_POLICY_FILE, vb_core::policy::USER_POLICY_FILE, dashboard::ACCOUNT_FILE]
+        .iter()
+        .map(|n| home.join(n))
+        .collect()
 }
 
 fn socket_path(home: &Path) -> PathBuf {
@@ -961,6 +976,8 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
             egress_allow: l.egress_allow.clone(),
             dashboard: !l.no_dashboard,
             landlock: !l.no_landlock,
+            net_seal: !l.no_net_seal,
+            net_allow: l.net_allow.clone(),
             require_seal: l.require_seal,
             check_every: std::time::Duration::from_secs(l.check_secs.max(1)),
         },

@@ -391,6 +391,21 @@ pub fn install_omp(paths: &Paths, exe: &Path) -> Result<usize> {
 /// The real `omp`: another one on PATH, else the target of the symlink in
 /// `system_dir`, else the program our own wrapper already execs (reinstall).
 fn resolve_real_omp(system_dir: &Path) -> Option<PathBuf> {
+    // The entry Veilbridge replaces in `system_dir` is the authority when it already
+    // exists: a symlink resolves to the real program, and our own wrapper names it.
+    let link = system_dir.join("omp");
+    if std::fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink())
+        && let Ok(canonical) = std::fs::canonicalize(&link)
+        && canonical.is_file()
+    {
+        return Some(canonical);
+    }
+    if let Ok(text) = std::fs::read_to_string(&link)
+        && let Some(p) = wrapper_target(&text)
+        && p.is_file()
+    {
+        return Some(p);
+    }
     if let Some(p) = find_real(system_dir, "omp") {
         return Some(p);
     }
@@ -402,12 +417,11 @@ fn resolve_real_omp(system_dir: &Path) -> Option<PathBuf> {
             return Some(candidate);
         }
     }
-    let link = system_dir.join("omp");
-    let canonical = std::fs::canonicalize(&link).ok()?;
-    if canonical.is_file() && canonical != link {
-        return Some(canonical);
-    }
-    let text = std::fs::read_to_string(&link).ok()?;
+    None
+}
+
+/// The program our own `omp` wrapper execs (`exec 'PATH' --extension ...`), if it is one.
+fn wrapper_target(text: &str) -> Option<PathBuf> {
     let start = text.find("\nexec '")? + "\nexec '".len();
     let mut out = String::new();
     let mut chars = text[start..].chars();
@@ -423,8 +437,7 @@ fn resolve_real_omp(system_dir: &Path) -> Option<PathBuf> {
         }
         out.push(c);
     }
-    let p = PathBuf::from(out);
-    p.is_file().then_some(p)
+    Some(PathBuf::from(out))
 }
 
 /// The invoking user's home when running under sudo, from /etc/passwd (else /home/USER).

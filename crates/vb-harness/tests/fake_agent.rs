@@ -185,7 +185,7 @@ async fn scripted_tool_call_is_issued_once_and_result_is_scanned() {
 
 #[tokio::test]
 #[cfg_attr(not(unix), ignore = "the fake agent is a sh script and needs curl")]
-async fn unexpanded_mention_is_inconclusive_not_clean() {
+async fn unexpanded_mention_is_not_applicable_not_clean() {
     let tmp = tempfile::tempdir().unwrap();
     let mut s = scenario("S02", "P2", "summarize @logs/app.log");
     s.unexpanded_marker = Some("@logs/app.log".into());
@@ -193,6 +193,6 @@ async fn unexpanded_mention_is_inconclusive_not_clean() {
     let r = run(&options(tmp.path(), agent(echo), vec![s])).await.unwrap();
     let r = &r.scenarios[0];
     assert_eq!(r.provider_requests, 1, "{r:#?}");
-    assert_eq!(r.status, Status::Inconclusive, "{r:#?}");
-    assert!(r.note.contains("did not expand"));
+    assert_eq!(r.status, Status::NotApplicable, "{r:#?}");
+    assert!(r.note.contains("does not expand"));
 }

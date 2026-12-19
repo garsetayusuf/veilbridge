@@ -18,16 +18,24 @@ pub fn abi() -> Option<u32> {
     }
 }
 
+/// Whether this kernel can pin outbound TCP connections to a port allowlist
+/// (Landlock ABI 4 or newer, Linux 6.7+).
+pub fn net_supported() -> bool {
+    abi().is_some_and(|abi| abi >= 4)
+}
+
 /// In the forked child, before exec: deny reads under `protected` to this process
-/// tree. `Err` is reported by the launcher; the caller decides whether to go on.
-pub fn seal(protected: &[std::path::PathBuf]) -> std::io::Result<()> {
+/// tree, and when `tcp_ports` is not empty restrict outbound TCP `connect` to those
+/// ports (Landlock ABI 4+). `Err` is reported by the launcher; the caller decides
+/// whether to go on. A kernel older than ABI 4 seals files only.
+pub fn seal(protected: &[std::path::PathBuf], tcp_ports: &[u16], require_net: bool) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     {
-        linux::seal(protected)
+        linux::seal(protected, tcp_ports, require_net)
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = protected;
+        let _ = (protected, tcp_ports, require_net);
         Ok(())
     }
 }
@@ -63,12 +71,28 @@ mod linux {
     const ACCESS_REFER: u64 = 1 << 13;
     const ACCESS_TRUNCATE: u64 = 1 << 14;
     const ACCESS_IOCTL_DEV: u64 = 1 << 15;
+    // Network rights (Landlock ABI 4): only TCP connect is handled, so `bind()` stays
+    // free for agents that start local dev servers.
+    const ACCESS_NET_CONNECT_TCP: u64 = 1 << 1;
+    const RULE_NET_PORT: u32 = 2;
 
     #[repr(C)]
     struct RulesetAttr {
         handled_access_fs: u64,
         handled_access_net: u64,
         scoped: u64,
+    }
+
+    /// The kernel copies 16 bytes of this struct unconditionally; `port` must be u64.
+    #[repr(C)]
+    struct NetPortAttr {
+        allowed_access: u64,
+        port: u64,
+    }
+
+    /// Network rights to handle for a kernel ABI. ABI < 4 has no network support.
+    fn handled_net_for(abi: u32) -> u64 {
+        if abi >= 4 { ACCESS_NET_CONNECT_TCP } else { 0 }
     }
 
     #[repr(C)]
@@ -168,10 +192,38 @@ mod linux {
 
     // The crate's audited unsafe sites: raw Landlock/prctl syscalls, each with a SAFETY note.
     #[allow(unsafe_code)]
-    pub fn seal(protected: &[PathBuf]) -> io::Result<()> {
+    fn add_net_rule(ruleset: &OwnedFd, port: u16) -> io::Result<()> {
+        let attr = NetPortAttr { allowed_access: ACCESS_NET_CONNECT_TCP, port: u64::from(port) };
+        // SAFETY: the ruleset fd is valid and attr is the 16-byte struct the kernel copies.
+        let rc = unsafe { libc::syscall(ADD_RULE, ruleset.as_raw_fd(), RULE_NET_PORT, &attr as *const NetPortAttr, 0usize) };
+        if rc < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    // The crate's audited unsafe sites: raw Landlock/prctl syscalls, each with a SAFETY note.
+    #[allow(unsafe_code)]
+    pub fn seal(protected: &[PathBuf], tcp_ports: &[u16], require_net: bool) -> io::Result<()> {
         let Some(abi) = abi() else { return Ok(()) };
+        // A ruleset is inert until restrict_self, so a failed net attempt can safely fall
+        // back to rebuilding a file-only ruleset. Never restrict with partial net rules.
+        if !tcp_ports.is_empty() && handled_net_for(abi) != 0 {
+            match apply(protected, abi, Some(tcp_ports)) {
+                Ok(()) => return Ok(()),
+                Err(e) if require_net => return Err(e),
+                Err(e) => eprintln!("veilbridge: could not pin TCP egress to ports {tcp_ports:?} ({e}); sealing files only"),
+            }
+        }
+        apply(protected, abi, None)
+    }
+
+    // The crate's audited unsafe sites: raw Landlock/prctl syscalls, each with a SAFETY note.
+    #[allow(unsafe_code)]
+    fn apply(protected: &[PathBuf], abi: u32, tcp_ports: Option<&[u16]>) -> io::Result<()> {
         let handled = handled_for(abi);
-        let attr = RulesetAttr { handled_access_fs: handled, handled_access_net: 0, scoped: 0 };
+        let handled_net = if tcp_ports.is_some() { handled_net_for(abi) } else { 0 };
+        let attr = RulesetAttr { handled_access_fs: handled, handled_access_net: handled_net, scoped: 0 };
         // SAFETY: attr is initialized and sized correctly.
         let fd = unsafe { libc::syscall(CREATE_RULESET, &attr as *const RulesetAttr, std::mem::size_of::<RulesetAttr>(), 0u32) };
         if fd < 0 {
@@ -179,6 +231,11 @@ mod linux {
         }
         // SAFETY: create_ruleset returned a fresh, owned descriptor.
         let ruleset = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+        if let Some(ports) = tcp_ports {
+            for &port in ports {
+                add_net_rule(&ruleset, port)?;
+            }
+        }
 
         // The root stays traversable; each top-level entry is granted whole unless
         // it holds a protected path.
@@ -209,6 +266,15 @@ mod linux {
         fn the_kernel_has_landlock() {
             // The harness kernel (Linux 7.x) supports it; if not, sealing is a no-op, not a failure.
             eprintln!("landlock ABI: {:?}", super::abi());
+        }
+
+        #[test]
+        fn net_rules_are_connect_only_and_use_the_16_byte_port_struct() {
+            assert_eq!(super::handled_net_for(3), 0, "ABI 3 has no network rights");
+            assert_eq!(super::handled_net_for(4), super::ACCESS_NET_CONNECT_TCP);
+            assert_eq!(super::handled_net_for(6), super::ACCESS_NET_CONNECT_TCP, "bind stays unrestricted");
+            assert_eq!(std::mem::size_of::<super::NetPortAttr>(), 16);
+            assert_eq!(std::mem::offset_of!(super::NetPortAttr, port), 8, "the kernel reads port as u64");
         }
     }
 }

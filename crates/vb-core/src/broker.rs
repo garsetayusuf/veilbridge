@@ -8,6 +8,7 @@ use vb_ipc::{ExecData, Outcome, code};
 use vb_vault::ValueClass;
 
 use crate::core::Core;
+use crate::policy::{Mode, Policy};
 
 const OUTPUT_CAP: usize = 4 * 1024 * 1024;
 const RETURN_CAP: usize = 1024 * 1024;
@@ -75,6 +76,24 @@ impl Core {
                 return Err(Outcome::err(code::BAD_REQUEST, "the command touches Veilbridge's own files"));
             }
         }
+        // Restoration is automatic only in `policy` mode; `human_only` refuses to
+        // restore any value (the user has to run the command), and a broken policy fails
+        // closed. Commands that reference no alias restore nothing and still run.
+        let has_alias = argv.iter().chain(env.iter().map(|(_, v)| v)).any(|t| contains_alias_ref(t));
+        let policy = if has_alias {
+            let policy = self
+                .enforced_policy()
+                .map_err(|e| Outcome::err(code::INTERNAL, format!("the policy has errors, so nothing was restored: {e}")))?;
+            if policy.mode == Mode::HumanOnly {
+                return Err(Outcome::err(
+                    code::NOT_PERMITTED,
+                    "the policy is human_only: values are not restored automatically; ask the user to run the command",
+                ));
+            }
+            Some(policy)
+        } else {
+            None
+        };
         let mut resolved: HashMap<String, String> = HashMap::new();
         let mut substitute = |text: &str| -> Result<String, Outcome> {
             let spans = alias_spans(text);
@@ -85,7 +104,7 @@ impl Core {
             let mut at = 0;
             for (start, end, alias) in &spans {
                 if !resolved.contains_key(alias) {
-                    let value = self.resolve_for_sink(session, project, alias)?;
+                    let value = self.resolve_for_sink(session, project, alias, policy.as_ref())?;
                     resolved.insert(alias.clone(), value);
                 }
                 out.push_str(&text[at..*start]);
@@ -130,12 +149,15 @@ impl Core {
         Ok(ExecData { stdout: clean(stdout)?, stderr: clean(stderr)?, exit_code: status.code().unwrap_or(1) })
     }
 
-    fn resolve_for_sink(&self, session: &str, project: &str, alias: &str) -> Result<String, Outcome> {
+    fn resolve_for_sink(&self, session: &str, project: &str, alias: &str, policy: Option<&Policy>) -> Result<String, Outcome> {
         let resolved = self
             .vault
             .resolve_alias(session, project, alias)
             .map_err(|_| Outcome::err(code::BAD_REQUEST, format!("alias {alias} does not belong to this session, or its value was revoked")))?;
-        if resolved.class == ValueClass::Redact {
+        // A policy class override applies to existing tokens too, so `redact` can take
+        // away a restoration that an earlier run would have allowed.
+        let class = policy.and_then(|p| p.class_for(&resolved.entity_type)).unwrap_or(resolved.class);
+        if class == ValueClass::Redact {
             return Err(Outcome::err(code::BAD_REQUEST, format!("alias {alias} stands for a value that is never restored")));
         }
         Ok(resolved.value().to_string())
@@ -203,7 +225,16 @@ mod tests {
         let data = core.exec("p", "s1", "", &["/bin/echo".into(), "<S1>".into()], &[]).unwrap();
         assert!(data.stdout.contains("<S1>"), "{}", data.stdout);
         assert!(!data.stdout.contains("sk-proj-testvalue"), "{}", data.stdout);
-        let probe = core.exec("p", "s1", "", &["/usr/bin/test".to_string(), "<S1>".to_string(), "=".to_string(), "sk-proj-testvalue1234567890abcd".to_string()], &[]).unwrap();
+        // `/bin/sh` exists on both Linux and macOS (macOS has no /usr/bin/test).
+        let probe = core
+            .exec(
+                "p",
+                "s1",
+                "",
+                &["/bin/sh".into(), "-c".into(), "test \"$1\" = \"$2\"".into(), "sh".into(), "<S1>".into(), "sk-proj-testvalue1234567890abcd".into()],
+                &[],
+            )
+            .unwrap();
         assert_eq!(probe.exit_code, 0);
     }
 

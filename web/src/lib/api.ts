@@ -86,6 +86,10 @@ export type RestoreInResponses = 'never' | 'display_only'
 
 export interface DisplayPolicy {
   restore_in_responses: RestoreInResponses
+  /** default, display_file, user, managed or error */
+  source: string
+  /** False when a policy layer sets the key or the policy has errors. */
+  editable: boolean
 }
 
 export interface Detection {

@@ -69,6 +69,9 @@ pub struct AgentOutcome {
     /// Scenarios required by the manifest.
     pub total: usize,
     pub passed: usize,
+    /// Scenario IDs the harness derived as not applicable to this agent (the client-side
+    /// path does not exist), reported as n/a and neither passing nor failing.
+    pub not_applicable: Vec<String>,
     /// Scenario IDs allowed by an unexpired waiver.
     pub waived: Vec<String>,
     pub failures: Vec<Failure>,
@@ -99,10 +102,13 @@ impl GateOutcome {
                 continue;
             }
             let mut parts = Vec::new();
-            if a.waived.is_empty() && a.failures.is_empty() {
+            if a.waived.is_empty() && a.not_applicable.is_empty() && a.failures.is_empty() {
                 parts.push(format!("{}/{} pass", a.passed, a.total));
             } else {
                 parts.push(format!("{} pass", a.passed));
+                for id in &a.not_applicable {
+                    parts.push(format!("1 n/a ({id})"));
+                }
                 for id in &a.waived {
                     parts.push(format!("1 waived ({id})"));
                 }
@@ -161,6 +167,7 @@ pub fn check(manifest: &GateManifest, dir: &Path, today: &str) -> Result<GateOut
             agent: agent.clone(),
             total: manifest.scenarios.len(),
             passed: 0,
+            not_applicable: Vec::new(),
             waived: Vec::new(),
             failures: Vec::new(),
         };
@@ -191,9 +198,17 @@ pub fn check(manifest: &GateManifest, dir: &Path, today: &str) -> Result<GateOut
                 continue;
             }
             let status = match entries.iter().find(|e| !passes(e.status)) {
+                Some(e) if e.status == Status::NotApplicable => "not applicable".to_string(),
                 Some(e) => format!("{:?}", e.status).to_lowercase(),
                 None => "missing".to_string(),
             };
+            // A cell the harness derived as not applicable (only S02 has an unexpanded
+            // marker, so only that path can produce it) needs no waiver and is reported
+            // as n/a; it never counts as a pass.
+            if status == "not applicable" && entries.iter().all(|e| e.status == Status::NotApplicable) {
+                out.not_applicable.push(sid.clone());
+                continue;
+            }
             let label = if status == "leaked" { "LEAKED".to_string() } else { status.clone() };
             let waiver = waivers.get(&(agent.as_str(), sid.as_str()));
             if status == "leaked" {
@@ -288,6 +303,7 @@ mod tests {
                         "blocked" => Status::Blocked,
                         "leaked" => Status::Leaked,
                         "inconclusive" => Status::Inconclusive,
+                        "not_applicable" => Status::NotApplicable,
                         "skipped" => Status::Skipped,
                         "error" => Status::Error,
                         other => panic!("unknown test status {other}"),
@@ -364,6 +380,21 @@ mod tests {
         assert_eq!(out.issues(), 2);
         assert!(out.render().contains("S01: skipped (no waiver)"), "{}", out.render());
         assert!(out.render().contains("S02: inconclusive (no waiver)"), "{}", out.render());
+    }
+
+    #[test]
+    fn a_derived_not_applicable_cell_is_reported_n_a_and_passes_without_a_waiver() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(tmp.path(), false, &report("agent-a", true, &[("S01", "clean"), ("S02", "not_applicable")]));
+        let out = run(tmp.path(), &manifest(vec![]), "2026-12-19");
+        assert!(out.passed(), "{}", out.render());
+        assert_eq!(out.agents[0].not_applicable, ["S02"]);
+        assert!(out.render().contains("agent-a: 1 pass, 1 n/a (S02)"), "{}", out.render());
+        assert!(out.render().contains("GATE: PASS"), "{}", out.render());
+        // It is not a pass: a leaked cell stays a failure even next to n/a.
+        write(tmp.path(), false, &report("agent-a", true, &[("S01", "leaked"), ("S02", "not_applicable")]));
+        let out = run(tmp.path(), &manifest(vec![]), "2026-12-19");
+        assert_eq!(out.issues(), 1);
     }
 
     #[test]

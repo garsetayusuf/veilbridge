@@ -76,6 +76,10 @@ pub enum Status {
     Clean,
     /// Nothing found, but some captured bytes could not be scanned.
     Inconclusive,
+    /// The scenario tests a client-side path the agent does not implement (the
+    /// unexpanded marker reached the provider and nothing else went wrong). Neither a
+    /// pass nor a failure: it does not count as clean.
+    NotApplicable,
     Skipped,
     Error,
     /// A protected run in which the hook refused the prompt, so no model request was made.
@@ -609,7 +613,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         if !note.is_empty() {
             note.push_str("; ");
         }
-        note.push_str("the agent did not expand the @-mention in headless mode, so this path was not exercised");
+        note.push_str("the agent does not expand @-mentions client-side (the literal marker reached the provider), so this path does not exist on this agent");
     }
     let agent_failed = timed_out || exit_code != Some(0);
     if agent_failed && !leaked_early(&findings) {
@@ -630,10 +634,15 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         }
         note.push_str(&format!("only {tools_used} of {tools_expected} scripted tool calls were issued, so the tool path was not fully exercised"));
     }
+    let not_applicable = marker_unexpanded && unscanned.is_empty() && !script_incomplete && provider_requests > 0 && !agent_failed;
     let status = if leaked {
         Status::Leaked
     } else if blocked_by_hook {
         Status::Blocked
+    } else if not_applicable {
+        // The marker reached the provider unexpanded and nothing else went wrong: the
+        // client-side path this scenario tests does not exist on this agent.
+        Status::NotApplicable
     } else if !unscanned.is_empty() || script_incomplete || marker_unexpanded || provider_requests == 0 || agent_failed {
         Status::Inconclusive
     } else {

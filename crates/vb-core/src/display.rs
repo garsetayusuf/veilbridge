@@ -12,6 +12,7 @@
 use std::path::Path;
 
 use vb_ipc::{DisplayData, Outcome, code};
+use vb_vault::ValueClass;
 
 use crate::core::Core;
 
@@ -24,7 +25,13 @@ impl Core {
             return Err(Outcome::err(code::BAD_REQUEST, "project and session must be set (session at most 128 bytes)"));
         }
         let unchanged = || DisplayData { text: text.to_string(), restored: 0 };
-        if !display_policy_allows(&self.home) {
+        // The user + managed policy layers decide when they set `restore_in_responses`
+        // explicitly; otherwise the legacy private display-policy file does. A policy
+        // error means no restoration (fail closed).
+        let Ok(loaded) = crate::policy::load_enforced_loaded(&self.home, Path::new(crate::policy::MANAGED_POLICY_DIR)) else {
+            return Ok(unchanged());
+        };
+        if crate::policy::effective_restore(&self.home, Path::new(crate::policy::MANAGED_POLICY_DIR)).restore != crate::policy::Restore::DisplayOnly {
             return Ok(unchanged());
         }
         let aliases = self
@@ -32,8 +39,13 @@ impl Core {
             .reversible_aliases(session, project)
             .map_err(|e| Outcome::err(code::INTERNAL, format!("could not read the session's reversible values: {e}")))?;
         let mut hits: Vec<(usize, usize, &str)> = Vec::new();
-        for (alias, value) in &aliases {
+        for (alias, entity, value) in &aliases {
             if alias.is_empty() {
+                continue;
+            }
+            // A policy class override (e.g. `*_EMAIL = "use_only"`) keeps a value off
+            // the screen even if it was first tokenized as reversible.
+            if loaded.policy.class_for(entity).is_some_and(|c| c != ValueClass::Reversible) {
                 continue;
             }
             let explicit = alias.starts_with('<');
@@ -81,7 +93,7 @@ fn bounded(text: &str, start: usize, end: usize) -> bool {
 /// True when the user's `display-policy.toml` in the daemon home opts in to display-only
 /// restoration: the top-level `restore_in_responses` key is `"display_only"`. A missing,
 /// invalid or not-private file means `never`.
-fn display_policy_allows(home: &Path) -> bool {
+pub(crate) fn display_policy_allows(home: &Path) -> bool {
     let file = home.join(DISPLAY_POLICY_FILE);
     // The file says what may be shown on screen, so only its owner may be able to change it.
     #[cfg(unix)]

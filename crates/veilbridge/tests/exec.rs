@@ -14,8 +14,9 @@ fn exec_restores_the_value_inside_the_command_and_sanitizes_its_output() {
     let clean = run(&home, &["sanitize", "--session", "s1"], KEY);
     assert!(text(&clean).contains("<S1>"), "{}", text(&clean));
 
-    // The child receives the real value: test(1) compares it equal.
-    let probe = run(&home, &["exec", "--session", "s1", "--", "/usr/bin/test", "<S1>", "=", KEY], "");
+    // The child receives the real value: `test` compares it equal (via /bin/sh, as
+    // macOS has no /usr/bin/test).
+    let probe = run(&home, &["exec", "--session", "s1", "--", "/bin/sh", "-c", "test \"$1\" = \"$2\"", "sh", "<S1>", KEY], "");
     assert_eq!(probe.status.code(), Some(0), "{}", text(&probe));
 
     // Echoing it back returns the placeholder, never the value.

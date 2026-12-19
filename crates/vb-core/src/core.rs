@@ -93,6 +93,10 @@ impl Core {
     /// Secrets stored before are read back and the detection index is rebuilt from them.
     pub fn open(home: &Path) -> Result<Core, CoreError> {
         create_private_dir(home)?;
+        // Both policy files exist from the start (private, empty) so the launcher can
+        // seal them: a missing file could be created by the agent instead.
+        ensure_private_file(&home.join(crate::policy::USER_POLICY_FILE))?;
+        ensure_private_file(&home.join(crate::display::DISPLAY_POLICY_FILE))?;
         let key = load_or_create_root_key(&home.join("root.key"))?;
         let mut raw = *key;
         let keys = Keys::new(1, raw);
@@ -386,6 +390,21 @@ pub(crate) fn entity_name(name: &str) -> String {
 /// The lowercase form earlier versions stored entity names in; removal checks it too.
 fn legacy_entity_name(name: &str) -> String {
     entity_name(name).to_ascii_lowercase()
+}
+
+fn ensure_private_file(path: &Path) -> std::io::Result<()> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    match opts.open(path) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 fn create_private_dir(path: &Path) -> std::io::Result<()> {

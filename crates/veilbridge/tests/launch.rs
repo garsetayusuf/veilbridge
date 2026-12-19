@@ -123,6 +123,7 @@ fn the_agents_file_access_is_sealed_but_normal_files_and_the_socket_are_not() {
         "claude",
         "cat \"$VEILBRIDGE_HOME/root.key\" 2>/dev/null && echo KEY-READ || echo sealed; \
          cat \"$VEILBRIDGE_HOME/vault.db\" 2>/dev/null && echo VAULT-READ || echo vault-sealed; \
+         cat \"$VEILBRIDGE_HOME/policy.toml\" 2>/dev/null && echo POLICY-READ || echo policy-sealed; \
          echo normal > \"$VEILBRIDGE_HOME/../work/normal.txt\"; cat \"$VEILBRIDGE_HOME/../work/normal.txt\"; \
          [ -S \"$VEILBRIDGE_HOME/daemon.sock\" ] && echo socket-ok",
     );
@@ -134,6 +135,7 @@ fn the_agents_file_access_is_sealed_but_normal_files_and_the_socket_are_not() {
     assert!(o.status.success(), "{}", text(&o));
     assert!(out.contains("sealed") && !out.contains("KEY-READ"), "the key was readable: {out}");
     assert!(out.contains("vault-sealed") && !out.contains("VAULT-READ"), "the vault was readable: {out}");
+    assert!(out.contains("policy-sealed") && !out.contains("POLICY-READ"), "policy.toml was readable by the sealed agent: {out}");
     assert!(out.contains("normal"), "ordinary files must stay readable: {out}");
     assert!(out.contains("socket-ok"), "the agent must still reach the daemon socket: {out}");
     // Opt out: the key is readable again (the hooks are the only guard then).
@@ -578,4 +580,62 @@ fn personal_data_is_found_and_replaced_by_default() {
 
 fn text_of(o: &Output) -> String {
     text(o)
+}
+
+#[test]
+fn strict_required_refuses_opt_out_flags_and_targets_without_a_gateway() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("policy.toml"), "strict = \"required\"\n").unwrap();
+    let bin = fake_agent(d.path(), "claude", "echo ran");
+    for (args, expect) in [
+        (vec!["run", "--allow-unprotected", "claude"], "--allow-unprotected"),
+        (vec!["run", "--no-landlock", "claude"], "--no-landlock"),
+    ] {
+        let o = vb(&home).args(&args).env("PATH", path_with(&bin)).output().unwrap();
+        assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+        assert!(text(&o).contains(expect), "{}", text(&o));
+    }
+    // Cursor cannot use the gateway, so strict = required refuses it.
+    let o = vb(&home).args(["run", "cursor", "--", "-p", "hi"]).env("PATH", path_with(&bin)).output().unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+    assert!(text(&o).contains("strict = required") && text(&o).contains("gateway"), "{}", text(&o));
+    // Without strict, --no-gateway still works.
+    std::fs::write(home.join("policy.toml"), "").unwrap();
+    let o = vb(&home).args(["run", "--allow-unprotected", "--no-gateway", "claude"]).env("PATH", path_with(&bin)).output().unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_sealed_launch_pins_tcp_connect_to_the_proxy_ports() {
+    if !veilbridge::landlock::net_supported() {
+        eprintln!("skipped: this kernel has no Landlock network rights (needs ABI 4+)");
+        return;
+    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let direct = listener.local_addr().unwrap().port();
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    let script = r#"
+p=${HTTPS_PROXY#http://}; h=${p%:*}; pt=${p##*:}
+if timeout 2 bash -c "exec 3<>/dev/tcp/$h/$pt" 2>/dev/null; then echo proxy-open; else echo proxy-blocked; fi
+if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/$TEST_DIRECT_PORT" 2>/dev/null; then echo direct-open; else echo direct-blocked; fi
+"#;
+    let run = |extra: &[&str]| {
+        let mut cmd = vb(&home);
+        cmd.args(["run", "--allow-unprotected"]).args(extra).args(["sh", "--", "-c", script]);
+        cmd.env("TEST_DIRECT_PORT", direct.to_string());
+        let o = cmd.output().unwrap();
+        assert!(o.status.success(), "{}", text(&o));
+        String::from_utf8_lossy(&o.stdout).to_string()
+    };
+    let sealed = run(&[]);
+    assert!(sealed.contains("proxy-open"), "the proxy port must stay reachable: {sealed}");
+    assert!(sealed.contains("direct-blocked"), "a direct TCP connect bypassed the seal: {sealed}");
+    let allowed = run(&["--net-allow", &direct.to_string()]);
+    assert!(allowed.contains("direct-open"), "--net-allow must open that port: {allowed}");
+    let unsealed = run(&["--no-net-seal"]);
+    assert!(unsealed.contains("direct-open"), "--no-net-seal must leave TCP open: {unsealed}");
 }

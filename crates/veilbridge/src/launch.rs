@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use vb_core::policy::{MANAGED_POLICY_DIR, Policy, load_enforced};
+use vb_core::policy::{MANAGED_POLICY_DIR, Policy, Strict, load_enforced};
 use vb_ipc::{Body, SanitizeData, ScanData, SecretAddData};
 
 use crate::hook::Daemon;
@@ -178,8 +178,60 @@ pub struct RunOptions {
     pub egress_allow: Vec<String>,
     pub dashboard: bool,
     pub landlock: bool,
+    pub net_seal: bool,
+    pub net_allow: Vec<u16>,
     pub require_seal: bool,
     pub check_every: Duration,
+}
+
+/// How the launch applies `strict` from the enforced policy (user + managed layers).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LaunchSeal {
+    require_managed: bool,
+    require_seal: bool,
+    allow_unprotected: bool,
+    landlock: bool,
+    warn_unsealed: bool,
+}
+
+/// Merge `strict` with the user's flags. `off` changes nothing; `preferred` only adds
+/// warnings when sealing is incomplete; `required` demands managed hooks and sealing
+/// and refuses the flags that would opt out.
+fn apply_strict(strict: Strict, opts: &RunOptions) -> Result<LaunchSeal, String> {
+    match strict {
+        Strict::Off => Ok(LaunchSeal {
+            require_managed: opts.require_managed,
+            require_seal: opts.require_seal,
+            allow_unprotected: opts.allow_unprotected,
+            landlock: opts.landlock,
+            warn_unsealed: false,
+        }),
+        Strict::Preferred => Ok(LaunchSeal {
+            require_managed: opts.require_managed,
+            require_seal: opts.require_seal,
+            allow_unprotected: opts.allow_unprotected,
+            landlock: opts.landlock,
+            warn_unsealed: true,
+        }),
+        Strict::Required => {
+            if opts.allow_unprotected {
+                return Err("strict = required forbids --allow-unprotected".into());
+            }
+            if !opts.landlock {
+                return Err("strict = required forbids --no-landlock".into());
+            }
+            if !opts.net_seal {
+                return Err("strict = required forbids --no-net-seal".into());
+            }
+            Ok(LaunchSeal {
+                require_managed: true,
+                require_seal: true,
+                allow_unprotected: false,
+                landlock: true,
+                warn_unsealed: true,
+            })
+        }
+    }
 }
 
 /// What we will run: the program, its arguments, and the environment changes.
@@ -287,12 +339,34 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let project = opts.where_.project.display().to_string();
     let session = session_id();
 
+    // The enforced policy (user + managed layers only) is read before anything starts:
+    // a broken policy stops the run, and `strict` can require hooks and sealing. This is
+    // checked even for agents that get no egress proxy (Cursor), so every launch fails closed.
+    let policy = enforced_policy(&opts.home)?;
+    let seal_opts = match apply_strict(policy.strict, &opts) {
+        Ok(s) => s,
+        Err(why) => {
+            eprintln!("veilbridge: not starting {}: {why}.", opts.target);
+            return Ok(ExitCode::from(2));
+        }
+    };
+    // Copilot CLI in bring-your-own-key mode also has a base URL that the gateway can
+    // front, like the other agents' provider settings.
+    let copilot_byok: Option<String> = (t.agent == Some("copilot-cli")).then(|| std::env::var("COPILOT_PROVIDER_BASE_URL").ok().filter(|u| !u.trim().is_empty())).flatten();
+    // The gateway only applies to agents with a base-URL setting that reaches a
+    // standard-format provider; Cursor's private backend and unknown programs skip it.
+    let gateway_wanted = opts.gateway && (matches!(t.agent, Some("claude-code" | "codex" | "gemini-cli" | "opencode" | "omp")) || copilot_byok.is_some());
+    if policy.strict == Strict::Required && !gateway_wanted {
+        eprintln!("veilbridge: not starting {}: strict = required needs a gateway-mediated run, and this target has none.", opts.target);
+        return Ok(ExitCode::from(2));
+    }
+
     // 1. The hooks must be in place, unless the user said to go on without them.
     let mut layer = None;
     if let Some(agent) = t.agent {
         let v = integrity::check(agent, &opts.where_);
         layer = v.layer;
-        let managed_missing = opts.require_managed && v.layer != Some(integrity::Layer::Managed);
+        let managed_missing = seal_opts.require_managed && v.layer != Some(integrity::Layer::Managed);
         if !v.ok() || managed_missing {
             for p in &v.problems {
                 eprintln!("veilbridge: {p}");
@@ -300,14 +374,19 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
             if managed_missing && v.problems.is_empty() {
                 eprintln!("veilbridge: the hooks are not installed as managed hooks (sudo veilbridge hooks install {agent} --managed)");
             }
-            if !opts.allow_unprotected {
+            if !seal_opts.allow_unprotected {
                 eprintln!("veilbridge: not starting {}: its hooks are not in place. Fix that with `veilbridge hooks install {agent}` (or add --managed, as root), or pass --allow-unprotected.", opts.target);
                 return Ok(ExitCode::from(2));
             }
             eprintln!("veilbridge: going on without protection, as asked");
             layer = None;
         }
-    } else if !opts.allow_unprotected && opts.target != "shell" {
+        if seal_opts.warn_unsealed && layer != Some(integrity::Layer::Managed) {
+            eprintln!(
+                "veilbridge: strict = preferred: the hooks for {agent} are not managed (the agent can switch off user-level hooks); install them as root to lock them in."
+            );
+        }
+    } else if !seal_opts.allow_unprotected && opts.target != "shell" {
         eprintln!("veilbridge: {} has no hooks Veilbridge knows, so only its environment is scrubbed", opts.target);
     }
 
@@ -333,24 +412,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         }
     }
     let plan = plan_env(&env, t.keep, &opts.keep, opts.remove_only, &project, &session, daemon)?;
-    // Copilot CLI in bring-your-own-key mode also has a base URL that the gateway can
-    // front, like the other agents' provider settings.
-    let copilot_byok: Option<String> = (t.agent == Some("copilot-cli")).then(|| std::env::var("COPILOT_PROVIDER_BASE_URL").ok().filter(|u| !u.trim().is_empty())).flatten();
     let egress_wanted = t.agent != Some("cursor");
-    // The policy is enforced from the user and managed layers only. A policy error
-    // stops the run before any sibling starts: nothing can be trusted then. This is
-    // checked even for agents that get no egress proxy (Cursor), so every launch
-    // fails closed on a broken policy.
-    let policy = match enforced_policy(&opts.home) {
-        Ok(policy) => policy,
-        Err(e) => {
-            stop_daemon(started, opts.keep_daemon, socket);
-            return Err(e);
-        }
-    };
-    // The gateway only applies to agents with a base-URL setting that reaches a
-    // standard-format provider; Cursor's private backend and unknown programs skip it.
-    let gateway_wanted = opts.gateway && (matches!(t.agent, Some("claude-code" | "codex" | "gemini-cli" | "opencode" | "omp")) || copilot_byok.is_some());
     let mut gateway_child: Option<std::process::Child> = None;
     let gateway_port: Option<u16> = if gateway_wanted {
         match start_gateway(&opts.home, copilot_byok.as_deref()) {
@@ -428,20 +490,50 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     agent_argv.extend(opts.args.iter().cloned());
     // File sealing (key and vault unreadable even if hooks are bypassed) is applied
     // by a single-threaded helper that then execs, not between fork and exec here.
-    let seal = opts.landlock && crate::landlock::abi().is_some();
-    if opts.require_seal && !seal {
-        eprintln!("veilbridge: not starting {}: file sealing is unavailable here (Linux with Landlock is needed), and --require-seal was given.", opts.target);
+    let seal = seal_opts.landlock && crate::landlock::abi().is_some();
+    // Outbound TCP pinning applies whenever a port exists to allow: the gateway and
+    // egress proxy ports (plus --net-allow). Cursor has neither and is left unhandled.
+    let mut all_ports: Vec<u16> = Vec::new();
+    if seal_opts.landlock {
+        all_ports.extend(gateway_port);
+        all_ports.extend(egress_port);
+        all_ports.extend(opts.net_allow.iter().copied());
+        all_ports.sort_unstable();
+        all_ports.dedup();
+    }
+    let net_ports: Vec<u16> = if opts.net_seal { all_ports.clone() } else { Vec::new() };
+    let net_unsupported = seal && !net_ports.is_empty() && !crate::landlock::net_supported();
+    if seal_opts.require_seal && (!seal || net_unsupported) {
+        let why = if !seal {
+            "file sealing is unavailable here (Linux with Landlock is needed)"
+        } else {
+            "TCP egress pinning is unavailable here (Linux with Landlock ABI 4+ is needed)"
+        };
+        eprintln!("veilbridge: not starting {}: {why}, and --require-seal or strict = required was given.", opts.target);
         stop_gateway(&mut dashboard_child);
         stop_gateway(&mut gateway_child);
         stop_gateway(&mut egress_child);
         stop_daemon(started, opts.keep_daemon, socket);
         return Ok(ExitCode::from(2));
     }
+    if !seal && seal_opts.warn_unsealed {
+        eprintln!("veilbridge: strict = preferred: file sealing is unavailable here (Linux with Landlock is needed); running unsealed.");
+    }
+    if net_unsupported && !seal_opts.require_seal {
+        eprintln!(
+            "veilbridge: TCP egress pinning needs Linux Landlock ABI 4+ (this kernel has {}); sealing files only.",
+            crate::landlock::abi().unwrap_or(0)
+        );
+    }
     let mut cmd = if seal {
         let exe = std::env::current_exe().context("cannot find this program's own path")?;
         let mut c = Command::new(exe);
-        c.arg("--home").arg(&opts.home).arg("seal-exec").arg("--").arg(&t.program).args(&agent_argv);
-        if opts.require_seal {
+        c.arg("--home").arg(&opts.home).arg("seal-exec");
+        for port in &net_ports {
+            c.arg("--net-port").arg(port.to_string());
+        }
+        c.arg("--").arg(&t.program).args(&agent_argv);
+        if seal_opts.require_seal {
             // A seal that fails inside the helper must stop the launch, not warn.
             c.env("VEILBRIDGE_REQUIRE_SEAL", "1");
         }
@@ -715,6 +807,57 @@ mod tests {
         // The same file with a valid value loads.
         std::fs::write(home.join("policy.toml"), "egress_allow = [\"github.com\"]\n").unwrap();
         assert_eq!(enforced_policy_with(&home, &managed).unwrap().egress_allow, ["github.com"]);
+    }
+
+    fn strict_run_opts(allow_unprotected: bool, require_managed: bool, require_seal: bool, landlock: bool) -> RunOptions {
+        RunOptions {
+            target: "claude".into(),
+            args: vec![],
+            home: PathBuf::from("/tmp/vb-home"),
+            where_: Where {
+                config_dir: PathBuf::from("/tmp/vb-config"),
+                paths: crate::managed::Paths { system_dir: PathBuf::from("/tmp/vb-sys"), managed_dir: PathBuf::from("/tmp/vb-managed") },
+                project: PathBuf::from("/tmp/vb-proj"),
+            },
+            keep: vec![],
+            remove_only: false,
+            allow_unprotected,
+            require_managed,
+            dry_run: true,
+            keep_daemon: false,
+            gateway: true,
+            egress_allow: vec![],
+            dashboard: false,
+            landlock,
+            net_seal: true,
+            net_allow: vec![],
+            require_seal,
+            check_every: Duration::from_secs(5),
+        }
+    }
+
+    #[test]
+    fn strict_policy_off_and_preferred_keep_the_flags() {
+        let opts = strict_run_opts(true, false, false, true);
+        let off = apply_strict(Strict::Off, &opts).unwrap();
+        assert_eq!((off.require_managed, off.require_seal, off.allow_unprotected, off.warn_unsealed), (false, false, true, false));
+        let pref = apply_strict(Strict::Preferred, &opts).unwrap();
+        assert_eq!((pref.require_managed, pref.require_seal, pref.allow_unprotected, pref.warn_unsealed), (false, false, true, true));
+    }
+
+    #[test]
+    fn strict_policy_required_demands_managed_hooks_and_sealing_and_refuses_opt_outs() {
+        let opts = strict_run_opts(false, false, false, true);
+        let req = apply_strict(Strict::Required, &opts).unwrap();
+        assert_eq!((req.require_managed, req.require_seal, req.allow_unprotected, req.landlock), (true, true, false, true));
+        let err = apply_strict(Strict::Required, &strict_run_opts(true, false, false, true)).unwrap_err();
+        assert!(err.contains("--allow-unprotected"), "{err}");
+        let err = apply_strict(Strict::Required, &strict_run_opts(false, false, false, false)).unwrap_err();
+        assert!(err.contains("--no-landlock"), "{err}");
+        let mut no_net = strict_run_opts(false, false, false, true);
+        no_net.net_seal = false;
+        let err = apply_strict(Strict::Required, &no_net).unwrap_err();
+        assert!(err.contains("--no-net-seal"), "{err}");
     }
 
     #[test]

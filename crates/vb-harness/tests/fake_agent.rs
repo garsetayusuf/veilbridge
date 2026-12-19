@@ -33,6 +33,7 @@ fn scenario(id: &str, path: &str, prompt: &str) -> Scenario {
         unexpanded_marker: None,
         expanded_marker: None,
         tools: BTreeMap::new(),
+        stand_in: BTreeMap::new(),
     }
 }
 

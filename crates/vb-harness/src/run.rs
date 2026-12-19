@@ -263,33 +263,52 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         .collect();
     let mut stand_in: Option<(tokio::process::Child, u16)> = None;
     if !opts.agent.stand_in.is_empty() {
-        let port = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0")?;
-            l.local_addr()?.port()
-        };
         std::fs::create_dir_all(&captures)?;
-        let argv: Vec<String> = opts
-            .agent
-            .stand_in
-            .iter()
-            .map(|a| a.replace("{port}", &port.to_string()).replace("{captures}", &captures.display().to_string()).replace("{steps}", &serde_json::Value::Array(steps.clone()).to_string()))
-            .collect();
-        let (program, args) = argv.split_first().context("stand_in is empty")?;
-        let child = Command::new(program)
-            .args(args)
-            .env("PROJECT_DIR", &root)
-            .stdin(Stdio::null())
-            .stdout(std::fs::File::create(dir.join("stand-in.log"))?)
-            .stderr(std::fs::File::create(dir.join("stand-in.err"))?)
-            .kill_on_drop(true)
-            .spawn()
-            .with_context(|| format!("starting the stand-in {program:?}"))?;
-        for _ in 0..100 {
-            if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+        // The port is picked by binding :0 and releasing the listener, so another
+        // process can grab it before the stand-in binds. Retry with a fresh port when
+        // the stand-in exits or does not listen.
+        let mut started = None;
+        let mut last_program = String::new();
+        for _ in 0..5 {
+            let port = {
+                let l = std::net::TcpListener::bind("127.0.0.1:0")?;
+                l.local_addr()?.port()
+            };
+            let argv: Vec<String> = opts
+                .agent
+                .stand_in
+                .iter()
+                .map(|a| a.replace("{port}", &port.to_string()).replace("{captures}", &captures.display().to_string()).replace("{steps}", &serde_json::Value::Array(steps.clone()).to_string()))
+                .collect();
+            let (program, args) = argv.split_first().context("stand_in is empty")?;
+            last_program = program.clone();
+            let mut child = Command::new(program)
+                .args(args)
+                .env("PROJECT_DIR", &root)
+                .stdin(Stdio::null())
+                .stdout(std::fs::File::create(dir.join("stand-in.log"))?)
+                .stderr(std::fs::File::create(dir.join("stand-in.err"))?)
+                .kill_on_drop(true)
+                .spawn()
+                .with_context(|| format!("starting the stand-in {program:?}"))?;
+            let mut ready = false;
+            for _ in 0..40 {
+                if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+                    ready = true;
+                    break;
+                }
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            if ready {
+                started = Some((child, port));
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            let _ = child.kill().await;
         }
+        let (child, port) = started.with_context(|| format!("the stand-in {last_program:?} never started listening (see stand-in.err)"))?;
         stand_in = Some((child, port));
     }
     let capture = CaptureServer::start(loopback, CaptureConfig {

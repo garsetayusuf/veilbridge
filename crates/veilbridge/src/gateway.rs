@@ -17,8 +17,6 @@ pub struct GatewayConfig {
     pub upstream_anthropic: String,
     pub upstream_openai: String,
     pub upstream_google: String,
-    /// Also listen on this Unix socket (used by the sealed launcher's bridge).
-    pub unix_socket: Option<PathBuf>,
 }
 
 const MAX_BODY: usize = 64 * 1024 * 1024;
@@ -47,33 +45,10 @@ pub fn run(config: GatewayConfig) -> Result<()> {
         let client = reqwest::Client::builder().build().context("building HTTP client")?;
         let session = format!("gateway-{}", std::process::id());
         let port = config.port;
-        let unix_path = config.unix_socket.clone();
         let state = Arc::new(AppState { cfg: config, client, session, providers_allow: policy.providers_allow, daemon: std::sync::Mutex::new(None) });
         let app = Router::new().fallback(handle).with_state(state);
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.context("binding gateway")?;
-        #[cfg(unix)]
-        let unix = match &unix_path {
-            Some(path) => {
-                let _ = std::fs::remove_file(path);
-                let l = tokio::net::UnixListener::bind(path).with_context(|| format!("binding gateway socket {}", path.display()))?;
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-                }
-                Some(l)
-            }
-            None => None,
-        };
-        #[cfg(not(unix))]
-        let _ = &unix_path;
         println!("veilbridge serve gateway listening on {}", listener.local_addr()?);
-        #[cfg(unix)]
-        if let Some(unix) = unix {
-            let app = app.clone();
-            tokio::spawn(async move {
-                let _ = axum::serve(unix, app).await;
-            });
-        }
         axum::serve(listener, app).await?;
         Ok(())
     })

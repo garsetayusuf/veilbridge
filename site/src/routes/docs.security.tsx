@@ -111,7 +111,7 @@ function SecurityPage() {
 
       <Callout tone="warning" title="Egress sealing is proxy-based, not OS-level">
         A process that ignores proxy environment variables, connects by raw IP, or tunnels DNS still bypasses the
-        egress proxy. OS-level network sealing (M5) is disabled in this release and its flags are removed from the CLI.
+        egress proxy. OS-level pinning is not built.
       </Callout>
 
       <Callout tone="info" title="Fail closed is the default">

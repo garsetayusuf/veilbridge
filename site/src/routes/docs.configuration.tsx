@@ -118,9 +118,7 @@ function ConfigurationPage() {
         <li>
           On Linux, Landlock file sealing makes the daemon&apos;s key, vault and policy files unreadable to the
           launched agent; <InlineCode>--require-seal</InlineCode> refuses to start when file sealing is unavailable.{' '}
-          <InlineCode>--no-landlock</InlineCode> turns it off. OS-level network sealing (M5) is disabled in this
-          release and its flags are removed from the CLI, so egress control is the egress proxy plus the
-          shell-command rule.
+          <InlineCode>--no-landlock</InlineCode> turns it off.
         </li>
         <li>
           <InlineCode>veilbridge shell</InlineCode> does the same scrubbing for a shell, for agents that have no

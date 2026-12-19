@@ -21,19 +21,19 @@ const PREVIOUS = 'v0.1.0-alpha.1'
 const DATE = '2026-12-19'
 
 const CHANGES_050 = [
-  'Disabled M5 network sealing: the Linux network namespace and Landlock TCP port pinning stay in the tree but are no longer wired into the launcher, and their CLI surface is removed (--no-net-seal, --net-allow, the hidden relay/forward helpers and internal Unix-socket flags). Egress control is the egress proxy plus the shell-command rule; Landlock file sealing still protects the daemon key, vault and policy files.',
+  'Removed the out-of-scope network-sealing code and its CLI surface added in 0.3.0/0.4.0: the launcher no longer enters network namespaces or installs Landlock TCP port rules, and the related flags and hidden helpers are gone. Egress control is the egress proxy plus the shell-command rule; Landlock file sealing still protects the daemon key, vault and policy files.',
   'Dashboard JSON dialogs: the Copy action now lives inside the code block header, and Activity/Audit JSON dialogs show the entry agent badge and event (for example PreToolUse) beside the title.',
-  'Release v0.5.0; Python/Windows CI fixes and tests unchanged.',
+  'Removed the cross-platform CI job added out of scope; portable test fixes remain.',
 ] as const
 
 const CHANGES_040 = [
-  'Network namespace sealing (Linux): the seal helper enters a user + network namespace (preserving the caller uid so agents do not see root), brings loopback up, and starts relays inside it that forward the gateway and egress-proxy ports to private host Unix sockets; TCP, UDP, DNS, QUIC and ICMP have no route out. --net-allow PORT adds a host-loopback forwarder and relay; --no-net-seal opts out; Landlock ABI 4+ TCP port pinning is the fallback where user namespaces are restricted; --require-seal/strict = required fail only when neither works.',
+  'Network namespace sealing (Linux; removed in 0.5.0): the seal helper enters a user + network namespace (preserving the caller uid so agents do not see root), brings loopback up, and starts relays inside it that forward the gateway and egress-proxy ports to private host Unix sockets; TCP, UDP, DNS, QUIC and ICMP have no route out. --net-allow PORT adds a host-loopback forwarder and relay; --no-net-seal opts out; Landlock ABI 4+ TCP port pinning is the fallback where user namespaces are restricted; --require-seal/strict = required fail only when neither works.',
   'Limits: host Unix sockets remain reachable from inside the namespace (a container runtime socket is outside the boundary); Cursor gets no gateway/egress wiring and therefore no namespace; the Landlock fallback is port-scoped and does not cover UDP/DNS.',
 ] as const
 
 const CHANGES_030 = [
   'Every policy key is enforced from the user and managed layers (fail closed; the project file is never enforced): classes.<name> overrides sanitization (exact names and * wildcards; redact wins for already-tokenized values; broker and display honor the effective class); mode = human_only refuses automatic alias restoration; restore_in_responses set explicitly by a policy layer wins over the display-policy file and the dashboard reports source/editable and returns 409; strict off/preferred/required enforces managed hooks and sealing at launch; policy.toml and display-policy.toml are created private and sealed.',
-  'TCP egress pinning (M5 partial): on Linux with Landlock ABI 4+ the launcher restricts connect() in the agent process tree to the gateway and egress-proxy ports (plus --net-allow PORT; --no-net-seal opts out). Port-scoped only: UDP, DNS, QUIC, inbound binds and address scoping are not covered; older kernels keep proxy-only egress.',
+  'TCP egress pinning (removed in 0.5.0): on Linux with Landlock ABI 4+ the launcher restricts connect() in the agent process tree to the gateway and egress-proxy ports (plus --net-allow PORT; --no-net-seal opts out). Port-scoped only: UDP, DNS, QUIC, inbound binds and address scoping are not covered; older kernels keep proxy-only egress.',
   'Release gate: an unexpanded @-mention marker with otherwise normal completion is derived not_applicable (reported as n/a, not a pass and not a failure); the shipped manifest declares zero waivers and the 2026-12-19 seven-agent sweep passes GATE: PASS with S02 n/a for Cursor CLI and Copilot CLI.',
   'macOS tests fixed and a CI job now checks the workspace and runs the core crates on macOS and Windows; Windows compilation fixed for the seal helper and shell quoting.',
 ] as const
@@ -116,7 +116,7 @@ function ChangelogPage() {
             </time>
           </div>
           <p className="mt-3 text-base leading-[26px] text-muted-foreground">
-            M5 network sealing disabled and removed from the CLI; JSON dialogs show agent/event context and copy from the code block.
+            Removed out-of-scope network-sealing code/commands; JSON dialogs show agent/event context and copy from the code block.
           </p>
           <h3 className="mt-6 text-base font-semibold text-foreground">Changed</h3>
           <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">

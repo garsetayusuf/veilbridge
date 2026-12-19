@@ -26,10 +26,6 @@ pub mod integrity;
 #[cfg(unix)]
 pub mod launch;
 pub mod mcp;
-#[cfg(unix)]
-pub mod netns;
-#[cfg(unix)]
-pub mod relay;
 pub mod service;
 pub mod tamper;
 #[cfg(unix)]
@@ -430,7 +426,6 @@ fn run(cli: Cli) -> Result<ExitCode> {
             upstream_anthropic: upstream_anthropic.unwrap_or_else(|| "https://api.anthropic.com".into()),
             upstream_openai: upstream_openai.unwrap_or_else(|| "https://api.openai.com/v1".into()),
             upstream_google: upstream_google.unwrap_or_else(|| "https://generativelanguage.googleapis.com".into()),
-            unix_socket: None,
         })
         .map(|_| ExitCode::SUCCESS),
         Command::Hook { .. } => unreachable!("handled in main"),
@@ -494,7 +489,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("removed {} hook entries from {}", install::uninstall_for(&agent, &settings)?, settings.display());
             Ok(ExitCode::SUCCESS)
         }
-        Command::Serve(ServeCommand::Egress { port, allow }) => egress::run(egress::EgressConfig { port, home, allow, unix_socket: None }).map(|_| ExitCode::SUCCESS),
+        Command::Serve(ServeCommand::Egress { port, allow }) => egress::run(egress::EgressConfig { port, home, allow }).map(|_| ExitCode::SUCCESS),
         Command::Serve(ServeCommand::Dashboard { port, no_open }) => dashboard::run(dashboard::DashboardConfig { port, home, open: !no_open }).map(|_| ExitCode::SUCCESS),
         Command::Serve(ServeCommand::Mcp) => {
             let socket = socket_path(&home);
@@ -510,7 +505,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             {
                 let protected = protected_files(&home);
                 let require_seal = std::env::var_os("VEILBRIDGE_REQUIRE_SEAL").is_some();
-                if let Err(e) = landlock::seal(&protected, &[], false) {
+                if let Err(e) = landlock::seal(&protected) {
                     if require_seal {
                         bail!("could not seal file access ({e}), and --require-seal was given");
                     }
@@ -983,9 +978,6 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
             egress_allow: l.egress_allow.clone(),
             dashboard: !l.no_dashboard,
             landlock: !l.no_landlock,
-            // M5 network sealing is disabled; the launcher keeps the dormant wiring.
-            net_seal: false,
-            net_allow: Vec::new(),
             require_seal: l.require_seal,
             check_every: std::time::Duration::from_secs(l.check_secs.max(1)),
         },

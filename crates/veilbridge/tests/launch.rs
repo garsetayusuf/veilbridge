@@ -606,36 +606,3 @@ fn strict_required_refuses_opt_out_flags_and_targets_without_a_gateway() {
     let o = vb(&home).args(["run", "--allow-unprotected", "--no-gateway", "claude"]).env("PATH", path_with(&bin)).output().unwrap();
     assert!(o.status.success(), "{}", text(&o));
 }
-
-#[test]
-fn m5_network_flags_and_commands_are_removed_from_the_cli() {
-    let d = tempfile::tempdir().unwrap();
-    let home = d.path().join("home");
-    for args in [
-        vec!["run", "--no-net-seal", "sh"],
-        vec!["run", "--net-allow", "8080", "sh"],
-        vec!["relay", "--port", "8080", "--unix", "/tmp/x"],
-        vec!["forward", "--unix", "/tmp/x", "--target", "127.0.0.1:8080"],
-        vec!["serve", "gateway", "--unix-socket", "/tmp/x"],
-        vec!["serve", "egress", "--unix-socket", "/tmp/x"],
-    ] {
-        let o = vb(&home).args(&args).output().unwrap();
-        assert!(!o.status.success(), "M5 option still accepted: {args:?}");
-        let err = text(&o);
-        assert!(err.contains("unexpected argument") || err.contains("unrecognized subcommand"), "{args:?}: {err}");
-    }
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn m5_network_sealing_is_disabled_so_direct_tcp_is_not_pinned() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let d = tempfile::tempdir().unwrap();
-    let home = d.path().join("home");
-    let script = format!("timeout 2 bash -c 'exec 3<>/dev/tcp/127.0.0.1/{port}' 2>/dev/null && echo direct-open || echo direct-blocked");
-    let o = vb(&home).args(["run", "--allow-unprotected", "sh", "--", "-c", &script]).output().unwrap();
-    assert!(o.status.success(), "{}", text(&o));
-    let out = String::from_utf8_lossy(&o.stdout).to_string();
-    assert!(out.contains("direct-open"), "M5 network sealing ran while disabled: {out}");
-}

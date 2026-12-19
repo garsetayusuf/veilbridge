@@ -1,13 +1,11 @@
 //! Egress proxy: only allowlisted hosts may be reached directly; plain HTTP is scanned.
 
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::Poll;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use vb_core::policy::{MANAGED_POLICY_DIR, Policy, load_enforced};
 
@@ -15,52 +13,6 @@ pub struct EgressConfig {
     pub port: u16,
     pub home: PathBuf,
     pub allow: Vec<String>,
-    /// Also listen on this Unix socket (used by the sealed launcher's bridge).
-    pub unix_socket: Option<PathBuf>,
-}
-
-/// A client connection: loopback TCP, or a Unix socket reached through the sealed
-/// launcher's network-namespace bridge.
-enum Stream {
-    Tcp(TcpStream),
-    #[cfg(unix)]
-    Unix(tokio::net::UnixStream),
-}
-
-impl AsyncRead for Stream {
-    fn poll_read(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
-        match &mut *self {
-            Stream::Tcp(s) => Pin::new(s).poll_read(cx, buf),
-            #[cfg(unix)]
-            Stream::Unix(s) => Pin::new(s).poll_read(cx, buf),
-        }
-    }
-}
-
-impl AsyncWrite for Stream {
-    fn poll_write(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> {
-        match &mut *self {
-            Stream::Tcp(s) => Pin::new(s).poll_write(cx, buf),
-            #[cfg(unix)]
-            Stream::Unix(s) => Pin::new(s).poll_write(cx, buf),
-        }
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<std::io::Result<()>> {
-        match &mut *self {
-            Stream::Tcp(s) => Pin::new(s).poll_flush(cx),
-            #[cfg(unix)]
-            Stream::Unix(s) => Pin::new(s).poll_flush(cx),
-        }
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<std::io::Result<()>> {
-        match &mut *self {
-            Stream::Tcp(s) => Pin::new(s).poll_shutdown(cx),
-            #[cfg(unix)]
-            Stream::Unix(s) => Pin::new(s).poll_shutdown(cx),
-        }
-    }
 }
 
 /// Loopback names the agent always needs (the daemon, the gateway): a policy
@@ -154,33 +106,12 @@ pub fn run(config: EgressConfig) -> Result<()> {
             // Do not chain to ourselves.
             upstream = None;
         }
-        let unix_socket = config.unix_socket.clone();
         let state = Arc::new(State { allow, daemon: Mutex::new(None), home: config.home, upstream, no_proxy: env_no_proxy() });
-        #[cfg(unix)]
-        if let Some(path) = &unix_socket {
-            let _ = std::fs::remove_file(path);
-            let unix = tokio::net::UnixListener::bind(path).with_context(|| format!("binding egress socket {}", path.display()))?;
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-            }
-            let st = state.clone();
-            tokio::spawn(async move {
-                while let Ok((sock, _)) = unix.accept().await {
-                    let st = st.clone();
-                    tokio::spawn(async move {
-                        let _ = handle_conn(Stream::Unix(sock), st).await;
-                    });
-                }
-            });
-        }
-        #[cfg(not(unix))]
-        let _ = &unix_socket;
         loop {
             let (sock, _) = listener.accept().await?;
             let st = state.clone();
             tokio::spawn(async move {
-                let _ = handle_conn(Stream::Tcp(sock), st).await;
+                let _ = handle_conn(sock, st).await;
             });
         }
     })
@@ -209,7 +140,7 @@ fn allowed(allow: &[String], host: &str) -> bool {
     })
 }
 
-async fn handle_conn(mut sock: Stream, st: Arc<State>) -> Result<()> {
+async fn handle_conn(mut sock: TcpStream, st: Arc<State>) -> Result<()> {
     let head = read_head(&mut sock).await?;
     let text = String::from_utf8_lossy(&head).to_string();
     let mut lines = text.lines();
@@ -245,7 +176,7 @@ async fn read_proxy_head(sock: &mut TcpStream) -> Result<String> {
     anyhow::bail!("the proxy closed before finishing its response head")
 }
 
-async fn connect_tunnel(sock: &mut Stream, st: &State, authority: &str) -> Result<()> {
+async fn connect_tunnel(sock: &mut TcpStream, st: &State, authority: &str) -> Result<()> {
     let (host, port) = authority.rsplit_once(':').unwrap_or((authority, "443"));
     if !allowed(&st.allow, host) {
         return deny(sock, "host is not allowlisted").await;
@@ -277,7 +208,7 @@ async fn connect_tunnel(sock: &mut Stream, st: &State, authority: &str) -> Resul
     Ok(())
 }
 
-async fn plain_http(sock: &mut Stream, st: &Arc<State>, method: &str, target: &str, head_text: &str, head: &[u8]) -> Result<()> {
+async fn plain_http(sock: &mut TcpStream, st: &Arc<State>, method: &str, target: &str, head_text: &str, head: &[u8]) -> Result<()> {
     let uri: axum::http::Uri = match target.parse() {
         Ok(uri) => uri,
         Err(e) => return deny(sock, &format!("bad request target: {e}")).await,
@@ -346,7 +277,7 @@ fn header_lines(head: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-async fn read_body(sock: &mut Stream, head_text: &str, _target: &str) -> Result<Vec<u8>> {
+async fn read_body(sock: &mut TcpStream, head_text: &str, _target: &str) -> Result<Vec<u8>> {
     let headers: std::collections::HashMap<String, String> = header_lines(head_text).into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).collect();
     if headers.get("transfer-encoding").is_some_and(|v| v.to_ascii_lowercase().contains("chunked")) {
         let mut out = Vec::new();
@@ -390,7 +321,7 @@ async fn read_body(sock: &mut Stream, head_text: &str, _target: &str) -> Result<
     Ok(body)
 }
 
-async fn read_head(sock: &mut Stream) -> Result<Vec<u8>> {
+async fn read_head(sock: &mut TcpStream) -> Result<Vec<u8>> {
     let mut buf = Vec::new();
     let mut byte = [0u8; 1];
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
@@ -407,7 +338,7 @@ async fn read_head(sock: &mut Stream) -> Result<Vec<u8>> {
     Ok(buf)
 }
 
-async fn deny(sock: &mut Stream, why: &str) -> Result<()> {
+async fn deny(sock: &mut TcpStream, why: &str) -> Result<()> {
     let body = format!("blocked by veilbridge egress: {why}\n");
     sock.write_all(format!("HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\ncontent-length: {}\r\n\r\n{body}", body.len()).as_bytes()).await?;
     Ok(())

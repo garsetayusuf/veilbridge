@@ -6,13 +6,13 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ## [0.5.0] - 2026-12-20
 
-M5 network sealing disabled and removed from the CLI; dashboard JSON dialog improvements.
+Removed the out-of-scope network-sealing additions and improved the dashboard JSON dialog.
 
 ### Changed
 
-- **M5 network sealing disabled and removed from the command surface.** The Linux network-namespace sealing, Landlock TCP port pinning, Unix-socket relays and host forwarders stay in the tree but are no longer wired into the launcher: `--no-net-seal` and `--net-allow` are gone from `run`/`shell`, and the hidden `relay`/`forward` helpers and internal `--unix-socket` gateway/egress flags are gone. `veilbridge run` no longer creates a network namespace or installs Landlock TCP rules; `--require-seal` and `strict = "required"` cover Landlock file sealing only (key, vault, `policy.toml`, `display-policy.toml`). Egress control is the egress proxy plus the shell-command rule. M6 sealing remains not built.
+- **Removed out-of-scope network sealing.** The network-namespace sealing, Landlock TCP port pinning, Unix-socket relays and host forwarders added after 0.2.2 are removed from the tree and from the command surface: `--no-net-seal`/`--net-allow` are gone from `run`/`shell`, and the hidden `relay`/`forward` helpers and internal Unix-socket flags are gone. `veilbridge run` no longer creates a network namespace or installs Landlock TCP rules; `--require-seal` and `strict = "required"` cover Landlock file sealing only (key, vault, `policy.toml`, `display-policy.toml`). Egress control is the egress proxy plus the shell-command rule.
+- **Removed the out-of-scope cross-platform CI job** added in 0.3.0.
 - **Dashboard JSON dialog:** the Copy action moved into the code block header; Activity/Audit JSON dialogs show the entry's agent badge and event (for example `PreToolUse`) beside the title.
-- Cross-platform test fixes for Windows path separators and Unix-only tests.
 
 ## [0.4.0] - 2026-12-19
 
@@ -20,7 +20,7 @@ Linux agents launched by `veilbridge run` are sealed in a loopback-only network 
 
 ### Changed
 
-- **Network namespace sealing (M5, Linux):** the launcher's seal helper enters a user + network namespace (mapping the caller's uid to itself so agents do not see root), brings loopback up, and starts tiny relays inside the namespace that forward the gateway and egress-proxy ports to private host Unix sockets (`--unix-socket`, internal). The agent's process tree therefore has no route for TCP, UDP, DNS, QUIC or ICMP; `--net-allow PORT` adds a host-side Unix-to-TCP forwarder plus in-namespace relay for a host loopback service. Where user namespaces are restricted (some containers) it falls back to Landlock ABI 4+ TCP port pinning; `--require-seal`/`strict = required` fail when neither is available, and a namespace that was created but cannot be configured stops the launch instead of running without a route. Socket files and forwarders are cleaned up on exit; relays terminate with their parent.
+- **Network namespace sealing (Linux; removed in 0.5.0):** the launcher's seal helper enters a user + network namespace (mapping the caller's uid to itself so agents do not see root), brings loopback up, and starts tiny relays inside the namespace that forward the gateway and egress-proxy ports to private host Unix sockets (`--unix-socket`, internal). The agent's process tree therefore has no route for TCP, UDP, DNS, QUIC or ICMP; `--net-allow PORT` adds a host-side Unix-to-TCP forwarder plus in-namespace relay for a host loopback service. Where user namespaces are restricted (some containers) it falls back to Landlock ABI 4+ TCP port pinning; `--require-seal`/`strict = required` fail when neither is available, and a namespace that was created but cannot be configured stops the launch instead of running without a route. Socket files and forwarders are cleaned up on exit; relays terminate with their parent.
 - **Limits:** host Unix sockets remain reachable from inside the namespace (a local daemon such as a container runtime socket is outside this boundary); Cursor gets no gateway/egress wiring and therefore no namespace; the Landlock fallback is port-scoped and does not cover UDP/DNS.
 - Gateway and egress proxy accept an optional Unix listener; egress proxy handles TCP and Unix client streams uniformly.
 
@@ -36,7 +36,7 @@ Policy enforcement for every key, TCP egress pinning on Linux, and a zero-waiver
   - `restore_in_responses` set explicitly by a policy layer decides screen restoration and wins over the legacy private display-policy file; when no layer sets it, the existing toggle still works. The dashboard reports the effective value, its source and whether it is editable, and returns 409 for writes when a policy layer controls it.
   - `strict` is applied by the launcher: `off` keeps the flags, `preferred` warns when hooks are user-level or sealing is unavailable, `required` demands managed hooks and a gateway-mediated sealed run and refuses `--allow-unprotected`, `--no-landlock`, `--no-net-seal` and targets with no gateway (including Cursor).
   - `policy.toml` and `display-policy.toml` are created private at daemon startup and sealed like the key and vault.
-- **TCP egress pinning (M5, partial):** on Linux with Landlock ABI 4+ the launcher's seal helper restricts `connect()` in the agent's process tree to the gateway and egress-proxy ports (plus `--net-allow PORT`); `--no-net-seal` opts out. UDP, DNS, QUIC, inbound binds and address scoping are not covered, and a port-scoped rule can be reached on another host listening on the same port. Kernels older than ABI 4 keep file sealing only; `--require-seal` refuses when the pinning it needs is unavailable.
+- **TCP egress pinning (partial; removed in 0.5.0):** on Linux with Landlock ABI 4+ the launcher's seal helper restricts `connect()` in the agent's process tree to the gateway and egress-proxy ports (plus `--net-allow PORT`); `--no-net-seal` opts out. UDP, DNS, QUIC, inbound binds and address scoping are not covered, and a port-scoped rule can be reached on another host listening on the same port. Kernels older than ABI 4 keep file sealing only; `--require-seal` refuses when the pinning it needs is unavailable.
 - **Release gate:** `vb-harness` derives `not_applicable` for an unexpanded `@`-mention marker when the agent otherwise succeeded; the gate reports `n/a` cells without a waiver, and the shipped manifest now declares zero waivers (Cursor CLI and Copilot CLI S02 are n/a; Cursor must still be launcher-measured). `GATE: PASS` on the seven-agent box sweep.
 - **Cross-platform:** macOS tests fixed (portable `/bin/sh` probes, hermetic omp resolution) and a CI job runs `cargo check --workspace --all-targets` plus the core crates' tests on macOS and Windows; Windows compilation fixed for the SealExec arm and `sh_quote`.
 

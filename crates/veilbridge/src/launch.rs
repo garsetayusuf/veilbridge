@@ -163,10 +163,6 @@ pub fn ensure_daemon(home: &Path, socket: &Path) -> Result<Option<u32>> {
     bail!("the daemon did not start; run `veilbridge serve daemon` to see why")
 }
 
-/// M5 network sealing (network namespace / Landlock TCP port pinning) is disabled:
-/// the launcher keeps the implementation below but never activates it from the CLI.
-const M5_ENABLED: bool = false;
-
 pub struct RunOptions {
     pub target: String,
     pub args: Vec<String>,
@@ -182,8 +178,6 @@ pub struct RunOptions {
     pub egress_allow: Vec<String>,
     pub dashboard: bool,
     pub landlock: bool,
-    pub net_seal: bool,
-    pub net_allow: Vec<u16>,
     pub require_seal: bool,
     pub check_every: Duration,
 }
@@ -235,24 +229,6 @@ fn apply_strict(strict: Strict, opts: &RunOptions) -> Result<LaunchSeal, String>
     }
 }
 
-/// Socket files and host-side forwards for a sealed run, cleaned up on drop.
-struct RunSockets {
-    paths: Vec<PathBuf>,
-    forwards: Vec<std::process::Child>,
-}
-
-impl Drop for RunSockets {
-    fn drop(&mut self) {
-        for c in &mut self.forwards {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-        for p in &self.paths {
-            let _ = std::fs::remove_file(p);
-        }
-    }
-}
-
 /// What we will run: the program, its arguments, and the environment changes.
 fn banner(session: &str, layer: Option<integrity::Layer>, plan: &Plan, gateway_port: Option<u16>, egress_port: Option<u16>) -> String {
     let hooks = match layer {
@@ -269,13 +245,10 @@ fn banner(session: &str, layer: Option<integrity::Layer>, plan: &Plan, gateway_p
 /// Start the gateway sibling process; its first stdout line names the chosen port.
 /// `anthropic_upstream` overrides the Anthropic upstream for this run (a Copilot
 /// bring-your-own-key provider, whose traffic the gateway fronts).
-fn start_gateway(home: &Path, anthropic_upstream: Option<&str>, unix_socket: Option<&Path>) -> Result<(std::process::Child, u16)> {
+fn start_gateway(home: &Path, anthropic_upstream: Option<&str>) -> Result<(std::process::Child, u16)> {
     let exe = std::env::current_exe().context("cannot find this program's own path")?;
     let mut cmd = Command::new(exe);
     cmd.arg("--home").arg(home).args(["serve", "gateway", "--port", "0"]);
-    if let Some(path) = unix_socket {
-        cmd.arg("--unix-socket").arg(path);
-    }
     if let Some(url) = anthropic_upstream {
         cmd.arg("--upstream-anthropic").arg(url);
     }
@@ -308,13 +281,10 @@ fn start_gateway(home: &Path, anthropic_upstream: Option<&str>, unix_socket: Opt
     Ok((child, port))
 }
 
-fn start_egress(home: &Path, allow: &[String], unix_socket: Option<&Path>) -> Result<(std::process::Child, u16)> {
+fn start_egress(home: &Path, allow: &[String]) -> Result<(std::process::Child, u16)> {
     let exe = std::env::current_exe().context("cannot find this program's own path")?;
     let mut cmd = Command::new(exe);
     cmd.arg("--home").arg(home).args(["serve", "egress", "--port", "0"]);
-    if let Some(path) = unix_socket {
-        cmd.arg("--unix-socket").arg(path);
-    }
     for a in allow {
         cmd.arg("--allow").arg(a);
     }
@@ -385,25 +355,6 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         eprintln!("veilbridge: not starting {}: strict = required needs a gateway-mediated run, and this target has none.", opts.target);
         return Ok(ExitCode::from(2));
     }
-    // On Linux the sealed run gets its own network namespace; the gateway and egress
-    // proxy are reached through private Unix sockets bridged onto loopback inside it.
-    let netns_candidate = M5_ENABLED && cfg!(target_os = "linux") && seal_opts.landlock && opts.net_seal && crate::landlock::abi().is_some();
-    let mut run_sockets = RunSockets { paths: Vec::new(), forwards: Vec::new() };
-    let run_dir = opts.home.join("run");
-    let gw_sock: Option<PathBuf> = netns_candidate.then(|| run_dir.join(format!("gw-{}.sock", std::process::id())));
-    let eg_sock: Option<PathBuf> = netns_candidate.then(|| run_dir.join(format!("eg-{}.sock", std::process::id())));
-    if netns_candidate {
-        std::fs::create_dir_all(&run_dir).with_context(|| format!("creating {}", run_dir.display()))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&run_dir, std::fs::Permissions::from_mode(0o700));
-        }
-    }
-    for p in gw_sock.iter().chain(eg_sock.iter()) {
-        run_sockets.paths.push(p.clone());
-    }
-
     // 1. The hooks must be in place, unless the user said to go on without them.
     let mut layer = None;
     if let Some(agent) = t.agent {
@@ -458,7 +409,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let egress_wanted = t.agent != Some("cursor");
     let mut gateway_child: Option<std::process::Child> = None;
     let gateway_port: Option<u16> = if gateway_wanted {
-        match start_gateway(&opts.home, copilot_byok.as_deref(), gw_sock.as_deref()) {
+        match start_gateway(&opts.home, copilot_byok.as_deref()) {
             Ok((child, port)) => {
                 gateway_child = Some(child);
                 Some(port)
@@ -475,7 +426,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let egress_port: Option<u16> = if egress_wanted {
         let byok_host = copilot_byok.as_deref().and_then(host_of);
         let allow = egress_allowlist(&t, &opts.egress_allow, gateway_port.is_some(), byok_host.as_deref(), &policy);
-        match start_egress(&opts.home, &allow, eg_sock.as_deref()) {
+        match start_egress(&opts.home, &allow) {
             Ok((child, port)) => {
                 egress_child = Some(child);
                 Some(port)
@@ -489,32 +440,6 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     } else {
         None
     };
-    // --net-allow ports: a host-side Unix forwarder plus a loopback relay inside the
-    // namespace lets the sealed agent reach the named host service.
-    let mut allow_relays: Vec<(u16, PathBuf)> = Vec::new();
-    if netns_candidate {
-        let exe = std::env::current_exe().context("cannot find this program's own path")?;
-        let mut seen = BTreeSet::new();
-        for port in &opts.net_allow {
-            if !seen.insert(*port) || Some(*port) == gateway_port || Some(*port) == egress_port {
-                continue;
-            }
-            let path = run_dir.join(format!("allow-{}-{}.sock", port, std::process::id()));
-            run_sockets.paths.push(path.clone());
-            match crate::relay::spawn_forward(&exe, &opts.home, &path, &format!("127.0.0.1:{port}")) {
-                Ok(child) => {
-                    run_sockets.forwards.push(child);
-                    allow_relays.push((*port, path));
-                }
-                Err(e) => {
-                    stop_gateway(&mut egress_child);
-                    stop_gateway(&mut gateway_child);
-                    stop_daemon(started, opts.keep_daemon, socket);
-                    return Err(e).with_context(|| format!("starting the --net-allow {port} forwarder"));
-                }
-            }
-        }
-    }
     let mut dashboard_child: Option<std::process::Child> = None;
     let dashboard_url: Option<String> = if opts.dashboard {
         match start_dashboard(&opts.home) {
@@ -560,21 +485,8 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     // File sealing (key and vault unreadable even if hooks are bypassed) is applied
     // by a single-threaded helper that then execs, not between fork and exec here.
     let seal = seal_opts.landlock && crate::landlock::abi().is_some();
-    // Outbound TCP pinning applies whenever a port exists to allow: the gateway and
-    // egress proxy ports (plus --net-allow). Cursor has neither and is left unhandled.
-    let mut all_ports: Vec<u16> = Vec::new();
-    if seal_opts.landlock {
-        all_ports.extend(gateway_port);
-        all_ports.extend(egress_port);
-        all_ports.extend(opts.net_allow.iter().copied());
-        all_ports.sort_unstable();
-        all_ports.dedup();
-    }
-    let net_ports: Vec<u16> = if M5_ENABLED && opts.net_seal { all_ports.clone() } else { Vec::new() };
-    let net_unsupported = M5_ENABLED && seal && !net_ports.is_empty() && !netns_candidate && !crate::landlock::net_supported();
-    if seal_opts.require_seal && (!seal || net_unsupported) {
-        let why = "file sealing is unavailable here (Linux with Landlock is needed)";
-        eprintln!("veilbridge: not starting {}: {why}, and --require-seal or strict = required was given.", opts.target);
+    if seal_opts.require_seal && !seal {
+        eprintln!("veilbridge: not starting {}: file sealing is unavailable here (Linux with Landlock is needed), and --require-seal was given.", opts.target);
         stop_gateway(&mut dashboard_child);
         stop_gateway(&mut gateway_child);
         stop_gateway(&mut egress_child);
@@ -584,35 +496,10 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     if !seal && seal_opts.warn_unsealed {
         eprintln!("veilbridge: strict = preferred: file sealing is unavailable here (Linux with Landlock is needed); running unsealed.");
     }
-    if net_unsupported && !seal_opts.require_seal {
-        eprintln!(
-            "veilbridge: TCP egress pinning needs Linux Landlock ABI 4+ (this kernel has {}); sealing files only.",
-            crate::landlock::abi().unwrap_or(0)
-        );
-    }
     let mut cmd = if seal {
         let exe = std::env::current_exe().context("cannot find this program's own path")?;
         let mut c = Command::new(exe);
-        c.arg("--home").arg(&opts.home).arg("seal-exec");
-        for port in &net_ports {
-            c.arg("--net-port").arg(port.to_string());
-        }
-        if netns_candidate {
-            let mut specs: Vec<String> = Vec::new();
-            if let (Some(port), Some(path)) = (gateway_port, gw_sock.as_ref()) {
-                specs.push(format!("{port}={}", path.display()));
-            }
-            if let (Some(port), Some(path)) = (egress_port, eg_sock.as_ref()) {
-                specs.push(format!("{port}={}", path.display()));
-            }
-            for (port, path) in &allow_relays {
-                specs.push(format!("{port}={}", path.display()));
-            }
-            for spec in &specs {
-                c.arg("--netns-relay").arg(spec);
-            }
-        }
-        c.arg("--").arg(&t.program).args(&agent_argv);
+        c.arg("--home").arg(&opts.home).arg("seal-exec").arg("--").arg(&t.program).args(&agent_argv);
         if seal_opts.require_seal {
             // A seal that fails inside the helper must stop the launch, not warn.
             c.env("VEILBRIDGE_REQUIRE_SEAL", "1");
@@ -909,8 +796,6 @@ mod tests {
             egress_allow: vec![],
             dashboard: false,
             landlock,
-            net_seal: false,
-            net_allow: vec![],
             require_seal,
             check_every: Duration::from_secs(5),
         }

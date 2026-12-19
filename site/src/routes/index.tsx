@@ -32,7 +32,7 @@ import { cn } from '@/lib/utils'
 const INSTALL_URL = 'https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh'
 const PRERELEASE = 'v0.1.0-beta.1'
 const INSTALL_COMMAND = `curl -fsSL ${INSTALL_URL} | sh`
-// GitHub's "latest" skips pre-releases, so the first release has to be pinned by tag.
+// GitHub's "latest" serves the stable release; pre-releases have to be pinned by tag.
 const INSTALL_PRERELEASE_COMMAND = `curl -fsSL ${INSTALL_URL} | VEILBRIDGE_VERSION=${PRERELEASE} sh`
 
 const AGENTS = [
@@ -406,27 +406,25 @@ function Install() {
           Install
         </h2>
         <p className="mx-auto mt-2 max-w-[65ch] text-sm leading-[22px] text-muted-foreground">
-          {PRERELEASE}, the first pre-release, is out on GitHub Releases and installs on Linux. GitHub&apos;s latest
-          skips pre-releases, so pin the tag.
+          v0.1.0, the first stable release, is out on GitHub Releases and installs on Linux (x86_64 or aarch64).
         </p>
         <CodeBlock className="mx-auto mt-6 max-w-[640px] text-left">
           <CodeBlockHeader className="border-b border-border pb-2">
             <CodeBlockTitle className="font-mono text-xs text-faint">install</CodeBlockTitle>
             <CodeBlockActions className="opacity-100">
-              <CodeBlockCopyButton value={INSTALL_PRERELEASE_COMMAND} className="[&_svg]:size-4" />
+              <CodeBlockCopyButton value={INSTALL_COMMAND} className="[&_svg]:size-4" />
             </CodeBlockActions>
           </CodeBlockHeader>
           <CodeBlockContent wrap className="text-[13px] leading-[22px]">
             <span>
               <Tok kind="prompt">$ </Tok>
               <Tok kind="command">curl</Tok> <Tok kind="flag">-fsSL</Tok>{' '}
-              <Tok kind="url">{INSTALL_URL}</Tok> |{' '}
-              <Tok kind="flag">VEILBRIDGE_VERSION={PRERELEASE}</Tok> <Tok kind="command">sh</Tok>
+              <Tok kind="url">{INSTALL_URL}</Tok> | <Tok kind="command">sh</Tok>
             </span>
           </CodeBlockContent>
         </CodeBlock>
         <p className="mx-auto mt-3 max-w-[640px] font-mono text-xs leading-5 text-faint">
-          after a stable release: {INSTALL_COMMAND}
+          pre-release: {INSTALL_PRERELEASE_COMMAND}
         </p>
         <div className="mt-4 space-y-1.5 font-mono text-[13px] leading-5 text-muted-foreground">
           <p>veilbridge hooks install claude-code</p>

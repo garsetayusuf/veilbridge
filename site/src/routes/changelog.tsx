@@ -8,10 +8,16 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
-const VERSION = 'v0.1.0-beta.1'
+const VERSION = 'v0.1.0'
+const BETA = 'v0.1.0-beta.1'
 const ALPHA2 = 'v0.1.0-alpha.2'
 const PREVIOUS = 'v0.1.0-alpha.1'
 const DATE = '2026-12-19'
+
+const STABLE_CHANGES = [
+  'Promoted 0.1.0-beta.1 to the stable 0.1.0 release; no code changed since beta.1. latest now resolves to this release, so the unpinned installer command installs it without VEILBRIDGE_VERSION.',
+  'README, crate README and website updated for the stable release; the release gate for 2.0.0 stays documented.',
+] as const
 
 const BETA_CHANGES = [
   'Cursor CLI in the canary harness: the backend stand-in speaks the MCP and hook exec messages and ends each turn with a conversation checkpoint, so the MCP-result (S06) and follow-up (S10) scenarios run. Both leak unprotected and are clean or denied with Veilbridge. The backend-requested beforeSubmitPrompt hook runs and Veilbridge answers continue:false, but the prompt is already in the run request, so the pasted-prompt leak (S01) stays documented; S07 and S02 remain unmeasured.',
@@ -54,10 +60,34 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
+        <section aria-labelledby="v0-1-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-1-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Latest
+            </Badge>
+            <time dateTime={DATE} className="font-mono text-xs text-faint">
+              {DATE}
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            First stable release of the 0.1 line, after the alpha and beta pre-releases were tested and upgraded on
+            real Linux machines. No code changed since 0.1.0-beta.1.
+          </p>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Changed</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {STABLE_CHANGES.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+
         <section aria-labelledby="v0-1-0-beta-1" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="v0-1-0-beta-1" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
-              {VERSION}
+              {BETA}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
               Pre-release

@@ -8,7 +8,7 @@ Do not open a public issue for a vulnerability. Use GitHub's private "Report a v
 
 ## Supported versions
 
-The `0.1.x` line receives fixes until further notice. `0.1.0-alpha.1` was the first public pre-release; the current one is `0.1.0-beta.1`; while the project is in alpha and beta, fixes target the latest published pre-release and `main`. Pre-releases are early development builds and should not be used with real secrets yet.
+The `0.1.x` line receives fixes until further notice. `0.1.0` is the first stable release (after the `0.1.0-alpha.1`, `alpha.2` and `beta.1` pre-releases); while the project is in alpha and beta, fixes target the latest published pre-release and `main`. Pre-releases are early development builds and should not be used with real secrets yet.
 
 ## In scope
 

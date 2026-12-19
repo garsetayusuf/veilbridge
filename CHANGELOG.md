@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.1.0] - 2026-12-19
+
+First stable release of the `0.1` line. No code changed since `0.1.0-beta.1`; this release closes the first public pre-release cycle (`alpha.1`, `alpha.2`, `beta.1`) after installs, upgrades and measurements on real Linux machines.
+
+### Changed
+
+- Promoted `0.1.0-beta.1` to the stable `0.1.0` release; `latest` now resolves to this release, so the unpinned installer command installs it without `VEILBRIDGE_VERSION`.
+- README, crate README and website updated for the stable release; the release gate for `2.0.0` stays documented.
+
 ## [0.1.0-beta.1] - 2026-12-19
 
 First beta pre-release. No runtime behaviour changed since `alpha.2`; this release updates the measured evidence and documentation.
@@ -53,7 +62,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.1.0-beta.1...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0
 [0.1.0-beta.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-beta.1
 [0.1.0-alpha.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-alpha.2
 [0.1.0-alpha.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-alpha.1

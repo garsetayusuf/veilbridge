@@ -11,8 +11,7 @@ export const Route = createFileRoute('/docs/')({
 
 const INSTALL_URL = 'https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh'
 const PRERELEASE = 'v0.1.0-beta.1'
-// GitHub's "latest" skips pre-releases, so the first release has to be pinned by tag.
-const INSTALL_PRERELEASE_COMMAND = `curl -fsSL ${INSTALL_URL} | VEILBRIDGE_VERSION=${PRERELEASE} sh`
+const INSTALL_COMMAND = `curl -fsSL ${INSTALL_URL} | sh`
 
 const NEXT_PAGES = [
   { to: '/docs/cli', title: 'CLI reference', body: 'Every command, the agent ids and the exit codes.' },
@@ -93,10 +92,13 @@ function DocsOverview() {
 
       <DocH2 id="quick-start">Quick start</DocH2>
       <DocP>
-        The first pre-release, <InlineCode>{PRERELEASE}</InlineCode>, is on GitHub Releases and installs on Linux
-        (x86_64 or aarch64). GitHub&apos;s latest skips pre-releases, so pin the tag:
+        <InlineCode>v0.1.0</InlineCode> is out on GitHub Releases and installs on Linux (x86_64 or aarch64):
       </DocP>
-      <CommandBlock label="install" command={INSTALL_PRERELEASE_COMMAND} />
+      <CommandBlock label="install" command={INSTALL_COMMAND} />
+      <DocP>
+        GitHub&apos;s latest skips pre-releases; pin one with <InlineCode>VEILBRIDGE_VERSION</InlineCode> (for example
+        <InlineCode>VEILBRIDGE_VERSION={PRERELEASE}</InlineCode>).
+      </DocP>
       <DocP>
         Start the daemon in one shell. It is the long-lived process that holds your secrets, and every other command
         talks to it over a private local socket.

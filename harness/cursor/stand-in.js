@@ -10,7 +10,7 @@
 // The message layouts were read from the CLI's own bundled schema; only the fields used here
 // are encoded. Usage: node stand-in.js PORT CAPTURE_DIR 'JSON steps'
 //   steps: [{"shell":"cat .env"}, {"read":"/path/.env"}, {"mcp":{"tool":"get_customer","args":{"id":1}}},
-//           {"hook":"beforeSubmitPrompt"}]
+//           {"hook":"beforeSubmitPrompt"}, {"subagent":{"type":"explore","prompt":"read the file"}}]
 "use strict";
 const http = require("http"), http2 = require("http2"), net = require("net"), fs = require("fs"), zlib = require("zlib");
 
@@ -88,8 +88,8 @@ const turnEnded = () => serverMsg(1, ld(14, cat(int(2, 1))));             // int
 // the checkpoint as the chat's root blob; that is also what makes `--continue` find the chat.
 const history = [];
 const checkpoint = () => serverMsg(3, cat(...history.map((h) => ld(1, Buffer.from(JSON.stringify({ role: "tool", content: h }))))));
-const execMsg = (id, step, prompt, conversation) => {
-  const execId = `exec-${id}`, callId = `call-${id}`;
+const execMsg = (seq, step, strId, prompt, conversation) => {
+  const execId = `exec-${strId}`, callId = `call-${strId}`;
   let args;
   if (step.shell !== undefined) args = ld(2, cat(str(1, step.shell), str(2, step.cwd || process.env.PROJECT_DIR || "/"), int(3, 30000), str(4, callId), ld(8, Buffer.alloc(0))));
   else if (step.read !== undefined) args = ld(7, cat(str(1, step.read), str(2, callId)));
@@ -108,20 +108,23 @@ const execMsg = (id, step, prompt, conversation) => {
   } else if (step.hook === "beforeSubmitPrompt") {
     // execute_hook_args 27 > ExecuteHookArgs.request 1 > before_submit_prompt 7 > query
     args = ld(27, ld(1, ld(7, cat(str(1, prompt), str(4, conversation)))));
+  } else if (step.subagent !== undefined) {
+    // subagent_args 28: the CLI starts the subagent as a second Run stream of its own.
+    args = ld(28, cat(str(1, callId), str(2, step.subagent.type || "explore"), str(3, "vb-model"), str(4, step.subagent.prompt || ""), int(5, 1)));
   } else args = ld(2, cat(str(1, "true"), str(2, process.env.PROJECT_DIR || "/"), int(3, 30000), str(4, callId)));
-  return serverMsg(2, cat(int(1, id), args, str(15, execId)));            // exec_server_message
+  return serverMsg(2, cat(int(1, seq), args, str(15, execId)));            // exec_server_message
 };
 
 // Steps are shared by every stream of the process: a `--continue` follow-up or a subagent
-// continues the script where the previous turn stopped.
+// continues the script where the previous turn stopped. Each stream keeps its own turn state.
 let next = 0;
 const h2 = http2.createServer();
 h2.on("stream", (stream, headers) => {
   if (!String(headers[":path"]).includes("AgentService/Run")) { stream.respond({ ":status": 404 }); return stream.end(); }
   stream.respond({ ":status": 200, "content-type": "application/connect+proto" });
-  let buf = Buffer.alloc(0), pending = 0, started = false, done = false, prompt = "", conversation = "";
+  let buf = Buffer.alloc(0), pending = 0, started = false, done = false, execN = 0, prompt = "", conversation = "";
   const sendNext = () => {
-    if (next < steps.length) { pending++; stream.write(execMsg(++next, steps[next - 1], prompt, conversation)); return; }
+    if (next < steps.length) { pending++; const stepNo = ++next; stream.write(execMsg(++execN, steps[stepNo - 1], stepNo, prompt, conversation)); return; }
     if (!done) { done = true; stream.write(textDelta("OK")); stream.write(turnEnded()); stream.write(checkpoint()); stream.write(envelope(Buffer.from("{}"), 2)); stream.end(); }
   };
   stream.on("data", (chunk) => {

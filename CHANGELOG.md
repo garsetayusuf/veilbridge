@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [Unreleased]
+
+### Changed
+
+- Cursor CLI in the canary harness: the backend stand-in now speaks the subagent exec message and continues the script across the subagent's second stream, so the subagent-read scenario (S07) runs. It leaks unprotected and is clean with Veilbridge (the subagent's read is denied). Cursor's remaining unmeasured cell is the `@`-mention (S02).
+
 ## [0.1.0] - 2026-12-19
 
 First stable release of the `0.1` line. No code changed since `0.1.0-beta.1`; this release closes the first public pre-release cycle (`alpha.1`, `alpha.2`, `beta.1`) after installs, upgrades and measurements on real Linux machines.

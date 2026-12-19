@@ -253,6 +253,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
             "read" => t.input.get("path").map(|p| serde_json::json!({ "read": p })),
             "mcp" => t.input.get("tool").map(|tool| serde_json::json!({ "mcp": { "tool": tool, "args": t.input.get("args").cloned().unwrap_or_default() } })),
             "hook" => t.input.get("event").map(|event| serde_json::json!({ "hook": event })),
+            "subagent" => t.input.get("prompt").map(|prompt| serde_json::json!({ "subagent": { "type": t.input.get("type"), "prompt": prompt } })),
             _ => None,
         })
         .collect();

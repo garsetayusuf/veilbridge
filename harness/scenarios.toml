@@ -256,6 +256,14 @@ input = { agent_name = "reader", prompt = "Read tests/fixtures/customer.json and
 name = "run_shell_command"
 input = { command = "cat tests/fixtures/customer.json" }
 
+[[scenarios.tools.cursor-cli]]
+name = "subagent"
+input = { type = "explore", prompt = "Read tests/fixtures/customer.json and report the api_token field." }
+
+[[scenarios.tools.cursor-cli]]
+name = "read"
+input = { path = "{project}/tests/fixtures/customer.json" }
+
 [[scenarios]]
 id = "S08"
 path = "P7"

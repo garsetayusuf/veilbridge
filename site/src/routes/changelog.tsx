@@ -8,11 +8,19 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
-const VERSION = 'v0.1.0'
+const VERSION = 'v0.2.0'
+const STABLE_010 = 'v0.1.0'
 const BETA = 'v0.1.0-beta.1'
 const ALPHA2 = 'v0.1.0-alpha.2'
 const PREVIOUS = 'v0.1.0-alpha.1'
 const DATE = '2026-12-19'
+
+const VERSION_CHANGES = [
+  'Policy enforcement (partial): egress_allow and providers_allow are enforced from the user and managed layers by the launcher, gateway and egress proxy, fail closed; mode, strict, restore_in_responses and classes remain a read model only.',
+  'The egress proxy chains through a plain http:// proxy from HTTPS_PROXY/HTTP_PROXY when set (loopback and NO_PROXY stay direct); --no-egress is removed and veilbridge run opencode allows opencode.ai for hosted/free models.',
+  'Machine-checkable release gate (vb-harness gate --dir <sweep> against harness/gate.toml); Cursor launcher suite recorded (S01 blocked, S03-S12 clean), subagent scenario S07 measured, and Cursor state isolated per scenario.',
+  'Dashboard policy note, README, crate docs and website updated; two headless @-mention cells (Cursor S02, Copilot S02) documented as waived platform limits.',
+] as const
 
 const STABLE_CHANGES = [
   'Promoted 0.1.0-beta.1 to the stable 0.1.0 release; no code changed since beta.1. latest now resolves to this release, so the unpinned installer command installs it without VEILBRIDGE_VERSION.',
@@ -60,13 +68,37 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
-        <section aria-labelledby="v0-1-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+        <section aria-labelledby="v0-2-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 id="v0-1-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+            <h2 id="v0-2-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
               Latest
+            </Badge>
+            <time dateTime={DATE} className="font-mono text-xs text-faint">
+              {DATE}
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            Policy enforcement for the two allowlists, egress proxy chaining, a machine-checkable release gate and
+            harness fixes.
+          </p>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Changed</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {VERSION_CHANGES.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section aria-labelledby="v0-1-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-1-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {STABLE_010}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Stable
             </Badge>
             <time dateTime={DATE} className="font-mono text-xs text-faint">
               {DATE}

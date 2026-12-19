@@ -10,7 +10,7 @@ Swap secrets for placeholders before they reach the model.
 </div>
 
 > [!WARNING]
-> **Early development — `v0.1.0` is the first stable release of the 0.1 line. Do not rely on it with real secrets yet.**
+> **Early development — `v0.2.0`. Do not rely on it with real secrets yet.**
 > **Shown:** on the command-line versions of seven coding agents, on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran ([evidence matrix](harness/README.md#evidence-matrix)), **with one exception: a secret typed or pasted into an interactive Cursor prompt gets through** (Cursor's hooks run only after its backend has the prompt). A prompt given on the command line through `veilbridge run` is checked first, and that path was clean.
 > **Not shown:** other agents; the desktop apps; macOS and Windows; a live model choosing its own tools; secrets in places or forms the tests did not plant; and an agent sending a file to another host by a route the egress proxy or the shell-command check does not catch. `veilbridge run` wires a provider gateway for agents that can use one, starts an egress proxy (host allowlist and plain-HTTP body scanning; a process that ignores proxy variables can bypass it), and hooks deny a shell command that posts a credential file. OS-level network pinning is not built. Cursor's CLI cannot use the gateway or egress wiring at all.
 
@@ -46,7 +46,7 @@ flowchart LR
 
 ## Status: what is tested, and where
 
-**Current release: `v0.1.0` (2026-12-19).** The first stable release of the `0.1` line, after the pre-releases `0.1.0-alpha.1`, `0.1.0-alpha.2` and `0.1.0-beta.1` were tested and upgraded on real Linux machines. Linux only; the `0.1.x` line is the only supported line.
+**Current release: `v0.2.0` (2026-12-19).** Adds enforcement of the `egress_allow` and `providers_allow` policy keys, egress proxy chaining through an upstream HTTP proxy, a machine-checkable release gate, and the Cursor launcher suite. Linux only; the `0.2.x` line is the supported line.
 
 | | Tested | Not tested |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ The installer downloads the release for your machine from GitHub Releases, verif
 curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh
 ```
 
-**Pre-releases must be pinned.** GitHub's "latest" release skips pre-releases; `v0.1.0` is the current stable release, so the command above installs it. To install a pre-release or an older tag, name it with `VEILBRIDGE_VERSION`, for example `VEILBRIDGE_VERSION=v0.1.0-beta.1`.
+**Pre-releases must be pinned.** GitHub's "latest" release skips pre-releases; `v0.2.0` is the current stable release, so the command above installs it. To install a pre-release or an older tag, name it with `VEILBRIDGE_VERSION`, for example `VEILBRIDGE_VERSION=v0.1.0`.
 
 The installer runs on Linux x86_64 and aarch64 only and refuses other platforms by name; it needs `curl` and `sha256sum` or `shasum`. The dashboard is embedded in the release binary.
 
@@ -241,9 +241,9 @@ Speed, in a release build on one Linux container: the detection engine scans 100
 | M4: Gateway + broker | Local provider gateway sanitizing whole model requests; execution broker restoring placeholders only inside commands; egress proxy; look-alike stand-ins for reversible values; display-only restoration; policy store, dashboard console and session tracking | Built and measured (gateway-only clean on model-bound paths for six agents; launcher + gateway + egress clean on Claude Code); broker built (`veilbridge exec`, MCP `exec`, hook rewriting for Claude Code, oh-my-pi and OpenCode 1.x/2.x); `egress_allow` and `providers_allow` enforced from the user + managed layers; `mode`, `strict`, `restore_in_responses` and `classes` read model only |
 | M5: Seal (CLI) | OS-level network pinning / egress sealing, DNS handling and allowlist tightening beyond the proxy | Not started |
 | M6: Seal (desktop and Windows) | Desktop surface adapters, macOS profile and Windows filtering | Not started; macOS and Windows not run |
-| M7: Release and expand | Installer `install.sh` and release workflow (Linux x86_64/aarch64, SHA-256 checksums); remaining agents; entity recognition (NER) | In progress: pre-releases `v0.1.0-alpha.1`, `v0.1.0-alpha.2`, `v0.1.0-beta.1` and stable `v0.1.0` (2026-12-19); NER not built; final target `2.0.0` |
+| M7: Release and expand | Installer `install.sh` and release workflow (Linux x86_64/aarch64, SHA-256 checksums); remaining agents; entity recognition (NER) | In progress: pre-releases `v0.1.0-alpha.1`, `v0.1.0-alpha.2`, `v0.1.0-beta.1`, stable `v0.1.0` and `v0.2.0` (2026-12-19); NER not built; final target `2.0.0` |
 
-**Version ladder:** `0.1.0` now (stable) → further `0.1.x` fixes → minor releases → final target `2.0.0`. Pre-releases are published as GitHub pre-releases and must be pinned with `VEILBRIDGE_VERSION` when installing.
+**Version ladder:** `0.2.0` now → further minor releases → final target `2.0.0`. Pre-releases are published as GitHub pre-releases and must be pinned with `VEILBRIDGE_VERSION` when installing.
 
 **Release gate for 2.0.0.** Every agent must pass before the final release: for each supported agent at a pinned version, every harness scenario must have a reproducible result of **Clean** or **Blocked**, with zero leaked cells. An untested (`–`) or inconclusive (`?`) cell is not a pass and blocks the release until it runs or until a documented platform limit comes with a verified compensating control and a reviewed waiver; a leaked cell always blocks. Current gate items still open: Cursor's headless `@`-mention (S02, waived) and Copilot CLI's headless `@`-mention (S02, waived), policy enforcement (read model only), and the untested macOS/Windows and network-pinning work (M5, M6). Cursor's gate report is measured through the launcher (`veilbridge run cursor`), where the pasted-prompt scenario is blocked; hooks alone without the launcher still leak that one scenario, so the launcher is the supported path.
 

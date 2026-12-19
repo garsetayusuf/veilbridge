@@ -8,17 +8,6 @@ use std::time::Duration;
 
 use crate::integrity::{self, Layer, Where};
 
-/// The agents, the program each one is started as, and how Veilbridge names it.
-pub const AGENTS: [(&str, &str); 7] = [
-    ("claude-code", "claude"),
-    ("codex", "codex"),
-    ("gemini-cli", "gemini"),
-    ("copilot-cli", "copilot"),
-    ("opencode", "opencode"),
-    ("omp", "omp"),
-    ("cursor", "cursor-agent"),
-];
-
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Level {
     Ok,
@@ -93,9 +82,11 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
         Some(Some(true)) => out.push(line(Level::Ok, "boot service", "installed", None)),
         Some(Some(false)) => out.push(line(Level::Warn, "boot service", "installed for a different program or home", Some("veilbridge service install"))),
     }
-    // Each agent.
-    for (agent, program) in AGENTS {
-        let found = which(program);
+    // Each agent. The program it is started as comes from the launcher's target table,
+    // so the two cannot drift.
+    for agent in crate::agents::AGENTS {
+        let program = crate::launch::target(agent).program;
+        let found = which(&program);
         let w = where_for(agent);
         let v = integrity::check(agent, &w);
         let installed = found.as_ref().map(|p| version(p).unwrap_or_else(|| p.display().to_string()));

@@ -1170,9 +1170,10 @@ fn user_hooks_installed(agent: &str, config_dir: Option<PathBuf>) -> bool {
 /// Where an agent's hooks should be, for the checks.
 #[cfg(unix)]
 fn where_for(agent: &str, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf) -> Result<integrity::Where> {
-    let config_dir = match agent {
-        "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "opencode" | "omp" | "cursor" => agent_settings(agent, config_dir)?.parent().map(Path::to_path_buf).unwrap_or_default(),
-        _ => PathBuf::new(),
+    let config_dir = if agents::resolve(agent).is_some() {
+        agent_settings(agent, config_dir)?.parent().map(Path::to_path_buf).unwrap_or_default()
+    } else {
+        PathBuf::new()
     };
     Ok(integrity::Where { config_dir, paths: managed::Paths { system_dir: system_dir_for(agent, system_dir)?, managed_dir }, project: std::env::current_dir().unwrap_or_default() })
 }

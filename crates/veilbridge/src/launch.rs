@@ -910,7 +910,7 @@ mod tests {
 
     fn strict_run_opts(allow_unprotected: bool, require_managed: bool, require_seal: bool, landlock: bool) -> RunOptions {
         RunOptions {
-            target: "claude".into(),
+            target: "claude-code".into(),
             args: vec![],
             home: PathBuf::from("/tmp/vb-home"),
             where_: Where {

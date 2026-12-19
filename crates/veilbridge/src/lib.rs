@@ -28,6 +28,7 @@ pub mod launch;
 pub mod mcp;
 pub mod service;
 pub mod tamper;
+pub mod update;
 #[cfg(unix)]
 pub mod managed;
 
@@ -181,6 +182,21 @@ enum Command {
     /// Check the whole setup (home folder, daemon, boot service, every agent) and say how to fix
     /// what is wrong. Exits 1 if something is.
     Doctor,
+    /// Replace this program with a published release (checksum-verified), without reinstalling.
+    Update {
+        /// Only report whether a newer release exists; change nothing.
+        #[arg(long)]
+        check: bool,
+        /// The release tag to install (default: latest; pre-releases must be named).
+        #[arg(long)]
+        version: Option<String>,
+        /// The releases URL (for mirrors and tests).
+        #[arg(long)]
+        base_url: Option<String>,
+        /// Install here instead of replacing this binary.
+        #[arg(long)]
+        dest: Option<PathBuf>,
+    },
     /// Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS.
     Service {
         /// What to do: install, uninstall or status.
@@ -726,6 +742,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let (text, bad) = doctor::render(&lines);
             print!("{text}");
             Ok(if bad { ExitCode::from(1) } else { ExitCode::SUCCESS })
+        }
+        Command::Update { check, version, base_url, dest } => {
+            let code = update::update(update::UpdateOptions { check, version, base_url, dest })?;
+            Ok(ExitCode::from(code as u8))
         }
         Command::Exec { session, env, argv } => {
             let session = session.or_else(|| std::env::var("VEILBRIDGE_SESSION").ok()).context("no session: pass --session or run through `veilbridge run`")?;

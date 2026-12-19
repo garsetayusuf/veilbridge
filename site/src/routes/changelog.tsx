@@ -8,6 +8,7 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
+const VERSION_071 = 'v0.7.1'
 const VERSION_070 = 'v0.7.0'
 const VERSION_060 = 'v0.6.0'
 const VERSION_050 = 'v0.5.0'
@@ -21,6 +22,10 @@ const BETA = 'v0.1.0-beta.1'
 const ALPHA2 = 'v0.1.0-alpha.2'
 const PREVIOUS = 'v0.1.0-alpha.1'
 const DATE = '2026-12-19'
+
+const CHANGES_071_ADDED = [
+  'veilbridge update [--check] [--version TAG] [--base-url URL] [--dest PATH]: replaces the running program with a published GitHub release binary, verified against the release\u2019s SHASUMS256.txt, without reinstalling through install.sh. The release layout is the installer\u2019s (veilbridge-<target>.tar.gz plus SHASUMS256.txt); --version pins a tag (pre-releases must be named; VEILBRIDGE_VERSION is honored when the flag is absent), --base-url (or VEILBRIDGE_BASE_URL) selects a mirror, and --dest PATH installs elsewhere instead of replacing the running binary. The archive is verified before anything is written (a mismatch refuses with exit 2 and leaves the old binary); --check downloads and verifies the release, prints the available version and changes nothing; a release that is already the running version is not reinstalled. Otherwise the new binary is written beside the destination and atomically renamed into place, keeping the destination\u2019s mode (and making it executable if it was not). Linux only (x86_64/aarch64), the same platform rule as install.sh. A running daemon or dashboard keeps the old version until it is restarted.',
+] as const
 
 const CHANGES_070_ADDED = [
   'mode = "human_only" asks for approval: a broker exec that references a session alias answers approval_required with an approval id and queues an in-memory request (TTL 600 s, max 64, single-use, bound to the exact project/session/cwd/argv/env); views show the command as submitted (normally placeholders) and environment variable names only, never secret values. CLI exec polls up to VEILBRIDGE_APPROVAL_TIMEOUT_SECS (default 120 s), veilbridge approvals list|approve ID|deny ID decide, timeout/deny/expiry runs nothing, and commands with no alias still run. Dashboard Approvals page (/approvals, 8 locales) with GET /api/approvals and POST /api/approvals/decide {id, approve} under the same auth/CSRF rules; MCP exec polls the same way and retries the approved command once.',
@@ -132,13 +137,36 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
+        <section aria-labelledby="v0-7-1" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-7-1" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_071}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Latest
+            </Badge>
+            <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
+              2026-12-20
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            Self-update: veilbridge update replaces the binary with a published release after verifying its checksum.
+          </p>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Added</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {CHANGES_071_ADDED.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+
         <section aria-labelledby="v0-7-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="v0-7-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION_070}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
-              Latest
+              Stable
             </Badge>
             <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
               2026-12-20

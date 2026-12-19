@@ -399,3 +399,97 @@ fn human_only_exec_waits_for_an_approval_and_then_runs_once() {
     let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     assert!(text.contains("timed out") && !text.contains(secret), "{text}");
 }
+
+/// The release asset target for this machine (the test runs on Linux in Docker and macOS
+/// locally; only Linux is a release platform, so the name is spelled the same way here).
+fn update_target() -> String {
+    match std::env::consts::ARCH {
+        "aarch64" => "aarch64-unknown-linux-gnu".into(),
+        other => format!("{other}-unknown-linux-gnu"),
+    }
+}
+
+fn tar_gz(name: &str, payload: &str) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut tar = Vec::new();
+    let mut header = [0u8; 512];
+    header[..name.len()].copy_from_slice(name.as_bytes());
+    let size = format!("{:0>11}", format!("{:o}", payload.len()));
+    header[124..135].copy_from_slice(size.as_bytes());
+    header[156] = b'0';
+    tar.extend_from_slice(&header);
+    tar.extend_from_slice(payload.as_bytes());
+    tar.resize(1024, 0);
+    let mut gz = Vec::new();
+    let mut enc = flate2::write::GzEncoder::new(&mut gz, flate2::Compression::fast());
+    enc.write_all(&tar).unwrap();
+    enc.finish().unwrap();
+    gz
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A one-shot HTTP release server: SHASUMS256.txt gets `sums`, every other path `archive`.
+fn serve_release(archive: Vec<u8>, sums: String) -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let mut buf = [0u8; 4096];
+            let n = std::io::Read::read(&mut stream, &mut buf).unwrap_or(0);
+            let request = String::from_utf8_lossy(&buf[..n]).to_string();
+            let body = if request.contains("SHASUMS256.txt") { sums.clone().into_bytes() } else { archive.clone() };
+            let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\ncontent-type: application/octet-stream\r\nconnection: close\r\n\r\n", body.len());
+            let _ = std::io::Write::write_all(&mut stream, head.as_bytes());
+            let _ = std::io::Write::write_all(&mut stream, &body);
+        }
+    });
+    port
+}
+
+#[test]
+fn update_replaces_the_binary_only_after_the_checksum_matches() {
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("veilbridge");
+    std::fs::write(&dest, "old").unwrap();
+    let asset = format!("veilbridge-{}.tar.gz", update_target());
+    let archive = tar_gz("veilbridge", "#!/bin/sh\necho veilbridge 9.9.9\n");
+    let sums = format!("{}  {asset}\n", sha256_hex(&archive));
+    let base = |port: u16| format!("http://127.0.0.1:{port}/releases");
+    let run = |args: &[&str]| std::process::Command::new(BIN).arg("update").args(args).output().unwrap();
+
+    // --check reports the available version and changes nothing.
+    let port = serve_release(archive.clone(), sums.clone());
+    let o = run(&["--check", "--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("9.9.9"), "{}", String::from_utf8_lossy(&o.stdout));
+    assert_eq!(std::fs::read_to_string(&dest).unwrap(), "old");
+
+    // A checksum that does not match refuses and leaves the old binary.
+    let port = serve_release(archive.clone(), format!("{}  {asset}\n", "0".repeat(64)));
+    let o = run(&["--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(2), "{}", String::from_utf8_lossy(&o.stdout));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("checksum mismatch"), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(std::fs::read_to_string(&dest).unwrap(), "old");
+
+    // A verified archive replaces the destination.
+    let port = serve_release(archive, sums);
+    let o = run(&["--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("updated"), "{}", String::from_utf8_lossy(&o.stdout));
+    assert!(std::fs::read_to_string(&dest).unwrap().contains("9.9.9"));
+
+    // The same version is not downloaded again over itself.
+    let same = tar_gz("veilbridge", &format!("#!/bin/sh\necho veilbridge {}\n", env!("CARGO_PKG_VERSION")));
+    let sums = format!("{}  {asset}\n", sha256_hex(&same));
+    let port = serve_release(same, sums);
+    std::fs::write(&dest, "old").unwrap();
+    let o = run(&["--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("already up to date"), "{}", String::from_utf8_lossy(&o.stdout));
+    assert_eq!(std::fs::read_to_string(&dest).unwrap(), "old");
+}

@@ -92,12 +92,18 @@ function DocsOverview() {
 
       <DocH2 id="quick-start">Quick start</DocH2>
       <DocP>
-        <InlineCode>v0.7.0</InlineCode> is out on GitHub Releases and installs on Linux (x86_64 or aarch64):
+        <InlineCode>v0.7.1</InlineCode> is out on GitHub Releases and installs on Linux (x86_64 or aarch64):
       </DocP>
       <CommandBlock label="install" command={INSTALL_COMMAND} />
       <DocP>
         GitHub&apos;s latest skips pre-releases; pin one with <InlineCode>VEILBRIDGE_VERSION</InlineCode> (for example
         <InlineCode>VEILBRIDGE_VERSION={PRERELEASE}</InlineCode>).
+      </DocP>
+      <DocP>
+        To update an installed copy in place, run <InlineCode>veilbridge update</InlineCode>: it downloads the release,
+        verifies its checksum and replaces the binary atomically (Linux x86_64/aarch64, like the installer).{' '}
+        <InlineCode>veilbridge update --check</InlineCode> only reports the available version, and{' '}
+        <InlineCode>--version TAG</InlineCode> pins a release (pre-releases must be named).
       </DocP>
       <DocP>
         Start the daemon in one shell. It is the long-lived process that holds your secrets, and every other command

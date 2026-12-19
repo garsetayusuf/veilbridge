@@ -2,7 +2,7 @@
 
 The daemon and its command line. `veilbridge serve daemon` runs the long-lived process that holds your secrets; every other command is a client that talks to it over a private local socket.
 
-> Early release (`v0.7.0`). With hooks installed it keeps registered secrets out of prompts and tool output for seven coding agents, and a launcher keeps them out of the agent's environment. The numbers below were measured in Docker with scripted tool calls. A provider gateway sanitizes whole model requests, and `veilbridge run` also starts an egress proxy: an allowlist of hosts plus plain-HTTP body scanning apply, and hooks deny a shell command that visibly posts a credential file. On Linux, Landlock file sealing keeps the daemon's key, vault and policy files unreadable to the launched agent. Cursor cannot use the gateway or egress wiring at all (private backend protocol) and was explicitly skipped for this release. See Limits.
+> Early release (`v0.7.1`). With hooks installed it keeps registered secrets out of prompts and tool output for seven coding agents, and a launcher keeps them out of the agent's environment. The numbers below were measured in Docker with scripted tool calls. A provider gateway sanitizes whole model requests, and `veilbridge run` also starts an egress proxy: an allowlist of hosts plus plain-HTTP body scanning apply, and hooks deny a shell command that visibly posts a credential file. On Linux, Landlock file sealing keeps the daemon's key, vault and policy files unreadable to the launched agent. Cursor cannot use the gateway or egress wiring at all (private backend protocol) and was explicitly skipped for this release. See Limits.
 
 ## Commands
 
@@ -30,6 +30,7 @@ The daemon and its command line. `veilbridge serve daemon` runs the long-lived p
 | `veilbridge skill install AGENT` | Tell an agent to use that tool for files that may hold credentials (a skill for Claude Code, a rule for Cursor, a marked block in the instructions file of the others). `AGENT` may also be `agents` (the shared `~/.agents` folder) or `all`; `skill remove AGENT` undoes it |
 | `veilbridge doctor` | Check the whole setup: home folder permissions, daemon, boot service, and every agent's hooks, with the command that fixes each problem. Exits 1 on a failure |
 | `veilbridge service install\|uninstall\|status` | Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS |
+| `veilbridge update [--check] [--version TAG] [--base-url URL] [--dest PATH]` | Replace this program with a published release binary, checksum-verified against the release's `SHASUMS256.txt`, without reinstalling through `install.sh`. Linux only (x86_64/aarch64). `--check` downloads and verifies the release, prints the available version and changes nothing; `--version` pins a tag (pre-releases must be named; `VEILBRIDGE_VERSION` is honored when absent); `--base-url` (or `VEILBRIDGE_BASE_URL`) selects a mirror; `--dest PATH` installs elsewhere (default: the running executable). A running daemon or dashboard keeps the old version until it is restarted |
 | `veilbridge serve mcp` | The MCP server itself. The agent starts it |
 | `veilbridge serve gateway [--port N] [--upstream-anthropic URL] [--upstream-openai URL] [--upstream-google URL]` | The provider gateway itself. `veilbridge run` starts one per run; see [The gateway](#the-gateway) |
 | `veilbridge exec [--session S] [--env NAME=VALUE]... -- CMD...` | Broker exec: resolves placeholder arguments/environment for this session inside the child process only; output returns sanitized. Under `mode = "human_only"` an exec that references an alias requests approval (`approval_required` with an approval id), waits up to `VEILBRIDGE_APPROVAL_TIMEOUT_SECS` (default 120 s) for a decision, and runs once approved; timeout, deny or expiry runs nothing (fail closed). Hooks rewrite shell calls carrying placeholders into this form |
@@ -47,7 +48,7 @@ Exit codes: 0 success; 1 `scan` found secrets, or `hooks check` or `doctor` foun
 
 ```
 $ veilbridge status
-daemon running, version 0.7.0
+daemon running, version 0.7.1
   up for 0s, 1 requests served
   0 secrets known, 0 tokens in the vault
 
@@ -182,7 +183,7 @@ The hooks are what enforce, and they work whether or not the agent cooperates. `
 
 ## Installing
 
-The current stable release is `v0.7.0` (Linux x86_64 and aarch64); `v0.1.0-alpha.1` was the first public pre-release. The repository's installer verifies the download's SHA-256 checksum against the release's `SHASUMS256.txt` and puts `veilbridge` in `~/.local/bin` (`VEILBRIDGE_PREFIX` overrides the folder). Once a stable release exists, the latest can be installed with:
+The current stable release is `v0.7.1` (Linux x86_64 and aarch64); `v0.1.0-alpha.1` was the first public pre-release. The repository's installer verifies the download's SHA-256 checksum against the release's `SHASUMS256.txt` and puts `veilbridge` in `~/.local/bin` (`VEILBRIDGE_PREFIX` overrides the folder). Once a stable release exists, the latest can be installed with:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh
@@ -195,6 +196,10 @@ curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/instal
 ```
 
 The release workflow builds the web dashboard, embeds it in the binary, and publishes the Linux tarballs with `SHASUMS256.txt` to GitHub Releases. To run unreleased code, use Docker (see the root README); the daemon and the CLI have to run in the same container, because they talk over a Unix socket in the daemon's home folder.
+
+### Updating
+
+`veilbridge update` replaces an installed binary with a published release without rerunning the installer. It downloads the same `veilbridge-<target>.tar.gz` and `SHASUMS256.txt` as `install.sh` (from `/releases/latest/download`, or `/releases/download/<tag>` for `--version TAG`), verifies the SHA-256 checksum before writing anything (a mismatch refuses with exit 2 and leaves the old binary), and atomically renames the new binary into place, keeping the destination's mode (and making it executable if it was not). Like `install.sh` it is Linux-only (x86_64 and aarch64). `--check` downloads and verifies the release, prints the available version and changes nothing; if the release is the running version it prints "already up to date" and does not replace it. `--version TAG` pins a release (pre-releases must be named; `VEILBRIDGE_VERSION` is honored when the flag is absent), `--base-url URL` (or `VEILBRIDGE_BASE_URL`) selects a mirror, and `--dest PATH` installs elsewhere instead of replacing the running binary. A running daemon or dashboard keeps the old version until it is restarted.
 
 ## Tested
 

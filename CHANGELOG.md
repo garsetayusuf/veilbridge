@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.7.1] - 2026-12-20
+
+### Added
+
+- **`veilbridge update [--check] [--version TAG] [--base-url URL] [--dest PATH]`.** Replaces the running program with a published GitHub release binary, verified against the release's `SHASUMS256.txt`, without reinstalling through `install.sh`. The release layout is the installer's (`veilbridge-<target>.tar.gz` plus `SHASUMS256.txt`); `--version` pins a tag (pre-releases must be named; `VEILBRIDGE_VERSION` is honored when the flag is absent), `--base-url` (or `VEILBRIDGE_BASE_URL`) selects a mirror, and `--dest PATH` installs elsewhere instead of replacing the running binary. The archive is verified before anything is written (a mismatch refuses with exit 2 and leaves the old binary); `--check` downloads and verifies the release, prints the available version and changes nothing; a release that is already the running version is not reinstalled. Otherwise the new binary is written beside the destination and atomically renamed into place, keeping the destination's mode (and making it executable if it was not). Linux only (x86_64/aarch64), the same platform rule as `install.sh`. A running daemon or dashboard keeps the old version until it is restarted.
+
 ## [0.7.0] - 2026-12-20
 
 Policy class changes apply in place, `human_only` asks for approval, a display-only CLI, at-rest transcript scrubbing, and deterministic PII/pattern additions.
@@ -179,7 +185,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.1
 [0.7.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.0
 [0.6.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.6.0
 [0.5.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.5.0

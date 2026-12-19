@@ -766,7 +766,9 @@ fn session_reports_registered_and_authenticated() {
 /// `veilbridge --home HOME dashboard reset-password` with `input` on standard input.
 fn reset_password(home: &Path, input: &str) -> std::process::Output {
     let mut child = common::vb(home).args(["dashboard", "reset-password"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    // A refused password may already have ended the child, closing its stdin: that is
+    // not an error here (the output is what the test checks).
+    let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
     child.wait_with_output().unwrap()
 }
 

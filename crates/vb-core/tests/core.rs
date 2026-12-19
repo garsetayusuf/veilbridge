@@ -833,3 +833,43 @@ fn scrub_replaces_only_registered_secrets_and_leaves_ordinary_text_alone() {
     assert_eq!(data.text, plain);
     assert!(data.replacements.is_empty());
 }
+
+#[test]
+fn approvals_survive_a_daemon_restart_and_ids_continue() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let mut core = Core::open(&home).unwrap();
+    add(&mut core, "KEY", KEY, "use_only");
+    let clean = core.handle(Body::Sanitize { project: "p".into(), session: "s1".into(), text: format!("k {KEY}") }).into_data::<SanitizeData>().unwrap().text;
+    let alias = clean.trim_start_matches("k ").to_string();
+    assert!(alias.starts_with('<'), "{alias}");
+    std::fs::write(home.join("policy.toml"), "mode = \"human_only\"\n").unwrap();
+    assert_eq!(err_code(exec(&mut core, "p", "s1", &["/bin/echo", &alias])), code::APPROVAL_REQUIRED);
+    let id = core.handle(Body::ApprovalList).into_data::<vb_ipc::ApprovalListData>().unwrap().approvals.last().unwrap().id;
+
+    // A restart keeps the pending request, and its file is private.
+    drop(core);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(home.join("approvals.json")).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let mut core = Core::open(&home).unwrap();
+    let list: vb_ipc::ApprovalListData = core.handle(Body::ApprovalList).into_data().unwrap();
+    assert_eq!(list.approvals.len(), 1);
+    assert_eq!((list.approvals[0].id, list.approvals[0].status.as_str()), (id, "pending"));
+
+    // A decision persists too.
+    let decided: vb_ipc::ApprovalData = core.handle(Body::ApprovalDecide { approval_id: id, approve: true }).into_data().unwrap();
+    assert_eq!(decided.status, "approved");
+    drop(core);
+    let mut core = Core::open(&home).unwrap();
+    let list: vb_ipc::ApprovalListData = core.handle(Body::ApprovalList).into_data().unwrap();
+    assert_eq!(list.approvals[0].status, "approved");
+
+    // Ids continue after a restart and never repeat.
+    assert_eq!(err_code(exec(&mut core, "p", "s1", &["/bin/echo", &alias])), code::APPROVAL_REQUIRED);
+    let list: vb_ipc::ApprovalListData = core.handle(Body::ApprovalList).into_data().unwrap();
+    let new_id = list.approvals.last().unwrap().id;
+    assert!(new_id > id, "{new_id} must be after {id}");
+}

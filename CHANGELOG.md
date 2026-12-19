@@ -22,6 +22,7 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ### Changed
 
+- **Pending approvals survive a daemon restart:** the `human_only` queue is saved to a private `approvals.json` in the daemon home (0600, sealed from a launched agent, best effort) and reloaded at startup, with ids continuing after the highest stored one.
 - **`update` rolls back and can restart:** a new binary is proven to run in place before the old one is dropped, so a bad release restores the previous binary instead of leaving a broken install; `--restart` restarts the installed daemon service after updating.
 - **oh-my-pi managed install warns when it is shadowed:** if another `omp` comes before the system folder on `PATH`, `hooks install omp --managed` says so, because that shell would start the real program without Veilbridge's wrapper (`veilbridge run omp` is the way to be sure).
 - **`run`/`shell` help grouped:** the shared flags are grouped by purpose (Environment, Protection, Services, Locations, Tuning) and `-h` shows only the everyday ones, ending with a pointer to `--help` for the rest.

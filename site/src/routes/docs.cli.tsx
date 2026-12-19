@@ -113,7 +113,7 @@ const GROUPS: { title: string; commands: [command: string, description: string][
       ],
       [
         'veilbridge approvals list|approve ID|deny ID',
-        'List human_only restore requests and decide them. Views show the command as submitted (normally placeholders) and environment variable names only, never secret values; requests are in memory, TTL 600 s, max 64, single-use, and bound to the exact project/session/cwd/argv/env. The dashboard Approvals page (/approvals) uses GET /api/approvals and POST /api/approvals/decide {id, approve} under the same auth/CSRF rules as other writes.',
+        'List human_only restore requests and decide them. Views show the command as submitted (normally placeholders) and environment variable names only, never secret values; requests survive a daemon restart in a private file, TTL 600 s, max 64, single-use, and bound to the exact project/session/cwd/argv/env. The dashboard Approvals page (/approvals) uses GET /api/approvals and POST /api/approvals/decide {id, approve} under the same auth/CSRF rules as other writes.',
       ],
       [
         'veilbridge serve egress [--port N] [--allow HOST]...',

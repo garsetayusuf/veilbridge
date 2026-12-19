@@ -1094,7 +1094,7 @@ pub(crate) fn sh_quote(p: &Path) -> String {
 
 fn protected_files(home: &Path) -> Vec<PathBuf> {
     let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
-    ["root.key", "vault.db", "vault.db-wal", "vault.db-shm", vb_core::DISPLAY_POLICY_FILE, vb_core::policy::USER_POLICY_FILE, dashboard::ACCOUNT_FILE]
+    ["root.key", "vault.db", "vault.db-wal", "vault.db-shm", vb_core::APPROVALS_FILE, vb_core::DISPLAY_POLICY_FILE, vb_core::policy::USER_POLICY_FILE, dashboard::ACCOUNT_FILE]
         .iter()
         .map(|n| home.join(n))
         .collect()

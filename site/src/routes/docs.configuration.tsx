@@ -248,7 +248,7 @@ function ConfigurationPage() {
         <li>
           <InlineCode>mode = &quot;human_only&quot;</InlineCode>: asks for approval instead of restoring aliases
           automatically. A broker <InlineCode>exec</InlineCode> that references a session alias answers{' '}
-          <InlineCode>approval_required</InlineCode> with an approval id and queues a pending request in memory (TTL
+          <InlineCode>approval_required</InlineCode> with an approval id and queues a pending request (persisted privately across restarts; TTL
           600 s, max 64, single-use, bound to the exact project/session/cwd/argv/env). The views expose no secret
           values — the command is shown as submitted (normally placeholders) and environment variable names only.
           Commands with no alias still run. CLI: <InlineCode>veilbridge exec</InlineCode> polls up to{' '}

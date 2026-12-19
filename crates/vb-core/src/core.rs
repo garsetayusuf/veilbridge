@@ -71,9 +71,12 @@ fn rss_bytes() -> u64 {
     }
 }
 
+/// The file in the daemon home where pending approvals survive a daemon restart.
+pub const APPROVALS_FILE: &str = "approvals.json";
+
 /// One pending human-only restore request; keeps no secret values (argv/env hold
 /// placeholders and environment names only, as the caller sent them).
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PendingApproval {
     pub id: u64,
     pub project: String,
@@ -116,6 +119,9 @@ impl Core {
         // seal them: a missing file could be created by the agent instead.
         ensure_private_file(&home.join(crate::policy::USER_POLICY_FILE))?;
         ensure_private_file(&home.join(crate::display::DISPLAY_POLICY_FILE))?;
+        // Approvals outlive a daemon restart; the file is private and sealed like the policy.
+        ensure_private_file(&home.join(APPROVALS_FILE))?;
+        let (approvals, next_approval) = load_approvals(home);
         let key = load_or_create_root_key(&home.join("root.key"))?;
         let mut raw = *key;
         let keys = Keys::new(1, raw);
@@ -136,8 +142,8 @@ impl Core {
             requests_failed: 0,
             latencies: Latencies::default(),
             load_failed: report.failed,
-            approvals: std::cell::RefCell::new(Vec::new()),
-            next_approval: std::cell::Cell::new(1),
+            approvals: std::cell::RefCell::new(approvals),
+            next_approval: std::cell::Cell::new(next_approval),
         };
         core.reindex();
         Ok(core)
@@ -345,15 +351,44 @@ impl Core {
             status: "pending".to_string(),
             created_at: now,
         });
+        drop(approvals);
+        self.save_approvals();
         id
+    }
+
+    /// Write the queue to the daemon home (0600, atomic). Best effort: the in-memory
+    /// queue is the authority while the daemon runs, and the file only makes pending
+    /// requests survive a restart.
+    fn save_approvals(&self) {
+        let Ok(text) = serde_json::to_string_pretty(&*self.approvals.borrow()) else { return };
+        let path = self.home.join(APPROVALS_FILE);
+        let tmp = self.home.join(format!(".{APPROVALS_FILE}.tmp"));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        use std::io::Write as _;
+        if let Ok(mut f) = opts.open(&tmp)
+            && f.write_all(text.as_bytes()).is_ok()
+        {
+            let _ = std::fs::rename(&tmp, &path);
+        }
     }
 
     fn expire_approvals(&self) {
         let now = unix_now();
+        let mut changed = false;
         for a in self.approvals.borrow_mut().iter_mut() {
             if matches!(a.status.as_str(), "pending" | "approved") && now.saturating_sub(a.created_at) > APPROVAL_TTL_SECS {
                 a.status = "expired".to_string();
+                changed = true;
             }
+        }
+        if changed {
+            self.save_approvals();
         }
     }
 
@@ -386,7 +421,10 @@ impl Core {
         if a.status == "pending" {
             a.status = if approve { "approved" } else { "denied" }.to_string();
         }
-        Some(vb_ipc::ApprovalData { id: a.id, status: a.status.clone() })
+        let data = vb_ipc::ApprovalData { id: a.id, status: a.status.clone() };
+        drop(approvals);
+        self.save_approvals();
+        Some(data)
     }
 
     /// An approval is single-use and bound to the exact request it was shown for.
@@ -551,6 +589,16 @@ fn ensure_private_file(path: &Path) -> std::io::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
         Err(e) => Err(e),
     }
+}
+
+/// The saved approvals and the next id, which continues after the highest stored one.
+fn load_approvals(home: &Path) -> (Vec<PendingApproval>, u64) {
+    let list: Vec<PendingApproval> = std::fs::read_to_string(home.join(APPROVALS_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let next = list.iter().map(|a| a.id).max().unwrap_or(0) + 1;
+    (list, next)
 }
 
 fn create_private_dir(path: &Path) -> std::io::Result<()> {

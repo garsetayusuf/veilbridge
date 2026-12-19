@@ -2199,6 +2199,7 @@ dependencies = [
  "base64",
  "getrandom 0.4.4",
  "hex",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror",

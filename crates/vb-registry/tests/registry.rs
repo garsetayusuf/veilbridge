@@ -118,7 +118,7 @@ fn every_item_remembers_where_it_came_from() {
     scan_all(&mut reg, &project, Some(&home));
     let stripe = reg.items().iter().find(|i| i.name() == "STRIPE_SECRET_KEY").unwrap();
     let p = &stripe.provenance[0];
-    assert!(p.source.ends_with("project/.env"));
+    assert!(p.source.replace('\\', "/").ends_with("project/.env"));
     assert_eq!((p.kind, p.line), (Some(SourceKind::DotEnv), 3));
     assert!(p.last_seen > 1_700_000_000);
     assert_eq!(stripe.reason, Reason::ProviderKey("stripe-key"));

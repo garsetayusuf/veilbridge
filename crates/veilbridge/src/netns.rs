@@ -65,15 +65,17 @@ mod linux {
         // From here the namespace exists; any failure must stop the launch rather than
         // fall back (the process already has no route).
         let broken = super::EnterError::Broken;
-        // The new user namespace starts with no mapping; map the caller's own id to
-        // root inside it, which grants CAP_NET_ADMIN over the new network namespace.
+        // Map the caller's own uid/gid to the SAME id inside the namespace. Mapping to
+        // 0 would make the agent see uid 0 and some agents refuse to run as root; the
+        // creator keeps CAP_NET_ADMIN over the new namespace regardless, which is
+        // enough to bring loopback up with an ioctl before any exec.
         if let Err(e) = std::fs::write("/proc/self/setgroups", "deny")
             && e.kind() != io::ErrorKind::NotFound
         {
             return Err(broken(e));
         }
-        std::fs::write("/proc/self/uid_map", format!("0 {uid} 1\n")).map_err(broken)?;
-        std::fs::write("/proc/self/gid_map", format!("0 {gid} 1\n")).map_err(broken)?;
+        std::fs::write("/proc/self/uid_map", format!("{uid} {uid} 1\n")).map_err(broken)?;
+        std::fs::write("/proc/self/gid_map", format!("{gid} {gid} 1\n")).map_err(broken)?;
         bring_lo_up().map_err(broken)
     }
 

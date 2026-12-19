@@ -2156,7 +2156,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "vb-canary"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "base64",
@@ -2171,7 +2171,7 @@ dependencies = [
 
 [[package]]
 name = "vb-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "getrandom 0.4.4",
@@ -2190,7 +2190,7 @@ dependencies = [
 
 [[package]]
 name = "vb-detect"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "getrandom 0.4.4",
@@ -2207,7 +2207,7 @@ dependencies = [
 
 [[package]]
 name = "vb-harness"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2227,7 +2227,7 @@ dependencies = [
 
 [[package]]
 name = "vb-ipc"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "libc",
  "serde",
@@ -2238,7 +2238,7 @@ dependencies = [
 
 [[package]]
 name = "vb-registry"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "hex",
@@ -2254,7 +2254,7 @@ dependencies = [
 
 [[package]]
 name = "vb-vault"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "chacha20poly1305",
@@ -2279,7 +2279,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "veilbridge"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "argon2",

@@ -8,12 +8,19 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
-const VERSION = 'v0.2.0'
+const VERSION = 'v0.2.1'
+const VERSION_020 = 'v0.2.0'
 const STABLE_010 = 'v0.1.0'
 const BETA = 'v0.1.0-beta.1'
 const ALPHA2 = 'v0.1.0-alpha.2'
 const PREVIOUS = 'v0.1.0-alpha.1'
 const DATE = '2026-12-19'
+
+const CHANGES_021 = [
+  'Policies: the project path Input and Refresh button align on one row (hint below; stacks on mobile); the icon swaps for a spinner while loading so the button width does not jump.',
+  'Secrets: the trash/remove action uses the destructive button style and keeps the destructive confirmation.',
+  'Activity/Audit rows with a JSON payload and every Sessions row open a wide dialog with pretty-printed JSON and a copy button; Activity logs OpenCode and oh-my-pi refusals under opencode and omp instead of shim. All new strings translated in 8 locales.',
+] as const
 
 const VERSION_CHANGES = [
   'Policy enforcement (partial): egress_allow and providers_allow are enforced from the user and managed layers by the launcher, gateway and egress proxy, fail closed; mode, strict, restore_in_responses and classes remain a read model only.',
@@ -68,13 +75,36 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
-        <section aria-labelledby="v0-2-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+        <section aria-labelledby="v0-2-1" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 id="v0-2-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+            <h2 id="v0-2-1" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
               Latest
+            </Badge>
+            <time dateTime={DATE} className="font-mono text-xs text-faint">
+              {DATE}
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            Dashboard follow-up: UI fixes from feedback and agent names in Activity.
+          </p>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Fixed</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {CHANGES_021.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section aria-labelledby="v0-2-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-2-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_020}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Stable
             </Badge>
             <time dateTime={DATE} className="font-mono text-xs text-faint">
               {DATE}

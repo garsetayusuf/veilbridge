@@ -684,7 +684,8 @@ fn human_only_mode_refuses_alias_restoration_but_runs_plain_commands() {
     std::fs::write(home.join("policy.toml"), "mode = \"human_only\"\n").unwrap();
 
     assert_eq!(err_code(exec(&mut core, p, "s1", &["/bin/echo", "<S1>"])), code::NOT_PERMITTED);
-    let plain = exec(&mut core, p, "s1", &["/bin/echo", "hello"]).into_data::<vb_ipc::ExecData>().unwrap();
+    let plain_argv: &[&str] = if cfg!(windows) { &["cmd", "/C", "echo", "hello"] } else { &["/bin/echo", "hello"] };
+    let plain = exec(&mut core, p, "s1", plain_argv).into_data::<vb_ipc::ExecData>().unwrap();
     assert!(plain.stdout.contains("hello"), "{:?}", plain.stdout);
 
     // A project file cannot opt back into automatic restoration.

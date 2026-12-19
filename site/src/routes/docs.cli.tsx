@@ -39,7 +39,7 @@ const GROUPS: { title: string; commands: [command: string, description: string][
       ],
       ['veilbridge secret list', 'List the secrets and where each came from. Values are never shown.'],
       ['veilbridge secret remove NAME', 'Remove a secret from the vault by name.'],
-      ['veilbridge discover [DIR]', 'List credential files without reading them. --include-home also looks in your home folder.'],
+      ['veilbridge secret discover [DIR]', 'List credential files without reading them. --include-home also looks in your home folder. The old veilbridge discover is a hidden alias for one release and prints a deprecation notice.'],
     ],
   },
   {

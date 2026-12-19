@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [Unreleased]
+
+### Changed
+
+- **Sectioned `--help`:** the top-level commands are grouped by purpose (Everyday, Agents, Text tools, Broker, Processes, Maintenance), the help opens with a four-line quick start and ends with the exit codes. A golden test compares every help screen against a committed baseline, so no command or option is lost.
+- **Agent aliases everywhere:** `run`, `hooks`, `mcp` and `skill` share one resolver, so `claude`, `gemini`, `copilot` and `cursor-agent` mean the same agent in all of them (the resolved name is printed when an alias is used).
+
+### Deprecated
+
+- **`veilbridge discover`** is now `veilbridge secret discover`. The old command stays as a hidden alias for one release, prints a notice on stderr, and behaves identically (same output and exit code).
+
 ## [0.7.2] - 2026-12-20
 
 `veilbridge update --dest` now compares against the destination's own version.

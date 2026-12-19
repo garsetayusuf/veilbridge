@@ -649,3 +649,25 @@ fn every_agent_alias_resolves_the_same_for_hooks_mcp_skill_and_run() {
         assert_eq!(code(&o), 0, "{cmd} {extra}: {}", err(&o));
     }
 }
+
+#[test]
+fn discover_is_now_secret_discover_with_the_same_output() {
+    let (d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    let project = d.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join(".env"), "KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP\n").unwrap();
+    let root = project.to_str().unwrap();
+    let old = cli(&home, &["discover", root], "");
+    let new = cli(&home, &["secret", "discover", root], "");
+    assert_eq!(code(&old), code(&new));
+    assert_eq!(out(&old), out(&new), "the deprecated alias must print the same list");
+    assert!(out(&old).contains(".env"), "{}", out(&old));
+    assert!(err(&old).contains("discover is now secret discover"), "{}", err(&old));
+    assert!(!err(&new).contains("discover is now"), "{}", err(&new));
+    // The hidden alias is gone from --help, the new command is there.
+    let help = cli(&home, &["--help"], "");
+    assert!(!out(&help).contains("discover"), "{}", out(&help));
+    let help = cli(&home, &["secret", "--help"], "");
+    assert!(out(&help).contains("discover"), "{}", out(&help));
+}

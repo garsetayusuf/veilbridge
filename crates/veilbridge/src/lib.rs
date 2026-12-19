@@ -250,7 +250,8 @@ enum Command {
         #[arg(long)]
         no_activate: bool,
     },
-    /// List credential files (.env, .npmrc, ...) without reading them.
+    /// Deprecated: use `secret discover`. Kept for one release; prints a notice.
+    #[command(hide = true)]
     Discover {
         /// The folder to look in (default: the current directory).
         dir: Option<PathBuf>,
@@ -495,6 +496,14 @@ enum SecretCommand {
     List,
     /// Remove a stored secret by name.
     Remove { name: String },
+    /// List credential files (.env, .npmrc, ...) without reading them.
+    Discover {
+        /// The folder to look in (default: the current directory).
+        dir: Option<PathBuf>,
+        /// Also look for the usual credential files in your home folder.
+        #[arg(long)]
+        include_home: bool,
+    },
 }
 
 /// Everything `veilbridge` does, as the program's entry point: parse the command line, run it, and
@@ -958,25 +967,32 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("{} {}", if r.removed { "removed" } else { "not found:" }, r.name);
             Ok(ExitCode::SUCCESS)
         }
+        Command::Secret(SecretCommand::Discover { dir, include_home }) => discover(&home, dir, include_home),
         Command::Discover { dir, include_home } => {
-            let root = match dir {
-                Some(d) => d,
-                None => std::env::current_dir()?,
-            };
-            let home_folder = if include_home { std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|h| h.to_string_lossy().into_owned()) } else { None };
-            let r: DiscoverData = call(&home, Body::Discover { root: std::fs::canonicalize(&root)?.display().to_string(), home: home_folder })?;
-            if r.candidates.is_empty() {
-                println!("no credential files found");
-            }
-            for c in &r.candidates {
-                println!("{:<16} {}", c.kind, c.path);
-            }
-            if !r.candidates.is_empty() {
-                eprintln!("veilbridge: nothing was read. Use `veilbridge secret import <file>` for the ones you want.");
-            }
-            Ok(ExitCode::SUCCESS)
+            eprintln!("discover is now secret discover");
+            discover(&home, dir, include_home)
         }
     }
+}
+
+/// List credential files under `dir` (or the current folder) without reading them.
+fn discover(home: &Path, dir: Option<PathBuf>, include_home: bool) -> Result<ExitCode> {
+    let root = match dir {
+        Some(d) => d,
+        None => std::env::current_dir()?,
+    };
+    let home_folder = if include_home { std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|h| h.to_string_lossy().into_owned()) } else { None };
+    let r: DiscoverData = call(home, Body::Discover { root: std::fs::canonicalize(&root)?.display().to_string(), home: home_folder })?;
+    if r.candidates.is_empty() {
+        println!("no credential files found");
+    }
+    for c in &r.candidates {
+        println!("{:<16} {}", c.kind, c.path);
+    }
+    if !r.candidates.is_empty() {
+        eprintln!("veilbridge: nothing was read. Use `veilbridge secret import <file>` for the ones you want.");
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn daemon(home: &Path) -> Result<()> {

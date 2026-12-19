@@ -147,7 +147,7 @@ Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_
 | `secret import FILE...` | Reads credential files (`.env`, `.npmrc`, `.pypirc`, AWS, Docker, Kubernetes, git, Terraform) and records the secrets in them |
 | `secret list` | Lists the secrets and where each came from. Never shows a value |
 | `secret remove NAME` | Removes a registered secret by name (its registry entry and vault token); an unknown name is an error |
-| `discover [DIR]` | Lists credential files it finds, without reading them (`--include-home` also looks in your home folder) |
+| `secret discover [DIR]` | Lists credential files it finds, without reading them (`--include-home` also looks in your home folder). The old top-level `discover` still works as a hidden alias for one release and prints a deprecation notice |
 | `scan [FILE]` | Finds secrets in a file or standard input (`--json`, `--scope`, `--countries`). Exits 1 if it finds any, so it works in CI |
 | `sanitize [FILE]` | Prints the text with every secret replaced by a placeholder (`--project`, `--session`) |
 | `display [--project P] --session S [FILE]` | Display-only restoration: prints the text with reversible session aliases shown only when the effective display policy is `display_only`; honors policy class overrides; secrets and redactions are never restored. Never feed its output back into agent context |

@@ -33,7 +33,7 @@ const PATH_FIELDS: [&str; 5] = ["file_path", "path", "notebook_path", "filePath"
 const READ_ONLY: [&str; 12] = ["cat", "ls", "head", "tail", "grep", "rg", "stat", "wc", "diff", "jq", "less", "file"];
 /// `veilbridge` subcommands an agent may run: they read, work on text it was given,
 /// or run through the broker (which restores values only inside its child process).
-const AGENT_SAFE_SUBCOMMANDS: [&str; 6] = ["status", "scan", "sanitize", "discover", "exec", "--version"];
+const AGENT_SAFE_SUBCOMMANDS: [&str; 5] = ["status", "scan", "sanitize", "exec", "--version"];
 
 /// Classify a path or a word of a command.
 pub fn classify(path: &str) -> Option<Class> {

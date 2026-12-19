@@ -637,6 +637,14 @@ fn sa_id_ok(d: &[u32]) -> bool {
     d.len() == 13 && luhn(d) && valid_date(2000, d[2] * 10 + d[3], d[4] * 10 + d[5])
 }
 
+/// A labelled name whose value is only a type or placeholder word (`first_name: String`)
+/// is code, not a person.
+fn name_is_a_type(hit: &str) -> bool {
+    const TYPE_WORDS: [&str; 18] = ["String", "Vec", "Option", "Result", "HashMap", "BTreeMap", "Boolean", "Integer", "Object", "Array", "Date", "Path", "Text", "Error", "Type", "Value", "Number", "Record"];
+    let value = hit.rsplit([':', '=']).next().unwrap_or(hit).trim().trim_matches(['"', '\'']);
+    !value.is_empty() && value.split_whitespace().all(|word| TYPE_WORDS.contains(&word))
+}
+
 /// One capitalized name token: a word, an initial with its period, or a hyphenated or
 /// apostrophe compound (`Jean-Luc`, `O'Brien`).
 const NAME_TOKEN: &str = r"(?:[A-Z]\.|[A-Z][a-zA-Z]*(?:['-][A-Z][a-zA-Z]*)*)";
@@ -1043,7 +1051,10 @@ impl PiiSet {
             push("address", "--", m, 0.75);
         }
         for m in self.name.find_iter(data) {
-            push("name", "--", m, 0.75);
+            // `first_name: String` is code, not a person.
+            if !name_is_a_type(&text(&m)) {
+                push("name", "--", m, 0.75);
+            }
         }
         hits.extend(extra);
         resolve(hits)
@@ -1142,7 +1153,7 @@ mod tests {
         for text in ["Dr. Grace Hopper", "Patient Name: Ada Lovelace", "full_name: Grace Hopper", "Mr. O'Brien-Smith", "Ms. J. K. Rowling"] {
             assert!(kinds(text).contains(&"name"), "{text} -> {:?}", kinds(text));
         }
-        for text in ["name: foo", "filename: main.rs", r#"customer_name = """#, "the quick brown fox", "Name: x"] {
+        for text in ["name: foo", "filename: main.rs", r#"customer_name = """#, "the quick brown fox", "Name: x", "first_name: String", "last_name: Option"] {
             assert!(!kinds(text).contains(&"name"), "{text} -> {:?}", kinds(text));
         }
     }

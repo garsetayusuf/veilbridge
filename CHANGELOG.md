@@ -22,6 +22,7 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ### Changed
 
+- **Name detection ignores type words:** a labelled value that is only a type or placeholder word (`first_name: String`, `last_name: Option`) is code, not a person. The false-positive benchmark is otherwise unchanged (765 hits, 1.52 per 10,000 lines on the dependency source tree), because most of its hits are genuine emails, phone numbers and addresses in dependency sources.
 - **Pending approvals survive a daemon restart:** the `human_only` queue is saved to a private `approvals.json` in the daemon home (0600, sealed from a launched agent, best effort) and reloaded at startup, with ids continuing after the highest stored one.
 - **`update` rolls back and can restart:** a new binary is proven to run in place before the old one is dropped, so a bad release restores the previous binary instead of leaving a broken install; `--restart` restarts the installed daemon service after updating.
 - **oh-my-pi managed install warns when it is shadowed:** if another `omp` comes before the system folder on `PATH`, `hooks install omp --managed` says so, because that shell would start the real program without Veilbridge's wrapper (`veilbridge run omp` is the way to be sure).

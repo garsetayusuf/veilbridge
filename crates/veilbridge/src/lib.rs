@@ -26,6 +26,10 @@ pub mod integrity;
 #[cfg(unix)]
 pub mod launch;
 pub mod mcp;
+#[cfg(unix)]
+pub mod netns;
+#[cfg(unix)]
+pub mod relay;
 pub mod service;
 pub mod tamper;
 #[cfg(unix)]
@@ -76,9 +80,29 @@ enum Command {
         /// TCP ports the sealed process may connect to (Landlock ABI 4+; repeatable).
         #[arg(long = "net-port", value_name = "PORT")]
         net_port: Vec<u16>,
+        /// A loopback bridge to start inside the sealed network namespace, as
+        /// `PORT=UNIX_SOCKET` (repeatable). Turns on network-namespace sealing.
+        #[arg(long = "netns-relay", value_name = "PORT=PATH")]
+        netns_relay: Vec<String>,
         /// The command and its arguments, after `--`.
         #[arg(last = true, required = true)]
         argv: Vec<String>,
+    },
+    /// Internal: TCP-loopback to Unix-socket relay used inside a sealed namespace.
+    #[command(hide = true)]
+    Relay {
+        #[arg(long)]
+        port: u16,
+        #[arg(long)]
+        unix: PathBuf,
+    },
+    /// Internal: Unix-socket to host loopback TCP forwarder for --net-allow ports.
+    #[command(hide = true)]
+    Forward {
+        #[arg(long)]
+        unix: PathBuf,
+        #[arg(long)]
+        target: String,
     },
     /// Show whether the daemon is running and what it holds.
     Status,
@@ -245,6 +269,9 @@ enum ServeCommand {
         /// Google upstream base URL.
         #[arg(long)]
         upstream_google: Option<String>,
+        /// Also listen on this Unix socket (internal: used by the sealed launcher).
+        #[arg(long, hide = true)]
+        unix_socket: Option<PathBuf>,
     },
     /// Run the egress proxy: only allowlisted hosts may be reached directly, and
     /// plain-HTTP bodies are scanned for secrets. `veilbridge run` starts one per run.
@@ -255,6 +282,9 @@ enum ServeCommand {
         /// A host the agent may reach directly (repeatable; subdomains included).
         #[arg(long = "allow", value_name = "HOST")]
         allow: Vec<String>,
+        /// Also listen on this Unix socket (internal: used by the sealed launcher).
+        #[arg(long, hide = true)]
+        unix_socket: Option<PathBuf>,
     },
     /// Run the local web dashboard: a loopback-only page and API for the daemon.
     /// `veilbridge run` starts one per run.
@@ -432,12 +462,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let home = home_dir(cli.home)?;
     match cli.command {
         Command::Serve(ServeCommand::Daemon) => daemon(&home).map(|_| ExitCode::SUCCESS),
-        Command::Serve(ServeCommand::Gateway { port, upstream_anthropic, upstream_openai, upstream_google }) => gateway::run(gateway::GatewayConfig {
+        Command::Serve(ServeCommand::Gateway { port, upstream_anthropic, upstream_openai, upstream_google, unix_socket }) => gateway::run(gateway::GatewayConfig {
             port,
             home,
             upstream_anthropic: upstream_anthropic.unwrap_or_else(|| "https://api.anthropic.com".into()),
             upstream_openai: upstream_openai.unwrap_or_else(|| "https://api.openai.com/v1".into()),
             upstream_google: upstream_google.unwrap_or_else(|| "https://generativelanguage.googleapis.com".into()),
+            unix_socket,
         })
         .map(|_| ExitCode::SUCCESS),
         Command::Hook { .. } => unreachable!("handled in main"),
@@ -501,7 +532,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("removed {} hook entries from {}", install::uninstall_for(&agent, &settings)?, settings.display());
             Ok(ExitCode::SUCCESS)
         }
-        Command::Serve(ServeCommand::Egress { port, allow }) => egress::run(egress::EgressConfig { port, home, allow }).map(|_| ExitCode::SUCCESS),
+        Command::Serve(ServeCommand::Egress { port, allow, unix_socket }) => egress::run(egress::EgressConfig { port, home, allow, unix_socket }).map(|_| ExitCode::SUCCESS),
         Command::Serve(ServeCommand::Dashboard { port, no_open }) => dashboard::run(dashboard::DashboardConfig { port, home, open: !no_open }).map(|_| ExitCode::SUCCESS),
         Command::Serve(ServeCommand::Mcp) => {
             let socket = socket_path(&home);
@@ -512,13 +543,49 @@ fn run(cli: Cli) -> Result<ExitCode> {
             mcp::serve(std::io::stdin().lock(), std::io::stdout().lock(), &mut server)?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::SealExec { net_port, argv } => {
+        Command::SealExec { net_port, netns_relay, argv } => {
             #[cfg(unix)]
             {
                 let protected = protected_files(&home);
-                let require_net = std::env::var_os("VEILBRIDGE_REQUIRE_SEAL").is_some();
-                if let Err(e) = landlock::seal(&protected, &net_port, require_net) {
-                    if require_net {
+                let require_seal = std::env::var_os("VEILBRIDGE_REQUIRE_SEAL").is_some();
+                let mut in_netns = false;
+                let mut bridges: Vec<std::process::Child> = Vec::new();
+                if !netns_relay.is_empty() {
+                    match netns::enter() {
+                        Ok(()) => {
+                            in_netns = true;
+                            let exe = std::env::current_exe().context("cannot find this program's own path")?;
+                            for spec in &netns_relay {
+                                let Some((port, path)) = spec.split_once('=') else {
+                                    bail!("bad --netns-relay value {spec:?} (expected PORT=PATH)");
+                                };
+                                let port: u16 = port.parse().with_context(|| format!("bad relay port {port:?}"))?;
+                                match relay::spawn_bridge(&exe, &home, port, Path::new(path)) {
+                                    Ok(child) => bridges.push(child),
+                                    Err(e) => {
+                                        for b in &mut bridges {
+                                            let _ = b.kill();
+                                            let _ = b.wait();
+                                        }
+                                        bail!("could not start the network bridge for port {port}: {e:#}");
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            // Landlock port pinning is the fallback where user namespaces are
+                            // restricted (some containers); it still seals egress, so it
+                            // satisfies --require-seal when the kernel has ABI 4+.
+                            if require_seal && !landlock::net_supported() {
+                                bail!("could not create a network namespace for egress pinning ({e}), and TCP port pinning is unavailable here, so --require-seal or strict = required refuses to start");
+                            }
+                            eprintln!("veilbridge: could not create a network namespace ({e}); falling back to TCP port pinning only");
+                        }
+                    }
+                }
+                let sealed_ports: &[u16] = if in_netns { &[] } else { &net_port };
+                if let Err(e) = landlock::seal(&protected, sealed_ports, require_seal && !in_netns) {
+                    if require_seal {
                         bail!("could not seal file access ({e}), and --require-seal was given");
                     }
                     eprintln!("veilbridge: could not seal file access ({e}); running unsealed");
@@ -529,10 +596,18 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             #[cfg(not(unix))]
             {
-                let _ = (net_port, argv);
+                let _ = (net_port, netns_relay, argv);
                 bail!("sealing is only available on Unix")
             }
         }
+        #[cfg(unix)]
+        Command::Relay { port, unix } => relay::run_bridge(port, unix).map(|_| ExitCode::SUCCESS),
+        #[cfg(not(unix))]
+        Command::Relay { .. } => bail!("relays are only available on Unix"),
+        #[cfg(unix)]
+        Command::Forward { unix, target } => relay::run_forward(unix, target).map(|_| ExitCode::SUCCESS),
+        #[cfg(not(unix))]
+        Command::Forward { .. } => bail!("forwarders are only available on Unix"),
         #[cfg(unix)]
         Command::Run { target, args, launch } => run_launcher(&home, target, args, launch),
         Command::Mcp(cmd) => {

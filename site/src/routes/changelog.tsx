@@ -8,9 +8,15 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
-const VERSION = 'v0.1.0-alpha.2'
+const VERSION = 'v0.1.0-beta.1'
+const ALPHA2 = 'v0.1.0-alpha.2'
 const PREVIOUS = 'v0.1.0-alpha.1'
 const DATE = '2026-12-19'
+
+const BETA_CHANGES = [
+  'Cursor CLI in the canary harness: the backend stand-in speaks the MCP and hook exec messages and ends each turn with a conversation checkpoint, so the MCP-result (S06) and follow-up (S10) scenarios run. Both leak unprotected and are clean or denied with Veilbridge. The backend-requested beforeSubmitPrompt hook runs and Veilbridge answers continue:false, but the prompt is already in the run request, so the pasted-prompt leak (S01) stays documented; S07 and S02 remain unmeasured.',
+  'README, crate README, harness matrix and website updated with the new Cursor and Gemini S06 measurements; the 2.0.0 release gate lists the open items.',
+] as const
 
 const FIXED = [
   'Secret names keep their original case across a daemon restart: a secret added as MIXED_CASE_KEY is listed and removed by that spelling; secret remove also resolves a unique case-insensitive name and clears lowercase vault entities written by earlier versions.',
@@ -48,10 +54,34 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
+        <section aria-labelledby="v0-1-0-beta-1" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-1-0-beta-1" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Pre-release
+            </Badge>
+            <time dateTime={DATE} className="font-mono text-xs text-faint">
+              {DATE}
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            First beta pre-release. No runtime behaviour changed since alpha.2; the measured evidence and docs are
+            updated.
+          </p>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Changed</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {BETA_CHANGES.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+
         <section aria-labelledby="v0-1-0-alpha-2" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="v0-1-0-alpha-2" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
-              {VERSION}
+              {ALPHA2}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
               Pre-release

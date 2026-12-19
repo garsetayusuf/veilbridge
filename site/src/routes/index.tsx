@@ -30,7 +30,7 @@ import { EASE } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 
 const INSTALL_URL = 'https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh'
-const PRERELEASE = 'v0.1.0-alpha.2'
+const PRERELEASE = 'v0.1.0-beta.1'
 const INSTALL_COMMAND = `curl -fsSL ${INSTALL_URL} | sh`
 // GitHub's "latest" skips pre-releases, so the first release has to be pinned by tag.
 const INSTALL_PRERELEASE_COMMAND = `curl -fsSL ${INSTALL_URL} | VEILBRIDGE_VERSION=${PRERELEASE} sh`

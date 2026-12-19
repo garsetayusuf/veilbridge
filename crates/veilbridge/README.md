@@ -2,7 +2,7 @@
 
 The daemon and its command line. `veilbridge serve daemon` runs the long-lived process that holds your secrets; every other command is a client that talks to it over a private local socket.
 
-> Early pre-release (`v0.1.0-alpha.2`). With hooks installed it keeps registered secrets out of prompts and tool output for seven coding agents, and a launcher keeps them out of the agent's environment. The numbers below were measured in Docker with scripted tool calls. A provider gateway sanitizes whole model requests, and `veilbridge run` also starts an egress proxy: an allowlist of hosts plus plain-HTTP body scanning apply, and hooks deny a shell command that visibly posts a credential file. A process that ignores the proxy variables, connects by raw IP or tunnels DNS still bypasses the proxy; OS-level network pinning (M5) is not built. Cursor cannot use the gateway or egress wiring at all (private backend protocol). See Limits.
+> Early pre-release (`v0.1.0-beta.1`). With hooks installed it keeps registered secrets out of prompts and tool output for seven coding agents, and a launcher keeps them out of the agent's environment. The numbers below were measured in Docker with scripted tool calls. A provider gateway sanitizes whole model requests, and `veilbridge run` also starts an egress proxy: an allowlist of hosts plus plain-HTTP body scanning apply, and hooks deny a shell command that visibly posts a credential file. A process that ignores the proxy variables, connects by raw IP or tunnels DNS still bypasses the proxy; OS-level network pinning (M5) is not built. Cursor cannot use the gateway or egress wiring at all (private backend protocol). See Limits.
 
 ## Commands
 
@@ -44,7 +44,7 @@ Exit codes: 0 success; 1 `scan` found secrets, or `hooks check` or `doctor` foun
 
 ```
 $ veilbridge status
-daemon running, version 0.1.0-alpha.2
+daemon running, version 0.1.0-beta.1
   up for 0s, 1 requests served
   0 secrets known, 0 tokens in the vault
 
@@ -173,7 +173,7 @@ The hooks are what enforce, and they work whether or not the agent cooperates. `
 
 ## Installing
 
-The current pre-release is `v0.1.0-alpha.2` (Linux x86_64 and aarch64); `v0.1.0-alpha.1` was the first. The repository's installer verifies the download's SHA-256 checksum against the release's `SHASUMS256.txt` and puts `veilbridge` in `~/.local/bin` (`VEILBRIDGE_PREFIX` overrides the folder). Once a stable release exists, the latest can be installed with:
+The current pre-release is `v0.1.0-beta.1` (Linux x86_64 and aarch64); `v0.1.0-alpha.1` was the first. The repository's installer verifies the download's SHA-256 checksum against the release's `SHASUMS256.txt` and puts `veilbridge` in `~/.local/bin` (`VEILBRIDGE_PREFIX` overrides the folder). Once a stable release exists, the latest can be installed with:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh
@@ -182,7 +182,7 @@ curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/instal
 GitHub's "latest" release skips pre-releases, so install a pre-release by pinning its tag:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | VEILBRIDGE_VERSION=v0.1.0-alpha.2 sh
+curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | VEILBRIDGE_VERSION=v0.1.0-beta.1 sh
 ```
 
 The release workflow builds the web dashboard, embeds it in the binary, and publishes the Linux tarballs with `SHASUMS256.txt` to GitHub Releases. To run unreleased code, use Docker (see the root README); the daemon and the CLI have to run in the same container, because they talk over a Unix socket in the daemon's home folder.

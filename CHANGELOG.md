@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.1.0-beta.1] - 2026-12-19
+
+First beta pre-release. No runtime behaviour changed since `alpha.2`; this release updates the measured evidence and documentation.
+
+### Changed
+
+- Cursor CLI in the canary harness: the backend stand-in now speaks the MCP and hook exec messages and ends each turn with a conversation checkpoint, so the MCP-result (S06) and follow-up (S10) scenarios run for Cursor. Both leak unprotected and are clean or denied with Veilbridge. The backend-requested `beforeSubmitPrompt` hook runs and Veilbridge answers `continue:false`, but the prompt is already in the run request, so Cursor's pasted-prompt leak (S01) stays documented; the subagent scenario (S07) and `@`-mention (S02) remain unmeasured.
+- README, crate README, harness matrix and website updated with the new Cursor and Gemini S06 measurements; the release gate for `2.0.0` lists the open items.
+
 ## [0.1.0-alpha.2] - 2026-12-19
 
 Fixes found while testing `v0.1.0-alpha.1` on real Linux machines, and a harness gap closed.
@@ -44,6 +53,7 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.1.0-alpha.2...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.1.0-beta.1...HEAD
+[0.1.0-beta.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-beta.1
 [0.1.0-alpha.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-alpha.2
 [0.1.0-alpha.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-alpha.1

@@ -23,6 +23,7 @@ pub struct EgressConfig {
 /// launcher's network-namespace bridge.
 enum Stream {
     Tcp(TcpStream),
+    #[cfg(unix)]
     Unix(tokio::net::UnixStream),
 }
 
@@ -30,6 +31,7 @@ impl AsyncRead for Stream {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
         match &mut *self {
             Stream::Tcp(s) => Pin::new(s).poll_read(cx, buf),
+            #[cfg(unix)]
             Stream::Unix(s) => Pin::new(s).poll_read(cx, buf),
         }
     }
@@ -39,6 +41,7 @@ impl AsyncWrite for Stream {
     fn poll_write(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> {
         match &mut *self {
             Stream::Tcp(s) => Pin::new(s).poll_write(cx, buf),
+            #[cfg(unix)]
             Stream::Unix(s) => Pin::new(s).poll_write(cx, buf),
         }
     }
@@ -46,6 +49,7 @@ impl AsyncWrite for Stream {
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<std::io::Result<()>> {
         match &mut *self {
             Stream::Tcp(s) => Pin::new(s).poll_flush(cx),
+            #[cfg(unix)]
             Stream::Unix(s) => Pin::new(s).poll_flush(cx),
         }
     }
@@ -53,6 +57,7 @@ impl AsyncWrite for Stream {
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<std::io::Result<()>> {
         match &mut *self {
             Stream::Tcp(s) => Pin::new(s).poll_shutdown(cx),
+            #[cfg(unix)]
             Stream::Unix(s) => Pin::new(s).poll_shutdown(cx),
         }
     }
@@ -149,11 +154,12 @@ pub fn run(config: EgressConfig) -> Result<()> {
             // Do not chain to ourselves.
             upstream = None;
         }
+        let unix_socket = config.unix_socket.clone();
         let state = Arc::new(State { allow, daemon: Mutex::new(None), home: config.home, upstream, no_proxy: env_no_proxy() });
-        if let Some(path) = &config.unix_socket {
+        #[cfg(unix)]
+        if let Some(path) = &unix_socket {
             let _ = std::fs::remove_file(path);
             let unix = tokio::net::UnixListener::bind(path).with_context(|| format!("binding egress socket {}", path.display()))?;
-            #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
@@ -168,6 +174,8 @@ pub fn run(config: EgressConfig) -> Result<()> {
                 }
             });
         }
+        #[cfg(not(unix))]
+        let _ = &unix_socket;
         loop {
             let (sock, _) = listener.accept().await?;
             let st = state.clone();

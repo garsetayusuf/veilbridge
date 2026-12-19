@@ -51,11 +51,11 @@ pub fn run(config: GatewayConfig) -> Result<()> {
         let state = Arc::new(AppState { cfg: config, client, session, providers_allow: policy.providers_allow, daemon: std::sync::Mutex::new(None) });
         let app = Router::new().fallback(handle).with_state(state);
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.context("binding gateway")?;
+        #[cfg(unix)]
         let unix = match &unix_path {
             Some(path) => {
                 let _ = std::fs::remove_file(path);
                 let l = tokio::net::UnixListener::bind(path).with_context(|| format!("binding gateway socket {}", path.display()))?;
-                #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
                     let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
@@ -64,7 +64,10 @@ pub fn run(config: GatewayConfig) -> Result<()> {
             }
             None => None,
         };
+        #[cfg(not(unix))]
+        let _ = &unix_path;
         println!("veilbridge serve gateway listening on {}", listener.local_addr()?);
+        #[cfg(unix)]
         if let Some(unix) = unix {
             let app = app.clone();
             tokio::spawn(async move {

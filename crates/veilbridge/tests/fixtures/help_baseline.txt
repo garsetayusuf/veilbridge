@@ -179,27 +179,75 @@ Start a coding agent with the secrets taken out of its environment, after checki
 Usage: veilbridge run [OPTIONS] <TARGET> [-- <ARGS>...]
 
 Arguments:
-  <TARGET>   claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor (hooks are checked), or any other program (only its environment is scrubbed)
-  [ARGS]...  Arguments for the agent, after `--`
+  <TARGET>
+          claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor (hooks are checked), or any other program (only its environment is scrubbed)
+
+  [ARGS]...
+          Arguments for the agent, after `--`
 
 Options:
-      --config-dir <DIR>         The agent's config folder (default: $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex)
-      --home <DIR>               Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
-      --system-dir <DIR>         Where system-wide hooks are installed (default as for `hooks install --managed`)
-      --managed-dir <DIR>        [default: /opt/veilbridge/managed]
-      --keep <NAME>              A variable to leave alone, or a prefix ending in `*`. The agent's own provider credentials are always left alone. Repeatable
-      --remove                   Remove scrubbed variables instead of replacing them with placeholders
-      --allow-unprotected        Start the agent even if its hooks are not in place
-      --require-managed          Refuse unless the hooks are installed as managed hooks
-      --dry-run                  Show what would be scrubbed, then stop. Prints names, never values
-      --keep-daemon              Leave a daemon that this command started running when the agent exits
-      --no-gateway               Do not start the provider gateway for this run (hooks still apply)
-      --no-dashboard             Do not start the local web dashboard for this run
-      --egress-allow <HOST>      A host the agent may reach directly through the egress proxy (repeatable; subdomains included). Added to the agent's default allowlist
-      --no-landlock              Do not seal the agent's file access with Landlock (Linux): the daemon's key and vault are then protected only by the hooks
-      --require-seal             Refuse to start unless file sealing is in place (a strict mode)
-      --check-secs <CHECK_SECS>  Seconds between checks of the hooks while the agent runs [default: 5]
-  -h, --help                     Print help
+      --home <DIR>
+          Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Locations:
+      --config-dir <DIR>
+          The agent's config folder (default: $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex)
+
+      --system-dir <DIR>
+          Where system-wide hooks are installed (default as for `hooks install --managed`)
+
+      --managed-dir <DIR>
+          [default: /opt/veilbridge/managed]
+
+Environment:
+      --keep <NAME>
+          A variable to leave alone, or a prefix ending in `*`. The agent's own provider credentials are always left alone. Repeatable
+
+      --remove
+          Remove scrubbed variables instead of replacing them with placeholders
+
+      --dry-run
+          Show what would be scrubbed, then stop. Prints names, never values
+
+Protection:
+      --strict
+          The same as `strict = "required"` in the policy, for this run: managed hooks, a gateway-mediated and file-sealed run. A policy can only be stricter
+
+      --allow-unprotected
+          Start the agent even if its hooks are not in place
+
+      --require-managed
+          Refuse unless the hooks are installed as managed hooks
+
+      --require-seal
+          Refuse to start unless file sealing is in place (a strict mode)
+
+      --no-landlock
+          Do not seal the agent's file access with Landlock (Linux): the daemon's key and vault are then protected only by the hooks
+
+Services:
+      --no-gateway
+          Do not start the provider gateway for this run (hooks still apply)
+
+      --no-dashboard
+          Do not start the local web dashboard for this run
+
+      --egress-allow <HOST>
+          A host the agent may reach directly through the egress proxy (repeatable; subdomains included). Added to the agent's default allowlist
+
+      --keep-daemon
+          Leave a daemon that this command started running when the agent exits
+
+Tuning:
+      --check-secs <CHECK_SECS>
+          Seconds between checks of the hooks while the agent runs
+          
+          [default: 5]
+
+More flags (locations, sealing, tuning): veilbridge run --help
 
 ### shell
 Start a shell with the secrets taken out of its environment, for agents Veilbridge has no hooks for
@@ -207,23 +255,68 @@ Start a shell with the secrets taken out of its environment, for agents Veilbrid
 Usage: veilbridge shell [OPTIONS]
 
 Options:
-      --config-dir <DIR>         The agent's config folder (default: $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex)
-      --home <DIR>               Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
-      --system-dir <DIR>         Where system-wide hooks are installed (default as for `hooks install --managed`)
-      --managed-dir <DIR>        [default: /opt/veilbridge/managed]
-      --keep <NAME>              A variable to leave alone, or a prefix ending in `*`. The agent's own provider credentials are always left alone. Repeatable
-      --remove                   Remove scrubbed variables instead of replacing them with placeholders
-      --allow-unprotected        Start the agent even if its hooks are not in place
-      --require-managed          Refuse unless the hooks are installed as managed hooks
-      --dry-run                  Show what would be scrubbed, then stop. Prints names, never values
-      --keep-daemon              Leave a daemon that this command started running when the agent exits
-      --no-gateway               Do not start the provider gateway for this run (hooks still apply)
-      --no-dashboard             Do not start the local web dashboard for this run
-      --egress-allow <HOST>      A host the agent may reach directly through the egress proxy (repeatable; subdomains included). Added to the agent's default allowlist
-      --no-landlock              Do not seal the agent's file access with Landlock (Linux): the daemon's key and vault are then protected only by the hooks
-      --require-seal             Refuse to start unless file sealing is in place (a strict mode)
-      --check-secs <CHECK_SECS>  Seconds between checks of the hooks while the agent runs [default: 5]
-  -h, --help                     Print help
+      --home <DIR>
+          Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Locations:
+      --config-dir <DIR>
+          The agent's config folder (default: $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex)
+
+      --system-dir <DIR>
+          Where system-wide hooks are installed (default as for `hooks install --managed`)
+
+      --managed-dir <DIR>
+          [default: /opt/veilbridge/managed]
+
+Environment:
+      --keep <NAME>
+          A variable to leave alone, or a prefix ending in `*`. The agent's own provider credentials are always left alone. Repeatable
+
+      --remove
+          Remove scrubbed variables instead of replacing them with placeholders
+
+      --dry-run
+          Show what would be scrubbed, then stop. Prints names, never values
+
+Protection:
+      --strict
+          The same as `strict = "required"` in the policy, for this run: managed hooks, a gateway-mediated and file-sealed run. A policy can only be stricter
+
+      --allow-unprotected
+          Start the agent even if its hooks are not in place
+
+      --require-managed
+          Refuse unless the hooks are installed as managed hooks
+
+      --require-seal
+          Refuse to start unless file sealing is in place (a strict mode)
+
+      --no-landlock
+          Do not seal the agent's file access with Landlock (Linux): the daemon's key and vault are then protected only by the hooks
+
+Services:
+      --no-gateway
+          Do not start the provider gateway for this run (hooks still apply)
+
+      --no-dashboard
+          Do not start the local web dashboard for this run
+
+      --egress-allow <HOST>
+          A host the agent may reach directly through the egress proxy (repeatable; subdomains included). Added to the agent's default allowlist
+
+      --keep-daemon
+          Leave a daemon that this command started running when the agent exits
+
+Tuning:
+      --check-secs <CHECK_SECS>
+          Seconds between checks of the hooks while the agent runs
+          
+          [default: 5]
+
+More flags (locations, sealing, tuning): veilbridge shell --help
 
 ### mcp
 The MCP server, and its registration with an agent

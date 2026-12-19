@@ -77,7 +77,7 @@ const GROUPS: { title: string; commands: [command: string, description: string][
       ],
       [
         'veilbridge run AGENT [-- ARGS]',
-        'Start the agent with secrets taken out of its environment, after checking its hooks, and keep checking while it runs. After the agent exits, scrub registered secrets from recent plain-text transcript files in the agent\u2019s known folders (at-exit cleanup only; database-backed stores, files over 16 MiB and unregistered secrets are not covered).',
+        'Start the agent with secrets taken out of its environment, after checking its hooks, and keep checking while it runs. After the agent exits, scrub registered secrets from recent plain-text transcript files in the agent\u2019s known folders (at-exit cleanup only; database-backed stores, files over 16 MiB and unregistered secrets are not covered). Flags are grouped by purpose in --help (Environment, Protection, Services, Locations, Tuning); -h shows the everyday ones only. --strict is the same as strict = "required" for this run.',
       ],
       ['veilbridge shell', 'The same for a shell, for agents Veilbridge has no hooks for.'],
       [

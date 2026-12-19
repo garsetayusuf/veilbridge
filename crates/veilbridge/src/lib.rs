@@ -195,6 +195,7 @@ enum Command {
     Hooks(HooksCommand),
     /// Start a coding agent with the secrets taken out of its environment, after checking
     /// that its hooks are in place, and keep checking while it runs.
+    #[command(after_help = "More flags (locations, sealing, tuning): veilbridge run --help")]
     Run {
         /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor (hooks are
         /// checked), or any other program (only its environment is scrubbed).
@@ -207,6 +208,7 @@ enum Command {
     },
     /// Start a shell with the secrets taken out of its environment, for agents Veilbridge
     /// has no hooks for.
+    #[command(after_help = "More flags (locations, sealing, tuning): veilbridge shell --help")]
     Shell {
         #[command(flatten)]
         launch: LaunchArgs,
@@ -403,55 +405,60 @@ enum ServiceAction {
     Status,
 }
 
-/// Options shared by `run` and `shell`.
+/// Options shared by `run` and `shell`, in five help groups. `-h` shows only the
+/// everyday ones; `--help` shows every flag.
 #[derive(clap::Args)]
 struct LaunchArgs {
     /// The agent's config folder (default: $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex).
-    #[arg(long, value_name = "DIR")]
+    #[arg(long, value_name = "DIR", help_heading = "Locations", hide_short_help = true)]
     config_dir: Option<PathBuf>,
     /// Where system-wide hooks are installed (default as for `hooks install --managed`).
-    #[arg(long, value_name = "DIR")]
+    #[arg(long, value_name = "DIR", help_heading = "Locations", hide_short_help = true)]
     system_dir: Option<PathBuf>,
-    #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed")]
+    #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed", help_heading = "Locations", hide_short_help = true)]
     managed_dir: PathBuf,
     /// A variable to leave alone, or a prefix ending in `*`. The agent's own provider
     /// credentials are always left alone. Repeatable.
-    #[arg(long = "keep", value_name = "NAME")]
+    #[arg(long = "keep", value_name = "NAME", help_heading = "Environment")]
     keep: Vec<String>,
     /// Remove scrubbed variables instead of replacing them with placeholders.
-    #[arg(long)]
+    #[arg(long, help_heading = "Environment")]
     remove: bool,
+    /// Show what would be scrubbed, then stop. Prints names, never values.
+    #[arg(long, help_heading = "Environment")]
+    dry_run: bool,
+    /// The same as `strict = "required"` in the policy, for this run: managed hooks,
+    /// a gateway-mediated and file-sealed run. A policy can only be stricter.
+    #[arg(long, help_heading = "Protection", conflicts_with_all = ["allow_unprotected", "no_landlock"])]
+    strict: bool,
     /// Start the agent even if its hooks are not in place.
-    #[arg(long)]
+    #[arg(long, help_heading = "Protection")]
     allow_unprotected: bool,
     /// Refuse unless the hooks are installed as managed hooks.
-    #[arg(long)]
+    #[arg(long, help_heading = "Protection", hide_short_help = true)]
     require_managed: bool,
-    /// Show what would be scrubbed, then stop. Prints names, never values.
-    #[arg(long)]
-    dry_run: bool,
-    /// Leave a daemon that this command started running when the agent exits.
-    #[arg(long)]
-    keep_daemon: bool,
+    /// Refuse to start unless file sealing is in place (a strict mode).
+    #[arg(long, help_heading = "Protection", hide_short_help = true)]
+    require_seal: bool,
+    /// Do not seal the agent's file access with Landlock (Linux): the daemon's
+    /// key and vault are then protected only by the hooks.
+    #[arg(long, help_heading = "Protection", hide_short_help = true)]
+    no_landlock: bool,
     /// Do not start the provider gateway for this run (hooks still apply).
-    #[arg(long)]
+    #[arg(long, help_heading = "Services")]
     no_gateway: bool,
     /// Do not start the local web dashboard for this run.
-    #[arg(long)]
+    #[arg(long, help_heading = "Services")]
     no_dashboard: bool,
     /// A host the agent may reach directly through the egress proxy (repeatable;
     /// subdomains included). Added to the agent's default allowlist.
-    #[arg(long = "egress-allow", value_name = "HOST")]
+    #[arg(long = "egress-allow", value_name = "HOST", help_heading = "Services")]
     egress_allow: Vec<String>,
-    /// Do not seal the agent's file access with Landlock (Linux): the daemon's
-    /// key and vault are then protected only by the hooks.
-    #[arg(long)]
-    no_landlock: bool,
-    /// Refuse to start unless file sealing is in place (a strict mode).
-    #[arg(long)]
-    require_seal: bool,
+    /// Leave a daemon that this command started running when the agent exits.
+    #[arg(long, help_heading = "Services", hide_short_help = true)]
+    keep_daemon: bool,
     /// Seconds between checks of the hooks while the agent runs.
-    #[arg(long, default_value_t = 5)]
+    #[arg(long, default_value_t = 5, help_heading = "Tuning", hide_short_help = true)]
     check_secs: u64,
 }
 
@@ -1216,6 +1223,7 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
             remove_only: l.remove,
             allow_unprotected: l.allow_unprotected,
             require_managed: l.require_managed,
+            strict: l.strict,
             dry_run: l.dry_run,
             keep_daemon: l.keep_daemon,
             gateway: !l.no_gateway,
@@ -1519,6 +1527,40 @@ mod tests {
     use super::{IpcDaemon, parse_opencode_major};
     use crate::hook::Daemon;
     use vb_ipc::{Body, Outcome, Response, SecretListData, ServeConfig, Server, PROTOCOL_VERSION};
+
+    #[test]
+    fn every_launch_flag_still_parses() {
+        use clap::Parser;
+        let argv = [
+            "veilbridge", "--home", "/tmp/h", "run", "--config-dir", "/tmp/c", "--system-dir", "/tmp/s", "--managed-dir", "/tmp/m",
+            "--keep", "A", "--keep", "B*", "--remove", "--allow-unprotected", "--require-managed", "--require-seal", "--no-landlock",
+            "--no-gateway", "--no-dashboard", "--egress-allow", "h.example", "--keep-daemon", "--check-secs", "3", "--dry-run", "claude-code",
+            "--", "-p", "hi",
+        ];
+        let cli = super::Cli::try_parse_from(argv).unwrap();
+        match cli.command {
+            super::Command::Run { target, args, launch } => {
+                assert_eq!(target, "claude-code");
+                assert_eq!(args, ["-p", "hi"]);
+                assert_eq!(launch.keep, ["A", "B*"]);
+                assert!(launch.remove && launch.allow_unprotected && launch.require_managed && launch.require_seal && launch.no_landlock);
+                assert!(launch.no_gateway && launch.no_dashboard && launch.keep_daemon && launch.dry_run);
+                assert_eq!(launch.egress_allow, ["h.example"]);
+                assert_eq!(launch.check_secs, 3);
+                assert_eq!(launch.managed_dir, std::path::PathBuf::from("/tmp/m"));
+                assert!(!launch.strict);
+            }
+            _ => panic!("expected run"),
+        }
+        // --strict parses, and conflicts with the two opt-outs it forbids.
+        assert!(super::Cli::try_parse_from(["veilbridge", "run", "--strict", "--dry-run", "claude-code"]).is_ok());
+        for opt in ["--allow-unprotected", "--no-landlock"] {
+            let Err(err) = super::Cli::try_parse_from(["veilbridge", "run", "--strict", opt, "claude-code"]) else {
+                panic!("{opt} must conflict with --strict");
+            };
+            assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict, "{opt}");
+        }
+    }
 
     #[test]
     fn only_the_intended_commands_are_hidden() {

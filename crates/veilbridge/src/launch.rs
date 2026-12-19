@@ -174,6 +174,8 @@ pub struct RunOptions {
     pub remove_only: bool,
     pub allow_unprotected: bool,
     pub require_managed: bool,
+    /// `--strict`: the policy's `required` mode for this run, on the same code path.
+    pub strict: bool,
     pub dry_run: bool,
     pub keep_daemon: bool,
     pub gateway: bool,
@@ -340,7 +342,10 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     // a broken policy stops the run, and `strict` can require hooks and sealing. This is
     // checked even for agents that get no egress proxy (Cursor), so every launch fails closed.
     let policy = enforced_policy(&opts.home)?;
-    let seal_opts = match apply_strict(policy.strict, &opts) {
+    // `--strict` is the policy's own `required` mode for this run: one code path, and a
+    // policy can only be stricter, never weaker.
+    let strict = if opts.strict { Strict::Required } else { policy.strict };
+    let seal_opts = match apply_strict(strict, &opts) {
         Ok(s) => s,
         Err(why) => {
             eprintln!("veilbridge: not starting {}: {why}.", opts.target);
@@ -353,7 +358,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     // The gateway only applies to agents with a base-URL setting that reaches a
     // standard-format provider; Cursor's private backend and unknown programs skip it.
     let gateway_wanted = opts.gateway && (matches!(t.agent, Some("claude-code" | "codex" | "gemini-cli" | "opencode" | "omp")) || copilot_byok.is_some());
-    if policy.strict == Strict::Required && !gateway_wanted {
+    if strict == Strict::Required && !gateway_wanted {
         eprintln!("veilbridge: not starting {}: strict = required needs a gateway-mediated run, and this target has none.", opts.target);
         return Ok(ExitCode::from(2));
     }
@@ -922,6 +927,7 @@ mod tests {
             remove_only: false,
             allow_unprotected,
             require_managed,
+            strict: false,
             dry_run: true,
             keep_daemon: false,
             gateway: true,

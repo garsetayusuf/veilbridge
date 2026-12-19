@@ -670,3 +670,66 @@ fn discover_is_gone_and_secret_discover_is_unchanged() {
     let help = cli(&home, &["secret", "--help"], "");
     assert!(out(&help).contains("discover"), "{}", out(&help));
 }
+
+#[test]
+fn run_help_keeps_every_flag_and_the_short_help_stays_short() {
+    let (_d, home) = setup();
+    let long = out(&cli(&home, &["run", "--help"], ""));
+    let every = [
+        "--keep", "--remove", "--dry-run", "--strict", "--allow-unprotected", "--require-managed", "--require-seal", "--no-landlock",
+        "--no-gateway", "--no-dashboard", "--egress-allow", "--keep-daemon", "--config-dir", "--system-dir", "--managed-dir", "--check-secs",
+    ];
+    for flag in every {
+        assert!(long.contains(flag), "{flag} missing from run --help");
+    }
+    assert!(long.contains("[default: 5]") && long.contains("[default: /opt/veilbridge/managed]"), "{long}");
+    for heading in ["Environment:", "Protection:", "Services:", "Locations:", "Tuning:"] {
+        assert!(long.contains(heading), "{heading} missing from run --help");
+    }
+
+    let short = out(&cli(&home, &["run", "-h"], ""));
+    for flag in ["--keep", "--remove", "--dry-run", "--strict", "--allow-unprotected", "--no-gateway", "--no-dashboard", "--egress-allow"] {
+        assert!(short.contains(flag), "{flag} missing from run -h:\n{short}");
+    }
+    for flag in ["--require-managed", "--require-seal", "--no-landlock", "--keep-daemon", "--config-dir", "--system-dir", "--managed-dir", "--check-secs"] {
+        assert!(!short.contains(flag), "{flag} should stay out of run -h:\n{short}");
+    }
+    assert!(short.trim_end().ends_with("More flags (locations, sealing, tuning): veilbridge run --help"), "{short}");
+
+    // shell and run share one option set, so they cannot drift.
+    let shell = out(&cli(&home, &["shell", "--help"], ""));
+    let options = |text: &str| -> Vec<String> {
+        let mut found: Vec<String> = text
+            .lines()
+            .filter_map(|line| {
+                let line = line.trim_start();
+                line.starts_with("--").then(|| line.split_whitespace().next().unwrap().trim_end_matches(',').to_string())
+            })
+            .collect();
+        found.sort();
+        found.dedup();
+        found
+    };
+    assert_eq!(options(&long), options(&shell));
+}
+
+#[test]
+fn strict_flag_uses_the_policy_required_path_and_conflicts_with_its_opt_outs() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    // The flag and the policy key take the same path, so they refuse for the same reason
+    // with the same message (no managed hooks here).
+    let flag = cli(&home, &["run", "--strict", "--dry-run", "--no-dashboard", "claude-code"], "");
+    assert_eq!(code(&flag), 2, "{}", err(&flag));
+    std::fs::write(home.join("policy.toml"), "strict = \"required\"\n").unwrap();
+    let policy = cli(&home, &["run", "--dry-run", "--no-dashboard", "claude-code"], "");
+    assert_eq!(code(&policy), 2, "{}", err(&policy));
+    assert_eq!(err(&flag), err(&policy));
+    std::fs::remove_file(home.join("policy.toml")).unwrap();
+    // A flag can be stricter, never weaker: --strict stays required after the policy is gone.
+    for opt in ["--allow-unprotected", "--no-landlock"] {
+        let o = cli(&home, &["run", "--strict", opt, "--dry-run", "claude-code"], "");
+        assert_eq!(code(&o), 2, "{opt}: {}", err(&o));
+        assert!(err(&o).contains("cannot be used with"), "{opt}: {}", err(&o));
+    }
+}

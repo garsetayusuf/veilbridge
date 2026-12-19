@@ -11,9 +11,17 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 - **Sectioned `--help`:** the top-level commands are grouped by purpose (Everyday, Agents, Text tools, Broker, Processes, Maintenance), the help opens with a four-line quick start and ends with the exit codes. A golden test compares every help screen against a committed baseline, so no command or option is lost.
 - **Agent aliases everywhere:** `run`, `hooks`, `mcp` and `skill` share one resolver, so `claude`, `gemini`, `copilot` and `cursor-agent` mean the same agent in all of them (the resolved name is printed when an alias is used).
 
+### Added
+
+- **`run --strict` / `shell --strict`:** the same as `strict = "required"` in the policy for one run (managed hooks, a gateway-mediated and file-sealed run), on the same code path; it conflicts with `--allow-unprotected` and `--no-landlock`. A policy can only be stricter, never weaker.
+
 ### Removed
 
 - **Breaking:** `veilbridge discover` was removed; use `veilbridge secret discover`.
+
+### Changed
+
+- **`run`/`shell` help grouped:** the shared flags are grouped by purpose (Environment, Protection, Services, Locations, Tuning) and `-h` shows only the everyday ones, ending with a pointer to `--help` for the rest.
 
 ## [0.7.2] - 2026-12-20
 

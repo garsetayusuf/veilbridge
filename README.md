@@ -170,7 +170,7 @@ Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_
 
 `AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for the hook, MCP, instruction and check commands (`mcp install` also takes `claude-desktop` and `vscode`; `--managed` works for all seven); aliases `claude`, `gemini`, `copilot` and `cursor-agent` resolve to those ids. `run` also takes any other program, whose environment it scrubs. Exit codes: 0 success; 1 `scan` found secrets or `hooks check`/`doctor` found a problem; 2 any error, including `run` refusing to start because hooks are missing or a secret is in the agent's arguments; 3 `run` stopped the agent because its hooks changed. (The `hook` command itself is not in this table: it answers in each agent's own protocol, an allow, or a block by JSON decision or exit 2 depending on the agent.)
 
-`run` also refuses an agent flag that would strip Veilbridge's plugin (`--pure` for OpenCode, `--no-extensions` for oh-my-pi), accepts `--allow-unprotected`, `--require-managed`, `--keep NAME`, `--remove`, `--dry-run`, `--keep-daemon`, `--no-dashboard`, `--no-landlock`, `--require-seal` and `--check-secs N`; the full list is in the crate README.
+`run` also refuses an agent flag that would strip Veilbridge's plugin (`--pure` for OpenCode, `--no-extensions` for oh-my-pi), accepts `--strict` (the same as `strict = "required"` for this run), `--allow-unprotected`, `--require-managed`, `--keep NAME`, `--remove`, `--dry-run`, `--keep-daemon`, `--no-dashboard`, `--no-landlock`, `--require-seal` and `--check-secs N`; the full list is in the crate README. Its `-h` shows the everyday flags only and `--help` shows every flag, grouped by purpose.
 
 ## Configuration
 

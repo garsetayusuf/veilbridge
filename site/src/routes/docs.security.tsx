@@ -109,11 +109,12 @@ function SecurityPage() {
         </li>
       </DocUl>
 
-      <Callout tone="warning" title="Egress sealing is proxy-based plus partial TCP pinning">
-        On Linux with Landlock ABI 4+, a launched agent&apos;s process tree may only TCP-connect to the gateway and
-        egress-proxy ports (plus <InlineCode>--net-allow</InlineCode>). The rule is port-scoped, not address-scoped;
-        UDP, DNS, QUIC, raw sockets, inbound binds and Unix sockets are not restricted, and older kernels and Cursor
-        runs stay proxy-only. Full network-namespace sealing is not built.
+      <Callout tone="warning" title="Egress sealing is a Linux network namespace with documented edges">
+        On Linux, a launched agent runs in a loopback-only user + network namespace whose gateway and egress-proxy
+        ports are bridged through private Unix sockets, so TCP, UDP, DNS, QUIC and ICMP have no route out. Where user
+        namespaces are restricted it falls back to Landlock ABI 4+ TCP port pinning (port-scoped; no UDP/DNS). Host
+        Unix sockets remain reachable from inside the namespace, so a local daemon such as a container runtime socket
+        can still reach the network; Cursor gets no gateway/egress wiring and therefore no namespace.
       </Callout>
 
       <Callout tone="info" title="Fail closed is the default">

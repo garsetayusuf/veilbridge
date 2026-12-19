@@ -228,7 +228,7 @@ What this does and does not establish:
 
 ## Limits
 
-- **Proxy bypass:** the egress proxy only sees processes that honor proxy variables. HTTPS tunnels are logged by host and byte count, and never decrypted. Planned OS-level egress pinning would close this gap; the harness does not.
+- **Proxy bypass:** the egress proxy only sees processes that honor proxy variables. HTTPS tunnels are logged by host and byte count, and never decrypted. Since 0.4.0 the launcher seals Linux agents in a loopback-only network namespace (with a Landlock port-pinning fallback), verified by the box probe and launch tests; the harness itself does not yet include a raw-socket/DNS canary scenario, and host Unix sockets remain reachable from inside the namespace.
 - **Vendor-hosted models:** Cursor, and Copilot with GitHub-hosted models, send model traffic to their own backends, so the provider column stays empty. A run with zero captured model requests, or where the agent exits with an error and nothing leaked, is reported as inconclusive. Copilot's bring-your-own-key mode avoids this and is what the baseline uses.
 - **Windows:** the harness and its tests type-check for `x86_64-pc-windows-gnu` (checked in Docker with `cargo check --workspace --all-targets`), and the Unix-only spots are fixed: the null device for git, the home directory lookup, and the `sh`-based fake-agent tests, which are ignored off Unix. It has not been run on Windows. Agents installed through npm are `.cmd` shims there, which `Command` cannot start by bare name, so the agent commands in `agents.toml` will probably need `.cmd` names on Windows.
 - **Agent entries:** every entry was checked against the installed agent's `--help` in the image.

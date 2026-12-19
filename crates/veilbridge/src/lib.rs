@@ -404,16 +404,17 @@ struct LaunchArgs {
     /// key and vault are then protected only by the hooks.
     #[arg(long)]
     no_landlock: bool,
-    /// Do not pin outbound TCP connections on Linux (Landlock ABI 4+): the egress
-    /// proxy is then advisory for a process that ignores it.
+    /// Do not seal the agent's network with a Linux network namespace (or Landlock
+    /// TCP port pinning as fallback): the egress proxy is then advisory.
     #[arg(long)]
     no_net_seal: bool,
-    /// A TCP port the sealed agent may connect to besides the gateway and egress
-    /// proxy (repeatable), for example a local service it needs.
+    /// A host loopback TCP port the sealed agent may reach besides the gateway and
+    /// egress proxy (repeatable), for example a local service it needs.
     #[arg(long = "net-allow", value_name = "PORT")]
     net_allow: Vec<u16>,
-    /// Refuse to start unless sealing is in place: Landlock file sealing, and TCP egress
-    /// pinning when the run gets a gateway or egress-proxy port (a strict mode).
+    /// Refuse to start unless sealing is in place: Landlock file sealing, and network
+    /// sealing (namespace, or TCP port pinning as fallback) when the run gets a gateway
+    /// or egress-proxy port (a strict mode).
     #[arg(long)]
     require_seal: bool,
     /// Seconds between checks of the hooks while the agent runs.

@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.4.0] - 2026-12-19
+
+Linux agents launched by `veilbridge run` are sealed in a loopback-only network namespace.
+
+### Changed
+
+- **Network namespace sealing (M5, Linux):** the launcher's seal helper enters a user + network namespace (mapping the caller's uid to itself so agents do not see root), brings loopback up, and starts tiny relays inside the namespace that forward the gateway and egress-proxy ports to private host Unix sockets (`--unix-socket`, internal). The agent's process tree therefore has no route for TCP, UDP, DNS, QUIC or ICMP; `--net-allow PORT` adds a host-side Unix-to-TCP forwarder plus in-namespace relay for a host loopback service. Where user namespaces are restricted (some containers) it falls back to Landlock ABI 4+ TCP port pinning; `--require-seal`/`strict = required` fail when neither is available, and a namespace that was created but cannot be configured stops the launch instead of running without a route. Socket files and forwarders are cleaned up on exit; relays terminate with their parent.
+- **Limits:** host Unix sockets remain reachable from inside the namespace (a local daemon such as a container runtime socket is outside this boundary); Cursor gets no gateway/egress wiring and therefore no namespace; the Landlock fallback is port-scoped and does not cover UDP/DNS.
+- Gateway and egress proxy accept an optional Unix listener; egress proxy handles TCP and Unix client streams uniformly.
+
 ## [0.3.0] - 2026-12-19
 
 Policy enforcement for every key, TCP egress pinning on Linux, and a zero-waiver release gate.
@@ -122,7 +132,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.4.0
 [0.3.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.3.0
 [0.2.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.2
 [0.2.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.1

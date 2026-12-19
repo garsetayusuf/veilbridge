@@ -763,7 +763,17 @@ mod tests {
         let wrapper = managed.join("gemini-cli-hook");
         std::fs::write(&wrapper, wrapper_script(&managed, "gemini-cli")).unwrap();
         std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let run = |event: &str| Command::new(&wrapper).arg(event).stdin(Stdio::null()).output().unwrap();
+        let run = |event: &str| {
+            // A freshly written script can hit ETXTBSY for a moment on some filesystems.
+            for _ in 0..20 {
+                match Command::new(&wrapper).arg(event).stdin(Stdio::null()).output() {
+                    Ok(o) => return o,
+                    Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) => std::thread::sleep(std::time::Duration::from_millis(25)),
+                    Err(e) => panic!("spawning the wrapper failed: {e}"),
+                }
+            }
+            panic!("the wrapper stayed busy (ETXTBSY)");
+        };
         // The program is missing: still a block, not a warning the agent would ignore.
         for (event, decision) in [("BeforeAgent", "block"), ("BeforeTool", "deny"), ("BeforeModel", "deny")] {
             let o = run(event);

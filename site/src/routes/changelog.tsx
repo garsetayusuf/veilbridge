@@ -8,7 +8,8 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
-const VERSION = 'v0.3.0'
+const VERSION = 'v0.4.0'
+const VERSION_030 = 'v0.3.0'
 const VERSION_022 = 'v0.2.2'
 const VERSION_021 = 'v0.2.1'
 const VERSION_020 = 'v0.2.0'
@@ -17,6 +18,11 @@ const BETA = 'v0.1.0-beta.1'
 const ALPHA2 = 'v0.1.0-alpha.2'
 const PREVIOUS = 'v0.1.0-alpha.1'
 const DATE = '2026-12-19'
+
+const CHANGES_040 = [
+  'Network namespace sealing (Linux): the seal helper enters a user + network namespace (preserving the caller uid so agents do not see root), brings loopback up, and starts relays inside it that forward the gateway and egress-proxy ports to private host Unix sockets; TCP, UDP, DNS, QUIC and ICMP have no route out. --net-allow PORT adds a host-loopback forwarder and relay; --no-net-seal opts out; Landlock ABI 4+ TCP port pinning is the fallback where user namespaces are restricted; --require-seal/strict = required fail only when neither works.',
+  'Limits: host Unix sockets remain reachable from inside the namespace (a container runtime socket is outside the boundary); Cursor gets no gateway/egress wiring and therefore no namespace; the Landlock fallback is port-scoped and does not cover UDP/DNS.',
+] as const
 
 const CHANGES_030 = [
   'Every policy key is enforced from the user and managed layers (fail closed; the project file is never enforced): classes.<name> overrides sanitization (exact names and * wildcards; redact wins for already-tokenized values; broker and display honor the effective class); mode = human_only refuses automatic alias restoration; restore_in_responses set explicitly by a policy layer wins over the display-policy file and the dashboard reports source/editable and returns 409; strict off/preferred/required enforces managed hooks and sealing at launch; policy.toml and display-policy.toml are created private and sealed.',
@@ -90,13 +96,36 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
-        <section aria-labelledby="v0-3-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+        <section aria-labelledby="v0-4-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 id="v0-3-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+            <h2 id="v0-4-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
               Latest
+            </Badge>
+            <time dateTime={DATE} className="font-mono text-xs text-faint">
+              {DATE}
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            Linux agents are sealed in a loopback-only network namespace bridged to the gateway and egress proxy.
+          </p>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Changed</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {CHANGES_040.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section aria-labelledby="v0-3-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-3-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_030}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Stable
             </Badge>
             <time dateTime={DATE} className="font-mono text-xs text-faint">
               {DATE}

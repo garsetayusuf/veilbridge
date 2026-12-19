@@ -116,11 +116,12 @@ function ConfigurationPage() {
           does not support SOCKS or proxy authentication).
         </li>
         <li>
-          On Linux with Landlock ABI 4+ the sealed run also pins outbound TCP <InlineCode>connect()</InlineCode> in the
-          agent&apos;s process tree to the gateway and egress-proxy ports plus <InlineCode>--net-allow PORT</InlineCode>{' '}
-          (<InlineCode>--no-net-seal</InlineCode> opts out; <InlineCode>--require-seal</InlineCode> refuses when pinning
-          is unavailable). The rule is port-scoped, not address-scoped; UDP, DNS, QUIC, raw sockets, inbound binds and
-          Unix sockets are not restricted.
+          On Linux the sealed run enters a loopback-only user + network namespace whose gateway and egress-proxy ports
+          are bridged through private Unix sockets, so TCP, UDP, DNS, QUIC and ICMP have no route out.{' '}
+          <InlineCode>--net-allow PORT</InlineCode> adds a host-loopback forwarder for a local service;{' '}
+          <InlineCode>--no-net-seal</InlineCode> opts out. Where user namespaces are restricted it falls back to
+          Landlock ABI 4+ TCP port pinning (port-scoped; no UDP/DNS), and <InlineCode>--require-seal</InlineCode>{' '}
+          refuses when neither works. Host Unix sockets (for example a container runtime socket) remain reachable.
         </li>
         <li>
           <InlineCode>veilbridge shell</InlineCode> does the same scrubbing for a shell, for agents that have no

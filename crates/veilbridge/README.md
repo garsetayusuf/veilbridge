@@ -16,7 +16,7 @@ The daemon and its command line. `veilbridge serve daemon` runs the long-lived p
 | `veilbridge secret import FILE...` | Read credential files (`.env`, `.npmrc`, `.pypirc`, AWS, Docker, Kubernetes, git, Terraform) and record their secrets |
 | `veilbridge secret list` | List the secrets and where each came from. Values are never shown |
 | `veilbridge secret remove NAME` | Remove a registered secret by name (its registry entry and its vault token). An unknown name is an error |
-| `veilbridge secret discover [DIR]` | List credential files without reading them. Add `--include-home` to look in your home folder too. The old `veilbridge discover` is a hidden alias for one release, with a deprecation notice |
+| `veilbridge secret discover [DIR]` | List credential files without reading them. Add `--include-home` to look in your home folder too |
 | `veilbridge scan [FILE]` | Find secrets in a file or standard input. Exits 1 if any are found, so it works in CI. `--json` for machine output; `--scope` / `--countries` filter regional personal data |
 | `veilbridge sanitize [FILE]` | Print the text with every secret replaced by a placeholder. `--session NAME` picks the session |
 | `veilbridge display [--project P] --session S [FILE]` | Display-only restoration: print the text with reversible session aliases shown only when the effective display policy is `display_only`; honors policy class overrides; secrets and redactions are never restored. Never feed its output back into agent context; there is no restore command for agents |
@@ -40,7 +40,7 @@ The daemon and its command line. `veilbridge serve daemon` runs the long-lived p
 
 `--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) sets where the daemon keeps its key, vault and socket.
 
-`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for `hooks install`, `hooks uninstall`, `hooks check`, `mcp install` and `skill install` (`mcp install` also takes `claude-desktop` and `vscode`, whose MCP registration is written but whose apps are unmeasured); `run` also takes the program name (`claude`, `gemini`, `copilot`, `cursor-agent`) or any other program, whose environment it scrubs but whose hooks it cannot check. `--managed` (system-wide) works for all seven agents; for `omp` it installs a wrapper instead of a policy layer (see below).
+`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for `hooks install`, `hooks uninstall`, `hooks check`, `mcp install` and `skill install` (`mcp install` also takes `claude-desktop` and `vscode`, whose MCP registration is written but whose apps are unmeasured); aliases `claude`, `gemini`, `copilot` and `cursor-agent` resolve to those ids. `run` also takes any other program, whose environment it scrubs but whose hooks it cannot check. `--managed` (system-wide) works for all seven agents; for `omp` it installs a wrapper instead of a policy layer (see below).
 
 Exit codes: 0 success; 1 `scan` found secrets, or `hooks check` or `doctor` found a problem; 2 any error, including `run` refusing to start (hooks missing, or a secret in the agent's arguments); 3 `run` stopped the agent because its hooks changed. The `hook` command is not in this table: it answers in each agent's own protocol (an allow, or a block by JSON decision or exit 2 depending on the agent).
 
@@ -145,7 +145,7 @@ That covers the paths hooks cannot see. Measured with hooks disabled (2026-12-16
 
 ## The launcher
 
-`veilbridge run claude` (also `codex`, `gemini`, `copilot`, `opencode`, `omp`, `cursor`, or any program) does four things before it starts the agent:
+`veilbridge run claude-code` (also `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp`, `cursor`, or any program) does four things before it starts the agent:
 
 1. **Checks the hooks.** They must be installed, unchanged, and not switched off (in the user's settings, the project's, or by a trust setting). If not, it refuses to start and says how to fix it; `--allow-unprotected` starts anyway, and `--require-managed` refuses user-level hooks.
 2. **Starts the daemon** if it is not running, and stops it afterwards if it started it (`--keep-daemon` leaves it).

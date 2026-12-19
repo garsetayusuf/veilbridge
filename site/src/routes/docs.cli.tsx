@@ -39,7 +39,7 @@ const GROUPS: { title: string; commands: [command: string, description: string][
       ],
       ['veilbridge secret list', 'List the secrets and where each came from. Values are never shown.'],
       ['veilbridge secret remove NAME', 'Remove a secret from the vault by name.'],
-      ['veilbridge secret discover [DIR]', 'List credential files without reading them. --include-home also looks in your home folder. The old veilbridge discover is a hidden alias for one release and prints a deprecation notice.'],
+      ['veilbridge secret discover [DIR]', 'List credential files without reading them. --include-home also looks in your home folder.'],
     ],
   },
   {
@@ -203,9 +203,10 @@ function CliReference() {
         ))}
       </ul>
       <DocP>
-        <InlineCode>run</InlineCode> also takes the program name (<InlineCode>claude</InlineCode>,{' '}
-        <InlineCode>gemini</InlineCode>, <InlineCode>copilot</InlineCode>, <InlineCode>cursor-agent</InlineCode>) or any
-        other program, whose environment it scrubs but whose hooks it cannot check.{' '}
+        Aliases <InlineCode>claude</InlineCode>, <InlineCode>gemini</InlineCode>, <InlineCode>copilot</InlineCode>{' '}
+        and <InlineCode>cursor-agent</InlineCode> resolve to those ids.{' '}
+        <InlineCode>run</InlineCode> also takes any other program, whose environment it scrubs but whose hooks it
+        cannot check.{' '}
         <InlineCode>--managed</InlineCode> works for all seven agents.
       </DocP>
 

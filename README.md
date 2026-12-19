@@ -75,7 +75,7 @@ Then check the setup and start your first agent:
 veilbridge doctor                      # checks home folder, daemon, boot service and every agent's hooks
 veilbridge hooks install claude-code   # or codex, gemini-cli, copilot-cli, opencode, omp, cursor
 veilbridge secret import .env          # tell the daemon which secrets you have
-veilbridge run claude                  # starts Claude Code with its environment scrubbed
+veilbridge run claude-code             # starts Claude Code with its environment scrubbed
 ```
 
 `veilbridge run` starts the daemon if needed, a provider gateway and an egress proxy for agents that can use them, and the local dashboard; it refuses to start the agent if its hooks are missing or switched off, and stops it if they change while it runs. For a setup the agent cannot undo, install the hooks system-wide as root: `sudo veilbridge hooks install claude-code --managed` (works for all seven agents; see [the CLI reference](crates/veilbridge/README.md)).
@@ -147,7 +147,7 @@ Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_
 | `secret import FILE...` | Reads credential files (`.env`, `.npmrc`, `.pypirc`, AWS, Docker, Kubernetes, git, Terraform) and records the secrets in them |
 | `secret list` | Lists the secrets and where each came from. Never shows a value |
 | `secret remove NAME` | Removes a registered secret by name (its registry entry and vault token); an unknown name is an error |
-| `secret discover [DIR]` | Lists credential files it finds, without reading them (`--include-home` also looks in your home folder). The old top-level `discover` still works as a hidden alias for one release and prints a deprecation notice |
+| `secret discover [DIR]` | Lists credential files it finds, without reading them (`--include-home` also looks in your home folder) |
 | `scan [FILE]` | Finds secrets in a file or standard input (`--json`, `--scope`, `--countries`). Exits 1 if it finds any, so it works in CI |
 | `sanitize [FILE]` | Prints the text with every secret replaced by a placeholder (`--project`, `--session`) |
 | `display [--project P] --session S [FILE]` | Display-only restoration: prints the text with reversible session aliases shown only when the effective display policy is `display_only`; honors policy class overrides; secrets and redactions are never restored. Never feed its output back into agent context |
@@ -168,7 +168,7 @@ Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_
 | `approvals list\|approve ID\|deny ID` | Lists `human_only` restore requests (command as submitted, usually placeholders, and environment variable names only — never secret values) and decides them |
 | `hook AGENT [EVENT]` | What an agent runs for each event. You never run it yourself |
 
-`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for the hook, MCP, instruction and check commands (`mcp install` also takes `claude-desktop` and `vscode`; `--managed` works for all seven). `run` also takes `claude`, `codex`, `gemini`, `copilot`, `opencode`, `omp`, `cursor` (or `cursor-agent`) and any other program, whose environment it scrubs. Exit codes: 0 success; 1 `scan` found secrets or `hooks check`/`doctor` found a problem; 2 any error, including `run` refusing to start because hooks are missing or a secret is in the agent's arguments; 3 `run` stopped the agent because its hooks changed. (The `hook` command itself is not in this table: it answers in each agent's own protocol, an allow, or a block by JSON decision or exit 2 depending on the agent.)
+`AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for the hook, MCP, instruction and check commands (`mcp install` also takes `claude-desktop` and `vscode`; `--managed` works for all seven); aliases `claude`, `gemini`, `copilot` and `cursor-agent` resolve to those ids. `run` also takes any other program, whose environment it scrubs. Exit codes: 0 success; 1 `scan` found secrets or `hooks check`/`doctor` found a problem; 2 any error, including `run` refusing to start because hooks are missing or a secret is in the agent's arguments; 3 `run` stopped the agent because its hooks changed. (The `hook` command itself is not in this table: it answers in each agent's own protocol, an allow, or a block by JSON decision or exit 2 depending on the agent.)
 
 `run` also refuses an agent flag that would strip Veilbridge's plugin (`--pure` for OpenCode, `--no-extensions` for oh-my-pi), accepts `--allow-unprotected`, `--require-managed`, `--keep NAME`, `--remove`, `--dry-run`, `--keep-daemon`, `--no-dashboard`, `--no-landlock`, `--require-seal` and `--check-secs N`; the full list is in the crate README.
 

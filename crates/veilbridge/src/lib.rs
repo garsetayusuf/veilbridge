@@ -47,7 +47,7 @@ Quick start:
   veilbridge doctor
   veilbridge hooks install claude-code
   veilbridge secret import .env
-  veilbridge run claude
+  veilbridge run claude-code
 ";
 
 /// The command groups and the exit codes, shown after the options by `--help`. The
@@ -196,8 +196,8 @@ enum Command {
     /// Start a coding agent with the secrets taken out of its environment, after checking
     /// that its hooks are in place, and keep checking while it runs.
     Run {
-        /// claude, codex, gemini, copilot, opencode, omp or cursor (hooks are checked), or any
-        /// other program (only its environment is scrubbed).
+        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor (hooks are
+        /// checked), or any other program (only its environment is scrubbed).
         target: String,
         /// Arguments for the agent, after `--`.
         #[arg(last = true)]

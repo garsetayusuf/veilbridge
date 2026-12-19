@@ -58,7 +58,7 @@ const STEPS = [
   },
   {
     title: 'Run the agent',
-    command: 'veilbridge run claude',
+    command: 'veilbridge run claude-code',
     body: 'The environment is scrubbed and the model only sees placeholders.',
   },
 ] as const
@@ -428,7 +428,7 @@ function Install() {
         </p>
         <div className="mt-4 space-y-1.5 font-mono text-[13px] leading-5 text-muted-foreground">
           <p>veilbridge hooks install claude-code</p>
-          <p>veilbridge run claude</p>
+          <p>veilbridge run claude-code</p>
         </div>
         <div className="mt-5">
           <Button asChild variant="outline" className="h-11 px-5">

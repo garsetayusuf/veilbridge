@@ -114,7 +114,7 @@ function DocsOverview() {
       <DocP>Then put the hooks in an agent and start it through the launcher:</DocP>
       <CommandBlock
         label="agent setup"
-        command={'veilbridge hooks install claude-code\nveilbridge secret import .env\nveilbridge run claude'}
+        command={'veilbridge hooks install claude-code\nveilbridge secret import .env\nveilbridge run claude-code'}
       />
 
       <DocP>

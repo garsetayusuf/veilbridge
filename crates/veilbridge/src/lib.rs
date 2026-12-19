@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command as Command_, ExitCode};
 use std::sync::{Arc, Mutex};
 
+pub mod agents;
 pub mod codex_trust;
 pub mod dashboard;
 pub mod egress;
@@ -260,7 +261,7 @@ enum Command {
 enum HooksCommand {
     /// Install Veilbridge's hooks into a coding agent's settings.
     Install {
-        /// The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
+        #[arg(help = agents::AGENT_HELP)]
         agent: String,
         /// The agent's config folder (default: its own variable, such as $CLAUDE_CONFIG_DIR or $CODEX_HOME, else its folder under your home).
         #[arg(long, value_name = "DIR")]
@@ -280,7 +281,7 @@ enum HooksCommand {
     },
     /// Remove Veilbridge's hooks from a coding agent's settings, leaving everything else.
     Uninstall {
-        /// The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
+        #[arg(help = agents::AGENT_HELP)]
         agent: String,
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
@@ -294,7 +295,7 @@ enum HooksCommand {
     },
     /// Check that an agent's hooks are installed, intact and not switched off.
     Check {
-        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
+        #[arg(help = agents::AGENT_HELP)]
         agent: String,
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
@@ -353,7 +354,7 @@ enum ServeCommand {
 enum McpCommand {
     /// Register the MCP server with an agent, so it can read files with secrets replaced by placeholders.
     Install {
-        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
+        #[arg(help = agents::AGENT_HELP)]
         agent: String,
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
@@ -382,15 +383,14 @@ enum DashboardCommand {
 enum SkillCommand {
     /// Write the instructions for an agent.
     Install {
-        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp, cursor, agents (the
-        /// shared ~/.agents folder) or all.
+        #[arg(help = agents::AGENT_HELP)]
         agent: String,
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
     },
     /// Remove the instructions from an agent.
     Remove {
-        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp, cursor, agents or all.
+        #[arg(help = agents::AGENT_HELP)]
         agent: String,
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
@@ -526,6 +526,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Hook { .. } => unreachable!("handled in main"),
         #[cfg(unix)]
         Command::Hooks(HooksCommand::Install { agent, managed: true, config_dir, system_dir, managed_dir, .. }) => {
+            let agent = agents::resolve_for("hooks", &agent, &[])?;
             let user_before = user_hooks_installed(&agent, config_dir);
             let paths = managed::Paths { system_dir: system_dir_for(&agent, system_dir)?, managed_dir };
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
@@ -554,6 +555,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         #[cfg(unix)]
         Command::Hooks(HooksCommand::Uninstall { agent, managed: true, config_dir, system_dir, managed_dir, .. }) => {
+            let agent = agents::resolve_for("hooks", &agent, &[])?;
             let paths = managed::Paths { system_dir: system_dir_for(&agent, system_dir)?, managed_dir };
             let n = match agent.as_str() {
                 "codex" => managed::uninstall_codex(&paths)?,
@@ -578,6 +580,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Hooks(HooksCommand::Install { agent, config_dir, system_dir, managed_dir, .. }) => {
+            let agent = agents::resolve_for("hooks", &agent, &[])?;
             if managed_hooks_active(&agent, system_dir, &managed_dir) {
                 println!("{agent} has system-wide (managed) hooks installed; user-level hooks cannot override them, so nothing was changed.");
                 println!("To update the managed hooks: sudo veilbridge hooks install {agent} --managed");
@@ -599,6 +602,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Hooks(HooksCommand::Uninstall { agent, config_dir, system_dir, managed_dir, .. }) => {
+            let agent = agents::resolve_for("hooks", &agent, &[])?;
             let managed = managed_hooks_active(&agent, system_dir, &managed_dir);
             let settings = agent_settings(&agent, config_dir)?;
             println!("removed {} hook entries from {}", install::uninstall_for(&agent, &settings)?, settings.display());
@@ -641,12 +645,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
         }
         #[cfg(unix)]
-        Command::Run { target, args, launch } => run_launcher(&home, target, args, launch),
+        Command::Run { target, args, launch } => run_launcher(&home, agents::resolve_program(&target), args, launch),
         Command::Mcp(cmd) => {
             let (agent, config_dir, remove) = match cmd {
                 McpCommand::Install { agent, config_dir } => (agent, config_dir, false),
                 McpCommand::Remove { agent, config_dir } => (agent, config_dir, true),
             };
+            let agent = agents::resolve_for("mcp", &agent, &agents::MCP_EXTRAS)?;
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
             let home = std::fs::canonicalize(&home).unwrap_or(home.clone());
             let report = |file: &Path, removed: Option<bool>| match removed {
@@ -699,11 +704,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Skill(SkillCommand::Install { agent, config_dir }) => {
-            install_skill(&agent, config_dir, false)?;
+            install_skill(&agents::resolve_for("skill", &agent, &agents::SKILL_EXTRAS)?, config_dir, false)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Skill(SkillCommand::Remove { agent, config_dir }) => {
-            install_skill(&agent, config_dir, true)?;
+            install_skill(&agents::resolve_for("skill", &agent, &agents::SKILL_EXTRAS)?, config_dir, true)?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(unix)]
@@ -713,10 +718,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         #[cfg(unix)]
         Command::Hooks(HooksCommand::Check { agent, config_dir, system_dir, managed_dir }) => {
-            match agent.as_str() {
-                "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "opencode" | "omp" | "cursor" => {}
-                other => bail!("no hooks are known for {other:?} (claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor)"),
-            }
+            let agent = agents::resolve_for("hooks", &agent, &[])?;
             let w = where_for(&agent, config_dir, system_dir, managed_dir)?;
             let v = integrity::check(&agent, &w);
             match v.layer {

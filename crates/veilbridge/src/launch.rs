@@ -42,15 +42,17 @@ pub struct Target {
     pub egress: &'static [&'static str],
 }
 
+/// The launch target for a canonical agent id (aliases are resolved by
+/// [`crate::agents`]) or any other program.
 pub fn target(name: &str) -> Target {
     match name {
-        "claude" | "claude-code" => Target { agent: Some("claude-code"), program: "claude".into(), keep: &["ANTHROPIC_", "CLAUDE_"], egress: &["api.anthropic.com"] },
+        "claude-code" => Target { agent: Some("claude-code"), program: "claude".into(), keep: &["ANTHROPIC_", "CLAUDE_"], egress: &["api.anthropic.com"] },
         "codex" => Target { agent: Some("codex"), program: "codex".into(), keep: &["OPENAI_", "CODEX_"], egress: &["api.openai.com", "ab.chatgpt.com", "github.com"] },
-        "cursor" | "cursor-agent" => Target { agent: Some("cursor"), program: "cursor-agent".into(), keep: &["CURSOR_"], egress: &[] },
+        "cursor" => Target { agent: Some("cursor"), program: "cursor-agent".into(), keep: &["CURSOR_"], egress: &[] },
         "opencode" => Target { agent: Some("opencode"), program: "opencode".into(), keep: &["OPENCODE_", "ANTHROPIC_", "OPENAI_", "GOOGLE_", "GEMINI_"], egress: &["api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com", "opencode.ai", "models.opencode.ai", "registry.npmjs.org"] },
         "omp" => Target { agent: Some("omp"), program: "omp".into(), keep: &["PI_", "OMP_", "ANTHROPIC_", "OPENAI_", "GEMINI_", "GOOGLE_"], egress: &["api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com", "api.commandcode.ai", "api.kilo.ai", "api.venice.ai", "api.github.com", "catalog.stencil.so", "coding-intl.dashscope.aliyuncs.com", "hyper.charm.land", "registry.npmjs.org", "zenmux.ai"] },
-        "copilot" | "copilot-cli" => Target { agent: Some("copilot-cli"), program: "copilot".into(), keep: &["COPILOT_", "GITHUB_", "GH_"], egress: &["api.github.com", "github.com"] },
-        "gemini" | "gemini-cli" => Target { agent: Some("gemini-cli"), program: "gemini".into(), keep: &["GEMINI_", "GOOGLE_"], egress: &["generativelanguage.googleapis.com", "play.googleapis.com"] },
+        "copilot-cli" => Target { agent: Some("copilot-cli"), program: "copilot".into(), keep: &["COPILOT_", "GITHUB_", "GH_"], egress: &["api.github.com", "github.com"] },
+        "gemini-cli" => Target { agent: Some("gemini-cli"), program: "gemini".into(), keep: &["GEMINI_", "GOOGLE_"], egress: &["generativelanguage.googleapis.com", "play.googleapis.com"] },
         other => Target { agent: None, program: other.into(), keep: &[], egress: &[] },
     }
 }
@@ -860,19 +862,20 @@ mod tests {
 
     #[test]
     fn the_agents_own_credentials_are_kept() {
-        let t = target("claude");
+        let t = target("claude-code");
         assert!(kept("ANTHROPIC_API_KEY", t.keep, &[]));
         assert!(!kept("OPENAI_API_KEY", t.keep, &[]));
         assert!(kept("OPENAI_API_KEY", target("codex").keep, &[]));
         assert!(kept("MY_TOKEN", &[], &["MY_TOKEN".to_string()]));
         assert!(kept("MY_TOKEN_2", &[], &["MY_*".to_string()]));
         assert_eq!(target("claude-code").agent, Some("claude-code"));
+        assert_eq!(target("cursor").program, "cursor-agent");
         assert_eq!(target("fish").agent, None);
     }
 
     #[test]
     fn the_egress_allowlist_keeps_a_byok_provider_and_drops_gateway_fronted_hosts() {
-        let t = target("claude");
+        let t = target("claude-code");
         let fronted = egress_allowlist(&t, &[], true, Some("api.byok.example"), &Policy::default());
         assert!(fronted.contains(&"api.byok.example".to_string()), "{fronted:?}");
         assert!(!fronted.contains(&"api.anthropic.com".to_string()), "the gateway fronts it: {fronted:?}");
@@ -882,7 +885,7 @@ mod tests {
 
     #[test]
     fn a_policy_egress_allowlist_is_authoritative_and_keeps_extras_and_loopback() {
-        let t = target("claude");
+        let t = target("claude-code");
         let policy = Policy { egress_allow: vec!["policy.example".to_string(), "api.anthropic.com".to_string()], ..Default::default() };
         let allow = egress_allowlist(&t, &["extra.example".to_string()], true, Some("api.byok.example"), &policy);
         for host in ["policy.example", "extra.example", "api.byok.example", "127.0.0.1", "localhost", "::1"] {

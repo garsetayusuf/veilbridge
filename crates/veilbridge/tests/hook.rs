@@ -267,7 +267,11 @@ fn the_install_and_uninstall_commands_edit_claude_codes_settings() {
     assert!(String::from_utf8_lossy(&o.stdout).contains("removed 4 hook entries"));
     assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(cfg.join("settings.json")).unwrap()).unwrap(), json!({"model": "opus"}));
 
-    assert_eq!(run(&home, &["hooks", "install", "gemini", "--config-dir", cfg.to_str().unwrap()], "").status.code(), Some(2));
+    // An alias resolves to its agent (and says so); an unknown name is still refused.
+    let o = run(&home, &["hooks", "install", "gemini", "--config-dir", cfg.to_str().unwrap()], "");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("gemini -> gemini-cli"));
+    assert_eq!(run(&home, &["hooks", "install", "fish", "--config-dir", cfg.to_str().unwrap()], "").status.code(), Some(2));
 }
 
 

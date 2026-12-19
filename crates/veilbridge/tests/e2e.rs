@@ -584,3 +584,68 @@ fn every_baseline_help_screen_keeps_its_commands_and_options() {
         }
     }
 }
+
+#[test]
+fn every_agent_alias_resolves_the_same_for_hooks_mcp_skill_and_run() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    let pairs = [
+        ("claude-code", "claude"),
+        ("codex", "codex"),
+        ("gemini-cli", "gemini"),
+        ("copilot-cli", "copilot"),
+        ("opencode", "opencode"),
+        ("omp", "omp"),
+        ("cursor", "cursor-agent"),
+    ];
+    for (id, alias) in pairs {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let (cfg, sys, managed) = (d.join("cfg"), d.join("sys"), d.join("m"));
+        let (cfg, sys, managed) = (cfg.to_str().unwrap(), sys.to_str().unwrap(), managed.to_str().unwrap());
+        // hooks: installing by the alias lands where the canonical id checks.
+        let o = cli(&home, &["hooks", "install", alias, "--config-dir", cfg, "--system-dir", sys, "--managed-dir", managed], "");
+        assert_eq!(code(&o), 0, "{alias}: {}", err(&o));
+        if id != alias {
+            assert!(err(&o).contains(&format!("{alias} -> {id}")), "{alias}: {}", err(&o));
+        } else {
+            assert!(!err(&o).contains(&format!("{alias} -> ")), "{alias}: {}", err(&o));
+        }
+        // Codex's check asks the real codex whether it trusts the hooks, so it is only
+        // conclusive where codex is installed.
+        let codex_available = std::process::Command::new("codex").arg("--version").output().is_ok();
+        for name in [id, alias] {
+            let o = cli(&home, &["hooks", "check", name, "--config-dir", cfg, "--system-dir", sys, "--managed-dir", managed], "");
+            if id == "codex" && !codex_available {
+                continue;
+            }
+            assert_eq!(code(&o), 0, "hooks check {name}: {}", err(&o));
+        }
+        // mcp and skill accept the alias too, and act on the same agent.
+        let o = cli(&home, &["mcp", "install", alias, "--config-dir", cfg], "");
+        assert_eq!(code(&o), 0, "mcp {alias}: {}", err(&o));
+        if id != alias {
+            assert!(err(&o).contains(&format!("{alias} -> {id}")), "{alias}: {}", err(&o));
+        }
+        let o = cli(&home, &["mcp", "remove", id, "--config-dir", cfg], "");
+        assert_eq!(code(&o), 0, "mcp remove {id}: {}", err(&o));
+        let o = cli(&home, &["skill", "install", alias, "--config-dir", cfg], "");
+        assert_eq!(code(&o), 0, "skill {alias}: {}", err(&o));
+        let o = cli(&home, &["skill", "remove", id, "--config-dir", cfg], "");
+        assert_eq!(code(&o), 0, "skill remove {id}: {}", err(&o));
+
+        // run resolves the same alias; nothing is started in a dry run.
+        let o = cli(&home, &["run", "--dry-run", "--allow-unprotected", "--no-dashboard", "--no-gateway", alias], "");
+        assert_eq!(code(&o), 0, "run {alias}: {}", err(&o));
+        if id != alias {
+            assert!(err(&o).contains(&format!("{alias} -> {id}")), "run {alias}: {}", err(&o));
+        }
+    }
+    // The extra ids still work where they did.
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path().to_str().unwrap();
+    for (cmd, extra) in [("mcp", "vscode"), ("mcp", "claude-desktop"), ("skill", "agents"), ("skill", "all")] {
+        let o = cli(&home, &[cmd, "install", extra, "--config-dir", d], "");
+        assert_eq!(code(&o), 0, "{cmd} {extra}: {}", err(&o));
+    }
+}

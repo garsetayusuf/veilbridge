@@ -23,7 +23,7 @@ const GROUPS: { title: string; commands: [command: string, description: string][
         'veilbridge serve dashboard',
         'The local web console and its API, bound to 127.0.0.1 only. --port N (default 8666); --no-open keeps it from opening a browser. veilbridge run starts one per run.',
       ],
-      ['veilbridge status', 'Is the daemon running, and how many secrets it holds.'],
+      ['veilbridge status [--json]', 'A fast, read-only snapshot: daemon, boot service, dashboard, vault counts, sessions, policy, approvals, refusals and each agent\u2019s hooks. --json prints one stable object (schema 1). Status reports; doctor fixes.'],
     ],
   },
   {

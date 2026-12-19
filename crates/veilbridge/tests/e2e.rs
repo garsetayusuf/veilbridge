@@ -85,7 +85,7 @@ fn status_reports_a_running_daemon() {
     let _daemon = Daemon::start(&home);
     let o = cli(&home, &["status"], "");
     assert_eq!(code(&o), 0, "{}", err(&o));
-    assert!(out(&o).contains("daemon running") && out(&o).contains("0 secrets known"), "{}", out(&o));
+    assert!(out(&o).contains("Daemon      running") && out(&o).contains("Vault       0 secrets"), "{}", out(&o));
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn import_a_credential_file_and_list_what_was_found_without_showing_values() {
     let disc = cli(&home, &["secret", "discover", dir.path().to_str().unwrap()], "");
     assert!(out(&disc).contains("DotEnv") && out(&disc).contains(".env"), "{}", out(&disc));
     assert!(err(&disc).contains("nothing was read"));
-    assert_eq!(out(&cli(&home, &["status"], "")).matches("0 secrets known").count(), 1, "discovering imported nothing");
+    assert_eq!(out(&cli(&home, &["status"], "")).matches("Vault       0 secrets").count(), 1, "discovering imported nothing");
 
     let imp = cli(&home, &["secret", "import", env.to_str().unwrap()], "");
     assert_eq!(code(&imp), 0, "{}", err(&imp));
@@ -179,13 +179,18 @@ fn secrets_survive_stopping_and_restarting_the_daemon() {
 
     let _again = Daemon::start(&home);
     assert_eq!(out(&cli(&home, &["sanitize"], &format!("key {KEY}"))), "key <S1>");
-    assert!(out(&cli(&home, &["status"], "")).contains("1 secrets known"));
+    assert!(out(&cli(&home, &["status"], "")).contains("Vault       1 secrets"));
 }
 
 #[test]
 fn every_command_says_plainly_when_there_is_no_daemon() {
     let (_d, home) = setup();
-    for args in [&["status"][..], &["scan"], &["sanitize"], &["secret", "list"], &["secret", "add", "K"]] {
+    // status still exits 2, but prints its offline snapshot on stdout instead of an error.
+    let o = cli(&home, &["status"], "value-that-must-not-be-echoed");
+    assert_eq!(code(&o), 2);
+    assert!(out(&o).contains("Daemon      offline"), "{}", out(&o));
+    assert!(!out(&o).contains("value-that-must-not-be-echoed") && !err(&o).contains("value-that-must-not-be-echoed"));
+    for args in [&["scan"][..], &["sanitize"], &["secret", "list"], &["secret", "add", "K"]] {
         let o = cli(&home, args, "value-that-must-not-be-echoed");
         assert_eq!(code(&o), 2, "{args:?}");
         assert!(err(&o).contains("not running"), "{args:?}: {}", err(&o));
@@ -247,8 +252,8 @@ fn two_homes_do_not_share_secrets() {
     cli(&home1, &["secret", "add", "KEY"], KEY);
     assert_eq!(code(&cli(&home1, &["scan"], KEY)), 1);
     assert_eq!(code(&cli(&home2, &["scan"], KEY)), 1, "the pattern still catches an OpenAI-shaped key in the other home");
-    assert_eq!(out(&cli(&home2, &["status"], "")).matches("0 secrets known").count(), 1);
-    assert!(out(&cli(&home1, &["status"], "")).contains("1 secrets known"));
+    assert_eq!(out(&cli(&home2, &["status"], "")).matches("Vault       0 secrets").count(), 1);
+    assert!(out(&cli(&home1, &["status"], "")).contains("Vault       1 secrets"));
 }
 
 #[test]
@@ -731,5 +736,105 @@ fn strict_flag_uses_the_policy_required_path_and_conflicts_with_its_opt_outs() {
         let o = cli(&home, &["run", "--strict", opt, "--dry-run", "claude-code"], "");
         assert_eq!(code(&o), 2, "{opt}: {}", err(&o));
         assert!(err(&o).contains("cannot be used with"), "{opt}: {}", err(&o));
+    }
+}
+
+/// Container and scalar paths of a JSON value; arrays are `path[]` with one element shape.
+fn key_paths(value: &serde_json::Value, prefix: &str, out: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, child) in map {
+                let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
+                out.push(path.clone());
+                key_paths(child, &path, out);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            let path = format!("{prefix}[]");
+            out.push(path.clone());
+            if let Some(first) = items.first() {
+                key_paths(first, &path, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn status_reports_a_snapshot_without_leaking_names_or_values() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    let name = "CANARY_STATUS_NAME";
+    let o = cli(&home, &["secret", "add", name], KEY);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    // An empty log keeps the refusals object in the snapshot, so its keys are stable.
+    std::fs::write(home.join("denials.log"), "").unwrap();
+
+    let human = cli(&home, &["status"], "");
+    assert_eq!(code(&human), 0);
+    let text = format!("{}{}", out(&human), err(&human));
+    assert!(!text.contains(name) && !text.contains(KEY), "a secret name or value reached status:\n{text}");
+    for row in [
+        "Daemon      running",
+        "Service     ",
+        "Dashboard   ",
+        "Vault       1 secrets",
+        "Sessions    ",
+        "Policy      mode ",
+        "Approvals   ",
+        "Refusals    ",
+        "Agents      hooks          scope",
+    ] {
+        assert!(text.contains(row), "{row:?} missing from status:\n{text}");
+    }
+
+    let json = cli(&home, &["status", "--json"], "");
+    assert_eq!(code(&json), 0);
+    assert!(!out(&json).contains(name) && !out(&json).contains(KEY), "a secret name or value reached status --json");
+    let v: serde_json::Value = serde_json::from_str(&out(&json)).unwrap();
+    assert_eq!(v["schema"], 1);
+    assert_eq!(v["daemon"]["state"], "running");
+    let mut keys = Vec::new();
+    key_paths(&v, "", &mut keys);
+    keys.sort();
+    keys.dedup();
+    let fixture: Vec<String> = serde_json::from_str(include_str!("fixtures/status_json_keys.json")).unwrap();
+    assert_eq!(keys, fixture, "the status --json key set changed");
+
+    // NO_COLOR output carries no escape sequences.
+    let plain = std::process::Command::new(BIN).arg("--home").arg(&home).arg("status").env("NO_COLOR", "1").output().unwrap();
+    assert!(!out(&plain).contains('\u{1b}'), "NO_COLOR output has escapes");
+}
+
+#[test]
+fn status_without_a_daemon_still_prints_a_snapshot_and_exits_2() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    // The exit code is the one status had before the snapshot: 2 when the daemon is down.
+    let o = cli(&home, &["status"], "");
+    assert_eq!(code(&o), 2);
+    let text = out(&o);
+    for row in ["Daemon      offline", "Vault       -", "Sessions    -", "Approvals   -", "Policy      unknown", "Refusals    -"] {
+        assert!(text.contains(row), "{row:?} missing:\n{text}");
+    }
+    let o = cli(&home, &["status", "--json"], "");
+    assert_eq!(code(&o), 2);
+    let v: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(v["daemon"]["state"], "offline");
+    assert!(v["daemon"]["version"].is_null());
+    assert!(v["service"]["active"].is_null());
+}
+
+#[test]
+fn status_does_not_hang_on_an_agent_check() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    let has_codex = std::process::Command::new("codex").arg("--version").output().is_ok();
+    let started = std::time::Instant::now();
+    let o = cli(&home, &["status"], "");
+    assert!(started.elapsed() < std::time::Duration::from_secs(6), "status took {:?}", started.elapsed());
+    if !has_codex {
+        // No real binary to ask: the trust state is unknown, not a failure.
+        assert!(out(&o).contains("codex         unknown"), "{}", out(&o));
     }
 }

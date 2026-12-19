@@ -14,6 +14,7 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 ### Added
 
 - **`run --strict` / `shell --strict`:** the same as `strict = "required"` in the policy for one run (managed hooks, a gateway-mediated and file-sealed run), on the same code path; it conflicts with `--allow-unprotected` and `--no-landlock`. A policy can only be stricter, never weaker.
+- **`status` is a read-only snapshot (`--json` too):** daemon state/version/uptime, boot service, dashboard on port 8666, vault counts, active sessions, policy mode/strictness/error state, pending `human_only` approvals, refusals by kind for the last 24h (kinds and numbers only), and each of the seven agents' hook state and scope. The Status IPC reply's new fields are optional on the wire, so a new CLI works against an old daemon (unknown becomes `-`/null) and an old CLI ignores them. Exit codes are unchanged (0 when the daemon answers, 2 when it does not). It never starts, stops or repairs anything and never checks for updates; `doctor` remains the diagnose-and-fix command.
 
 ### Removed
 

@@ -28,6 +28,7 @@ pub mod integrity;
 pub mod launch;
 pub mod mcp;
 pub mod service;
+pub mod status;
 pub mod tamper;
 pub mod update;
 #[cfg(unix)]
@@ -121,8 +122,14 @@ enum Command {
         #[arg(last = true, required = true)]
         argv: Vec<String>,
     },
-    /// Show whether the daemon is running and what it holds.
-    Status,
+    /// Show whether the daemon is running and what it holds, plus the service, the
+    /// dashboard, refusals and each agent's hooks. Read-only: doctor is the command
+    /// that diagnoses and fixes.
+    Status {
+        /// Print the snapshot as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Find secrets in a file or standard input. Exits 1 if any are found.
     Scan {
         /// A file to read, or `-` for standard input.
@@ -869,13 +876,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("approval request {} is {}", d.id, d.status);
             Ok(ExitCode::SUCCESS)
         }
-        Command::Status => {
-            let s: StatusData = call(&home, Body::Status)?;
-            println!("daemon running, version {}", s.version);
-            println!("  up for {}s, {} requests served", s.uptime_secs, s.requests);
-            println!("  {} secrets known, {} tokens in the vault", s.secrets, s.tokens);
-            Ok(ExitCode::SUCCESS)
-        }
+        Command::Status { json } => status::run(&home, json),
         Command::Scan { input, json, scope, countries, project } => {
             let text = read_input(&input)?;
             let mut data: ScanData = call(&home, Body::Scan { project: project_name(project)?, text })?;

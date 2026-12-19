@@ -187,6 +187,23 @@ pub struct StatusData {
     pub projects: u64,
     /// `vault.db` plus its `-wal` file, in bytes.
     pub vault_bytes: u64,
+    // The fields below are optional so a new CLI against an old daemon (and an old CLI
+    // against a new one) still works: a missing field reads as unknown.
+    /// Agent sessions the daemon has seen (in-memory metadata).
+    #[serde(default)]
+    pub sessions: Option<u64>,
+    /// The effective policy mode (`policy` or `human_only`).
+    #[serde(default)]
+    pub policy_mode: Option<String>,
+    /// The effective policy strictness (`off`, `preferred` or `required`).
+    #[serde(default)]
+    pub policy_strict: Option<String>,
+    /// How many policy errors the read model has; any error means failing closed.
+    #[serde(default)]
+    pub policy_errors: Option<u64>,
+    /// `human_only` restore requests still waiting for a decision.
+    #[serde(default)]
+    pub approvals_pending: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -474,6 +491,11 @@ mod tests {
             memory_rss_bytes: 1024,
             projects: 2,
             vault_bytes: 4096,
+            sessions: Some(1),
+            policy_mode: Some("policy".into()),
+            policy_strict: Some("preferred".into()),
+            policy_errors: Some(0),
+            approvals_pending: Some(0),
         });
         assert_eq!(o.into_data::<StatusData>().unwrap().secrets, 2);
         assert_eq!(Outcome::err("x", "boom").into_data::<StatusData>().unwrap_err(), ("x".into(), "boom".into()));

@@ -75,12 +75,13 @@ Options:
   -h, --help        Print help
 
 ### status
-Show whether the daemon is running and what it holds
+Show whether the daemon is running and what it holds, plus the service, the dashboard, refusals and each agent's hooks. Read-only: doctor is the command that diagnoses and fixes
 
 Usage: veilbridge status [OPTIONS]
 
 Options:
       --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --json        Print the snapshot as JSON
   -h, --help        Print help
 
 ### scan

@@ -11,7 +11,7 @@ The daemon and its command line. `veilbridge serve daemon` runs the long-lived p
 | `veilbridge serve daemon` | Run the daemon in the foreground. Stop it with Ctrl-C or SIGTERM. It also finds personal data (see below) |
 | `veilbridge serve dashboard [--port N] [--no-open]` | Run the local web console and its API, bound to `127.0.0.1` only (default port 8666). Prints a one-time launch URL and a separate API bearer token; `--no-open` skips the browser. `veilbridge run` starts one per run unless `--no-dashboard` is given |
 | `veilbridge dashboard reset-password` | Reset the dashboard account's password. The new password is read twice from standard input, never from the command line; an existing account is required, and sessions end when the dashboard restarts |
-| `veilbridge status` | Is the daemon running, and how many secrets it holds |
+| `veilbridge status [--json]` | A fast, read-only snapshot: daemon (running or offline, version, uptime), boot service, dashboard on port 8666, vault counts, active sessions, policy mode/strictness/errors, pending approvals, refusals by kind in the last 24h, and each agent's hook state and scope. `--json` prints one object with `"schema": 1`; unknown values are null. It never starts or repairs anything: `veilbridge doctor` is the command that diagnoses and fixes |
 | `veilbridge secret add NAME [--class use_only\|reversible\|redact]` | Add a secret. The value is read from standard input, never from the command line, so it stays out of your shell history and the process list |
 | `veilbridge secret import FILE...` | Read credential files (`.env`, `.npmrc`, `.pypirc`, AWS, Docker, Kubernetes, git, Terraform) and record their secrets |
 | `veilbridge secret list` | List the secrets and where each came from. Values are never shown |
@@ -48,9 +48,19 @@ Exit codes: 0 success; 1 `scan` found secrets, or `hooks check` or `doctor` foun
 
 ```
 $ veilbridge status
-daemon running, version 0.7.2
-  up for 0s, 1 requests served
-  0 secrets known, 0 tokens in the vault
+veilbridge 0.7.2    home ~/.veilbridge
+
+Daemon      running · up 0s
+Service     not installed · veilbridge service install
+Dashboard   not detected on port 8666
+Vault       0 secrets · 0 tokens
+Sessions    0 active
+Policy      mode policy · strict off · no errors
+Approvals   0 pending
+Refusals    -
+
+Agents      hooks          scope
+  claude-code   not installed
 
 $ printf %s "$OPENAI_KEY" | veilbridge secret add OPENAI_API_KEY
 added OPENAI_API_KEY

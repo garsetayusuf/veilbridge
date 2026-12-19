@@ -142,7 +142,7 @@ Every command is `veilbridge <command> [--home DIR]`. `--home` (or `$VEILBRIDGE_
 | `serve dashboard [--port 8666] [--no-open]` | The loopback-only local web console and its API. Started per `veilbridge run` (disable with `--no-dashboard`) or run directly |
 | `dashboard reset-password` | Resets the dashboard account's password from standard input (twice); existing sessions end when the dashboard restarts |
 | `update [--check] [--version TAG] [--base-url URL] [--dest PATH]` | Replaces the running program with a published GitHub release binary, verified against the release's `SHASUMS256.txt`, without reinstalling through `install.sh` (Linux x86_64/aarch64 only, like the installer). `--check` only reports the available version; `--version` pins a tag (pre-releases must be named); `--base-url` (or `VEILBRIDGE_BASE_URL`) selects a mirror; `--dest PATH` installs elsewhere. A running daemon or dashboard keeps the old version until restarted |
-| `status` | Says whether the daemon is running and how many secrets and tokens it holds |
+| `status [--json]` | A fast, read-only snapshot: daemon, boot service, dashboard, vault counts, sessions, policy, approvals, refusals and each agent's hooks. `--json` for machines. Status reports; `doctor` fixes |
 | `secret add NAME [--class use_only\|reversible\|redact]` | Adds a secret by hand. The value comes from standard input, never from the command line |
 | `secret import FILE...` | Reads credential files (`.env`, `.npmrc`, `.pypirc`, AWS, Docker, Kubernetes, git, Terraform) and records the secrets in them |
 | `secret list` | Lists the secrets and where each came from. Never shows a value |

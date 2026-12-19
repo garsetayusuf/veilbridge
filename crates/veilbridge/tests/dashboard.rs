@@ -96,6 +96,11 @@ fn fake_daemon(home: &Path) -> vb_ipc::Server {
                 memory_rss_bytes: 1024,
                 projects: 2,
                 vault_bytes: 4096,
+                sessions: Some(1),
+                policy_mode: Some("policy".into()),
+                policy_strict: Some("preferred".into()),
+                policy_errors: Some(0),
+                approvals_pending: Some(0),
             }),
             vb_ipc::Body::SecretList => vb_ipc::Outcome::ok(&vb_ipc::SecretListData { secrets: store.lock().unwrap().clone() }),
             vb_ipc::Body::TokenList { project } => {

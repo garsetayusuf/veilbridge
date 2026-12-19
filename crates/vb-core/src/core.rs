@@ -205,19 +205,34 @@ impl Core {
     fn dispatch(&mut self, body: Body) -> Outcome {
         match body {
             Body::Ping => Outcome::ok(&"pong"),
-            Body::Status => Outcome::ok(&StatusData {
-                version: env!("CARGO_PKG_VERSION").to_string(),
-                uptime_secs: self.started.elapsed().as_secs(),
-                secrets: self.registry.items().len(),
-                tokens: self.vault.token_count().unwrap_or(0),
-                requests: self.requests,
-                requests_failed: self.requests_failed,
-                latency_ms_p50: self.latencies.percentile_ms(0.50),
-                latency_ms_p99: self.latencies.percentile_ms(0.99),
-                memory_rss_bytes: rss_bytes(),
-                projects: self.vault.project_count().unwrap_or(0),
-                vault_bytes: self.vault.disk_bytes(),
-            }),
+            Body::Status => {
+                // The policy read model keeps its source of truth: the user + managed
+                // layers, fail closed. Any error count above zero means enforcement refuses.
+                let (policy_mode, policy_strict, policy_errors) = match crate::policy::load_enforced_loaded(&self.home, Path::new(crate::policy::MANAGED_POLICY_DIR)) {
+                    Ok(loaded) => (Some(loaded.policy.mode.as_str().to_string()), Some(loaded.policy.strict.as_str().to_string()), Some(loaded.errors.len() as u64)),
+                    Err(errors) => (None, None, Some(errors.len().max(1) as u64)),
+                };
+                self.expire_approvals();
+                let approvals_pending = self.approvals.borrow().iter().filter(|a| a.status == "pending").count() as u64;
+                Outcome::ok(&StatusData {
+                    version: env!("CARGO_PKG_VERSION").to_string(),
+                    uptime_secs: self.started.elapsed().as_secs(),
+                    secrets: self.registry.items().len(),
+                    tokens: self.vault.token_count().unwrap_or(0),
+                    requests: self.requests,
+                    requests_failed: self.requests_failed,
+                    latency_ms_p50: self.latencies.percentile_ms(0.50),
+                    latency_ms_p99: self.latencies.percentile_ms(0.99),
+                    memory_rss_bytes: rss_bytes(),
+                    projects: self.vault.project_count().unwrap_or(0),
+                    vault_bytes: self.vault.disk_bytes(),
+                    sessions: Some(self.sessions.list().len() as u64),
+                    policy_mode,
+                    policy_strict,
+                    policy_errors,
+                    approvals_pending: Some(approvals_pending),
+                })
+            }
             Body::Scan { project, text } => {
                 if project.is_empty() {
                     return Outcome::err(code::BAD_REQUEST, "project must not be empty");

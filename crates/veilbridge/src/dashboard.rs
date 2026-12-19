@@ -991,11 +991,26 @@ fn hook_request(headers: &HeaderMap, body: &Bytes) -> Result<HooksRequest, Respo
 
 /// Install the agent's user-level hooks, the same code path as
 /// `veilbridge hooks install <agent>`; this runs as the dashboard's user.
+fn managed_overrides(agent: &str) -> Option<Response> {
+    if !crate::managed_hooks_active(agent, None, Path::new("/opt/veilbridge/managed")) {
+        return None;
+    }
+    Some(error(
+        StatusCode::CONFLICT,
+        &format!(
+            "{agent} has system-wide (managed) hooks installed; user-level install, repair and uninstall cannot override them. Manage them as root with `sudo veilbridge hooks install {agent} --managed` or `sudo veilbridge hooks uninstall {agent} --managed`."
+        ),
+    ))
+}
+
 async fn api_hooks_install(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
     let req = match hook_request(&headers, &body) {
         Ok(req) => req,
         Err(response) => return response,
     };
+    if let Some(response) = managed_overrides(&req.agent) {
+        return response;
+    }
     let result = (|| -> Result<usize> {
         let settings = crate::agent_settings(&req.agent, None)?;
         let exe = std::env::current_exe().context("cannot find this program's own path")?;
@@ -1014,6 +1029,9 @@ async fn api_hooks_uninstall(headers: HeaderMap, body: Bytes) -> Response {
         Ok(req) => req,
         Err(response) => return response,
     };
+    if let Some(response) = managed_overrides(&req.agent) {
+        return response;
+    }
     match crate::agent_settings(&req.agent, None).and_then(|settings| crate::install::uninstall_for(&req.agent, &settings)) {
         Ok(n) => Json(serde_json::json!({ "removed": n })).into_response(),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}")),
@@ -1026,6 +1044,9 @@ async fn api_hooks_repair(State(state): State<Arc<AppState>>, headers: HeaderMap
         Ok(req) => req,
         Err(response) => return response,
     };
+    if let Some(response) = managed_overrides(&req.agent) {
+        return response;
+    }
     let result = (|| -> Result<usize> {
         let settings = crate::agent_settings(&req.agent, None)?;
         crate::install::uninstall_for(&req.agent, &settings)?;

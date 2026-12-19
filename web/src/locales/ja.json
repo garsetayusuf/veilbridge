@@ -435,6 +435,7 @@
     "restoreControlled": "policy.toml または管理ポリシーファイルで制御されています。そちらで変更してください。",
     "readModelHeading": "ポリシーエントリ",
     "readModelNote": "egress_allow、providers_allow、classes、mode、strict、restore_in_responses はユーザーおよび管理ポリシーレイヤーで強制されます（プロジェクトファイルは強制されません）。クラスやポリシーファイルにエラーがあると強制は実行を拒否します。",
+    "projectNotEnforced": "表示のみ - 強制されません",
     "projectLabel": "プロジェクト",
     "projectPlaceholder": "/path/to/project",
     "projectHint": "空欄にするとデーモンの既定プロジェクトを使います。",

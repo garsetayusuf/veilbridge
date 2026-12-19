@@ -435,6 +435,7 @@
     "restoreControlled": "Controlled by policy.toml or a managed policy file; change it there.",
     "readModelHeading": "Policy entries",
     "readModelNote": "egress_allow, providers_allow, classes, mode, strict and restore_in_responses are enforced from the user and managed policy layers (the project file is never enforced). One class or policy file with errors makes enforcement refuse to run.",
+    "projectNotEnforced": "shown only - not enforced",
     "projectLabel": "Project",
     "projectPlaceholder": "/path/to/project",
     "projectHint": "Leave empty to use the daemon's default project.",

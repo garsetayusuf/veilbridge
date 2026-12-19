@@ -8,7 +8,8 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
-const VERSION = 'v0.5.0'
+const VERSION = 'v0.6.0'
+const VERSION_050 = 'v0.5.0'
 const VERSION_040 = 'v0.4.0'
 const VERSION_030 = 'v0.3.0'
 const VERSION_022 = 'v0.2.2'
@@ -19,6 +20,11 @@ const BETA = 'v0.1.0-beta.1'
 const ALPHA2 = 'v0.1.0-alpha.2'
 const PREVIOUS = 'v0.1.0-alpha.1'
 const DATE = '2026-12-19'
+
+const CHANGES_060 = [
+  'CLI precedence status: while system-wide (managed) hooks are installed, user-level hooks install prints that managed hooks cannot be overridden and changes nothing; user-level uninstall removes only user hooks and says managed hooks remain with the root remove command; managed install/uninstall and hooks check report when user-level hooks are ignored or active again.',
+  'Dashboard precedence status: Agents page explains system-wide hooks cannot be overridden at user level and shows root update/remove commands; /api/hooks/install, uninstall and repair return 409 for a managed agent; Policies marks project-layer entries as shown only - not enforced.',
+] as const
 
 const CHANGES_050 = [
   'Removed the out-of-scope network-sealing code and its CLI surface added in 0.3.0/0.4.0: the launcher no longer enters network namespaces or installs Landlock TCP port rules, and the related flags and hidden helpers are gone. Egress control is the egress proxy plus the shell-command rule; Landlock file sealing still protects the daemon key, vault and policy files.',
@@ -103,13 +109,36 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
-        <section aria-labelledby="v0-5-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+        <section aria-labelledby="v0-6-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 id="v0-5-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+            <h2 id="v0-6-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
               Latest
+            </Badge>
+            <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
+              2026-12-20
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            Clear precedence status in the CLI and dashboard where one layer cannot override another.
+          </p>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Changed</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {CHANGES_060.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section aria-labelledby="v0-5-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-5-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_050}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Stable
             </Badge>
             <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
               2026-12-20

@@ -435,6 +435,7 @@
     "restoreControlled": "Controlado por policy.toml ou um arquivo de política gerenciado; altere lá.",
     "readModelHeading": "Entradas de política",
     "readModelNote": "egress_allow, providers_allow, classes, mode, strict e restore_in_responses são aplicados a partir das camadas de política usuário e gerenciado (o arquivo do projeto nunca é aplicado). Um erro em uma classe ou arquivo de política faz a aplicação se recusar a executar.",
+    "projectNotEnforced": "apenas exibido - não aplicado",
     "projectLabel": "Projeto",
     "projectPlaceholder": "/path/to/project",
     "projectHint": "Deixe vazio para usar o projeto padrão do daemon.",

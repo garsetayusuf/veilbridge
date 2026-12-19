@@ -435,6 +435,7 @@
     "restoreControlled": "Dikendalikan oleh policy.toml atau berkas kebijakan terkelola; ubah di sana.",
     "readModelHeading": "Entri kebijakan",
     "readModelNote": "egress_allow, providers_allow, classes, mode, strict, dan restore_in_responses ditegakkan dari lapisan kebijakan pengguna dan terkelola (berkas proyek tidak pernah ditegakkan). Kesalahan pada kelas atau berkas kebijakan membuat penegakan menolak berjalan.",
+    "projectNotEnforced": "hanya ditampilkan - tidak ditegakkan",
     "projectLabel": "Proyek",
     "projectPlaceholder": "/path/to/project",
     "projectHint": "Biarkan kosong untuk memakai proyek bawaan daemon.",

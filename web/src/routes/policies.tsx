@@ -241,6 +241,9 @@ function PolicyReadModel() {
                         <StatusBadge tone={sourceTones[entry.source] ?? 'neutral'}>
                           {sourceLabel(entry.source)}
                         </StatusBadge>
+                        {entry.source === 'project' ? (
+                          <StatusBadge tone="neutral">{i18n.t('policies.projectNotEnforced')}</StatusBadge>
+                        ) : null}
                         {entry.locked ? (
                           <span title={i18n.t('policies.lockedTip')} aria-label={i18n.t('policies.lockedTip')}>
                             <Lock className="size-3.5 text-muted-foreground" aria-hidden="true" />

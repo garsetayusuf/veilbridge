@@ -221,9 +221,15 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
         {i18n.t('agents.repair')}
       </Button>
       <p className="text-[13px] text-muted-foreground">
-        System-wide: run{' '}
-        <code className="font-mono text-xs text-foreground">veilbridge hooks install {agent.agent} --managed</code> as
-        root.
+        System-wide hooks are managed by the system; user-level install, repair and uninstall cannot override them.
+      </p>
+      <p className="text-[13px] text-muted-foreground">
+        Update as root:{' '}
+        <code className="font-mono text-xs text-foreground">sudo veilbridge hooks install {agent.agent} --managed</code>
+      </p>
+      <p className="text-[13px] text-muted-foreground">
+        Remove as root:{' '}
+        <code className="font-mono text-xs text-foreground">sudo veilbridge hooks uninstall {agent.agent} --managed</code>
       </p>
     </div>
   )

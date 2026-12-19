@@ -435,6 +435,7 @@
     "restoreControlled": "Wird von policy.toml oder einer verwalteten Richtliniendatei gesteuert; ändere es dort.",
     "readModelHeading": "Richtlinieneinträge",
     "readModelNote": "egress_allow, providers_allow, classes, mode, strict und restore_in_responses werden aus den Richtlinienebenen Benutzer und verwaltet durchgesetzt (die Projektdatei wird nie durchgesetzt). Fehler in einer Klassen- oder Richtliniendatei verweigern den Start der Durchsetzung.",
+    "projectNotEnforced": "nur angezeigt - nicht durchgesetzt",
     "projectLabel": "Projekt",
     "projectPlaceholder": "/path/to/project",
     "projectHint": "Leer lassen, um das Standardprojekt des Daemon zu verwenden.",

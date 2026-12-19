@@ -606,3 +606,121 @@ fn strict_required_refuses_opt_out_flags_and_targets_without_a_gateway() {
     let o = vb(&home).args(["run", "--allow-unprotected", "--no-gateway", "claude"]).env("PATH", path_with(&bin)).output().unwrap();
     assert!(o.status.success(), "{}", text(&o));
 }
+
+#[test]
+fn user_level_hook_commands_explain_managed_precedence() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    let sys = d.path().join("sys");
+    let managed = d.path().join("managed");
+    let cfg = d.path().join("cfg");
+    std::fs::create_dir_all(&sys).unwrap();
+    std::fs::create_dir_all(&managed).unwrap();
+    std::fs::set_permissions(&sys, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::set_permissions(&managed, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let o = vb(&home)
+        .args(["hooks", "install", "claude-code", "--managed", "--system-dir"])
+        .arg(&sys)
+        .arg("--managed-dir")
+        .arg(&managed)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    // User-level install must not write hooks while managed hooks are installed; it explains why.
+    let o = vb(&home)
+        .args(["hooks", "install", "claude-code", "--config-dir"])
+        .arg(&cfg)
+        .arg("--system-dir")
+        .arg(&sys)
+        .arg("--managed-dir")
+        .arg(&managed)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    let out = text(&o);
+    assert!(out.contains("system-wide (managed) hooks") && out.contains("cannot override") && out.contains("--managed"), "{out}");
+    assert!(!cfg.join("settings.json").exists(), "user-level install wrote hooks despite managed precedence");
+    // User-level uninstall leaves managed hooks and says so.
+    let o = vb(&home)
+        .args(["hooks", "uninstall", "claude-code", "--config-dir"])
+        .arg(&cfg)
+        .arg("--system-dir")
+        .arg(&sys)
+        .arg("--managed-dir")
+        .arg(&managed)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    let out = text(&o);
+    assert!(out.contains("still has system-wide (managed) hooks") && out.contains("sudo veilbridge hooks uninstall claude-code --managed"), "{out}");
+    // Managed uninstall removes them and reports the resulting state.
+    let o = vb(&home)
+        .args(["hooks", "uninstall", "claude-code", "--managed", "--config-dir"])
+        .arg(&cfg)
+        .arg("--system-dir")
+        .arg(&sys)
+        .arg("--managed-dir")
+        .arg(&managed)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("No hooks are installed for claude-code now"), "{}", text(&o));
+}
+
+#[test]
+fn managed_hook_commands_report_user_level_hooks() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    let sys = d.path().join("sys");
+    let managed = d.path().join("managed");
+    let cfg = d.path().join("cfg");
+    std::fs::create_dir_all(&sys).unwrap();
+    std::fs::create_dir_all(&managed).unwrap();
+    std::fs::set_permissions(&sys, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::set_permissions(&managed, std::fs::Permissions::from_mode(0o700)).unwrap();
+    // User-level first.
+    let o = vb(&home)
+        .args(["hooks", "install", "claude-code", "--config-dir"])
+        .arg(&cfg)
+        .arg("--system-dir")
+        .arg(&sys)
+        .arg("--managed-dir")
+        .arg(&managed)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    // Managed install notes the user-level hooks are now ignored.
+    let o = vb(&home)
+        .args(["hooks", "install", "claude-code", "--managed", "--config-dir"])
+        .arg(&cfg)
+        .arg("--system-dir")
+        .arg(&sys)
+        .arg("--managed-dir")
+        .arg(&managed)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("user-level hooks for claude-code are present but are ignored"), "{}", text(&o));
+    let o = vb(&home)
+        .args(["hooks", "check", "claude-code", "--config-dir"])
+        .arg(&cfg)
+        .arg("--system-dir")
+        .arg(&sys)
+        .arg("--managed-dir")
+        .arg(&managed)
+        .output()
+        .unwrap();
+    assert!(text(&o).contains("managed hooks (system-wide; user-level hooks cannot override them)"), "{}", text(&o));
+    // Removing managed hooks makes the user-level hooks active again and says so.
+    let o = vb(&home)
+        .args(["hooks", "uninstall", "claude-code", "--managed", "--config-dir"])
+        .arg(&cfg)
+        .arg("--system-dir")
+        .arg(&sys)
+        .arg("--managed-dir")
+        .arg(&managed)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("User-level hooks for claude-code remain installed and are active again"), "{}", text(&o));
+}

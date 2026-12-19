@@ -435,6 +435,7 @@
     "restoreControlled": "Contrôlé par policy.toml ou un fichier de politique géré ; modifiez-le là-bas.",
     "readModelHeading": "Entrées de politique",
     "readModelNote": "egress_allow, providers_allow, classes, mode, strict et restore_in_responses sont appliqués depuis les couches de politique utilisateur et géré (le fichier du projet n'est jamais appliqué). Une erreur dans une classe ou un fichier de politique empêche l'application de s'exécuter.",
+    "projectNotEnforced": "affiché seulement - non appliqué",
     "projectLabel": "Projet",
     "projectPlaceholder": "/path/to/project",
     "projectHint": "Laissez vide pour utiliser le projet par défaut du démon.",

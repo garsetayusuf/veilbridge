@@ -430,7 +430,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         .map(|_| ExitCode::SUCCESS),
         Command::Hook { .. } => unreachable!("handled in main"),
         #[cfg(unix)]
-        Command::Hooks(HooksCommand::Install { agent, managed: true, system_dir, managed_dir, .. }) => {
+        Command::Hooks(HooksCommand::Install { agent, managed: true, config_dir, system_dir, managed_dir, .. }) => {
+            let user_before = user_hooks_installed(&agent, config_dir);
             let paths = managed::Paths { system_dir: system_dir_for(&agent, system_dir)?, managed_dir };
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
             let n = match agent.as_str() {
@@ -451,10 +452,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 println!("The agent now runs them for every user of this machine and ignores the ways of switching hooks off (`disableAllHooks`, `features.hooks = false`, `--settings`, `--disable hooks`).");
             }
             println!("They look for each user's daemon in ~/.veilbridge. Keep {} and {} owned by root.", paths.system_dir.display(), paths.managed_dir.display());
+            if user_before {
+                println!("Note: user-level hooks for {agent} are present but are ignored while managed hooks are installed.");
+            }
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(unix)]
-        Command::Hooks(HooksCommand::Uninstall { agent, managed: true, system_dir, managed_dir, .. }) => {
+        Command::Hooks(HooksCommand::Uninstall { agent, managed: true, config_dir, system_dir, managed_dir, .. }) => {
             let paths = managed::Paths { system_dir: system_dir_for(&agent, system_dir)?, managed_dir };
             let n = match agent.as_str() {
                 "codex" => managed::uninstall_codex(&paths)?,
@@ -466,10 +470,25 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 "omp" => managed::uninstall_omp(&paths)?,
                 other => bail!("--managed is not supported for {other:?}"),
             };
-            println!("removed {n} managed hook entries");
+            if n == 0 {
+                println!("no managed hooks were installed for {agent}");
+            } else {
+                println!("removed {n} managed hook entries");
+            }
+            if user_hooks_installed(&agent, config_dir) {
+                println!("User-level hooks for {agent} remain installed and are active again.");
+            } else if n > 0 {
+                println!("No hooks are installed for {agent} now.");
+            }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Hooks(HooksCommand::Install { agent, config_dir, .. }) => {
+        Command::Hooks(HooksCommand::Install { agent, config_dir, system_dir, managed_dir, .. }) => {
+            if managed_hooks_active(&agent, system_dir, &managed_dir) {
+                println!("{agent} has system-wide (managed) hooks installed; user-level hooks cannot override them, so nothing was changed.");
+                println!("To update the managed hooks: sudo veilbridge hooks install {agent} --managed");
+                println!("To remove them: sudo veilbridge hooks uninstall {agent} --managed");
+                return Ok(ExitCode::SUCCESS);
+            }
             let settings = agent_settings(&agent, config_dir)?;
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
             let n = install::install_for(&agent, &settings, &exe, &std::fs::canonicalize(&home).unwrap_or(home.clone()))?;
@@ -484,9 +503,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("Start the daemon with `veilbridge serve daemon`. Until it runs, the hooks block prompts and withhold tool output, because they cannot check anything.");
             Ok(ExitCode::SUCCESS)
         }
-        Command::Hooks(HooksCommand::Uninstall { agent, config_dir, .. }) => {
+        Command::Hooks(HooksCommand::Uninstall { agent, config_dir, system_dir, managed_dir, .. }) => {
+            let managed = managed_hooks_active(&agent, system_dir, &managed_dir);
             let settings = agent_settings(&agent, config_dir)?;
             println!("removed {} hook entries from {}", install::uninstall_for(&agent, &settings)?, settings.display());
+            if managed {
+                println!("{agent} still has system-wide (managed) hooks installed; user-level commands cannot remove them.");
+                println!("To remove them as root: sudo veilbridge hooks uninstall {agent} --managed");
+            }
             Ok(ExitCode::SUCCESS)
         }
         Command::Serve(ServeCommand::Egress { port, allow }) => egress::run(egress::EgressConfig { port, home, allow }).map(|_| ExitCode::SUCCESS),
@@ -601,7 +625,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let w = where_for(&agent, config_dir, system_dir, managed_dir)?;
             let v = integrity::check(&agent, &w);
             match v.layer {
-                Some(l) => println!("{agent}: hooks installed as {}", if l == integrity::Layer::Managed { "managed hooks" } else { "user-level hooks" }),
+                Some(l) => {
+                    if l == integrity::Layer::Managed {
+                        println!("{agent}: hooks installed as managed hooks (system-wide; user-level hooks cannot override them)");
+                    } else {
+                        println!("{agent}: hooks installed as user-level hooks");
+                    }
+                }
                 None => println!("{agent}: no Veilbridge hooks found"),
             }
             for p in &v.problems {
@@ -922,6 +952,29 @@ fn system_dir_for(agent: &str, given: Option<PathBuf>) -> Result<PathBuf> {
         "omp" => PathBuf::from("/usr/local/bin"),
         _ => PathBuf::from("/etc/codex"),
     }))
+}
+
+/// True when system-wide (managed) hooks are installed for `agent`. User-level
+/// commands cannot override or remove them; callers print or return that status.
+#[cfg(unix)]
+pub(crate) fn managed_hooks_active(agent: &str, system_dir: Option<PathBuf>, managed_dir: &Path) -> bool {
+    where_for(agent, None, system_dir, managed_dir.to_path_buf())
+        .ok()
+        .and_then(|w| integrity::check(agent, &w).layer)
+        .is_some_and(|l| l == integrity::Layer::Managed)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn managed_hooks_active(_agent: &str, _system_dir: Option<PathBuf>, _managed_dir: &Path) -> bool {
+    false
+}
+
+/// True when user-level hooks are installed for `agent`, ignoring any system-wide ones.
+#[cfg(unix)]
+fn user_hooks_installed(agent: &str, config_dir: Option<PathBuf>) -> bool {
+    let empty = std::env::temp_dir().join(format!("vb-no-managed-{}", std::process::id()));
+    let Ok(w) = where_for(agent, config_dir, Some(empty.clone()), empty.join("managed")) else { return false };
+    integrity::check(agent, &w).layer == Some(integrity::Layer::User)
 }
 
 /// Where an agent's hooks should be, for the checks.

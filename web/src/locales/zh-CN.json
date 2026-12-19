@@ -435,6 +435,7 @@
     "restoreControlled": "由 policy.toml 或受管策略文件控制；请在那里修改。",
     "readModelHeading": "策略条目",
     "readModelNote": "egress_allow、providers_allow、classes、mode、strict 和 restore_in_responses 由用户与受管策略层强制执行（项目文件永不强制执行）。class 或策略文件有错误时，强制执行会拒绝运行。",
+    "projectNotEnforced": "仅展示 - 不强制执行",
     "projectLabel": "项目",
     "projectPlaceholder": "/path/to/project",
     "projectHint": "留空则使用守护进程的默认项目。",

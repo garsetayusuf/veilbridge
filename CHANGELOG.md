@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.6.0] - 2026-12-20
+
+Clear precedence status in the CLI and dashboard where a higher layer cannot be overridden.
+
+### Changed
+
+- **Hook precedence messages:** while system-wide (managed) hooks are installed, user-level `hooks install AGENT` changes nothing and prints that managed hooks cannot be overridden plus the root update/remove commands; user-level `hooks uninstall AGENT` removes only user-level hooks and says managed hooks remain; managed install notes that user-level hooks are present but ignored; managed uninstall says when user-level hooks become active again (and reports "no managed hooks were installed" when nothing was removed); `hooks check` labels the managed layer as system-wide and not overridable.
+- **Dashboard precedence:** Agents page shows that managed hooks cannot be overridden at user level and lists the root update/remove commands; `/api/hooks/install`, `/api/hooks/uninstall` and `/api/hooks/repair` return 409 with that message for a managed agent. Policies marks project-layer entries as "shown only - not enforced" (all 8 locales updated).
+- Tests: integration coverage for the hook precedence messages.
+
 ## [0.5.0] - 2026-12-20
 
 Removed the out-of-scope network-sealing additions and improved the dashboard JSON dialog.
@@ -142,7 +152,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.6.0
 [0.5.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.5.0
 [0.4.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.4.0
 [0.3.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.3.0

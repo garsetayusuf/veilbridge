@@ -475,8 +475,8 @@ fn install_omp_with(paths: &Paths, exe: &Path, real: &Path) -> Result<usize> {
     }
     let script = format!(
         "#!/bin/sh\n# Installed by Veilbridge: starts oh-my-pi with the Veilbridge plugin loaded.\nexec {} --extension {} \"$@\"\n",
-        sh_quote(real),
-        sh_quote(&shim)
+        crate::sh_quote(real),
+        crate::sh_quote(&shim)
     );
     write_atomic(&wrapper, &script)?;
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))?;
@@ -500,10 +500,6 @@ pub fn uninstall_omp(paths: &Paths) -> Result<usize> {
     }
     remove_program(paths, "omp");
     Ok(removed)
-}
-
-pub(crate) fn sh_quote(p: &Path) -> String {
-    format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
 }
 
 /// The first `name` on PATH that is not in `skip`.

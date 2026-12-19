@@ -512,17 +512,25 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::SealExec { net_port, argv } => {
-            let protected = protected_files(&home);
-            let require_net = std::env::var_os("VEILBRIDGE_REQUIRE_SEAL").is_some();
-            if let Err(e) = landlock::seal(&protected, &net_port, require_net) {
-                if require_net {
-                    bail!("could not seal file access ({e}), and --require-seal was given");
+            #[cfg(unix)]
+            {
+                let protected = protected_files(&home);
+                let require_net = std::env::var_os("VEILBRIDGE_REQUIRE_SEAL").is_some();
+                if let Err(e) = landlock::seal(&protected, &net_port, require_net) {
+                    if require_net {
+                        bail!("could not seal file access ({e}), and --require-seal was given");
+                    }
+                    eprintln!("veilbridge: could not seal file access ({e}); running unsealed");
                 }
-                eprintln!("veilbridge: could not seal file access ({e}); running unsealed");
+                use std::os::unix::process::CommandExt;
+                let err = std::process::Command::new(&argv[0]).args(&argv[1..]).exec();
+                Err(err).with_context(|| format!("cannot run {}", argv[0]))
             }
-            use std::os::unix::process::CommandExt;
-            let err = std::process::Command::new(&argv[0]).args(&argv[1..]).exec();
-            Err(err).with_context(|| format!("cannot run {}", argv[0]))
+            #[cfg(not(unix))]
+            {
+                let _ = (net_port, argv);
+                bail!("sealing is only available on Unix")
+            }
         }
         #[cfg(unix)]
         Command::Run { target, args, launch } => run_launcher(&home, target, args, launch),
@@ -859,6 +867,11 @@ fn active_scope(scope: Option<&str>, countries: Option<&str>) -> Result<std::col
 
 /// The daemon's files the agent's process tree must never read. The socket is not
 /// one of them: the agent's hooks have to connect to it.
+/// Shell-quote a path for a POSIX command line.
+pub(crate) fn sh_quote(p: &Path) -> String {
+    format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
+}
+
 fn protected_files(home: &Path) -> Vec<PathBuf> {
     let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
     ["root.key", "vault.db", "vault.db-wal", "vault.db-shm", vb_core::DISPLAY_POLICY_FILE, vb_core::policy::USER_POLICY_FILE, dashboard::ACCOUNT_FILE]

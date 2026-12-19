@@ -358,7 +358,7 @@ fn on_pre_tool(agent: Agent, input: &Value, tool: &str, project: &str, session: 
                 && vb_core::broker::contains_alias_ref(command)
                 && let Ok(exe) = std::env::current_exe()
             {
-                let rewritten = format!("{} exec --session {} -- /bin/sh -c {}", crate::managed::sh_quote(&exe), crate::managed::sh_quote(Path::new(session)), crate::managed::sh_quote(Path::new(command)));
+                let rewritten = format!("{} exec --session {} -- /bin/sh -c {}", crate::sh_quote(&exe), crate::sh_quote(Path::new(session)), crate::sh_quote(Path::new(command)));
                 let mut updated = input.clone();
                 if let Some(obj) = updated.as_object_mut() {
                     obj.insert("command".into(), Value::String(rewritten));
@@ -513,9 +513,9 @@ fn handle_cursor(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon, shim: 
                         // merely mentions the substring (in a comment, say) is still wrapped.
                         let wrapper_prefix = format!(
                             "{} --home {} exec --session {} -- /bin/sh -c ",
-                            crate::managed::sh_quote(&env.exe),
-                            crate::managed::sh_quote(&env.home),
-                            crate::managed::sh_quote(Path::new(&session))
+                            crate::sh_quote(&env.exe),
+                            crate::sh_quote(&env.home),
+                            crate::sh_quote(Path::new(&session))
                         );
                         if command.starts_with(&wrapper_prefix) {
                             return allow();
@@ -524,15 +524,15 @@ fn handle_cursor(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon, shim: 
                         // entered inside the shell command (quoted as a whole below).
                         let dir = input.get("working_directory").or_else(|| input.get("cwd")).and_then(Value::as_str).filter(|d| !d.is_empty());
                         let inner = match dir {
-                            Some(dir) => format!("cd {} && {command}", crate::managed::sh_quote(Path::new(dir))),
+                            Some(dir) => format!("cd {} && {command}", crate::sh_quote(Path::new(dir))),
                             None => command.to_string(),
                         };
                         let rewritten = format!(
                             "{} --home {} exec --session {} -- /bin/sh -c {}",
-                            crate::managed::sh_quote(&env.exe),
-                            crate::managed::sh_quote(&env.home),
-                            crate::managed::sh_quote(Path::new(&session)),
-                            crate::managed::sh_quote(Path::new(&inner))
+                            crate::sh_quote(&env.exe),
+                            crate::sh_quote(&env.home),
+                            crate::sh_quote(Path::new(&session)),
+                            crate::sh_quote(Path::new(&inner))
                         );
                         let mut updated = input.clone();
                         if let Some(obj) = updated.as_object_mut() {

@@ -488,6 +488,19 @@ fn update_replaces_the_binary_only_after_the_checksum_matches() {
     assert!(String::from_utf8_lossy(&o.stdout).contains("installed"), "{}", String::from_utf8_lossy(&o.stdout));
     assert!(std::fs::read_to_string(&dest).unwrap().contains("9.9.9"));
 
+    // No backup is left behind after a successful update.
+    assert!(!std::fs::read_dir(d.path()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with(".veilbridge-previous-")));
+
+    // A release whose binary does not run is rolled back: the destination keeps the old one.
+    let broken = tar_gz("veilbridge", "#!/bin/sh\nexit 1\n");
+    let broken_sums = format!("{}  {asset}\n", sha256_hex(&broken));
+    let port = serve_release(broken, broken_sums);
+    let before = std::fs::read_to_string(&dest).unwrap();
+    let o = run(&["--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(2), "{}", String::from_utf8_lossy(&o.stdout));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("previous one was restored"), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(std::fs::read_to_string(&dest).unwrap(), before);
+
     // The destination's own version decides what is new, not this process's: an older
     // install behind --dest is updated even though the running binary is newer.
     {

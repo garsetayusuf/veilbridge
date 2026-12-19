@@ -246,6 +246,9 @@ enum Command {
         /// Install here instead of replacing this binary.
         #[arg(long)]
         dest: Option<PathBuf>,
+        /// Restart the installed daemon service after updating.
+        #[arg(long)]
+        restart: bool,
     },
     /// Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS.
     Service {
@@ -799,8 +802,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             print!("{text}");
             Ok(if bad { ExitCode::from(1) } else { ExitCode::SUCCESS })
         }
-        Command::Update { check, version, base_url, dest } => {
-            let code = update::update(update::UpdateOptions { check, version, base_url, dest })?;
+        Command::Update { check, version, base_url, dest, restart } => {
+            let code = update::update(update::UpdateOptions { check, version, base_url, dest, restart })?;
             Ok(ExitCode::from(code as u8))
         }
         Command::Exec { session, env, argv } => {

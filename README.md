@@ -138,7 +138,7 @@ Every command is `veilbridge <command> [--home DIR]`. The full reference, with e
 
 | Command | What it is for |
 | --- | --- |
-| `update [--check] [--version TAG] [--base-url URL] [--dest PATH]` | Checksum-verified self-update from a GitHub release (Linux only) |
+| `update [--check] [--version TAG] [--base-url URL] [--dest PATH] [--restart]` | Checksum-verified self-update from a GitHub release (Linux only); a new binary that does not run is rolled back, and `--restart` restarts the daemon service |
 
 `--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`) is where the daemon keeps its key, vault and socket. `AGENT` is one of the seven IDs; `mcp` also takes `claude-desktop` and `vscode`, `skill` also `agents` and `all`. `run` also takes any other program, whose environment it scrubs.
 

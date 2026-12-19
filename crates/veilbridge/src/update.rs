@@ -25,6 +25,8 @@ pub struct UpdateOptions {
     pub base_url: Option<String>,
     /// Install here instead of replacing this binary.
     pub dest: Option<PathBuf>,
+    /// Restart the installed daemon service after updating.
+    pub restart: bool,
 }
 
 /// The release asset for this machine, named as the installer names it.
@@ -165,13 +167,34 @@ pub fn update(opts: UpdateOptions) -> Result<i32> {
             println!("veilbridge {reference} is already up to date");
             return Ok(0);
         }
+        // Keep the old binary until the new one is proven to run in place, so a bad
+        // release is rolled back instead of leaving a broken install.
+        let backup = dir.join(format!(".veilbridge-previous-{}", std::process::id()));
+        if dest.is_file() {
+            std::fs::copy(&dest, &backup).with_context(|| format!("cannot back up {} before replacing it", dest.display()))?;
+        }
         std::fs::rename(&tmp, &dest).with_context(|| format!("cannot replace {} (run with sudo, or install with install.sh)", dest.display()))?;
+        if binary_version(&dest).is_none() {
+            if backup.exists() {
+                let _ = std::fs::rename(&backup, &dest);
+                bail!("the new binary did not run, so the previous one was restored at {}", dest.display());
+            }
+            bail!("the new binary did not run");
+        }
+        let _ = std::fs::remove_file(&backup);
         match (found, installed) {
             (Some(v), Some(old)) => println!("updated {} to veilbridge {v} (was {old})", dest.display()),
             (Some(v), None) => println!("installed veilbridge {v} at {}", dest.display()),
             (None, _) => println!("updated {} (was {reference})", dest.display()),
         }
-        println!("a running daemon or dashboard keeps the old version until it is restarted");
+        if opts.restart {
+            match crate::service::restart(None)? {
+                Some(line) => println!("{line}"),
+                None => println!("no boot service is installed, so there was nothing to restart"),
+            }
+        } else {
+            println!("a running daemon or dashboard keeps the old version until it is restarted");
+        }
         Ok(0)
     })
 }

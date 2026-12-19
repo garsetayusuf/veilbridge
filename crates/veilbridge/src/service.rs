@@ -217,6 +217,31 @@ pub fn status(exe: &Path, home: &Path, dir: Option<&Path>) -> Result<(PathBuf, O
     Ok((file, Some(current)))
 }
 
+/// The command that restarts the daemon service, per platform.
+fn restart_command() -> (&'static str, Vec<String>) {
+    if cfg!(target_os = "macos") {
+        let uid = String::from_utf8_lossy(&Command::new("id").arg("-u").output().map(|o| o.stdout).unwrap_or_default()).trim().to_string();
+        ("launchctl", vec!["kickstart".into(), "-k".into(), format!("gui/{uid}/{PLIST_LABEL}")])
+    } else {
+        ("systemctl", vec!["--user".into(), "restart".into(), UNIT_NAME.into()])
+    }
+}
+
+/// Restart the installed daemon service so it runs the new binary. `None` when no
+/// service file exists (a per-run dashboard or a foreground daemon is not restarted).
+pub fn restart(dir: Option<&Path>) -> Result<Option<String>> {
+    let file = service_file(dir)?;
+    if !file.exists() {
+        return Ok(None);
+    }
+    let (program, args) = restart_command();
+    let out = Command::new(program).args(&args).output().with_context(|| format!("cannot run {program}"))?;
+    if !out.status.success() {
+        bail!("{program} {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(Some(if cfg!(target_os = "macos") { "restarted the launchd agent".into() } else { "restarted the systemd user service".into() }))
+}
+
 pub fn require_supported() -> Result<()> {
     if !(cfg!(target_os = "linux") || cfg!(target_os = "macos")) {
         bail!("the boot service is available on Linux (systemd) and macOS (launchd) only");
@@ -227,6 +252,19 @@ pub fn require_supported() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_restart_command_names_the_service() {
+        let (program, args) = restart_command();
+        if cfg!(target_os = "macos") {
+            assert_eq!(program, "launchctl");
+            assert_eq!(args[0], "kickstart");
+            assert!(args[2].ends_with(PLIST_LABEL), "{args:?}");
+        } else {
+            assert_eq!(program, "systemctl");
+            assert_eq!(args, ["--user", "restart", UNIT_NAME]);
+        }
+    }
 
     #[test]
     fn the_unit_runs_the_daemon_with_a_private_home_and_restarts_it() {

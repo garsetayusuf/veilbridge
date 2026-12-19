@@ -137,7 +137,7 @@ const GROUPS: { title: string; commands: [command: string, description: string][
         'Reset the dashboard account password. The new password is read twice from standard input, never from the command line.',
       ],
       [
-        'veilbridge update [--check] [--version TAG] [--base-url URL] [--dest PATH]',
+        'veilbridge update [--check] [--version TAG] [--base-url URL] [--dest PATH] [--restart]',
         'Replace this program with a published GitHub release binary, verified against the release\u2019s SHASUMS256.txt, without reinstalling through install.sh. Linux only (x86_64/aarch64). --check downloads and verifies the release, prints the available version and changes nothing; --version pins a tag (pre-releases must be named; VEILBRIDGE_VERSION is honored when absent); --base-url (or VEILBRIDGE_BASE_URL) selects a mirror; --dest PATH installs elsewhere. A running daemon or dashboard keeps the old version until it is restarted.',
       ],
     ],

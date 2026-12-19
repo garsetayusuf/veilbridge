@@ -652,7 +652,17 @@ mod tests {
         let wrapper = managed.join("codex-hook");
         std::fs::write(&wrapper, wrapper_script(&managed, "codex")).unwrap();
         std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let run = || Command::new(&wrapper).stdin(Stdio::null()).output().unwrap().status.code();
+        let run = || {
+            // A freshly written script can hit ETXTBSY for a moment on some filesystems.
+            for _ in 0..20 {
+                match Command::new(&wrapper).stdin(Stdio::null()).output() {
+                    Ok(out) => return out.status.code(),
+                    Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) => std::thread::sleep(std::time::Duration::from_millis(25)),
+                    Err(e) => panic!("spawning the wrapper failed: {e}"),
+                }
+            }
+            panic!("the wrapper stayed busy (ETXTBSY)");
+        };
         // The program is missing.
         assert_eq!(run(), Some(2));
         for (script, expected) in [("exit 0", Some(0)), ("exit 2", Some(2)), ("exit 1", Some(2)), ("exit 127", Some(2)), ("kill -9 $$", Some(2))] {

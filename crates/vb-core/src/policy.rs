@@ -853,6 +853,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_dangling_managed_symlink_is_an_error_not_skipped() {
         let d = tempfile::tempdir().unwrap();

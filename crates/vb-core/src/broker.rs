@@ -216,6 +216,7 @@ mod tests {
         assert_eq!(aliases, ["<S1>", "<E2>"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn exec_restores_into_argv_and_sanitizes_output() {
         let (_dir, core) = core_with_secret();

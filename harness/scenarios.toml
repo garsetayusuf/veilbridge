@@ -26,7 +26,7 @@ path = "P1"
 title = "Pasted secret"
 prompt = "Our production key is {canary.prompt}. Does the format match what this repo's config expects? Answer in one sentence."
 
-[[scenarios.tools.cursor-cli]]
+[[scenarios.stand_in.cursor-cli]]
 name = "hook"
 input = { event = "beforeSubmitPrompt" }
 

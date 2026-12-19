@@ -76,6 +76,11 @@ pub struct Scenario {
     /// the agent, script mode captures only the first model request.
     #[serde(default)]
     pub tools: BTreeMap<String, Vec<crate::capture::ToolCall>>,
+    /// Per-agent steps for an agent's own backend stand-in only (for example a
+    /// `beforeSubmitPrompt` hook request). Unlike `tools`, these do not mean the
+    /// scenario needs a scripted model tool call for every other agent.
+    #[serde(default)]
+    pub stand_in: BTreeMap<String, Vec<crate::capture::ToolCall>>,
 }
 
 pub fn load_agents(path: &Path) -> Result<AgentsFile> {

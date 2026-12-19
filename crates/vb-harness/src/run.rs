@@ -234,17 +234,17 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     let tools: Vec<ToolCall> = s
         .tools
         .get(&opts.agent_name)
-        .map(|v| {
-            v.iter()
-                .map(|t| ToolCall {
-                    name: t.name.clone(),
-                    input: serde_json::from_str(&t.input.to_string().replace("{project}", &root))
-                        .unwrap_or_else(|_| t.input.clone()),
-                })
-                .collect()
+        .into_iter()
+        .flatten()
+        .chain(s.stand_in.get(&opts.agent_name).into_iter().flatten())
+        .map(|t| ToolCall {
+            name: t.name.clone(),
+            input: serde_json::from_str(&t.input.to_string().replace("{project}", &root))
+                .unwrap_or_else(|_| t.input.clone()),
         })
-        .unwrap_or_default();
-    let tools_expected = tools.len();
+        .collect();
+    // Stand-in-only steps (a hook request, say) are not model tool calls to check off.
+    let tools_expected = s.tools.get(&opts.agent_name).map_or(0, Vec::len);
     // An agent with a protocol of its own gets a stand-in for its backend instead of the capture endpoint.
     let steps: Vec<serde_json::Value> = tools
         .iter()

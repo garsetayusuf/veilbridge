@@ -572,7 +572,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
                                 }
                             }
                         }
-                        Err(e) => {
+                        Err(netns::EnterError::Broken(e)) => {
+                            bail!("could not set up the sealed network namespace ({e}); the agent was not started");
+                        }
+                        Err(netns::EnterError::Unavailable(e)) => {
                             // Landlock port pinning is the fallback where user namespaces are
                             // restricted (some containers); it still seals egress, so it
                             // satisfies --require-seal when the kernel has ABI 4+.

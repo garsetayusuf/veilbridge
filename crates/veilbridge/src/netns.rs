@@ -8,18 +8,40 @@
 //! simply has no route. The launcher falls back to Landlock port pinning when the
 //! namespace cannot be created (for example under a restricting container).
 
+use std::fmt;
 use std::io;
 
-/// Enter a new user + network namespace and bring loopback up. `Err` means the
-/// namespace was not created; nothing in the calling process has changed then.
+/// Why entering a network namespace failed.
+#[derive(Debug)]
+pub enum EnterError {
+    /// The namespace could not be created; the calling process is unchanged and may
+    /// fall back to Landlock port pinning.
+    Unavailable(io::Error),
+    /// The namespace was created but could not be configured (loopback down, no
+    /// route). The caller must not start an agent in this state.
+    Broken(io::Error),
+}
+
+impl fmt::Display for EnterError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EnterError::Unavailable(e) | EnterError::Broken(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for EnterError {}
+
+/// Enter a new user + network namespace and bring loopback up. Only
+/// [`EnterError::Unavailable`] means the calling process was left unchanged.
 #[cfg(target_os = "linux")]
-pub fn enter() -> io::Result<()> {
+pub fn enter() -> Result<(), EnterError> {
     linux::enter()
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn enter() -> io::Result<()> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "network namespaces are Linux-only"))
+pub fn enter() -> Result<(), EnterError> {
+    Err(EnterError::Unavailable(io::Error::new(io::ErrorKind::Unsupported, "network namespaces are Linux-only")))
 }
 
 #[cfg(target_os = "linux")]
@@ -29,25 +51,30 @@ mod linux {
     // The crate's audited unsafe sites: raw unshare/uid-map/ioctl calls, each with a
     // SAFETY note.
     #[allow(unsafe_code)]
-    pub fn enter() -> io::Result<()> {
+    pub fn enter() -> Result<(), super::EnterError> {
+        // Read the caller's real ids BEFORE unshare: after it they are unmapped and
+        // getuid() returns the overflow uid, which the kernel refuses to map.
+        // SAFETY: getuid/getgid take no arguments and cannot fail.
+        let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
         // SAFETY: unshare(2) with two flag bits takes no pointers and affects only the
         // calling process and future children.
         let rc = unsafe { libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET) };
         if rc != 0 {
-            return Err(io::Error::last_os_error());
+            return Err(super::EnterError::Unavailable(io::Error::last_os_error()));
         }
-        // SAFETY: getuid/getgid take no arguments and cannot fail.
-        let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+        // From here the namespace exists; any failure must stop the launch rather than
+        // fall back (the process already has no route).
+        let broken = super::EnterError::Broken;
         // The new user namespace starts with no mapping; map the caller's own id to
         // root inside it, which grants CAP_NET_ADMIN over the new network namespace.
         if let Err(e) = std::fs::write("/proc/self/setgroups", "deny")
             && e.kind() != io::ErrorKind::NotFound
         {
-            return Err(e);
+            return Err(broken(e));
         }
-        std::fs::write("/proc/self/uid_map", format!("0 {uid} 1\n"))?;
-        std::fs::write("/proc/self/gid_map", format!("0 {gid} 1\n"))?;
-        bring_lo_up()
+        std::fs::write("/proc/self/uid_map", format!("0 {uid} 1\n")).map_err(broken)?;
+        std::fs::write("/proc/self/gid_map", format!("0 {gid} 1\n")).map_err(broken)?;
+        bring_lo_up().map_err(broken)
     }
 
     /// `struct ifreq` from <net/if.h>: a 16-byte name followed by the 24-byte union;

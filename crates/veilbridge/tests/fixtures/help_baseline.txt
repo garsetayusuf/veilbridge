@@ -1,0 +1,590 @@
+### 
+Keep secrets and personal data on this machine while using AI coding agents
+
+Usage: veilbridge [OPTIONS] <COMMAND>
+
+Commands:
+  serve      Run one of the long-lived processes: the daemon, the gateway, the egress proxy, the dashboard or the MCP server
+  exec       Run a command in the broker: alias references in its arguments are resolved by the daemon for this session, and its output comes back sanitized
+  approvals  Approve or deny value restorations requested under `mode = "human_only"`
+  status     Show whether the daemon is running and what it holds
+  scan       Find secrets in a file or standard input. Exits 1 if any are found
+  sanitize   Print a file or standard input with every secret replaced by a placeholder
+  display    Restore reversible values for a user-facing display only (never for the agent): the same display policy and value classes as Claude Code's MessageDisplay hook. Secrets and redacted values are never restored
+  scrub      Replace registered secret values (raw and encoded copies) in a file or standard input with placeholders, leaving ordinary text untouched. For scrubbing a stored transcript or log after the fact; `veilbridge run` does this for its agent's transcript folders on exit
+  secret     Manage the secrets the daemon knows
+  hooks      Install, remove or check Veilbridge's hooks in a coding agent's settings
+  run        Start a coding agent with the secrets taken out of its environment, after checking that its hooks are in place, and keep checking while it runs
+  shell      Start a shell with the secrets taken out of its environment, for agents Veilbridge has no hooks for
+  mcp        The MCP server, and its registration with an agent
+  dashboard  The local web dashboard's settings
+  skill      Tell an agent to use the MCP `read_file` tool for files that may hold credentials
+  doctor     Check the whole setup (home folder, daemon, boot service, every agent) and say how to fix what is wrong. Exits 1 if something is
+  update     Replace this program with a published release (checksum-verified), without reinstalling
+  service    Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS
+  discover   List credential files (.env, .npmrc, ...) without reading them
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+  -V, --version     Print version
+
+### serve
+Run one of the long-lived processes: the daemon, the gateway, the egress proxy, the dashboard or the MCP server
+
+Usage: veilbridge serve [OPTIONS] <COMMAND>
+
+Commands:
+  daemon     Run the daemon in the foreground. Stop it with Ctrl-C
+  gateway    Run the provider gateway: sanitizes model requests, then forwards them upstream
+  egress     Run the egress proxy: only allowlisted hosts may be reached directly, and plain-HTTP bodies are scanned for secrets. `veilbridge run` starts one per run
+  dashboard  Run the local web dashboard: a loopback-only page and API for the daemon. `veilbridge run` starts one per run
+  mcp        Run the MCP server on stdio: tools that return files with secrets replaced by placeholders. An agent starts this itself; see `mcp install`
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### exec
+Run a command in the broker: alias references in its arguments are resolved by the daemon for this session, and its output comes back sanitized
+
+Usage: veilbridge exec [OPTIONS] -- <ARGV>...
+
+Arguments:
+  <ARGV>...  The command and its arguments, after `--`
+
+Options:
+      --home <DIR>         Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --session <SESSION>  Session whose aliases may be resolved (default: $VEILBRIDGE_SESSION)
+      --env <NAME=VALUE>   Extra environment for the command, NAME=value (values may reference aliases)
+  -h, --help               Print help
+
+### approvals
+Approve or deny value restorations requested under `mode = "human_only"`
+
+Usage: veilbridge approvals [OPTIONS] <COMMAND>
+
+Commands:
+  list     List pending and recent human-only restore requests
+  approve  Approve one request (the waiting command then runs once)
+  deny     Deny one request
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### status
+Show whether the daemon is running and what it holds
+
+Usage: veilbridge status [OPTIONS]
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### scan
+Find secrets in a file or standard input. Exits 1 if any are found
+
+Usage: veilbridge scan [OPTIONS] [INPUT]
+
+Arguments:
+  [INPUT]  A file to read, or `-` for standard input [default: -]
+
+Options:
+      --home <DIR>         Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --json               Print the result as JSON
+      --scope <GROUPS>     Only report personal data from these region groups (comma-separated: EU, EEA, EMEA, APAC, LATAM, NA). Global kinds (email, card, ...) always pass
+      --countries <CODES>  Only report personal data from these ISO 3166-1 alpha-2 countries (comma-separated), in addition to --scope
+      --project <PROJECT>  The project the text belongs to (default: the current directory)
+  -h, --help               Print help
+
+### sanitize
+Print a file or standard input with every secret replaced by a placeholder
+
+Usage: veilbridge sanitize [OPTIONS] [INPUT]
+
+Arguments:
+  [INPUT]  [default: -]
+
+Options:
+      --home <DIR>         Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --project <PROJECT>  
+      --session <SESSION>  Placeholders are stable within a session and numbered from 1 in each new one [default: default]
+  -h, --help               Print help
+
+### display
+Restore reversible values for a user-facing display only (never for the agent): the same display policy and value classes as Claude Code's MessageDisplay hook. Secrets and redacted values are never restored
+
+Usage: veilbridge display [OPTIONS] --session <SESSION> [INPUT]
+
+Arguments:
+  [INPUT]  [default: -]
+
+Options:
+      --home <DIR>         Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --project <PROJECT>  
+      --session <SESSION>  Session whose reversible aliases may be shown
+  -h, --help               Print help
+
+### scrub
+Replace registered secret values (raw and encoded copies) in a file or standard input with placeholders, leaving ordinary text untouched. For scrubbing a stored transcript or log after the fact; `veilbridge run` does this for its agent's transcript folders on exit
+
+Usage: veilbridge scrub [OPTIONS] [INPUT]
+
+Arguments:
+  [INPUT]  [default: -]
+
+Options:
+      --home <DIR>         Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --project <PROJECT>  
+      --session <SESSION>  Session the placeholders belong to (default: scrub) [default: scrub]
+  -h, --help               Print help
+
+### secret
+Manage the secrets the daemon knows
+
+Usage: veilbridge secret [OPTIONS] <COMMAND>
+
+Commands:
+  add     Add a secret. The value is read from standard input, never from the command line
+  import  Read credential files and record their secrets
+  list    List the secrets, with where each came from. Values are never shown
+  remove  Remove a stored secret by name
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### hooks
+Install, remove or check Veilbridge's hooks in a coding agent's settings
+
+Usage: veilbridge hooks [OPTIONS] <COMMAND>
+
+Commands:
+  install    Install Veilbridge's hooks into a coding agent's settings
+  uninstall  Remove Veilbridge's hooks from a coding agent's settings, leaving everything else
+  check      Check that an agent's hooks are installed, intact and not switched off
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### run
+Start a coding agent with the secrets taken out of its environment, after checking that its hooks are in place, and keep checking while it runs
+
+Usage: veilbridge run [OPTIONS] <TARGET> [-- <ARGS>...]
+
+Arguments:
+  <TARGET>   claude, codex, gemini, copilot, opencode, omp or cursor (hooks are checked), or any other program (only its environment is scrubbed)
+  [ARGS]...  Arguments for the agent, after `--`
+
+Options:
+      --config-dir <DIR>         The agent's config folder (default: $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex)
+      --home <DIR>               Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --system-dir <DIR>         Where system-wide hooks are installed (default as for `hooks install --managed`)
+      --managed-dir <DIR>        [default: /opt/veilbridge/managed]
+      --keep <NAME>              A variable to leave alone, or a prefix ending in `*`. The agent's own provider credentials are always left alone. Repeatable
+      --remove                   Remove scrubbed variables instead of replacing them with placeholders
+      --allow-unprotected        Start the agent even if its hooks are not in place
+      --require-managed          Refuse unless the hooks are installed as managed hooks
+      --dry-run                  Show what would be scrubbed, then stop. Prints names, never values
+      --keep-daemon              Leave a daemon that this command started running when the agent exits
+      --no-gateway               Do not start the provider gateway for this run (hooks still apply)
+      --no-dashboard             Do not start the local web dashboard for this run
+      --egress-allow <HOST>      A host the agent may reach directly through the egress proxy (repeatable; subdomains included). Added to the agent's default allowlist
+      --no-landlock              Do not seal the agent's file access with Landlock (Linux): the daemon's key and vault are then protected only by the hooks
+      --require-seal             Refuse to start unless file sealing is in place (a strict mode)
+      --check-secs <CHECK_SECS>  Seconds between checks of the hooks while the agent runs [default: 5]
+  -h, --help                     Print help
+
+### shell
+Start a shell with the secrets taken out of its environment, for agents Veilbridge has no hooks for
+
+Usage: veilbridge shell [OPTIONS]
+
+Options:
+      --config-dir <DIR>         The agent's config folder (default: $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex)
+      --home <DIR>               Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --system-dir <DIR>         Where system-wide hooks are installed (default as for `hooks install --managed`)
+      --managed-dir <DIR>        [default: /opt/veilbridge/managed]
+      --keep <NAME>              A variable to leave alone, or a prefix ending in `*`. The agent's own provider credentials are always left alone. Repeatable
+      --remove                   Remove scrubbed variables instead of replacing them with placeholders
+      --allow-unprotected        Start the agent even if its hooks are not in place
+      --require-managed          Refuse unless the hooks are installed as managed hooks
+      --dry-run                  Show what would be scrubbed, then stop. Prints names, never values
+      --keep-daemon              Leave a daemon that this command started running when the agent exits
+      --no-gateway               Do not start the provider gateway for this run (hooks still apply)
+      --no-dashboard             Do not start the local web dashboard for this run
+      --egress-allow <HOST>      A host the agent may reach directly through the egress proxy (repeatable; subdomains included). Added to the agent's default allowlist
+      --no-landlock              Do not seal the agent's file access with Landlock (Linux): the daemon's key and vault are then protected only by the hooks
+      --require-seal             Refuse to start unless file sealing is in place (a strict mode)
+      --check-secs <CHECK_SECS>  Seconds between checks of the hooks while the agent runs [default: 5]
+  -h, --help                     Print help
+
+### mcp
+The MCP server, and its registration with an agent
+
+Usage: veilbridge mcp [OPTIONS] <COMMAND>
+
+Commands:
+  install  Register the MCP server with an agent, so it can read files with secrets replaced by placeholders
+  remove   Remove the MCP server from an agent, leaving everything else in its file
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### dashboard
+The local web dashboard's settings
+
+Usage: veilbridge dashboard [OPTIONS] <COMMAND>
+
+Commands:
+  reset-password  Reset the dashboard account's password. The new password is read twice from standard input, never from the command line; existing sessions end when the dashboard restarts
+  help            Print this message or the help of the given subcommand(s)
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### skill
+Tell an agent to use the MCP `read_file` tool for files that may hold credentials
+
+Usage: veilbridge skill [OPTIONS] <COMMAND>
+
+Commands:
+  install  Write the instructions for an agent
+  remove   Remove the instructions from an agent
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### doctor
+Check the whole setup (home folder, daemon, boot service, every agent) and say how to fix what is wrong. Exits 1 if something is
+
+Usage: veilbridge doctor [OPTIONS]
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### update
+Replace this program with a published release (checksum-verified), without reinstalling
+
+Usage: veilbridge update [OPTIONS]
+
+Options:
+      --check                Only report whether a newer release exists; change nothing
+      --home <DIR>           Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --version <VERSION>    The release tag to install (default: latest; pre-releases must be named)
+      --base-url <BASE_URL>  The releases URL (for mirrors and tests)
+      --dest <DEST>          Install here instead of replacing this binary
+  -h, --help                 Print help
+
+### service
+Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS
+
+Usage: veilbridge service [OPTIONS] <ACTION>
+
+Arguments:
+  <ACTION>
+          What to do: install, uninstall or status
+
+          Possible values:
+          - install:   Write the service file and start it now and at every login
+          - uninstall: Stop it and remove the service file
+          - status:    Say whether the service file is there and what the service manager thinks of it
+
+Options:
+      --dir <DIR>
+          Write the service file here instead of the usual folder (for tests and packaging)
+
+      --home <DIR>
+          Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+
+      --no-activate
+          Write the file but do not tell systemd or launchd about it
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+### discover
+List credential files (.env, .npmrc, ...) without reading them
+
+Usage: veilbridge discover [OPTIONS] [DIR]
+
+Arguments:
+  [DIR]  The folder to look in (default: the current directory)
+
+Options:
+      --home <DIR>    Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --include-home  Also look for the usual credential files in your home folder
+  -h, --help          Print help
+
+### hook
+Handle one event from a coding agent's hooks. Not run by hand: the agent runs it
+
+Usage: veilbridge hook [OPTIONS] <AGENT> [EVENT]
+
+Arguments:
+  <AGENT>  The agent: claude-code, codex, gemini-cli, copilot-cli, cursor, or `shim` (the OpenCode and oh-my-pi plugins)
+  [EVENT]  The event, for an agent whose payloads do not name it (copilot-cli, cursor, shim)
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### serve daemon
+Run the daemon in the foreground. Stop it with Ctrl-C
+
+Usage: veilbridge serve daemon [OPTIONS]
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### serve gateway
+Run the provider gateway: sanitizes model requests, then forwards them upstream
+
+Usage: veilbridge serve gateway [OPTIONS]
+
+Options:
+      --home <DIR>
+          Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --port <PORT>
+          Port to listen on (0 = ephemeral; the chosen port is printed) [default: 0]
+      --upstream-anthropic <UPSTREAM_ANTHROPIC>
+          Anthropic upstream base URL
+      --upstream-openai <UPSTREAM_OPENAI>
+          OpenAI upstream base URL
+      --upstream-google <UPSTREAM_GOOGLE>
+          Google upstream base URL
+  -h, --help
+          Print help
+
+### serve egress
+Run the egress proxy: only allowlisted hosts may be reached directly, and plain-HTTP bodies are scanned for secrets. `veilbridge run` starts one per run
+
+Usage: veilbridge serve egress [OPTIONS]
+
+Options:
+      --home <DIR>    Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --port <PORT>   Port to listen on (0 = ephemeral; the chosen port is printed) [default: 0]
+      --allow <HOST>  A host the agent may reach directly (repeatable; subdomains included)
+  -h, --help          Print help
+
+### serve dashboard
+Run the local web dashboard: a loopback-only page and API for the daemon. `veilbridge run` starts one per run
+
+Usage: veilbridge serve dashboard [OPTIONS]
+
+Options:
+      --home <DIR>   Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --port <PORT>  Port to listen on (0 = ephemeral; the chosen port is printed) [default: 8666]
+      --no-open      Do not open the dashboard in a browser
+  -h, --help         Print help
+
+### serve mcp
+Run the MCP server on stdio: tools that return files with secrets replaced by placeholders. An agent starts this itself; see `mcp install`
+
+Usage: veilbridge serve mcp [OPTIONS]
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### hooks install
+Install Veilbridge's hooks into a coding agent's settings
+
+Usage: veilbridge hooks install [OPTIONS] <AGENT>
+
+Arguments:
+  <AGENT>  The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor
+
+Options:
+      --config-dir <DIR>   The agent's config folder (default: its own variable, such as $CLAUDE_CONFIG_DIR or $CODEX_HOME, else its folder under your home)
+      --home <DIR>         Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --managed            Install as managed hooks, set by the system and not by the user: an agent running as you cannot switch them off or edit them. Needs root. All seven agents (oh-my-pi through a root-owned wrapper). This is the setting to rely on
+      --system-dir <DIR>   With --managed: the system config folder (default /etc/claude-code, /etc/codex, /etc/gemini-cli, /etc/github-copilot or /etc/cursor, or the macOS equivalent)
+      --managed-dir <DIR>  With --managed: where the hook program and wrapper go (default /opt/veilbridge/managed) [default: /opt/veilbridge/managed]
+  -h, --help               Print help
+
+### hooks uninstall
+Remove Veilbridge's hooks from a coding agent's settings, leaving everything else
+
+Usage: veilbridge hooks uninstall [OPTIONS] <AGENT>
+
+Arguments:
+  <AGENT>  The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor
+
+Options:
+      --config-dir <DIR>   
+      --home <DIR>         Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --managed            Remove the managed hooks
+      --system-dir <DIR>   
+      --managed-dir <DIR>  [default: /opt/veilbridge/managed]
+  -h, --help               Print help
+
+### hooks check
+Check that an agent's hooks are installed, intact and not switched off
+
+Usage: veilbridge hooks check [OPTIONS] <AGENT>
+
+Arguments:
+  <AGENT>  claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor
+
+Options:
+      --config-dir <DIR>   
+      --home <DIR>         Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --system-dir <DIR>   
+      --managed-dir <DIR>  [default: /opt/veilbridge/managed]
+  -h, --help               Print help
+
+### mcp install
+Register the MCP server with an agent, so it can read files with secrets replaced by placeholders
+
+Usage: veilbridge mcp install [OPTIONS] <AGENT>
+
+Arguments:
+  <AGENT>  claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor
+
+Options:
+      --config-dir <DIR>  
+      --home <DIR>        Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help              Print help
+
+### mcp remove
+Remove the MCP server from an agent, leaving everything else in its file
+
+Usage: veilbridge mcp remove [OPTIONS] <AGENT>
+
+Arguments:
+  <AGENT>  claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor
+
+Options:
+      --config-dir <DIR>  
+      --home <DIR>        Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help              Print help
+
+### skill install
+Write the instructions for an agent
+
+Usage: veilbridge skill install [OPTIONS] <AGENT>
+
+Arguments:
+  <AGENT>  claude-code, codex, gemini-cli, copilot-cli, opencode, omp, cursor, agents (the shared ~/.agents folder) or all
+
+Options:
+      --config-dir <DIR>  
+      --home <DIR>        Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help              Print help
+
+### skill remove
+Remove the instructions from an agent
+
+Usage: veilbridge skill remove [OPTIONS] <AGENT>
+
+Arguments:
+  <AGENT>  claude-code, codex, gemini-cli, copilot-cli, opencode, omp, cursor, agents or all
+
+Options:
+      --config-dir <DIR>  
+      --home <DIR>        Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help              Print help
+
+### secret add
+Add a secret. The value is read from standard input, never from the command line
+
+Usage: veilbridge secret add [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  
+
+Options:
+      --class <CLASS>  use_only (default), reversible, or redact [default: use_only]
+      --home <DIR>     Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help           Print help
+
+### secret import
+Read credential files and record their secrets
+
+Usage: veilbridge secret import [OPTIONS] <PATHS>...
+
+Arguments:
+  <PATHS>...  
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### secret list
+List the secrets, with where each came from. Values are never shown
+
+Usage: veilbridge secret list [OPTIONS]
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### secret remove
+Remove a stored secret by name
+
+Usage: veilbridge secret remove [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### approvals list
+List pending and recent human-only restore requests
+
+Usage: veilbridge approvals list [OPTIONS]
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### approvals approve
+Approve one request (the waiting command then runs once)
+
+Usage: veilbridge approvals approve [OPTIONS] <ID>
+
+Arguments:
+  <ID>  
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### approvals deny
+Deny one request
+
+Usage: veilbridge approvals deny [OPTIONS] <ID>
+
+Arguments:
+  <ID>  
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+
+### dashboard reset-password
+Reset the dashboard account's password. The new password is read twice from standard input, never from the command line; existing sessions end when the dashboard restarts
+
+Usage: veilbridge dashboard reset-password [OPTIONS]
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
+

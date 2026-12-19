@@ -175,7 +175,7 @@ mod tests {
         }
         let found: Vec<String> = candidates(&project, Some(&home))
             .iter()
-            .map(|s| s.path.strip_prefix(dir.path()).unwrap().display().to_string())
+            .map(|s| s.path.strip_prefix(dir.path()).unwrap().display().to_string().replace('\\', "/"))
             .collect();
         assert_eq!(
             found,

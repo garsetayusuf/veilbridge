@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.7.2] - 2026-12-20
+
+`veilbridge update --dest` now compares against the destination's own version.
+
+### Fixed
+
+- **`veilbridge update --dest PATH`** decided whether an install was current by comparing the release with the *running* binary's version, so pointing it at an older installation reported "already up to date" and changed nothing. It now reads the destination's version (when it holds a runnable binary) and updates or reports against that; a fresh destination says "installed" instead of claiming an earlier version was replaced. Regression test: `update_replaces_the_binary_only_after_the_checksum_matches` (an older `--dest` install is updated even when the running binary is newer).
+
 ## [0.7.1] - 2026-12-20
 
 ### Added
@@ -185,7 +193,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.2
 [0.7.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.1
 [0.7.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.0
 [0.6.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.6.0

@@ -147,24 +147,29 @@ pub fn update(opts: UpdateOptions) -> Result<i32> {
             std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode)).ok();
         }
         let found = binary_version(&tmp);
+        // The version to compare against is the destination's own (it may be another
+        // installation, with --dest), not this process's.
+        let installed = if dest.is_file() { binary_version(&dest) } else { None };
+        let reference = installed.clone().unwrap_or_else(|| current.clone());
         if opts.check {
             let _ = std::fs::remove_file(&tmp);
             match &found {
-                Some(v) if *v == current => println!("veilbridge {current} is up to date"),
-                Some(v) => println!("veilbridge {v} is available (you have {current}); run `veilbridge update` to install it"),
-                None => println!("a release is available for {asset}, but its version cannot be read; you have {current}"),
+                Some(v) if *v == reference => println!("veilbridge {reference} is up to date"),
+                Some(v) => println!("veilbridge {v} is available (you have {reference}); run `veilbridge update` to install it"),
+                None => println!("a release is available for {asset}, but its version cannot be read; you have {reference}"),
             }
             return Ok(0);
         }
-        if found.as_deref() == Some(current.as_str()) {
+        if found.as_deref() == Some(reference.as_str()) {
             let _ = std::fs::remove_file(&tmp);
-            println!("veilbridge {current} is already up to date");
+            println!("veilbridge {reference} is already up to date");
             return Ok(0);
         }
         std::fs::rename(&tmp, &dest).with_context(|| format!("cannot replace {} (run with sudo, or install with install.sh)", dest.display()))?;
-        match found {
-            Some(v) => println!("updated {} to veilbridge {v} (was {current})", dest.display()),
-            None => println!("updated {} (was {current})", dest.display()),
+        match (found, installed) {
+            (Some(v), Some(old)) => println!("updated {} to veilbridge {v} (was {old})", dest.display()),
+            (Some(v), None) => println!("installed veilbridge {v} at {}", dest.display()),
+            (None, _) => println!("updated {} (was {reference})", dest.display()),
         }
         println!("a running daemon or dashboard keeps the old version until it is restarted");
         Ok(0)

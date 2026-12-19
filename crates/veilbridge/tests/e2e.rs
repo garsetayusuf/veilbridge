@@ -477,11 +477,31 @@ fn update_replaces_the_binary_only_after_the_checksum_matches() {
     assert_eq!(std::fs::read_to_string(&dest).unwrap(), "old");
 
     // A verified archive replaces the destination.
+    let port = serve_release(archive.clone(), sums.clone());
+    let o = run(&["--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("installed"), "{}", String::from_utf8_lossy(&o.stdout));
+    assert!(std::fs::read_to_string(&dest).unwrap().contains("9.9.9"));
+
+    // The destination's own version decides what is new, not this process's: an older
+    // install behind --dest is updated even though the running binary is newer.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(&dest, "#!/bin/sh\necho veilbridge 1.0.0\n").unwrap();
+        std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let port = serve_release(archive.clone(), sums.clone());
+    let o = run(&["--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    assert!(stdout.contains("updated") && stdout.contains("was 1.0.0"), "{stdout}");
+    assert!(std::fs::read_to_string(&dest).unwrap().contains("9.9.9"));
+
+    // A destination already at that version is left alone.
     let port = serve_release(archive, sums);
     let o = run(&["--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(String::from_utf8_lossy(&o.stdout).contains("updated"), "{}", String::from_utf8_lossy(&o.stdout));
-    assert!(std::fs::read_to_string(&dest).unwrap().contains("9.9.9"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("already up to date"), "{}", String::from_utf8_lossy(&o.stdout));
 
     // The same version is not downloaded again over itself.
     let same = tar_gz("veilbridge", &format!("#!/bin/sh\necho veilbridge {}\n", env!("CARGO_PKG_VERSION")));

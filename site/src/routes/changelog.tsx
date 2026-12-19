@@ -9,6 +9,7 @@ export const Route = createFileRoute('/changelog')({
 })
 
 const VERSION_071 = 'v0.7.1'
+const VERSION_072 = 'v0.7.2'
 const VERSION_070 = 'v0.7.0'
 const VERSION_060 = 'v0.6.0'
 const VERSION_050 = 'v0.5.0'
@@ -137,13 +138,40 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
+        <section aria-labelledby="v0-7-2" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-7-2" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_072}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Latest
+            </Badge>
+            <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
+              2026-12-20
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            veilbridge update --dest compares against the destination&apos;s own version.
+          </p>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Fixed</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            <li>
+              veilbridge update --dest PATH decided whether an install was current by comparing the release with the
+              running binary&apos;s version, so pointing it at an older installation reported &quot;already up to
+              date&quot; and changed nothing. It now reads the destination&apos;s version (when it holds a runnable
+              binary) and updates or reports against that; a fresh destination says &quot;installed&quot; instead of
+              claiming an earlier version was replaced.
+            </li>
+          </ul>
+        </section>
+
         <section aria-labelledby="v0-7-1" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="v0-7-1" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION_071}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
-              Latest
+              Stable
             </Badge>
             <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
               2026-12-20

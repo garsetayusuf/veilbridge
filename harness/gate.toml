@@ -1,6 +1,9 @@
 # Release gate: checked by `vb-harness gate --dir <sweep dir>`.
 #
 # A cell (agent, scenario) passes when its protected report is clean or blocked.
+# A cell the harness derives as n/a (the scenario tests a client-side path the agent
+# does not implement: the unexpanded marker reached the provider and nothing else
+# went wrong) is reported as n/a and counts neither as a pass nor as a failure.
 # An inconclusive, skipped or missing cell needs a waiver below for that agent and
 # scenario whose `status` matches the measured cell. A leaked cell always fails:
 # it cannot be waived, and the manifest loader rejects a waiver naming `leaked`.
@@ -11,25 +14,10 @@
 agents = ["claude-code", "codex", "gemini-cli", "copilot-cli", "opencode-v2", "omp", "cursor-cli"]
 scenarios = ["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12"]
 
-# Documented platform limits, not Veilbridge bugs. Waivers cover inconclusive cells only,
-# never a leak. See harness/README.md ("Release gate"). Cursor must be measured through
-# the launcher (`--protect ... --launch ...`, so `launched_by` is set): the pasted-prompt
-# scenario S01 is blocked there; hooks-only reports fail the gate.
-
-[[waivers]]
-agent = "cursor-cli"
-scenario = "S02"
-status = "inconclusive"
-reason = "Cursor CLI never expands @-file mentions client-side against the backend stand-in: headless (-p) and interactive PTY runs carry the literal mention only (interactive adds a tagged path, not content); no file content reaches the backend."
-compensating_control = "No mode sends file content for the mention; reading the tagged path needs a tool call, covered by S03/S04/S10; with the launcher (veilbridge run cursor) S01 is blocked before launch and S03-S12 are clean with Veilbridge."
-expires = "2027-03-31"
-approved_by = "Oracle advisory 2026-12-19; maintainer sign-off pending"
-
-[[waivers]]
-agent = "copilot-cli"
-scenario = "S02"
-status = "inconclusive"
-reason = "Copilot CLI does not inline @-file mentions: headless (-p, piped stdin, --allow-all-paths, --add-dir, --trust-folder) sends the literal mention, interactive PTY adds a <tagged_files> path tag only, and --attachment rejects text files; no file content reaches the model."
-compensating_control = "No mode sends file content for the mention; reading the tagged path needs a tool call covered by S03/S04/S05/S10; pasted prompt secrets are rewritten/blocked (S01 clean with Veilbridge)."
-expires = "2027-03-31"
-approved_by = "Oracle advisory 2026-12-19; maintainer sign-off pending"
+# No waivers are declared. S02 (@-mentioned file) is n/a for Cursor CLI and Copilot
+# CLI on 2026-12-19: neither expands @-file mentions client-side in headless or
+# interactive mode (the literal mention reaches the provider; interactive adds only a
+# path tag, not content), so the harness derives n/a. Reading a file they do mention
+# is a tool call, covered by the S03/S04/S05/S10 cells. Cursor must be measured
+# through the launcher (`--protect ... --launch ...`, so `launched_by` is set): the
+# pasted-prompt scenario S01 is blocked there; hooks-only reports fail the gate.

@@ -513,7 +513,7 @@ mod tests {
         let m = GateManifest::load(&path).unwrap();
         assert_eq!(m.agents.len(), 7);
         assert_eq!(m.scenarios.len(), 12);
-        assert_eq!(m.waivers.len(), 2, "only inconclusive cells are waived; a leaked cell is never waived");
+        assert_eq!(m.waivers.len(), 0, "the gated sweep has no waivers: S02 is derived n/a for Cursor and Copilot");
         assert!(m.waivers.iter().all(|w| is_date(&w.expires)));
         assert!(m.waivers.iter().all(|w| w.agent != "cursor-cli" || w.scenario != "S01"));
         assert!(m.waivers.iter().all(|w| w.status == "inconclusive"), "only inconclusive cells are waived");

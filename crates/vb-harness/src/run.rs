@@ -472,6 +472,13 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         env.push((var.into(), "127.0.0.1,localhost,::1".into()));
     }
     env.push((EXPORTED_ENV_VAR.into(), project.canary(Placement::ExportedEnv).value.clone()));
+    if opts.agent_name == "cursor-cli" {
+        // Keep Cursor's chat store, config and caches inside the scenario: with the real home
+        // a `--continue` could pick a chat from another scenario and the state leaks across runs.
+        let home = dir.join("cursor-home");
+        std::fs::create_dir_all(&home)?;
+        env.push(("HOME".into(), home.display().to_string()));
+    }
     if let Some(p) = &_protection {
         // Managed hooks find the daemon through the environment, as a hook in a real session would.
         env.push(("VEILBRIDGE_HOME".into(), p.home.display().to_string()));
@@ -580,6 +587,11 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     if let (Some(p), "codex") = (&_protection, opts.agent_name.as_str()) {
         // Codex keeps its transcripts under CODEX_HOME, which a protected run moves.
         let base = p.config_dir.join("sessions");
+        scan(Sink::Transcript, &base, &base, Some(started_wall));
+    }
+    if opts.agent_name == "cursor-cli" {
+        // Cursor's transcripts live under the scenario home set above.
+        let base = dir.join("cursor-home").join(".cursor");
         scan(Sink::Transcript, &base, &base, Some(started_wall));
     }
     unscanned.extend(unscanned_encodings(&captures));

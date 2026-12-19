@@ -102,6 +102,8 @@ enum Command {
         #[arg(long)]
         session: Option<String>,
         /// Extra environment for the command, NAME=value (values may reference aliases).
+        /// Values given here are visible to `ps` and in your shell history; prefer a
+        /// placeholder (NAME=<S1>) or the agent's own environment.
         #[arg(long = "env", value_name = "NAME=VALUE")]
         env: Vec<String>,
         /// The command and its arguments, after `--`.
@@ -159,7 +161,8 @@ enum Command {
         input: String,
         #[arg(long)]
         project: Option<String>,
-        /// Session whose reversible aliases may be shown.
+        /// Session whose reversible aliases may be shown (required: aliases are
+        /// restored from that session).
         #[arg(long)]
         session: String,
     },

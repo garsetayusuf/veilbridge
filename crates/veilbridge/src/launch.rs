@@ -174,7 +174,6 @@ pub struct RunOptions {
     pub dry_run: bool,
     pub keep_daemon: bool,
     pub gateway: bool,
-    pub egress: bool,
     pub egress_allow: Vec<String>,
     pub dashboard: bool,
     pub landlock: bool,
@@ -354,7 +353,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     } else {
         None
     };
-    let egress_wanted = opts.egress && t.agent != Some("cursor");
+    let egress_wanted = t.agent != Some("cursor");
     let mut egress_child: Option<std::process::Child> = None;
     let egress_port: Option<u16> = if egress_wanted {
         let byok_host = copilot_byok.as_deref().and_then(host_of);

@@ -360,10 +360,6 @@ struct LaunchArgs {
     /// Do not start the provider gateway for this run (hooks still apply).
     #[arg(long)]
     no_gateway: bool,
-    /// Do not start the egress proxy for this run: the agent's direct network
-    /// access is then unrestricted (hooks and gateway still apply).
-    #[arg(long)]
-    no_egress: bool,
     /// Do not start the local web dashboard for this run.
     #[arg(long)]
     no_dashboard: bool,
@@ -962,7 +958,6 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
             dry_run: l.dry_run,
             keep_daemon: l.keep_daemon,
             gateway: !l.no_gateway,
-            egress: !l.no_egress,
             egress_allow: l.egress_allow.clone(),
             dashboard: !l.no_dashboard,
             landlock: !l.no_landlock,

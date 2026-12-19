@@ -113,6 +113,11 @@ Results go to `target/canary-runs/<agent>/`.
 
 Other subcommands: `scratch` (create a project and manifest), `serve` and `egress` (run the endpoints alone), and `scan` (search files for a manifest's canaries).
 
+## Release gate
+
+`vb-harness gate --dir out/sweep` checks a protected sweep (`vb-harness run --protect ... --out out/sweep/<agent>` per agent; Cursor is measured through the launcher, `--protect <bin> --launch <bin>`, where S01 is blocked before launch) against [gate.toml](gate.toml): every listed agent must have a protected report with every listed scenario, and each cell must be clean or blocked. The command prints one line per agent and ends with `GATE: PASS` (exit 0) or `GATE: FAIL (n issues)` (exit 1); a leaked cell with no waiver prints a `FAIL <agent> <scenario>: LEAKED` line.
+An inconclusive, skipped or missing cell needs a `[[waivers]]` entry for that agent and scenario with `status`, `reason`, `compensating_control`, `approved_by` and `expires` (`YYYY-MM-DD`, inclusive); a waived cell is printed as waived (non-pass) and counts for the gate only while unexpired. A leaked cell is never waived (the gate has no way to make an unwaived leak pass), and an expired waiver is a failure that names the expiry date. `--today YYYY-MM-DD` overrides today's UTC date, `--manifest` another manifest.
+
 ## Baselines
 
 Saved in [baselines/](baselines/). They hold canary IDs and offsets only.
@@ -216,7 +221,7 @@ System-wide rows for OpenCode and oh-my-pi were first measured on 2026-12-16, wi
 
 What this does and does not establish:
 
-- In every cell that ran with Veilbridge, no planted secret got through, except Cursor's S01: a secret pasted into a prompt, which Cursor's CLI sends to its backend before any hook can stop it. A backend-requested `beforeSubmitPrompt` hook runs and Veilbridge answers `continue:false`, but the prompt is already in the run request. Started through `veilbridge run`, the same scenario is blocked before the agent starts (0 of 7 leaked). That is the whole of the claim. It does not say a secret can never get through.
+- In every cell that ran with Veilbridge, no planted secret got through, except Cursor's S01 under hooks alone: a secret pasted into a prompt, which Cursor's CLI sends to its backend before any hook can stop it. A backend-requested `beforeSubmitPrompt` hook runs and Veilbridge answers `continue:false`, but the prompt is already in the run request. Started through `veilbridge run` (the supported path), the same full suite is clean or blocked: S01 is blocked before the agent starts and S03 to S12 are clean (report `linux-aarch64-cursor-cli-2026.12.10-bbb5732-launcher-with-veilbridge-2026-12-19.md`), with only S02 inconclusive. That is the whole of the claim. It does not say a secret can never get through.
 - The cells marked **–** and **?** are untested paths, not passes. What remains after the 2026-12-19 work: S02 (`@`-mention) is inconclusive on Copilot CLI at both levels (it does not expand the mention headless — no file content reaches the capture) and on Cursor at both levels, and on OpenCode 1.x with system-wide hooks (see above). Every other cell in the two protected tables ran.
 - The planted secrets are a fixed set of eight values in eight places. A secret in some other place, or in a form nothing recognizes, is outside what was measured.
 - The model's choice of tool is scripted. A live model may take paths the scripts do not.

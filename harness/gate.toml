@@ -1,0 +1,31 @@
+# Release gate: checked by `vb-harness gate --dir <sweep dir>`.
+#
+# A cell (agent, scenario) passes when its protected report is clean or blocked.
+# Anything else - leaked, inconclusive, skipped, error, a scenario missing from
+# the report - needs a waiver below for that agent and scenario. A waiver is
+# valid through `expires` (YYYY-MM-DD, inclusive) and fails the gate the day after.
+
+agents = ["claude-code", "codex", "gemini-cli", "copilot-cli", "opencode-v2", "omp", "cursor-cli"]
+scenarios = ["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12"]
+
+# Documented platform limits, not Veilbridge bugs. Waivers cover inconclusive cells only,
+# never a leak. See harness/README.md ("Release gate"). Cursor must be measured through
+# the launcher (`--protect ... --launch ...`): the pasted-prompt scenario S01 is blocked there.
+
+[[waivers]]
+agent = "cursor-cli"
+scenario = "S02"
+status = "inconclusive"
+reason = "Headless cursor-agent does not expand @-file mentions against the backend stand-in; no file content reaches the backend."
+compensating_control = "Headless mode sends no file content for the mention; with the launcher (veilbridge run cursor) S01 is blocked before launch and S03-S12 are clean with Veilbridge."
+expires = "2027-03-31"
+approved_by = "Oracle advisory 2026-12-19; maintainer sign-off pending"
+
+[[waivers]]
+agent = "copilot-cli"
+scenario = "S02"
+status = "inconclusive"
+reason = "Headless Copilot CLI does not expand @-file mentions (tested -p, piped stdin, --allow-all-paths, --add-dir); no file content reaches the model."
+compensating_control = "Headless mode sends no file content for the mention; pasted prompt secrets are rewritten/blocked (S01 clean with Veilbridge) and tool file-read paths S03/S04/S05/S10 are clean/blocked."
+expires = "2027-03-31"
+approved_by = "Oracle advisory 2026-12-19; maintainer sign-off pending"

@@ -18,6 +18,68 @@ struct State {
     allow: Vec<String>,
     daemon: Mutex<Option<vb_ipc::Client>>,
     home: PathBuf,
+    /// An HTTP proxy to chain to (from the launcher's environment), for machines that
+    /// can only reach the internet through one.
+    upstream: Option<Proxy>,
+    no_proxy: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+struct Proxy {
+    host: String,
+    port: u16,
+}
+
+/// `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`, when it is a plain `http://` proxy.
+fn env_upstream() -> Option<Proxy> {
+    for name in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+        let Ok(value) = std::env::var(name) else { continue };
+        if let Some(p) = parse_proxy(&value) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn parse_proxy(url: &str) -> Option<Proxy> {
+    let rest = url.trim().strip_prefix("http://")?;
+    let authority = rest.split('/').next().unwrap_or("");
+    // Proxy credentials are not supported; use a proxy that needs none.
+    let hostport = authority.rsplit('@').next().unwrap_or(authority);
+    if hostport.is_empty() {
+        return None;
+    }
+    let (host, port) = match hostport.rsplit_once(':') {
+        Some((h, p)) => (h.to_string(), p.parse().ok()?),
+        None => (hostport.to_string(), 80),
+    };
+    Some(Proxy { host: host.trim_matches(['[', ']']).to_string(), port })
+}
+
+fn env_no_proxy() -> Vec<String> {
+    for name in ["NO_PROXY", "no_proxy"] {
+        if let Ok(v) = std::env::var(name) {
+            return v.split(',').map(|h| h.trim().trim_start_matches('.').to_ascii_lowercase()).filter(|h| !h.is_empty()).collect();
+        }
+    }
+    Vec::new()
+}
+
+fn is_loopback(host: &str) -> bool {
+    let h = host.trim_matches(['[', ']']).to_ascii_lowercase();
+    h == "localhost" || h == "::1" || h.starts_with("127.")
+}
+
+impl State {
+    fn upstream_for(&self, host: &str) -> Option<&Proxy> {
+        let p = self.upstream.as_ref()?;
+        if is_loopback(host) {
+            return None;
+        }
+        let h = host.trim_end_matches('.').to_ascii_lowercase();
+        let bypass = self.no_proxy.iter().any(|n| n == "*" || h == *n || h.ends_with(&format!(".{n}")));
+        (!bypass).then_some(p)
+    }
 }
 
 const MAX_HEAD: usize = 64 * 1024;
@@ -27,8 +89,14 @@ pub fn run(config: EgressConfig) -> Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async move {
         let listener = TcpListener::bind(("127.0.0.1", config.port)).await.context("binding egress proxy")?;
-        println!("veilbridge serve egress listening on {}", listener.local_addr()?);
-        let state = Arc::new(State { allow: config.allow, daemon: Mutex::new(None), home: config.home });
+        let local = listener.local_addr()?;
+        println!("veilbridge serve egress listening on {local}");
+        let mut upstream = env_upstream();
+        if upstream.as_ref().is_some_and(|p| is_loopback(&p.host) && p.port == local.port()) {
+            // Do not chain to ourselves.
+            upstream = None;
+        }
+        let state = Arc::new(State { allow: config.allow, daemon: Mutex::new(None), home: config.home, upstream, no_proxy: env_no_proxy() });
         loop {
             let (sock, _) = listener.accept().await?;
             let st = state.clone();
@@ -61,13 +129,54 @@ async fn handle_conn(mut sock: TcpStream, st: Arc<State>) -> Result<()> {
     plain_http(&mut sock, &st, method, target, &text, &head).await
 }
 
+/// Read an HTTP response head (up to the blank line) from a proxy socket. Reading one
+/// byte at a time means no bytes after the head are consumed.
+async fn read_proxy_head(sock: &mut TcpStream) -> Result<String> {
+    let mut buf = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        if sock.read_exact(&mut byte).await.is_err() {
+            break;
+        }
+        buf.push(byte[0]);
+        if buf.len() >= 4 && buf[buf.len() - 4..] == *b"\r\n\r\n" {
+            break;
+        }
+        if buf.len() > MAX_HEAD {
+            break;
+        }
+    }
+    Ok(String::from_utf8_lossy(&buf).to_string())
+}
+
 async fn connect_tunnel(sock: &mut TcpStream, st: &State, authority: &str) -> Result<()> {
     let (host, port) = authority.rsplit_once(':').unwrap_or((authority, "443"));
     if !allowed(&st.allow, host) {
         return deny(sock, "host is not allowlisted").await;
     }
-    let mut upstream = TcpStream::connect((host, port.parse::<u16>().unwrap_or(443))).await?;
-    sock.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await?;
+    let port = port.parse::<u16>().unwrap_or(443);
+    let mut upstream = match st.upstream_for(host) {
+        Some(proxy) => {
+            let mut up = TcpStream::connect((proxy.host.as_str(), proxy.port)).await?;
+            let req = format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n");
+            up.write_all(req.as_bytes()).await?;
+            let head = read_proxy_head(&mut up).await?;
+            let ok = head.lines().next().is_some_and(|l| {
+                let mut parts = l.split_whitespace();
+                parts.next().is_some_and(|v| v.starts_with("HTTP/1.")) && parts.next() == Some("200")
+            });
+            if !ok {
+                return deny(sock, "the upstream proxy refused the tunnel").await;
+            }
+            sock.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await?;
+            up
+        }
+        None => {
+            let up = TcpStream::connect((host, port)).await?;
+            sock.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await?;
+            up
+        }
+    };
     tokio::io::copy_bidirectional(sock, &mut upstream).await?;
     Ok(())
 }
@@ -95,9 +204,15 @@ async fn plain_http(sock: &mut TcpStream, st: &Arc<State>, method: &str, target:
         Ok(Ok(None)) => {}
         _ => return deny(sock, "could not check the request body for secrets").await,
     }
-    let mut upstream = TcpStream::connect((host, port)).await?;
+    let proxy = st.upstream_for(host);
+    let mut upstream = match proxy {
+        Some(p) => TcpStream::connect((p.host.as_str(), p.port)).await?,
+        None => TcpStream::connect((host, port)).await?,
+    };
     let path = uri.path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
-    let mut req = format!("{method} {path} HTTP/1.1\r\n");
+    // Through an upstream proxy, plain HTTP uses the absolute form as its request target.
+    let request_target = if proxy.is_some() { target.to_string() } else { path };
+    let mut req = format!("{method} {request_target} HTTP/1.1\r\n");
     for (name, value) in header_lines(head_text) {
         let lower = name.to_ascii_lowercase();
         if lower == "proxy-connection" || lower == "proxy-authorization" || lower == "content-length" {

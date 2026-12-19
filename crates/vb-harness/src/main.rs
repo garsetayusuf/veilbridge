@@ -104,6 +104,18 @@ enum Cmd {
         manifest: PathBuf,
         paths: Vec<PathBuf>,
     },
+    /// Check a release-gate sweep against the manifest: every required agent must pass
+    /// every scenario in a protected report, or hold an unexpired waiver.
+    Gate {
+        /// Directory holding the sweep (searched recursively for report.json).
+        #[arg(long)]
+        dir: PathBuf,
+        #[arg(long, default_value = "harness/gate.toml")]
+        manifest: PathBuf,
+        /// Compare waiver expiry against this date (YYYY-MM-DD) instead of today (UTC).
+        #[arg(long)]
+        today: Option<String>,
+    },
 }
 
 #[tokio::main]
@@ -173,6 +185,15 @@ async fn main() -> Result<()> {
                 all.extend(sigs.scan_path(p, root, None).findings);
             }
             println!("{}", serde_json::to_string_pretty(&all)?);
+        }
+        Cmd::Gate { dir, manifest, today } => {
+            let manifest = vb_harness::gate::GateManifest::load(&manifest)?;
+            let today = today.unwrap_or_else(vb_harness::report::today_utc);
+            let outcome = vb_harness::gate::check(&manifest, &dir, &today)?;
+            print!("{}", outcome.render());
+            if !outcome.passed() {
+                std::process::exit(1);
+            }
         }
     }
     Ok(())

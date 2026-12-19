@@ -8,8 +8,13 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ### Changed
 
-- Cursor CLI in the canary harness: the backend stand-in now speaks the subagent exec message and continues the script across the subagent's second stream, so the subagent-read scenario (S07) runs. It leaks unprotected and is clean with Veilbridge (the subagent's read is denied). Cursor's remaining unmeasured cell is the `@`-mention (S02).
-- README limits: the egress proxy connects directly and does not chain to an upstream HTTP proxy; on a machine that needs one (a sandbox VM with a local proxy), run with `--no-egress` or give the proxy direct network access. Found while verifying the release on a fresh Linux VM.
+- Cursor CLI in the canary harness: the backend stand-in now speaks the subagent exec message and continues the script across the subagent's second stream, so the subagent-read scenario (S07) runs. It leaks unprotected and is clean with Veilbridge (the subagent's read is denied). Measured through the launcher (`veilbridge run cursor`), the full suite is clean or blocked, with S01 blocked before launch and only the headless `@`-mention (S02) inconclusive.
+- Machine-checkable release gate: `vb-harness gate --dir <sweep dir>` checks a protected sweep against `harness/gate.toml` (every agent and scenario clean or blocked; waivers only for inconclusive cells, with owner, expiry and compensating control; a leak never passes) and exits 1 on any failure.
+- The egress proxy chains through a plain `http://` proxy from `HTTPS_PROXY`/`HTTP_PROXY` when one is set (loopback and `NO_PROXY` targets stay direct; SOCKS and proxy authentication are not supported), so `veilbridge run` works on machines that only reach the internet through a local or corporate HTTP proxy (found while verifying the release on a fresh Linux VM).
+
+### Removed
+
+- `--no-egress` from `veilbridge run` and `veilbridge shell`: the egress proxy now chains to an upstream HTTP proxy when needed instead of requiring the opt-out.
 
 ## [0.1.0] - 2026-12-19
 

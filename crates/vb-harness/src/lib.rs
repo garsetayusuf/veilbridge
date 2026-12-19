@@ -7,6 +7,7 @@
 pub mod capture;
 pub mod config;
 pub mod egress;
+pub mod gate;
 pub mod mcp;
 pub mod protect;
 pub mod report;

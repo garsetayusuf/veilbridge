@@ -61,16 +61,71 @@ fn echo_stub() -> u16 {
 }
 
 fn start_egress(home: &std::path::Path, allow: &[&str]) -> (Child, u16) {
+    start_egress_env(home, allow, &[])
+}
+
+fn start_egress_env(home: &std::path::Path, allow: &[&str], envs: &[(&str, &str)]) -> (Child, u16) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_veilbridge"));
     cmd.arg("--home").arg(home).args(["serve", "egress", "--port", "0"]);
     for a in allow {
         cmd.arg("--allow").arg(a);
+    }
+    for (k, v) in envs {
+        cmd.env(k, v);
     }
     let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
     let port: u16 = line.rsplit(':').next().unwrap().trim().parse().unwrap();
     (child, port)
+}
+
+/// A fake upstream HTTP proxy: answers one CONNECT with 200 then echoes one chunk, or
+/// answers one plain request with "ok". Returns its port and the request line it saw.
+fn fake_upstream_proxy() -> (u16, mpsc::Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        if let Ok((mut s, _)) = listener.accept() {
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                match s.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        buf.extend_from_slice(&chunk[..n]);
+                        if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                            break;
+                        }
+                    }
+                }
+            }
+            let text = String::from_utf8_lossy(&buf).to_string();
+            let line = text.lines().next().unwrap_or("").to_string();
+            let _ = tx.send(line);
+            if text.starts_with("CONNECT ") {
+                let _ = s.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n");
+                let mut ping = [0u8; 4];
+                if s.read_exact(&mut ping).is_ok() {
+                    let _ = s.write_all(&ping);
+                }
+            } else {
+                // Drain the body advertised by content-length before replying.
+                let len: usize = text.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0))).unwrap_or(0);
+                let head_end = buf.windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4).unwrap_or(buf.len());
+                while buf.len() < head_end + len {
+                    match s.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                    }
+                }
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+            }
+        }
+    });
+    (port, rx)
 }
 
 fn request(port: u16, raw: &str) -> String {
@@ -141,4 +196,50 @@ fn connect_tunnels_to_allowed_hosts() {
     s.read_exact(&mut echoed).unwrap();
     let _ = px.kill();
     assert_eq!(&echoed, b"PING");
+}
+
+#[test]
+fn a_connect_tunnel_chains_through_an_upstream_http_proxy() {
+    let (proxy_port, seen) = fake_upstream_proxy();
+    let (_dir, home, _daemon) = setup();
+    let proxy = format!("http://127.0.0.1:{proxy_port}");
+    let (mut px, port) = start_egress_env(&home, &["example.test"], &[("HTTPS_PROXY", &proxy), ("HTTP_PROXY", &proxy)]);
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    s.write_all(b"CONNECT example.test:443 HTTP/1.1\r\nhost: example.test:443\r\n\r\n").unwrap();
+    let mut head = [0u8; 256];
+    let n = s.read(&mut head).unwrap();
+    assert!(String::from_utf8_lossy(&head[..n]).contains("200"), "tunnel not established");
+    s.write_all(b"PING").unwrap();
+    let mut echoed = [0u8; 4];
+    s.read_exact(&mut echoed).unwrap();
+    let _ = px.kill();
+    assert_eq!(&echoed, b"PING");
+    let line = seen.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(line, "CONNECT example.test:443 HTTP/1.1");
+}
+
+#[test]
+fn plain_http_chains_through_an_upstream_http_proxy_in_absolute_form() {
+    let (proxy_port, seen) = fake_upstream_proxy();
+    let (_dir, home, _daemon) = setup();
+    let proxy = format!("http://127.0.0.1:{proxy_port}");
+    let (mut px, port) = start_egress_env(&home, &["example.test"], &[("HTTP_PROXY", &proxy), ("HTTPS_PROXY", &proxy)]);
+    let resp = request(port, "POST http://example.test/x HTTP/1.1\r\nhost: example.test\r\ncontent-length: 5\r\n\r\nhello");
+    let _ = px.kill();
+    assert!(resp.contains("ok"), "{resp}");
+    let line = seen.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(line, "POST http://example.test/x HTTP/1.1");
+}
+
+#[test]
+fn loopback_targets_skip_the_upstream_proxy() {
+    let (up_port, rx) = stub();
+    let (_dir, home, _daemon) = setup();
+    // A dead upstream proxy must not be used for a loopback target.
+    let (mut px, port) = start_egress_env(&home, &["127.0.0.1"], &[("HTTP_PROXY", "http://127.0.0.1:1"), ("HTTPS_PROXY", "http://127.0.0.1:1")]);
+    let resp = request(port, &format!("GET http://127.0.0.1:{up_port}/x HTTP/1.1\r\nhost: 127.0.0.1\r\n\r\n"));
+    let _ = px.kill();
+    assert!(resp.contains("\"ok\":true}"), "{resp}");
+    assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap().contains("GET /x"));
 }

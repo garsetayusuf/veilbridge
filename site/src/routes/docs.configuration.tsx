@@ -109,8 +109,9 @@ function ConfigurationPage() {
         <li>
           The run also starts the gateway and the egress proxy: <InlineCode>HTTP_PROXY</InlineCode> and{' '}
           <InlineCode>HTTPS_PROXY</InlineCode> point at the proxy (localhost exempt).{' '}
-          <InlineCode>--no-gateway</InlineCode>, <InlineCode>--no-egress</InlineCode> and{' '}
-          <InlineCode>--egress-allow HOST</InlineCode> change that.
+          <InlineCode>--no-gateway</InlineCode> and <InlineCode>--egress-allow HOST</InlineCode> change that; the egress proxy
+          also chains to an <InlineCode>http://</InlineCode> proxy from <InlineCode>HTTPS_PROXY</InlineCode>/
+          <InlineCode>HTTP_PROXY</InlineCode> when one is set.
         </li>
         <li>
           <InlineCode>veilbridge shell</InlineCode> does the same scrubbing for a shell, for agents that have no

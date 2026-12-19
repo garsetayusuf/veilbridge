@@ -160,16 +160,11 @@ pub fn run(config: EgressConfig) -> Result<()> {
             }
             let st = state.clone();
             tokio::spawn(async move {
-                loop {
-                    match unix.accept().await {
-                        Ok((sock, _)) => {
-                            let st = st.clone();
-                            tokio::spawn(async move {
-                                let _ = handle_conn(Stream::Unix(sock), st).await;
-                            });
-                        }
-                        Err(_) => break,
-                    }
+                while let Ok((sock, _)) = unix.accept().await {
+                    let st = st.clone();
+                    tokio::spawn(async move {
+                        let _ = handle_conn(Stream::Unix(sock), st).await;
+                    });
                 }
             });
         }

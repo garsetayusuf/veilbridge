@@ -40,10 +40,10 @@ mod linux {
         let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
         // The new user namespace starts with no mapping; map the caller's own id to
         // root inside it, which grants CAP_NET_ADMIN over the new network namespace.
-        if let Err(e) = std::fs::write("/proc/self/setgroups", "deny") {
-            if e.kind() != io::ErrorKind::NotFound {
-                return Err(e);
-            }
+        if let Err(e) = std::fs::write("/proc/self/setgroups", "deny")
+            && e.kind() != io::ErrorKind::NotFound
+        {
+            return Err(e);
         }
         std::fs::write("/proc/self/uid_map", format!("0 {uid} 1\n"))?;
         std::fs::write("/proc/self/gid_map", format!("0 {gid} 1\n"))?;

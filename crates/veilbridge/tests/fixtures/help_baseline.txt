@@ -3,32 +3,30 @@ Keep secrets and personal data on this machine while using AI coding agents
 
 Usage: veilbridge [OPTIONS] <COMMAND>
 
-Commands:
-  serve      Run one of the long-lived processes: the daemon, the gateway, the egress proxy, the dashboard or the MCP server
-  exec       Run a command in the broker: alias references in its arguments are resolved by the daemon for this session, and its output comes back sanitized
-  approvals  Approve or deny value restorations requested under `mode = "human_only"`
-  status     Show whether the daemon is running and what it holds
-  scan       Find secrets in a file or standard input. Exits 1 if any are found
-  sanitize   Print a file or standard input with every secret replaced by a placeholder
-  display    Restore reversible values for a user-facing display only (never for the agent): the same display policy and value classes as Claude Code's MessageDisplay hook. Secrets and redacted values are never restored
-  scrub      Replace registered secret values (raw and encoded copies) in a file or standard input with placeholders, leaving ordinary text untouched. For scrubbing a stored transcript or log after the fact; `veilbridge run` does this for its agent's transcript folders on exit
-  secret     Manage the secrets the daemon knows
-  hooks      Install, remove or check Veilbridge's hooks in a coding agent's settings
-  run        Start a coding agent with the secrets taken out of its environment, after checking that its hooks are in place, and keep checking while it runs
-  shell      Start a shell with the secrets taken out of its environment, for agents Veilbridge has no hooks for
-  mcp        The MCP server, and its registration with an agent
-  dashboard  The local web dashboard's settings
-  skill      Tell an agent to use the MCP `read_file` tool for files that may hold credentials
-  doctor     Check the whole setup (home folder, daemon, boot service, every agent) and say how to fix what is wrong. Exits 1 if something is
-  update     Replace this program with a published release (checksum-verified), without reinstalling
-  service    Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS
-  discover   List credential files (.env, .npmrc, ...) without reading them
-  help       Print this message or the help of the given subcommand(s)
+Quick start:
+  veilbridge doctor
+  veilbridge hooks install claude-code
+  veilbridge secret import .env
+  veilbridge run claude-code
 
-Options:
+
       --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
   -h, --help        Print help
   -V, --version     Print version
+
+Commands (each has its own --help; `veilbridge help <command>` prints it):
+  Everyday:     run, shell, secret, status, doctor
+  Agents:       hooks, mcp, skill
+  Text tools:   scan, sanitize, scrub, display
+  Broker:       exec, approvals
+  Processes:    serve, service, dashboard
+  Maintenance:  update
+
+Exit codes:
+  0  success
+  1  scan found secrets, or hooks check/doctor found a problem
+  2  any error (including run refusing to start)
+  3  run stopped the agent because its hooks changed
 
 ### serve
 Run one of the long-lived processes: the daemon, the gateway, the egress proxy, the dashboard or the MCP server
@@ -58,7 +56,7 @@ Arguments:
 Options:
       --home <DIR>         Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
       --session <SESSION>  Session whose aliases may be resolved (default: $VEILBRIDGE_SESSION)
-      --env <NAME=VALUE>   Extra environment for the command, NAME=value (values may reference aliases)
+      --env <NAME=VALUE>   Extra environment for the command, NAME=value (values may reference aliases). Values given here are visible to `ps` and in your shell history; prefer a placeholder (NAME=<S1>) or the agent's own environment
   -h, --help               Print help
 
 ### approvals
@@ -126,7 +124,7 @@ Arguments:
 Options:
       --home <DIR>         Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
       --project <PROJECT>  
-      --session <SESSION>  Session whose reversible aliases may be shown
+      --session <SESSION>  Session whose reversible aliases may be shown (required: aliases are restored from that session)
   -h, --help               Print help
 
 ### scrub
@@ -149,11 +147,12 @@ Manage the secrets the daemon knows
 Usage: veilbridge secret [OPTIONS] <COMMAND>
 
 Commands:
-  add     Add a secret. The value is read from standard input, never from the command line
-  import  Read credential files and record their secrets
-  list    List the secrets, with where each came from. Values are never shown
-  remove  Remove a stored secret by name
-  help    Print this message or the help of the given subcommand(s)
+  add       Add a secret. The value is read from standard input, never from the command line
+  import    Read credential files and record their secrets
+  list      List the secrets, with where each came from. Values are never shown
+  remove    Remove a stored secret by name
+  discover  List credential files (.env, .npmrc, ...) without reading them
+  help      Print this message or the help of the given subcommand(s)
 
 Options:
       --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
@@ -180,7 +179,7 @@ Start a coding agent with the secrets taken out of its environment, after checki
 Usage: veilbridge run [OPTIONS] <TARGET> [-- <ARGS>...]
 
 Arguments:
-  <TARGET>   claude, codex, gemini, copilot, opencode, omp or cursor (hooks are checked), or any other program (only its environment is scrubbed)
+  <TARGET>   claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor (hooks are checked), or any other program (only its environment is scrubbed)
   [ARGS]...  Arguments for the agent, after `--`
 
 Options:
@@ -316,19 +315,6 @@ Options:
   -h, --help
           Print help (see a summary with '-h')
 
-### discover
-List credential files (.env, .npmrc, ...) without reading them
-
-Usage: veilbridge discover [OPTIONS] [DIR]
-
-Arguments:
-  [DIR]  The folder to look in (default: the current directory)
-
-Options:
-      --home <DIR>    Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
-      --include-home  Also look for the usual credential files in your home folder
-  -h, --help          Print help
-
 ### hook
 Handle one event from a coding agent's hooks. Not run by hand: the agent runs it
 
@@ -407,7 +393,7 @@ Install Veilbridge's hooks into a coding agent's settings
 Usage: veilbridge hooks install [OPTIONS] <AGENT>
 
 Arguments:
-  <AGENT>  The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor
+  <AGENT>  The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor (aliases: claude, gemini, copilot, cursor-agent)
 
 Options:
       --config-dir <DIR>   The agent's config folder (default: its own variable, such as $CLAUDE_CONFIG_DIR or $CODEX_HOME, else its folder under your home)
@@ -423,7 +409,7 @@ Remove Veilbridge's hooks from a coding agent's settings, leaving everything els
 Usage: veilbridge hooks uninstall [OPTIONS] <AGENT>
 
 Arguments:
-  <AGENT>  The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor
+  <AGENT>  The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor (aliases: claude, gemini, copilot, cursor-agent)
 
 Options:
       --config-dir <DIR>   
@@ -439,7 +425,7 @@ Check that an agent's hooks are installed, intact and not switched off
 Usage: veilbridge hooks check [OPTIONS] <AGENT>
 
 Arguments:
-  <AGENT>  claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor
+  <AGENT>  The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor (aliases: claude, gemini, copilot, cursor-agent)
 
 Options:
       --config-dir <DIR>   
@@ -454,7 +440,7 @@ Register the MCP server with an agent, so it can read files with secrets replace
 Usage: veilbridge mcp install [OPTIONS] <AGENT>
 
 Arguments:
-  <AGENT>  claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor
+  <AGENT>  The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor (aliases: claude, gemini, copilot, cursor-agent)
 
 Options:
       --config-dir <DIR>  
@@ -480,7 +466,7 @@ Write the instructions for an agent
 Usage: veilbridge skill install [OPTIONS] <AGENT>
 
 Arguments:
-  <AGENT>  claude-code, codex, gemini-cli, copilot-cli, opencode, omp, cursor, agents (the shared ~/.agents folder) or all
+  <AGENT>  The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor (aliases: claude, gemini, copilot, cursor-agent)
 
 Options:
       --config-dir <DIR>  
@@ -493,7 +479,7 @@ Remove the instructions from an agent
 Usage: veilbridge skill remove [OPTIONS] <AGENT>
 
 Arguments:
-  <AGENT>  claude-code, codex, gemini-cli, copilot-cli, opencode, omp, cursor, agents or all
+  <AGENT>  The agent: claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor (aliases: claude, gemini, copilot, cursor-agent)
 
 Options:
       --config-dir <DIR>  

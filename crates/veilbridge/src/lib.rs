@@ -1521,14 +1521,24 @@ mod tests {
     use vb_ipc::{Body, Outcome, Response, SecretListData, ServeConfig, Server, PROTOCOL_VERSION};
 
     #[test]
+    fn only_the_intended_commands_are_hidden() {
+        use clap::CommandFactory;
+        let mut cmd = super::Cli::command();
+        let mut hidden: Vec<String> = cmd.get_subcommands_mut().filter(|c| c.is_hide_set()).map(|c| c.get_name().to_string()).collect();
+        hidden.sort();
+        // Agents run `hook`; `seal-exec` is the launcher's sealing helper. Anything else
+        // hidden must be added here on purpose.
+        assert_eq!(hidden, ["hook", "seal-exec"]);
+    }
+
+    #[test]
     fn grouped_help_lists_every_command() {
         use clap::CommandFactory;
         let mut cmd = super::Cli::command();
         let mut expected: Vec<String> = cmd
             .get_subcommands_mut()
-            // `help` is clap's own; `discover` is the deprecated alias of `secret discover`,
-            // which the grouped list does not show (first visible, then hidden).
-            .filter(|c| !c.is_hide_set() && !matches!(c.get_name(), "help" | "discover"))
+            // `help` is clap's own subcommand, not one of the grouped commands.
+            .filter(|c| !c.is_hide_set() && c.get_name() != "help")
             .map(|c| c.get_name().to_string())
             .collect();
         expected.sort();

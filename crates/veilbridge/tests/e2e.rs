@@ -573,11 +573,6 @@ fn every_baseline_help_screen_keeps_its_commands_and_options() {
         }
         if argv.is_empty() {
             for name in baseline_commands(&old) {
-                // `discover` is the documented exception: a hidden, deprecated alias of
-                // `secret discover` (its behavior is covered by its own test).
-                if name == "discover" {
-                    continue;
-                }
                 let output = std::process::Command::new(BIN).arg(&name).arg("--help").output().unwrap();
                 assert!(output.status.success(), "the command {name} is gone");
             }
@@ -617,6 +612,7 @@ fn every_agent_alias_resolves_the_same_for_hooks_mcp_skill_and_run() {
         for name in [id, alias] {
             let o = cli(&home, &["hooks", "check", name, "--config-dir", cfg, "--system-dir", sys, "--managed-dir", managed], "");
             if id == "codex" && !codex_available {
+                eprintln!("skip: hooks check codex - codex is not installed here");
                 continue;
             }
             assert_eq!(code(&o), 0, "hooks check {name}: {}", err(&o));

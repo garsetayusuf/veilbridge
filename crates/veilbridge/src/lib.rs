@@ -69,6 +69,9 @@ enum Command {
         #[arg(last = true, required = true)]
         argv: Vec<String>,
     },
+    /// Approve or deny value restorations requested under `mode = "human_only"`.
+    #[command(subcommand)]
+    Approvals(ApprovalsCommand),
     /// Internal: apply file sealing to this process, then exec the command.
     /// The launcher starts agents through it; not meant to be run by hand.
     #[command(hide = true)]
@@ -107,6 +110,31 @@ enum Command {
         project: Option<String>,
         /// Placeholders are stable within a session and numbered from 1 in each new one.
         #[arg(long, default_value = "default")]
+        session: String,
+    },
+    /// Restore reversible values for a user-facing display only (never for the agent):
+    /// the same display policy and value classes as Claude Code's MessageDisplay hook.
+    /// Secrets and redacted values are never restored.
+    Display {
+        #[arg(default_value = "-")]
+        input: String,
+        #[arg(long)]
+        project: Option<String>,
+        /// Session whose reversible aliases may be shown.
+        #[arg(long)]
+        session: String,
+    },
+    /// Replace registered secret values (raw and encoded copies) in a file or standard
+    /// input with placeholders, leaving ordinary text untouched. For scrubbing a stored
+    /// transcript or log after the fact; `veilbridge run` does this for its agent's
+    /// transcript folders on exit.
+    Scrub {
+        #[arg(default_value = "-")]
+        input: String,
+        #[arg(long)]
+        project: Option<String>,
+        /// Session the placeholders belong to (default: scrub).
+        #[arg(long, default_value = "scrub")]
         session: String,
     },
     /// Manage the secrets the daemon knows.
@@ -377,6 +405,20 @@ struct LaunchArgs {
     /// Seconds between checks of the hooks while the agent runs.
     #[arg(long, default_value_t = 5)]
     check_secs: u64,
+}
+
+#[derive(Subcommand)]
+enum ApprovalsCommand {
+    /// List pending and recent human-only restore requests.
+    List,
+    /// Approve one request (the waiting command then runs once).
+    Approve {
+        id: u64,
+    },
+    /// Deny one request.
+    Deny {
+        id: u64,
+    },
 }
 
 #[derive(Subcommand)]
@@ -695,11 +737,68 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let cwd = std::env::current_dir().context("cannot find the current folder")?;
             let mut client = Client::connect(&socket_path(&home))?;
             client.set_timeouts(std::time::Duration::from_secs(600))?;
-            let outcome = client.call(Body::Exec { project: cwd.display().to_string(), session, cwd: cwd.display().to_string(), argv, env: pairs })?;
+            let project = cwd.display().to_string();
+            let outcome = client.call(Body::Exec { project: project.clone(), session: session.clone(), cwd: project.clone(), argv: argv.clone(), env: pairs.clone() })?;
+            let outcome = match outcome {
+                Outcome::Err { code, message } if code == vb_ipc::code::APPROVAL_REQUIRED => {
+                    let id: u64 = approval_request_id(&message).context("the daemon asked for approval without a request id")?;
+                    eprintln!("veilbridge: the policy is human_only: this command needs your approval before values are restored.");
+                    if let Ok(list) = call::<vb_ipc::ApprovalListData>(&home, Body::ApprovalList)
+                        && let Some(a) = list.approvals.iter().find(|a| a.id == id)
+                    {
+                        eprintln!("  command: {}", a.command);
+                        if !a.env.is_empty() {
+                            eprintln!("  environment names: {}", a.env.join(", "));
+                        }
+                    }
+                    eprintln!("  approve in the dashboard Approvals page, or run: veilbridge approvals approve {id}");
+                    let timeout: u64 = std::env::var("VEILBRIDGE_APPROVAL_TIMEOUT_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(120);
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout);
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_millis(250));
+                        let status: vb_ipc::ApprovalData = call(&home, Body::ApprovalStatus { approval_id: id })?;
+                        match status.status.as_str() {
+                            "approved" => break,
+                            "denied" | "expired" => bail!("approval request {id} was {}", status.status),
+                            _ if std::time::Instant::now() >= deadline => bail!("approval request {id} timed out after {timeout}s; nothing was restored"),
+                            _ => {}
+                        }
+                    }
+                    client.call(Body::ExecApproved { approval_id: id, project, session, cwd: cwd.display().to_string(), argv, env: pairs })?
+                }
+                other => other,
+            };
             let data = outcome.into_data::<vb_ipc::ExecData>().map_err(|(code, message)| anyhow::anyhow!("{code} {message}"))?;
             print!("{}", data.stdout);
             eprint!("{}", data.stderr);
             Ok(ExitCode::from(data.exit_code.clamp(0, 255) as u8))
+        }
+        Command::Approvals(ApprovalsCommand::List) => {
+            let list: vb_ipc::ApprovalListData = call(&home, Body::ApprovalList)?;
+            if list.approvals.is_empty() {
+                println!("no approval requests");
+            } else {
+                for a in list.approvals {
+                    println!("{}  {:<8}  {}  (session {})", a.id, a.status, a.command, a.session);
+                    if !a.env.is_empty() {
+                        println!("    environment names: {}", a.env.join(", "));
+                    }
+                    if a.status == "pending" {
+                        println!("    approve: veilbridge approvals approve {}   deny: veilbridge approvals deny {}", a.id, a.id);
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Approvals(ApprovalsCommand::Approve { id }) => {
+            let d: vb_ipc::ApprovalData = call(&home, Body::ApprovalDecide { approval_id: id, approve: true })?;
+            println!("approval request {} is {}", d.id, d.status);
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Approvals(ApprovalsCommand::Deny { id }) => {
+            let d: vb_ipc::ApprovalData = call(&home, Body::ApprovalDecide { approval_id: id, approve: false })?;
+            println!("approval request {} is {}", d.id, d.status);
+            Ok(ExitCode::SUCCESS)
         }
         Command::Status => {
             let s: StatusData = call(&home, Body::Status)?;
@@ -733,6 +832,27 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let data: SanitizeData = call(&home, Body::Sanitize { project: project_name(project)?, session, text })?;
             print!("{}", data.text);
             eprintln!("veilbridge: {} secret{} replaced", data.replacements.len(), if data.replacements.len() == 1 { "" } else { "s" });
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Display { input, project, session } => {
+            let text = read_input(&input)?;
+            let data: vb_ipc::DisplayData = call(&home, Body::Display { project: project_name(project)?, session, text })?;
+            print!("{}", data.text);
+            if data.restored > 0 {
+                eprintln!("veilbridge: {} reversible value{} shown (display-only; never returned to the agent)", data.restored, if data.restored == 1 { "" } else { "s" });
+            } else {
+                eprintln!("veilbridge: nothing restored (display policy is off, or the text holds no reversible aliases)");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Scrub { input, project, session } => {
+            let text = read_input(&input)?;
+            let mut client = Client::connect(&socket_path(&home))?;
+            client.set_timeouts(std::time::Duration::from_secs(60))?;
+            let outcome = client.call(Body::Scrub { project: project_name(project)?, session, text })?;
+            let data = outcome.into_data::<vb_ipc::SanitizeData>().map_err(|(code, message)| anyhow::anyhow!("{message} ({code})"))?;
+            print!("{}", data.text);
+            eprintln!("veilbridge: replaced {} registered secret occurrence{} (ordinary text is left untouched)", data.replacements.len(), if data.replacements.len() == 1 { "" } else { "s" });
             Ok(ExitCode::SUCCESS)
         }
         Command::Secret(SecretCommand::Add { name, class }) => {
@@ -827,6 +947,11 @@ fn daemon(home: &Path) -> Result<()> {
     eprintln!("veilbridge: stopping");
     server.stop();
     Ok(())
+}
+
+/// The request id the daemon puts in an `approval_required` error message.
+pub(crate) fn approval_request_id(message: &str) -> Option<u64> {
+    message.split("approval_id=").nth(1).and_then(|s| s.split_whitespace().next()).and_then(|s| s.parse().ok())
 }
 
 fn call<T: for<'de> serde::Deserialize<'de>>(home: &Path, body: Body) -> Result<T> {
@@ -1200,16 +1325,31 @@ struct IpcDaemon {
 
 impl hook::Daemon for IpcDaemon {
     fn call(&mut self, body: Body) -> Result<Outcome, String> {
-        if self.client.is_none() {
-            self.client = Some(Client::connect(&self.socket).map_err(|e| match e {
-                IpcError::DaemonNotRunning(_) => "the daemon is not running".to_string(),
-                other => other.to_string(),
-            })?);
+        let retry = !matches!(body, Body::Exec { .. } | Body::ExecApproved { .. });
+        for attempt in 0..2 {
+            if self.client.is_none() {
+                self.client = Some(Client::connect(&self.socket).map_err(|e| match e {
+                    IpcError::DaemonNotRunning(_) => "the daemon is not running".to_string(),
+                    other => other.to_string(),
+                })?);
+            }
+            let client = self.client.as_mut().expect("just connected");
+            // Broker commands and scrubs can take time; everything else answers in milliseconds.
+            let _ = client.set_timeouts(if matches!(body, Body::Exec { .. } | Body::ExecApproved { .. } | Body::Scrub { .. }) { std::time::Duration::from_secs(600) } else { std::time::Duration::from_secs(2) });
+            match client.call(body.clone()) {
+                Ok(outcome) => return Ok(outcome),
+                Err(_) if attempt == 0 && retry => {
+                    // The daemon closes a connection that has been idle for a few seconds, so a
+                    // cached one (MCP server, launcher at agent exit) can be stale: reconnect once.
+                    self.client = None;
+                }
+                Err(e) => {
+                    self.client = None;
+                    return Err(e.to_string());
+                }
+            }
         }
-        let client = self.client.as_mut().expect("just connected");
-        // Broker commands run real subprocesses; everything else answers in milliseconds.
-        let _ = client.set_timeouts(if matches!(body, Body::Exec { .. }) { std::time::Duration::from_secs(600) } else { std::time::Duration::from_secs(2) });
-        client.call(body).map_err(|e| e.to_string())
+        unreachable!("the loop returns on every path")
     }
 }
 
@@ -1310,7 +1450,9 @@ fn run_hook(agent: &str, event: Option<&str>, home: Option<PathBuf>) -> ExitCode
 
 #[cfg(test)]
 mod tests {
-    use super::parse_opencode_major;
+    use super::{IpcDaemon, parse_opencode_major};
+    use crate::hook::Daemon;
+    use vb_ipc::{Body, Outcome, Response, SecretListData, ServeConfig, Server, PROTOCOL_VERSION};
 
     #[test]
     fn opencode_version_output_from_both_majors_parses() {
@@ -1319,5 +1461,24 @@ mod tests {
         assert_eq!(parse_opencode_major("opencode v2.6.4\n"), 2);
         assert_eq!(parse_opencode_major("opencode 3.0.0-beta\n"), 3);
         assert_eq!(parse_opencode_major("unknown\n"), 1);
+    }
+
+    #[test]
+    fn hook_daemon_reconnects_after_an_idle_connection_is_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("daemon.sock");
+        let listener = vb_ipc::bind(&socket).unwrap();
+        let server = Server::start(listener, socket.clone(), ServeConfig::default(), |req| Response {
+            v: PROTOCOL_VERSION,
+            id: req.id,
+            outcome: Outcome::ok(&SecretListData { secrets: vec![] }),
+        })
+        .unwrap();
+        let mut daemon = IpcDaemon { socket, client: None };
+        assert!(daemon.call(Body::SecretList).unwrap().into_data::<SecretListData>().is_ok());
+        // Longer than the daemon's connection read timeout: the cached connection is gone.
+        std::thread::sleep(std::time::Duration::from_millis(2400));
+        assert!(daemon.call(Body::SecretList).unwrap().into_data::<SecretListData>().is_ok());
+        drop(server);
     }
 }

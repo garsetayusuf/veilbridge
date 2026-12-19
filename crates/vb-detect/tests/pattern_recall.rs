@@ -33,6 +33,7 @@ const UPPER_DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 const ALNUM: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const URLSAFE: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-";
 const DIGITS: &[u8] = b"0123456789";
+const HEX_LOWER: &[u8] = b"0123456789abcdef";
 
 /// A provider key format: its name and a generator of fresh keys in that shape.
 type KeyFormat = (&'static str, Box<dyn Fn() -> String>);
@@ -47,6 +48,13 @@ fn formats() -> Vec<KeyFormat> {
         ("openai project key", Box::new(|| format!("sk-proj-{}", random_from(URLSAFE, 48)))),
         ("google api key", Box::new(|| format!("AIza{}", random_from(URLSAFE, 35)))),
         ("jwt", Box::new(|| format!("eyJ{}.eyJ{}.{}", random_from(URLSAFE, 30), random_from(URLSAFE, 40), random_from(URLSAFE, 43)))),
+        ("gitlab token", Box::new(|| format!("glpat-{}", random_from(URLSAFE, 24)))),
+        ("npm token", Box::new(|| format!("npm_{}", random_from(ALNUM, 36)))),
+        ("pypi token", Box::new(|| format!("pypi-{}", random_from(URLSAFE, 60)))),
+        ("huggingface token", Box::new(|| format!("hf_{}", random_from(ALNUM, 34)))),
+        ("sendgrid key", Box::new(|| format!("SG.{}.{}", random_from(URLSAFE, 22), random_from(URLSAFE, 43)))),
+        ("slack webhook url", Box::new(|| format!("https://hooks.slack.com/services/T{}/B{}/{}", random_from(UPPER_DIGITS, 10), random_from(UPPER_DIGITS, 10), random_from(ALNUM, 24)))),
+        ("databricks token", Box::new(|| format!("dapi{}", random_from(HEX_LOWER, 32)))),
     ]
 }
 

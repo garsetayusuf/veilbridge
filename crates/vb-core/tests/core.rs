@@ -679,18 +679,49 @@ fn human_only_mode_refuses_alias_restoration_but_runs_plain_commands() {
     let mut core = open(dir.path());
     let home = dir.path().join("home");
     add(&mut core, "KEY", KEY, "use_only");
-    let clean = sanitize(&mut core, "s1", &format!("k {KEY}")).text;
+    let clean = core.handle(Body::Sanitize { project: p.into(), session: "s1".into(), text: format!("k {KEY}") }).into_data::<SanitizeData>().unwrap().text;
     assert!(clean.contains("<S1>"), "{clean}");
     std::fs::write(home.join("policy.toml"), "mode = \"human_only\"\n").unwrap();
 
-    assert_eq!(err_code(exec(&mut core, p, "s1", &["/bin/echo", "<S1>"])), code::NOT_PERMITTED);
+    // human_only answers approval_required and queues a request that holds no value.
+    let outcome = exec(&mut core, p, "s1", &["/bin/echo", "<S1>"]);
+    assert_eq!(err_code(outcome), code::APPROVAL_REQUIRED);
+    let list: vb_ipc::ApprovalListData = core.handle(Body::ApprovalList).into_data().unwrap();
+    let req = list.approvals.last().expect("an approval request");
+    let id = req.id;
+    assert_eq!(req.status, "pending");
+    assert!(req.command.contains("<S1>") && !req.command.contains(KEY), "{}", req.command);
+    assert!(req.env.is_empty());
+    // Deny it: the second attempt needs a fresh request.
+    let decided: vb_ipc::ApprovalData = core.handle(Body::ApprovalDecide { approval_id: id, approve: false }).into_data().unwrap();
+    assert_eq!(decided.status, "denied");
+    assert_eq!(
+        err_code(core.handle(Body::ExecApproved { approval_id: id, project: p.into(), session: "s1".into(), cwd: String::new(), argv: vec!["/bin/echo".into(), "<S1>".into()], env: vec![] })),
+        code::NOT_PERMITTED
+    );
+    // Approve a fresh request: ExecApproved runs once and output is sanitized.
+    assert_eq!(err_code(exec(&mut core, p, "s1", &["/bin/echo", "<S1>"])), code::APPROVAL_REQUIRED);
+    let id2 = core.handle(Body::ApprovalList).into_data::<vb_ipc::ApprovalListData>().unwrap().approvals.last().unwrap().id;
+    let ok: vb_ipc::ApprovalData = core.handle(Body::ApprovalDecide { approval_id: id2, approve: true }).into_data().unwrap();
+    assert_eq!(ok.status, "approved");
+    let ran = core
+        .handle(Body::ExecApproved { approval_id: id2, project: p.into(), session: "s1".into(), cwd: String::new(), argv: vec!["/bin/echo".into(), "<S1>".into()], env: vec![] })
+        .into_data::<vb_ipc::ExecData>()
+        .unwrap();
+    assert!(ran.stdout.contains("<S1>") && !ran.stdout.contains(KEY), "{:?}", ran.stdout);
+    // Approvals are single-use.
+    assert_eq!(
+        err_code(core.handle(Body::ExecApproved { approval_id: id2, project: p.into(), session: "s1".into(), cwd: String::new(), argv: vec!["/bin/echo".into(), "<S1>".into()], env: vec![] })),
+        code::NOT_FOUND
+    );
+
     let plain_argv: &[&str] = if cfg!(windows) { &["cmd", "/C", "echo", "hello"] } else { &["/bin/echo", "hello"] };
     let plain = exec(&mut core, p, "s1", plain_argv).into_data::<vb_ipc::ExecData>().unwrap();
     assert!(plain.stdout.contains("hello"), "{:?}", plain.stdout);
 
     // A project file cannot opt back into automatic restoration.
     std::fs::write(project.join(".veilbridge.toml"), "mode = \"policy\"\n").unwrap();
-    assert_eq!(err_code(exec(&mut core, p, "s1", &["/bin/echo", "<S1>"])), code::NOT_PERMITTED);
+    assert_eq!(err_code(exec(&mut core, p, "s1", &["/bin/echo", "<S1>"])), code::APPROVAL_REQUIRED);
 
     // A broken policy fails closed for restoration too.
     std::fs::write(home.join("policy.toml"), "mode = \"bogus\"\n").unwrap();
@@ -730,4 +761,75 @@ fn policy_layer_restore_setting_and_class_override_rule_display() {
     // A broken policy means no restoration.
     std::fs::write(home.join("policy.toml"), "mode = \"bogus\"\n").unwrap();
     assert_eq!(display(&mut core, "proj", "s1", &clean).restored, 0);
+}
+
+#[test]
+fn policy_class_changes_reclassify_existing_tokens_both_ways() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let home = dir.path().join("home");
+    add(&mut core, "EMAIL", "ada.lovelace@example.com", "reversible");
+    let first = sanitize(&mut core, "s1", "mail ada.lovelace@example.com");
+    assert!(first.text.contains("@vb.invalid"), "{}", first.text);
+
+    // reversible -> use_only: existing token is reclassified; new placeholder is a secret marker.
+    std::fs::write(home.join("policy.toml"), "[classes]\nEMAIL = \"use_only\"\n").unwrap();
+    let second = sanitize(&mut core, "s1", "mail ada.lovelace@example.com");
+    assert!(!second.text.contains("@vb.invalid") && second.text.contains("<S"), "{}", second.text);
+    // display-only restoration no longer restores it.
+    std::fs::write(home.join("policy.toml"), "restore_in_responses = \"display_only\"\n[classes]\nEMAIL = \"use_only\"\n").unwrap();
+    assert_eq!(display(&mut core, "proj", "s1", &second.text).restored, 0);
+
+    // use_only -> reversible: existing token is reclassified the other way and display restores it.
+    std::fs::write(home.join("policy.toml"), "restore_in_responses = \"display_only\"\n[classes]\nEMAIL = \"reversible\"\n").unwrap();
+    let third = sanitize(&mut core, "s1", "mail ada.lovelace@example.com");
+    assert!((third.text.contains("@vb.invalid") || third.text.contains("<E")) && !third.text.contains("<S"), "{}", third.text);
+    let shown = display(&mut core, "proj", "s1", &third.text);
+    assert_eq!(shown.restored, 1, "{}", shown.text);
+    assert_eq!(shown.text, "mail ada.lovelace@example.com");
+}
+
+#[test]
+fn policy_use_only_override_on_existing_reversible_token_blocks_display() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let home = dir.path().join("home");
+    add(&mut core, "EMAIL", "grace.hopper@example.com", "reversible");
+    let first = sanitize(&mut core, "s1", "mail grace.hopper@example.com");
+    assert!(first.text.contains("@vb.invalid"), "{}", first.text);
+    std::fs::write(home.join("policy.toml"), "restore_in_responses = \"display_only\"\n[classes]\nEMAIL = \"use_only\"\n").unwrap();
+    let clean = sanitize(&mut core, "s1", "mail grace.hopper@example.com").text;
+    let shown = display(&mut core, "proj", "s1", &clean);
+    assert_eq!(shown.restored, 0, "a use_only override must stop display restoration");
+}
+
+#[test]
+fn scrub_replaces_only_registered_secrets_and_leaves_ordinary_text_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    add(&mut core, "KEY", KEY, "use_only");
+    let encoded = STANDARD.encode(KEY.as_bytes());
+    // An email is personal data, not a registered secret: scrub must not touch it.
+    let transcript = format!("prompt with {KEY} and encoded {encoded}\ncontact ada.lovelace@real-oops.org\n");
+    let data = core
+        .handle(Body::Scrub { project: "proj".into(), session: "scrub".into(), text: transcript.clone() })
+        .into_data::<SanitizeData>()
+        .unwrap();
+    assert!(!data.text.contains(KEY) && !data.text.contains(&encoded), "{}", data.text);
+    assert!(data.text.contains("ada.lovelace@real-oops.org"), "{}", data.text);
+    assert!(data.text.contains("<S1>"), "{}", data.text);
+    assert_eq!(data.replacements.len(), 2, "{:?}", data.replacements);
+    // A policy class override still applies during a scrub.
+    let home = dir.path().join("home");
+    std::fs::write(home.join("policy.toml"), "[classes]\nKEY = \"redact\"\n").unwrap();
+    let redacted = core
+        .handle(Body::Scrub { project: "proj".into(), session: "scrub".into(), text: format!("again {KEY}") })
+        .into_data::<SanitizeData>()
+        .unwrap();
+    assert!(!redacted.text.contains(KEY) && redacted.text.contains("VB:REDACTED"), "{}", redacted.text);
+    // Text with no registered secret comes back unchanged.
+    let plain = "fn main() { println!(\"hello\"); }";
+    let data = core.handle(Body::Scrub { project: "proj".into(), session: "scrub".into(), text: plain.into() }).into_data::<SanitizeData>().unwrap();
+    assert_eq!(data.text, plain);
+    assert!(data.replacements.is_empty());
 }

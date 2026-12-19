@@ -143,10 +143,13 @@ pub fn run(config: DashboardConfig) -> Result<()> {
             .route("/api/display-policy", get(api_display_policy).put(api_set_display_policy))
             .route("/api/scan", post(api_scan))
             .route("/api/sanitize", post(api_sanitize))
+            .route("/api/display", post(api_display))
             .route("/api/account/password", put(api_change_password))
             .route("/api/hooks/install", post(api_hooks_install))
             .route("/api/hooks/uninstall", post(api_hooks_uninstall))
             .route("/api/hooks/repair", post(api_hooks_repair))
+            .route("/api/approvals", get(api_approvals))
+            .route("/api/approvals/decide", post(api_approval_decide))
             .fallback(index)
             .layer(middleware::from_fn_with_state(state.clone(), guard))
             .with_state(state);
@@ -904,6 +907,25 @@ struct PasswordChangeRequest {
 /// 1 MiB: the daemon itself takes up to 4 MiB, but a scan is a keystroke-scale request.
 const MAX_SCAN_BYTES: usize = 1024 * 1024;
 
+/// Human-only restore requests: what is waiting and its state, never a value.
+async fn api_approvals(State(state): State<Arc<AppState>>) -> Response {
+    proxy::<vb_ipc::ApprovalListData>(state, IpcBody::ApprovalList).await
+}
+
+#[derive(Deserialize)]
+struct ApprovalDecideRequest {
+    id: u64,
+    approve: bool,
+}
+
+async fn api_approval_decide(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json(&headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
+    }
+    let Ok(req) = serde_json::from_slice::<ApprovalDecideRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
+    proxy::<vb_ipc::ApprovalData>(state, IpcBody::ApprovalDecide { approval_id: req.id, approve: req.approve }).await
+}
+
 /// Find secrets in text and describe them. Only the daemon's value-free views come back.
 async fn api_scan(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
     if !is_json(&headers) {
@@ -931,6 +953,22 @@ async fn api_sanitize(State(state): State<Arc<AppState>>, headers: HeaderMap, bo
         return error(StatusCode::BAD_REQUEST, "session must be 1 to 128 bytes");
     }
     proxy::<SanitizeData>(state, IpcBody::Sanitize { project: "dashboard".into(), session, text: req.text }).await
+}
+
+/// Show reversible values in already-sanitized text on the dashboard screen, under the
+/// same display policy and class rules as Claude Code's MessageDisplay hook. Display-only:
+/// secrets and redacted values are never restored, and the result must never enter an
+/// agent's context.
+async fn api_display(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json(&headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
+    }
+    let Ok(req) = serde_json::from_slice::<SanitizeRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
+    let session = req.session.unwrap_or_else(|| "dashboard".into());
+    if session.is_empty() || session.len() > 128 {
+        return error(StatusCode::BAD_REQUEST, "session must be 1 to 128 bytes");
+    }
+    proxy::<vb_ipc::DisplayData>(state, IpcBody::Display { project: "dashboard".into(), session, text: req.text }).await
 }
 
 /// Change the account's password: the current one must verify, and every session ends so

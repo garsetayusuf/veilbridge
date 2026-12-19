@@ -71,7 +71,7 @@ const AGENT_DETAILS = [
     mcp: 'mcp install registers the server; the registration was checked with cursor-agent mcp list.',
     skill: 'skill install writes rules/veilbridge.mdc.',
     limits:
-      "The open gap: without the launcher, a secret pasted into a prompt gets through, because the CLI sends it to Cursor's backend before any hook can stop it. When the backend asks for it, the real CLI runs the beforeSubmitPrompt hook and Veilbridge answers continue:false, but the prompt is already in the run request. Start Cursor through veilbridge run (the supported path): the launcher reads the command-line prompt before launch, refuses to start if it holds a secret, and blocks that scenario. Cursor also cannot use the gateway or the egress wiring at all, because its traffic goes to a private backend protocol. The MCP-result (S06), subagent (S07) and follow-up (S10) scenarios run through the backend stand-in and are clean with Veilbridge (they leak unprotected); the @-mention (S02) is derived n/a because Cursor CLI never expands mentions client-side against the stand-in.",
+      "The open gap: without the launcher, a secret pasted into a prompt gets through, because the CLI sends it to Cursor's backend before any hook can stop it. When the backend asks for it, the real CLI runs the beforeSubmitPrompt hook and Veilbridge answers continue:false, but the prompt is already in the run request. Start Cursor through veilbridge run (the supported path): the launcher reads the command-line prompt before launch, refuses to start if it holds a secret, and blocks that scenario. Cursor also cannot use the gateway or the egress wiring at all, because its traffic goes to a private backend protocol; Cursor was explicitly skipped for this release (no gateway/egress wiring was added, and the gap is unchanged). The MCP-result (S06), subagent (S07) and follow-up (S10) scenarios run through the backend stand-in and are clean with Veilbridge (they leak unprotected); the @-mention (S02) is derived n/a because Cursor CLI never expands mentions client-side against the stand-in.",
   },
   {
     id: 'opencode',
@@ -178,7 +178,11 @@ function AgentsPage() {
           way.
         </li>
         <li>
-          An agent&apos;s transcript on disk can keep what the agent saw before a hook rewrote it.
+          An agent&apos;s transcript on disk can keep what the agent saw before a hook rewrote it.{' '}
+          <InlineCode>veilbridge run</InlineCode> mitigates this after the agent exits by scrubbing registered secrets
+          from recent plain-text transcript files in the agent&apos;s known folders; this is at-exit cleanup only, so
+          in-flight content is not prevented, and database-backed stores, files over 16 MiB and unregistered secrets
+          are not covered (unreadable or unwritable paths are counted and reported).
         </li>
       </DocUl>
     </article>

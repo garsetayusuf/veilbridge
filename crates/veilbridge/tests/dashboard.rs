@@ -70,6 +70,16 @@ fn fake_daemon(home: &Path) -> vb_ipc::Server {
         sources: vec!["test".into()],
     }]));
     let store = secrets.clone();
+    let approvals = std::sync::Arc::new(std::sync::Mutex::new(vec![vb_ipc::ApprovalView {
+        id: 7,
+        project: "/tmp/project".into(),
+        session: "s1".into(),
+        command: "/bin/sh -c echo <S1>".into(),
+        env: vec!["TOKEN".into()],
+        status: "pending".into(),
+        created_at: 1_700_000_000,
+    }]));
+    let approval_store = approvals.clone();
     vb_ipc::Server::start(listener, socket, vb_ipc::ServeConfig::default(), move |req| vb_ipc::Response {
         v: vb_ipc::PROTOCOL_VERSION,
         id: req.id,
@@ -150,6 +160,24 @@ fn fake_daemon(home: &Path) -> vb_ipc::Server {
             vb_ipc::Body::SessionList => vb_ipc::Outcome::ok(&vb_ipc::SessionListData {
                 sessions: vec![vb_ipc::SessionView { session: "sess-1".into(), project: "proj-a".into(), first_seen: 10, last_seen: 20, requests: 2 }],
             }),
+            vb_ipc::Body::Display { text, .. } => vb_ipc::Outcome::ok(&vb_ipc::DisplayData { text: format!("{text} restored"), restored: 1 }),
+            vb_ipc::Body::ApprovalList => vb_ipc::Outcome::ok(&vb_ipc::ApprovalListData { approvals: approval_store.lock().unwrap().clone() }),
+            vb_ipc::Body::ApprovalStatus { approval_id: id } => match approval_store.lock().unwrap().iter().find(|a| a.id == id) {
+                Some(a) => vb_ipc::Outcome::ok(&vb_ipc::ApprovalData { id: a.id, status: a.status.clone() }),
+                None => vb_ipc::Outcome::err("not_found", format!("no approval request {id}")),
+            },
+            vb_ipc::Body::ApprovalDecide { approval_id: id, approve } => {
+                let mut list = approval_store.lock().unwrap();
+                match list.iter_mut().find(|a| a.id == id) {
+                    Some(a) => {
+                        if a.status == "pending" {
+                            a.status = if approve { "approved".into() } else { "denied".into() };
+                        }
+                        vb_ipc::Outcome::ok(&vb_ipc::ApprovalData { id: a.id, status: a.status.clone() })
+                    }
+                    None => vb_ipc::Outcome::err("not_found", format!("no approval request {id}")),
+                }
+            }
             _ => vb_ipc::Outcome::err("not_supported", "the dashboard only asks for status, the secret list and the token list"),
         },
     })
@@ -1464,4 +1492,70 @@ fn secret_remove_is_guarded_validated_and_proxied() {
     assert_eq!(status, 200, "{body}");
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v["secrets"].as_array().unwrap().len(), 0, "{body}");
+}
+
+#[test]
+fn approvals_are_listed_and_decided_through_the_dashboard_api() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let _daemon = fake_daemon(&home);
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+
+    // Unauthenticated reads are refused.
+    let (status, _) = request(dashboard.port, "/api/approvals", &[]);
+    assert_eq!(status, 401);
+
+    let (status, body) = request(dashboard.port, "/api/approvals", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["approvals"][0]["id"], 7, "{body}");
+    assert_eq!(v["approvals"][0]["status"], "pending", "{body}");
+    assert_eq!(v["approvals"][0]["command"], "/bin/sh -c echo <S1>", "{body}");
+
+    // The body must be JSON, and the request id must exist.
+    let (status, _, _) = send(dashboard.port, "POST", "/api/approvals/decide", &[("authorization", &auth)], "approve=7");
+    assert_eq!(status, 415);
+    let (status, _, reply) = post_json(dashboard.port, "/api/approvals/decide", &serde_json::json!({ "id": 99, "approve": true }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 404, "{reply}");
+
+    // Approving changes the state the list reports.
+    let (status, _, reply) = post_json(dashboard.port, "/api/approvals/decide", &serde_json::json!({ "id": 7, "approve": true }).to_string(), &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{reply}");
+    let v: serde_json::Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!((v["id"].as_u64(), v["status"].as_str()), (Some(7), Some("approved")));
+    let (status, body) = request(dashboard.port, "/api/approvals", &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["approvals"][0]["status"], "approved", "{body}");
+}
+
+#[test]
+fn display_api_is_guarded_and_proxied_to_the_display_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let _daemon = fake_daemon(&home);
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+    let body = serde_json::json!({ "text": "mail user-1@vb.invalid", "session": "s1" }).to_string();
+
+    let (status, _, _) = post_json(dashboard.port, "/api/display", &body, &[]);
+    assert_eq!(status, 401);
+    let (status, _, _) = send(dashboard.port, "POST", "/api/display", &[("authorization", &auth)], &body);
+    assert_eq!(status, 415);
+    let (status, _, reply) = post_json(dashboard.port, "/api/display", &body, &[("authorization", &auth)]);
+    assert_eq!(status, 200, "{reply}");
+    let v: serde_json::Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(v["text"], "mail user-1@vb.invalid restored", "{reply}");
+    assert_eq!(v["restored"], 1, "{reply}");
+    // A cookie write needs the same-origin signal and CSRF token like every other write.
+    let (status, headers, setup) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{setup}");
+    let cookie = format!("vb_session={}", session_cookie(&headers).unwrap());
+    let csrf = csrf_of(&setup);
+    let origin = format!("http://127.0.0.1:{}", dashboard.port);
+    let (status, _, _) = post_json(dashboard.port, "/api/display", &body, &[("cookie", &cookie), ("origin", &origin)]);
+    assert_eq!(status, 403);
+    let (status, _, _) = post_json(dashboard.port, "/api/display", &body, &[("cookie", &cookie), ("origin", &origin), ("x-vb-csrf", &csrf)]);
+    assert_eq!(status, 200);
 }

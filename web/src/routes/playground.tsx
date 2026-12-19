@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
-import { sanitizeText, scanText, type Detection, type Replacement, type SanitizeResponse } from '@/lib/api'
+import { displayText, sanitizeText, scanText, type Detection, type Replacement, type SanitizeResponse } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { toastError } from '@/lib/toast'
 import { useLocalStorageState } from '@/lib/use-local-storage'
@@ -108,10 +108,17 @@ function PlaygroundPage() {
     onError: (error, input) => toastError(error, () => sanitize.mutate(input)),
   })
 
+  const display = useMutation({
+    mutationFn: (input: { text: string; session: string }) => displayText(input.text, input.session),
+    gcTime: 0,
+    onError: (error, input) => toastError(error, () => display.mutate(input)),
+  })
+
   const active = mode === 'scan' ? scan : sanitize
 
   const run = () => {
     if (!text.trim() || active.isPending) return
+    display.reset()
     if (mode === 'scan') scan.mutate(text)
     else sanitize.mutate({ text, session: sessionName.trim() || 'dashboard' })
   }
@@ -121,6 +128,7 @@ function PlaygroundPage() {
     setView('output')
     scan.reset()
     sanitize.reset()
+    display.reset()
   }
 
   const lines = text ? text.split('\n').length : 0
@@ -162,6 +170,7 @@ function PlaygroundPage() {
                 const key = value as keyof typeof examples
                 setExampleKey(key)
                 setText(examples[key].text)
+                display.reset()
                 toast.success(i18n.t('toast.exampleLoaded'))
               }}
             >
@@ -185,6 +194,7 @@ function PlaygroundPage() {
                 setView('output')
                 scan.reset()
                 sanitize.reset()
+                display.reset()
               }}
               options={[
                 { value: 'scan', label: i18n.t('playground.scan') },
@@ -233,6 +243,14 @@ function PlaygroundPage() {
           view={view}
           onViewChange={setView}
           onSave={() => download(`veilbridge-sanitize-${stamp()}.txt`, sanitize.data?.text ?? '')}
+          displayed={display.data?.text}
+          onShowReversible={() =>
+            display.mutate({
+              text: sanitize.data?.text ?? '',
+              session: sanitize.variables?.session ?? (sessionName.trim() || 'dashboard'),
+            })
+          }
+          revealing={display.isPending}
         />
       ) : (
         <IdleState />
@@ -373,12 +391,18 @@ function SanitizeResults({
   view,
   onViewChange,
   onSave,
+  displayed,
+  onShowReversible,
+  revealing,
 }: {
   result: SanitizeResponse
   original: string
   view: ResultView
   onViewChange: (view: ResultView) => void
   onSave: () => void
+  displayed?: string
+  onShowReversible: () => void
+  revealing: boolean
 }) {
   const count = result.replacements.length
 
@@ -400,11 +424,16 @@ function SanitizeResults({
           />
         </div>
         <div className="flex items-center gap-2">
+          {count > 0 ? (
+            <Button variant="outline" size="sm" onClick={onShowReversible} loading={revealing}>
+              {i18n.t('playground.showReversible')}
+            </Button>
+          ) : null}
           <Button variant="outline" size="sm" onClick={onSave}>
             <Download aria-hidden="true" />
             {i18n.t('playground.saveResult')}
           </Button>
-          <CopyButton text={result.text} />
+          <CopyButton text={displayed ?? result.text} />
         </div>
       </div>
 
@@ -418,6 +447,13 @@ function SanitizeResults({
       ) : (
         <CodePanel label="Sanitized">{result.text}</CodePanel>
       )}
+
+      {displayed !== undefined ? (
+        <div className="space-y-1">
+          <CodePanel label={i18n.t('playground.displayLabel')}>{displayed}</CodePanel>
+          <p className="text-xs text-muted-foreground">{i18n.t('playground.displayNote')}</p>
+        </div>
+      ) : null}
 
       <p className="text-xs text-muted-foreground">
         Checked locally by the daemon - nothing leaves this machine.

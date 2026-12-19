@@ -75,6 +75,10 @@
     "sessions": {
       "title": "セッション",
       "description": "デーモンと通信するエージェントのセッション。"
+    },
+    "approvals": {
+      "title": "承認",
+      "description": "人だけが判断できるリクエスト。"
     }
   },
   "auth": {
@@ -303,7 +307,10 @@
     "output": "出力",
     "diff": "差分",
     "copySanitized": "サニタイズ済みテキストをコピー",
-    "snippetWarning": "保存したスニペットはこのマシンに平文で残ります。"
+    "snippetWarning": "保存したスニペットはこのマシンに平文で残ります。",
+    "showReversible": "可逆値を表示",
+    "displayLabel": "画面表示のみ",
+    "displayNote": "これらの元の値は画面表示専用で、エージェントに送信してはいけません。シークレットと秘匿された値は復元されません。"
   },
   "secrets": {
     "addSecret": "シークレットを追加",
@@ -464,5 +471,30 @@
     "colRequests": "リクエスト",
     "detailsTitle": "セッションの詳細",
     "viewDetails": "セッション {{session}} を表示"
+  },
+  "approvals": {
+    "loading": "承認",
+    "subject": "承認",
+    "emptyTitle": "承認待ちはありません",
+    "emptyBody": "エージェントが保護された値の復元を求めたとき、ここにリクエストが表示され、承認または拒否できます。",
+    "colId": "ID",
+    "colStatus": "ステータス",
+    "colCommand": "コマンド",
+    "colSession": "セッション",
+    "colEnv": "環境変数",
+    "colCreated": "作成日時",
+    "colActions": "操作",
+    "approve": "承認",
+    "deny": "拒否",
+    "approveNamed": "リクエスト {{id}} を承認",
+    "denyNamed": "リクエスト {{id}} を拒否",
+    "approvedToast": "リクエストを承認しました。",
+    "deniedToast": "リクエストを拒否しました。",
+    "status": {
+      "pending": "保留中",
+      "approved": "承認済み",
+      "denied": "拒否済み",
+      "expired": "期限切れ"
+    }
   }
 }

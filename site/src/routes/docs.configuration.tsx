@@ -121,10 +121,66 @@ function ConfigurationPage() {
           <InlineCode>--no-landlock</InlineCode> turns it off.
         </li>
         <li>
+          <InlineCode>VEILBRIDGE_APPROVAL_TIMEOUT_SECS</InlineCode> sets how long CLI or MCP{' '}
+          <InlineCode>exec</InlineCode> waits for a <InlineCode>human_only</InlineCode> approval decision (default
+          120 s); timeout, deny or expiry runs nothing.
+        </li>
+        <li>
+          After the agent exits, the launcher scrubs registered secrets from recent plain-text transcript files in
+          that agent&apos;s known folders (at-exit only; see Transcript scrubbing).
+        </li>
+        <li>
           <InlineCode>veilbridge shell</InlineCode> does the same scrubbing for a shell, for agents that have no
           hooks.
         </li>
       </DocUl>
+
+      <DocH2 id="transcript-scrubbing">Transcript scrubbing</DocH2>
+      <DocP>
+        <InlineCode>veilbridge scrub [--project P] [--session S] [FILE]</InlineCode> (standard input by default)
+        replaces only registered secret values — raw and known encodings (base64, hex, URL/JSON, truncated, split) —
+        with placeholders. Pattern and PII detectors do not run, so ordinary text is untouched. A policy class
+        override still applies, and a broken policy falls back to the stored class so a scrub never leaves a value
+        behind.
+      </DocP>
+      <DocP>
+        <InlineCode>veilbridge run</InlineCode> does the same after the agent exits: in each agent&apos;s known
+        plain-text transcript folders it rewrites regular UTF-8 files (≤16 MiB, depth ≤8, symlinks skipped, atomic
+        rewrite preserving permissions) modified during the run (2 s timestamp slack) with the run&apos;s
+        project/session, and prints how many occurrences/files were scrubbed or the error count. It never fails the
+        launch. Folders scanned only if they exist:
+      </DocP>
+      <DocUl>
+        <li>
+          Claude Code: <InlineCode>~/.claude/projects</InlineCode>, <InlineCode>~/.claude/sessions</InlineCode>
+        </li>
+        <li>
+          Codex: <InlineCode>~/.codex/sessions</InlineCode>, <InlineCode>~/.codex/archived_sessions</InlineCode>
+        </li>
+        <li>
+          Gemini CLI: <InlineCode>~/.gemini/tmp</InlineCode>, <InlineCode>~/.gemini/sessions</InlineCode>
+        </li>
+        <li>
+          Cursor: <InlineCode>~/.cursor/projects</InlineCode>
+        </li>
+        <li>
+          Copilot CLI: <InlineCode>~/.copilot/session-state</InlineCode>,{' '}
+          <InlineCode>~/.copilot/logs</InlineCode>, <InlineCode>~/.copilot/history</InlineCode>
+        </li>
+        <li>
+          OpenCode: <InlineCode>~/.local/share/opencode/storage</InlineCode>,{' '}
+          <InlineCode>~/.local/share/opencode/session</InlineCode>
+        </li>
+        <li>
+          oh-my-pi: <InlineCode>~/.omp/agent/sessions</InlineCode>, <InlineCode>~/.omp/sessions</InlineCode>,{' '}
+          <InlineCode>~/.omp/agent/history</InlineCode>
+        </li>
+      </DocUl>
+      <DocP>
+        Limits: this is at-exit cleanup only, so in-flight content is not prevented. Database-backed stores, files
+        over 16 MiB and unregistered secrets are not covered, and paths that cannot be read or rewritten are counted
+        and reported.
+      </DocP>
 
       <DocH2>Display-only restoration</DocH2>
       <DocP>
@@ -132,12 +188,21 @@ function ConfigurationPage() {
         toggled from the dashboard&apos;s Policies page. It is read from the daemon home, not from a project: a
         project folder is agent-writable, so a <InlineCode>.veilbridge.toml</InlineCode> there cannot opt itself in.
         If <InlineCode>policy.toml</InlineCode> or a managed policy file sets <InlineCode>restore_in_responses</InlineCode>{' '}
-        explicitly, that value wins and the dashboard switch becomes read-only.
+        explicitly, that value wins and the dashboard switch becomes read-only; the effective display policy is{' '}
+        <InlineCode>display_only</InlineCode> only when one of those layers says so or, when no layer sets it, the
+        0600 file does (a missing, invalid or not-private file means <InlineCode>never</InlineCode>).
       </DocP>
       <DocP>
-        When it is on, Claude Code&apos;s MessageDisplay hook may show reversible values on your screen. It is
-        display-only: the model never receives the originals, secrets and redactions are never restored, and there is
-        no restore command on purpose.
+        When it is on, display-only restoration has three paths: Claude Code&apos;s MessageDisplay hook,{' '}
+        <InlineCode>veilbridge display [--project P] --session S [FILE]</InlineCode> (standard input by default), and
+        the dashboard Playground&apos;s &quot;Show reversible values&quot; button (which posts{' '}
+        <InlineCode>{'{text, session}'}</InlineCode> to <InlineCode>POST /api/display</InlineCode> and shows{' '}
+        <InlineCode>{'{text, restored}'}</InlineCode> under daemon project <InlineCode>dashboard</InlineCode>, with
+        the same auth, same-origin and CSRF rules as other writes). All three may show reversible session aliases on
+        your screen; policy class overrides are honored. It is display-only: the model never receives the originals,
+        secrets and redactions are never restored, and display output must never be fed back into agent context.
+        There is still no restore command for agents, and the Sessions page remains metadata only (no conversation
+        reveal from stored sessions).
       </DocP>
 
       <DocH2>Policy layers</DocH2>
@@ -173,12 +238,29 @@ function ConfigurationPage() {
         <li>
           <InlineCode>classes.&lt;name&gt;</InlineCode>: overrides the value class during sanitization. Names are vault
           entity types (<InlineCode>DATABASE_URL</InlineCode>, <InlineCode>pii_email</InlineCode>, ...) and{' '}
-          <InlineCode>*</InlineCode> matches any run of characters. A <InlineCode>redact</InlineCode> override wins even
-          for a value tokenized earlier; the broker and display path honor the effective class.
+          <InlineCode>*</InlineCode> matches any run of characters. When the class of a value already tokenized in the
+          vault changes, sanitizing that value again reclassifies the stored token in place (re-sealed under the new
+          class, old session aliases cleared), so placeholders, broker and display all follow the policy layer (
+          <InlineCode>use_only</InlineCode> ↔ <InlineCode>reversible</InlineCode>). A{' '}
+          <InlineCode>redact</InlineCode> override still returns a redaction marker and the broker and display honor
+          it; revoked tokens stay redacted.
         </li>
         <li>
-          <InlineCode>mode = &quot;human_only&quot;</InlineCode>: the broker refuses automatic restoration of aliases
-          (<InlineCode>not_permitted</InlineCode>); commands that reference no alias still run.
+          <InlineCode>mode = &quot;human_only&quot;</InlineCode>: asks for approval instead of restoring aliases
+          automatically. A broker <InlineCode>exec</InlineCode> that references a session alias answers{' '}
+          <InlineCode>approval_required</InlineCode> with an approval id and queues a pending request in memory (TTL
+          600 s, max 64, single-use, bound to the exact project/session/cwd/argv/env). The views expose no secret
+          values — the command is shown as submitted (normally placeholders) and environment variable names only.
+          Commands with no alias still run. CLI: <InlineCode>veilbridge exec</InlineCode> polls up to{' '}
+          <InlineCode>VEILBRIDGE_APPROVAL_TIMEOUT_SECS</InlineCode> (default 120 s) and prints the request and approve
+          instructions; <InlineCode>veilbridge approvals list</InlineCode>,{' '}
+          <InlineCode>veilbridge approvals approve ID</InlineCode> and{' '}
+          <InlineCode>veilbridge approvals deny ID</InlineCode> decide; timeout, deny or expiry runs nothing (fail
+          closed). Dashboard: the Approvals page (<InlineCode>/approvals</InlineCode>) lists requests with
+          Approve/Deny for pending rows, backed by <InlineCode>GET /api/approvals</InlineCode> and{' '}
+          <InlineCode>POST /api/approvals/decide</InlineCode> <InlineCode>{'{id, approve}'}</InlineCode> under the
+          same auth/CSRF rules as other writes. MCP <InlineCode>exec</InlineCode> polls the same way and retries the
+          approved command once. Policy read and fail-closed rules are otherwise unchanged.
         </li>
         <li>
           <InlineCode>restore_in_responses</InlineCode>: when set explicitly by a policy layer, controls screen

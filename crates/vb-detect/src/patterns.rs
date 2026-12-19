@@ -72,6 +72,14 @@ impl PatternSet {
             p("jwt", r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", 0, None, 0.8),
             // The password part of scheme://user:password@host.
             p("connection-string-password", r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:([^\s@/]{3,})@", 1, None, 0.85),
+            p("gitlab-token", r"\bglpat-[A-Za-z0-9_-]{20,}\b", 0, None, 0.95),
+            p("npm-token", r"\bnpm_[A-Za-z0-9]{36,}\b", 0, None, 0.9),
+            p("pypi-token", r"\bpypi-[A-Za-z0-9_-]{50,}\b", 0, None, 0.95),
+            p("huggingface-token", r"\bhf_[A-Za-z0-9]{30,}\b", 0, None, 0.9),
+            p("sendgrid-key", r"\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b", 0, None, 0.95),
+            p("slack-webhook", r"\bhttps://hooks\.slack\.com/services/T[A-Z0-9]{8,}/B[A-Z0-9]{8,}/[A-Za-z0-9]{20,}\b", 0, None, 0.95),
+            // Case-sensitive: a real token is lowercase hex.
+            p("databricks-token", r"\bdapi[0-9a-f]{32}\b", 0, None, 0.9),
         ];
         // Group 1 is the opening quote (if any), group 2 the value.
         let keyword = Regex::new(
@@ -484,6 +492,42 @@ mod tests {
         ] {
             assert!(ids(text).is_empty(), "false positive on {text:?}: {:?}", ids(text));
         }
+    }
+
+    #[test]
+    fn more_provider_key_formats() {
+        // Built at run time so test fixtures never sit in the source as key-shaped literals.
+        let gitlab = ["glpat-", "aB3dE6gH9jK2mN5pQ8sT"].concat();
+        let npm = ["npm_", "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6"].concat();
+        let pypi = ["pypi-", "AgEIcHlwaS5vcmc0AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-aB3dE6"].concat();
+        let hf = ["hf_", "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0"].concat();
+        let sendgrid = ["SG.", "aB3dE6gH9jK2mN5pQ8sT1v.aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6"].concat();
+        let slack = ["https://hooks.slack.com/", "services/T00000000/B00000000/aB3dE6gH9jK2mN5pQ8sT1vW4"].concat();
+        let databricks = ["dapi", "0123456789abcdef0123456789abcdef"].concat();
+        assert_eq!(ids(&gitlab), vec!["gitlab-token"]);
+        assert_eq!(ids(&npm), vec!["npm-token"]);
+        assert_eq!(ids(&pypi), vec!["pypi-token"]);
+        assert_eq!(ids(&hf), vec!["huggingface-token"]);
+        assert_eq!(ids(&sendgrid), vec!["sendgrid-key"]);
+        assert_eq!(ids(&slack), vec!["slack-webhook"]);
+        assert_eq!(ids(&databricks), vec!["databricks-token"]);
+    }
+
+    #[test]
+    fn near_miss_provider_formats_are_not_keys() {
+        for text in [
+            "glpat-short",
+            "npm_short",
+            "pypi-tooshort",
+            "hf_aB3dE6gH9jK2mN5pQ8sT",
+            "SG.aB3dE6gH9jK2mN5pQ8sT1v.short",
+            "hooks.slack.com/services/T00000000/B00000000/aB3dE6gH9jK2mN5pQ8sT1vW4",
+        ] {
+            assert!(ids(text).is_empty(), "{text} -> {:?}", ids(text));
+        }
+        // Built at run time so the near-miss fixture is not a key-shaped source literal.
+        let upper = ["dapi", "0123456789ABCDEF0123456789ABCDEF"].concat();
+        assert!(ids(&upper).is_empty(), "{upper} -> {:?}", ids(&upper));
     }
 
     #[test]

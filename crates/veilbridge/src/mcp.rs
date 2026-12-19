@@ -11,7 +11,7 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 use serde_json::{Value, json};
-use vb_ipc::{Body, ExecData, SanitizeData, SecretListData};
+use vb_ipc::{Body, ExecData, Outcome, SanitizeData, SecretListData};
 
 use crate::hook::Daemon;
 
@@ -148,10 +148,38 @@ impl Server<'_> {
             Some(c) => self.project.join(c).display().to_string(),
             None => self.project.display().to_string(),
         };
+        let project = self.project.display().to_string();
         let outcome = self
             .daemon
-            .call(Body::Exec { project: self.project.display().to_string(), session: self.session.clone(), cwd, argv, env })
+            .call(Body::Exec { project: project.clone(), session: self.session.clone(), cwd: cwd.clone(), argv: argv.clone(), env: env.clone() })
             .map_err(|e| format!("Veilbridge could not run the command ({e}), so nothing was executed."))?;
+        let outcome = match outcome {
+            Outcome::Err { code, message } if code == vb_ipc::code::APPROVAL_REQUIRED => {
+                let id = crate::approval_request_id(&message).ok_or("Veilbridge asked for approval without a request id.")?;
+                let timeout: u64 = std::env::var("VEILBRIDGE_APPROVAL_TIMEOUT_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(120);
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout);
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    let status = self
+                        .daemon
+                        .call(Body::ApprovalStatus { approval_id: id })
+                        .map_err(|e| format!("Veilbridge could not check approval request {id} ({e})."))?;
+                    let status = status.into_data::<vb_ipc::ApprovalData>().map_err(|(code, _)| format!("Veilbridge could not check approval request {id} ({code})."))?;
+                    match status.status.as_str() {
+                        "approved" => break,
+                        "denied" | "expired" => return Err(format!("The user {} the request to restore values (approval {id}); nothing was executed.", status.status)),
+                        _ if std::time::Instant::now() >= deadline => {
+                            return Err(format!("Approval request {id} timed out after {timeout}s; nothing was executed. The user can approve it in the dashboard Approvals page, then retry."));
+                        }
+                        _ => {}
+                    }
+                }
+                self.daemon
+                    .call(Body::ExecApproved { approval_id: id, project, session: self.session.clone(), cwd, argv, env })
+                    .map_err(|e| format!("Veilbridge could not run the command ({e}), so nothing was executed."))?
+            }
+            other => other,
+        };
         let data = outcome.into_data::<ExecData>().map_err(|(code, message)| format!("Veilbridge refused the command ({code} {message}), so nothing was executed."))?;
         let mut text = data.stdout;
         if !data.stderr.is_empty() {

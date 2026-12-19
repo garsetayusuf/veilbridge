@@ -75,6 +75,10 @@
     "sessions": {
       "title": "Sessions",
       "description": "Sessions d'agents qui parlent au démon."
+    },
+    "approvals": {
+      "title": "Approbations",
+      "description": "Demandes qui attendent une décision humaine."
     }
   },
   "auth": {
@@ -303,7 +307,10 @@
     "output": "Sortie",
     "diff": "Diff",
     "copySanitized": "Copier le texte assaini",
-    "snippetWarning": "Les extraits enregistrés restent sur cette machine en clair."
+    "snippetWarning": "Les extraits enregistrés restent sur cette machine en clair.",
+    "showReversible": "Afficher les valeurs réversibles",
+    "displayLabel": "Affiché à l'écran (affichage uniquement)",
+    "displayNote": "Ces valeurs d'origine sont uniquement pour votre écran et ne doivent jamais être envoyées à l'agent ; les secrets et les valeurs masquées ne sont jamais restaurés."
   },
   "secrets": {
     "addSecret": "Ajouter un secret",
@@ -464,5 +471,30 @@
     "colRequests": "Requêtes",
     "detailsTitle": "Détails de la session",
     "viewDetails": "Voir la session {{session}}"
+  },
+  "approvals": {
+    "loading": "approbations",
+    "subject": "approbations",
+    "emptyTitle": "Aucune approbation en attente",
+    "emptyBody": "Quand un agent demande à restaurer une valeur protégée, la demande apparaît ici pour que vous l'approuviez ou la refusiez.",
+    "colId": "ID",
+    "colStatus": "Statut",
+    "colCommand": "Commande",
+    "colSession": "Session",
+    "colEnv": "Env",
+    "colCreated": "Créée",
+    "colActions": "Actions",
+    "approve": "Approuver",
+    "deny": "Refuser",
+    "approveNamed": "Approuver la demande {{id}}",
+    "denyNamed": "Refuser la demande {{id}}",
+    "approvedToast": "Demande approuvée.",
+    "deniedToast": "Demande refusée.",
+    "status": {
+      "pending": "en attente",
+      "approved": "approuvée",
+      "denied": "refusée",
+      "expired": "expirée"
+    }
   }
 }

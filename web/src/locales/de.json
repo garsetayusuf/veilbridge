@@ -75,6 +75,10 @@
     "sessions": {
       "title": "Sitzungen",
       "description": "Agentensitzungen, die mit dem Daemon sprechen."
+    },
+    "approvals": {
+      "title": "Freigaben",
+      "description": "Anfragen, die nur ein Mensch entscheiden kann."
     }
   },
   "auth": {
@@ -303,7 +307,10 @@
     "output": "Ausgabe",
     "diff": "Diff",
     "copySanitized": "Bereinigten Text kopieren",
-    "snippetWarning": "Gespeicherte Schnipsel bleiben im Klartext auf dieser Maschine."
+    "snippetWarning": "Gespeicherte Schnipsel bleiben im Klartext auf dieser Maschine.",
+    "showReversible": "Umkehrbare Werte anzeigen",
+    "displayLabel": "Auf dem Bildschirm angezeigt (nur Anzeige)",
+    "displayNote": "Diese Originale sind nur für Ihren Bildschirm und dürfen niemals an den Agenten gesendet werden; Geheimnisse und redigierte Werte werden nie wiederhergestellt."
   },
   "secrets": {
     "addSecret": "Geheimnis hinzufügen",
@@ -464,5 +471,30 @@
     "colRequests": "Anfragen",
     "detailsTitle": "Sitzungsdetails",
     "viewDetails": "Sitzung {{session}} anzeigen"
+  },
+  "approvals": {
+    "loading": "Freigaben",
+    "subject": "Freigaben",
+    "emptyTitle": "Keine offenen Freigaben",
+    "emptyBody": "Wenn ein Agent einen geschützten Wert wiederherstellen will, erscheint die Anfrage hier zur Freigabe oder Ablehnung.",
+    "colId": "ID",
+    "colStatus": "Status",
+    "colCommand": "Befehl",
+    "colSession": "Sitzung",
+    "colEnv": "Umgebung",
+    "colCreated": "Erstellt",
+    "colActions": "Aktionen",
+    "approve": "Freigeben",
+    "deny": "Ablehnen",
+    "approveNamed": "Anfrage {{id}} freigeben",
+    "denyNamed": "Anfrage {{id}} ablehnen",
+    "approvedToast": "Anfrage freigegeben.",
+    "deniedToast": "Anfrage abgelehnt.",
+    "status": {
+      "pending": "ausstehend",
+      "approved": "freigegeben",
+      "denied": "abgelehnt",
+      "expired": "abgelaufen"
+    }
   }
 }

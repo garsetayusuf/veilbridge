@@ -75,6 +75,10 @@
     "sessions": {
       "title": "会话",
       "description": "与守护进程通信的代理会话。"
+    },
+    "approvals": {
+      "title": "审批",
+      "description": "只有人能决定的请求。"
     }
   },
   "auth": {
@@ -303,7 +307,10 @@
     "output": "输出",
     "diff": "差异",
     "copySanitized": "复制净化后的文本",
-    "snippetWarning": "已保存的片段以明文保存在本机。"
+    "snippetWarning": "已保存的片段以明文保存在本机。",
+    "showReversible": "显示可逆值",
+    "displayLabel": "仅在屏幕上显示",
+    "displayNote": "这些原始值仅供屏幕显示，绝不能发送给智能体；机密和已涂黑的值永远不会被恢复。"
   },
   "secrets": {
     "addSecret": "添加密钥",
@@ -464,5 +471,30 @@
     "colRequests": "请求",
     "detailsTitle": "会话详情",
     "viewDetails": "查看会话 {{session}}"
+  },
+  "approvals": {
+    "loading": "审批",
+    "subject": "审批",
+    "emptyTitle": "没有待审批的请求",
+    "emptyBody": "当代理请求恢复受保护的值时，请求会显示在这里，供你批准或拒绝。",
+    "colId": "ID",
+    "colStatus": "状态",
+    "colCommand": "命令",
+    "colSession": "会话",
+    "colEnv": "环境变量",
+    "colCreated": "创建时间",
+    "colActions": "操作",
+    "approve": "批准",
+    "deny": "拒绝",
+    "approveNamed": "批准请求 {{id}}",
+    "denyNamed": "拒绝请求 {{id}}",
+    "approvedToast": "请求已批准。",
+    "deniedToast": "请求已拒绝。",
+    "status": {
+      "pending": "待处理",
+      "approved": "已批准",
+      "denied": "已拒绝",
+      "expired": "已过期"
+    }
   }
 }

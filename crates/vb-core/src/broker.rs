@@ -57,6 +57,15 @@ pub fn contains_alias_ref(text: &str) -> bool {
 
 impl Core {
     pub(crate) fn exec(&self, project: &str, session: &str, cwd: &str, argv: &[String], env: &[(String, String)]) -> Result<ExecData, Outcome> {
+        self.exec_inner(project, session, cwd, argv, env, false)
+    }
+
+    /// Run a command that the user approved under `mode = "human_only"`.
+    pub(crate) fn exec_approved(&self, project: &str, session: &str, cwd: &str, argv: &[String], env: &[(String, String)]) -> Result<ExecData, Outcome> {
+        self.exec_inner(project, session, cwd, argv, env, true)
+    }
+
+    fn exec_inner(&self, project: &str, session: &str, cwd: &str, argv: &[String], env: &[(String, String)], approved: bool) -> Result<ExecData, Outcome> {
         if project.is_empty() || session.is_empty() || session.len() > 128 {
             return Err(Outcome::err(code::BAD_REQUEST, "project and session must be set (session at most 128 bytes)"));
         }
@@ -84,10 +93,11 @@ impl Core {
             let policy = self
                 .enforced_policy()
                 .map_err(|e| Outcome::err(code::INTERNAL, format!("the policy has errors, so nothing was restored: {e}")))?;
-            if policy.mode == Mode::HumanOnly {
+            if policy.mode == Mode::HumanOnly && !approved {
+                let id = self.request_approval(project, session, cwd, argv, env);
                 return Err(Outcome::err(
-                    code::NOT_PERMITTED,
-                    "the policy is human_only: values are not restored automatically; ask the user to run the command",
+                    code::APPROVAL_REQUIRED,
+                    format!("approval_id={id} approve in the dashboard Approvals page or with `veilbridge approvals approve {id}`"),
                 ));
             }
             Some(policy)

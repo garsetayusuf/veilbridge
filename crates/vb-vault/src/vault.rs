@@ -271,6 +271,41 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
         Err(Error::Corrupt("could not draw an unused token ID".into()))
     }
 
+    /// Reclassify an existing token to a new value class (a user policy override):
+    /// decrypt its value under the old class, re-seal it under the new class's AAD,
+    /// update the row and clear its session aliases so new placeholders use the new
+    /// class. A revoked token stays revoked.
+    pub fn reclassify(&self, project: &str, scope: &str, entity_type: &str, value: &str, new_class: ValueClass) -> Result<TokenId, Error> {
+        let fp = self.fingerprint(value);
+        let fp_version = self.keys.fingerprint_version();
+        let tx = self.immediate()?;
+        let existing: Option<(Vec<u8>, String, Option<i64>, String)> = tx
+            .query_row(
+                "SELECT token_id, value_class, revoked_at, envelope FROM token_mappings
+                 WHERE project_id = ?1 AND scope = ?2 AND entity_type = ?3 AND fp_key_version = ?4 AND fingerprint = ?5",
+                params![project, scope, entity_type, fp_version, &fp[..]],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        let Some((id, old_class, revoked_at, sealed)) = existing else { return Err(Error::NotFound) };
+        if revoked_at.is_some() {
+            return Err(Error::Revoked);
+        }
+        let old_class: ValueClass = old_class.parse()?;
+        let token = token_from(&id)?;
+        if old_class == new_class {
+            return Ok(token);
+        }
+        let plain = envelope::open(&self.keys, &aad(&token, project, old_class), &sealed)?;
+        let sealed = envelope::seal(&self.keys, &aad(&token, project, new_class), &plain)?;
+        tx.execute("UPDATE token_mappings SET value_class = ?1, envelope = ?2 WHERE token_id = ?3", params![new_class.as_str(), sealed, &token.0[..]])?;
+        // Aliases carry the class letter the value had; drop them so the next
+        // placeholder is issued under the new class.
+        tx.execute("DELETE FROM aliases WHERE token_id = ?1", params![&token.0[..]])?;
+        tx.commit()?;
+        Ok(token)
+    }
+
     /// The session alias for a token (`<S1>`, `<E2>`), stable for the whole session and
     /// different in every other session. Redact tokens have no alias.
     pub fn alias(&self, session: &str, token: &TokenId) -> Result<String, Error> {

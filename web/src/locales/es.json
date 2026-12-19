@@ -75,6 +75,10 @@
     "sessions": {
       "title": "Sesiones",
       "description": "Sesiones de agentes que hablan con el daemon."
+    },
+    "approvals": {
+      "title": "Aprobaciones",
+      "description": "Solicitudes que solo una persona puede decidir."
     }
   },
   "auth": {
@@ -303,7 +307,10 @@
     "output": "Salida",
     "diff": "Diferencias",
     "copySanitized": "Copiar texto saneado",
-    "snippetWarning": "Los fragmentos guardados quedan en esta máquina en texto plano."
+    "snippetWarning": "Los fragmentos guardados quedan en esta máquina en texto plano.",
+    "showReversible": "Mostrar valores reversibles",
+    "displayLabel": "Mostrado en pantalla (solo visualización)",
+    "displayNote": "Estos originales son solo para tu pantalla y nunca deben enviarse al agente; los secretos y los valores redactados nunca se restauran."
   },
   "secrets": {
     "addSecret": "Añadir secreto",
@@ -464,5 +471,30 @@
     "colRequests": "Peticiones",
     "detailsTitle": "Detalles de la sesión",
     "viewDetails": "Ver sesión {{session}}"
+  },
+  "approvals": {
+    "loading": "aprobaciones",
+    "subject": "aprobaciones",
+    "emptyTitle": "No hay aprobaciones pendientes",
+    "emptyBody": "Cuando un agente pide restaurar un valor protegido, la solicitud aparece aquí para aprobarla o rechazarla.",
+    "colId": "ID",
+    "colStatus": "Estado",
+    "colCommand": "Comando",
+    "colSession": "Sesión",
+    "colEnv": "Entorno",
+    "colCreated": "Creada",
+    "colActions": "Acciones",
+    "approve": "Aprobar",
+    "deny": "Rechazar",
+    "approveNamed": "Aprobar la solicitud {{id}}",
+    "denyNamed": "Rechazar la solicitud {{id}}",
+    "approvedToast": "Solicitud aprobada.",
+    "deniedToast": "Solicitud rechazada.",
+    "status": {
+      "pending": "pendiente",
+      "approved": "aprobada",
+      "denied": "rechazada",
+      "expired": "caducada"
+    }
   }
 }

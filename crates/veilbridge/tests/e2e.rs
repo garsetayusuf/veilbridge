@@ -286,3 +286,116 @@ fn a_request_to_the_daemon_is_fast() {
     eprintln!("sanitize a {} byte text through the daemon: p50 {:?}, p99 {:?}", text.len(), times[times.len() / 2], p99);
     assert!(p99 < Duration::from_millis(30), "p99 {p99:?} is over the 30 ms budget");
 }
+
+#[test]
+fn display_restores_only_reversible_values_under_the_display_policy() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    let reversible = "ada.lovelace@example.com";
+    let secret = "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP";
+    let o = cli(&home, &["secret", "add", "EMAIL", "--class", "reversible"], reversible);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let o = cli(&home, &["secret", "add", "KEY", "--class", "use_only"], secret);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let text = format!("mail {reversible} key {secret}");
+    let o = cli(&home, &["sanitize", "--project", "proj", "--session", "s1"], &text);
+    let clean = out(&o);
+    assert!(clean.contains("@vb.invalid") && clean.contains("<S1>"), "{clean}");
+
+    // Without display policy nothing is restored.
+    let o = cli(&home, &["display", "--project", "proj", "--session", "s1"], &clean);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(out(&o), clean, "display must not restore without policy");
+
+    // With display policy, only the reversible value is restored; the secret never is.
+    std::fs::write(home.join("display-policy.toml"), "restore_in_responses = \"display_only\"\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(home.join("display-policy.toml"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let o = cli(&home, &["display", "--project", "proj", "--session", "s1"], &clean);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let shown = out(&o);
+    assert!(shown.contains(reversible), "{shown}");
+    assert!(!shown.contains(secret) && shown.contains("<S1>"), "a secret must never be restored: {shown}");
+    assert!(err(&o).contains("1 reversible value shown"), "{}", err(&o));
+}
+
+#[test]
+fn scrub_replaces_registered_secrets_in_a_file_and_leaves_other_text() {
+    let (d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    let secret = "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP";
+    let o = cli(&home, &["secret", "add", "KEY", "--class", "use_only"], secret);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let file = d.path().join("transcript.jsonl");
+    let content = format!("{{\"text\":\"debug {secret}\",\"email\":\"user@real-oops.org\"}}\n");
+    std::fs::write(&file, &content).unwrap();
+    let o = cli(&home, &["scrub", "--project", "proj", file.to_str().unwrap()], "");
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let clean = out(&o);
+    assert!(!clean.contains(secret) && clean.contains("<S1>"), "{clean}");
+    assert!(clean.contains("user@real-oops.org"), "ordinary text must stay: {clean}");
+    assert!(err(&o).contains("1 registered secret occurrence"), "{}", err(&o));
+    // Standard input works too.
+    let o = cli(&home, &["scrub", "--project", "proj"], &format!("again {secret}"));
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(!out(&o).contains(secret) && out(&o).contains("<S1>"), "{}", out(&o));
+}
+
+#[test]
+fn human_only_exec_waits_for_an_approval_and_then_runs_once() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    std::fs::write(home.join("policy.toml"), "mode = \"human_only\"\n").unwrap();
+    let secret = "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP";
+    let o = cli(&home, &["secret", "add", "KEY", "--class", "use_only"], secret);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let o = cli(&home, &["sanitize", "--session", "s1"], &format!("k {secret}"));
+    let clean = out(&o);
+    assert!(clean.contains("<S1>"), "{clean}");
+
+    // Start an alias-restoring exec: it must pause for approval instead of running or refusing outright.
+    let child = std::process::Command::new(BIN)
+        .arg("--home")
+        .arg(&home)
+        .args(["exec", "--session", "s1", "--", "/bin/sh", "-c", "echo <S1>"])
+        .env("VEILBRIDGE_APPROVAL_TIMEOUT_SECS", "20")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let id: u64 = loop {
+        let o = cli(&home, &["approvals", "list"], "");
+        let listing = out(&o);
+        if let Some(line) = listing.lines().find(|l| l.contains("pending") && l.contains("echo <S1>")) {
+            break line.split_whitespace().next().unwrap().parse().unwrap();
+        }
+        assert!(Instant::now() < deadline, "no pending approval appeared: {listing}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // Approve it from the CLI; the waiting exec resumes and runs once.
+    let o = cli(&home, &["approvals", "approve", &id.to_string()], "");
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains("approved"), "{}", out(&o));
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("<S1>") && !stdout.contains(secret), "{stdout}");
+
+    // A new request is not covered by the old approval: with a short timeout it expires and nothing runs.
+    let o = std::process::Command::new(BIN)
+        .arg("--home")
+        .arg(&home)
+        .args(["exec", "--session", "s1", "--", "/bin/sh", "-c", "echo <S1>"])
+        .env("VEILBRIDGE_APPROVAL_TIMEOUT_SECS", "1")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_ne!(o.status.code(), Some(0));
+    let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert!(text.contains("timed out") && !text.contains(secret), "{text}");
+}

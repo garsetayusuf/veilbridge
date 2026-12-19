@@ -8,7 +8,8 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
-const VERSION = 'v0.6.0'
+const VERSION_070 = 'v0.7.0'
+const VERSION_060 = 'v0.6.0'
 const VERSION_050 = 'v0.5.0'
 const VERSION_040 = 'v0.4.0'
 const VERSION_030 = 'v0.3.0'
@@ -20,6 +21,28 @@ const BETA = 'v0.1.0-beta.1'
 const ALPHA2 = 'v0.1.0-alpha.2'
 const PREVIOUS = 'v0.1.0-alpha.1'
 const DATE = '2026-12-19'
+
+const CHANGES_070_ADDED = [
+  'mode = "human_only" asks for approval: a broker exec that references a session alias answers approval_required with an approval id and queues an in-memory request (TTL 600 s, max 64, single-use, bound to the exact project/session/cwd/argv/env); views show the command as submitted (normally placeholders) and environment variable names only, never secret values. CLI exec polls up to VEILBRIDGE_APPROVAL_TIMEOUT_SECS (default 120 s), veilbridge approvals list|approve ID|deny ID decide, timeout/deny/expiry runs nothing, and commands with no alias still run. Dashboard Approvals page (/approvals, 8 locales) with GET /api/approvals and POST /api/approvals/decide {id, approve} under the same auth/CSRF rules; MCP exec polls the same way and retries the approved command once.',
+  'veilbridge display [--project P] --session S [FILE] (stdin default): prints text with reversible session aliases shown only when the effective display policy (user + managed policy layers\u2019 restore_in_responses, or the 0600 display-policy.toml) is display_only. Honors policy class overrides; secrets and redactions are never restored. Display-only and never to be fed back into agent context; still no restore command for agents. The dashboard Playground\u2019s "Show reversible values" button is the same display path via POST /api/display {text, session} -> {text, restored} (daemon project dashboard, same auth/same-origin/CSRF rules as other writes); the Sessions page remains metadata only.',
+  'veilbridge scrub [--project P] [--session S] [FILE] (stdin default): replaces only registered secret values (raw and known encodings: base64, hex, URL/JSON, truncated, split) with placeholders; pattern and PII detectors do not run, so ordinary text is untouched. veilbridge run scrubs regular UTF-8 transcript files (\u226416 MiB, depth \u22648, symlinks skipped, atomic rewrite preserving permissions) modified during the run in each agent\u2019s known plain-text folders after exit and reports occurrences/files or errors, never failing the launch.',
+  'Deterministic detection (no NER, no model): new PII kinds passport (beside a passport keyword within 40 bytes before or 20 bytes after, 6\u20139 digits, confidence 0.8), address (1\u20135 digit house number, capitalized street tokens, suffix, optional directional/unit, 0.75) and name (only after an honorific or an explicit name label followed by : or =, 0.75); 7 new unknown-secret formats (gitlab-token, npm-token, pypi-token, huggingface-token, sendgrid-key, slack-webhook, databricks-token) added to pattern_recall (each 0 of 2,000 missed when run). The new PII rules are covered by unit tests.',
+] as const
+
+const CHANGES_070_CHANGED = [
+  'Policy class changes apply in place: when classes.<name> changes the class of a value already tokenized in the vault, sanitizing that value again reclassifies the stored token (re-sealed under the new class, old session aliases cleared) so placeholders, broker and display follow the policy layer (use_only \u2194 reversible). A redact override still returns a redaction marker and revoked tokens stay redacted.',
+  'Docs and evidence: new EVIDENCE.md maps claims and limits to evidence and test commands; README, crate READMEs, web README and site docs updated for the new commands, approvals, display path, transcript scrub limits and detection caveats; current-release strings say v0.7.0.',
+] as const
+
+const CHANGES_070_FIXED = [
+  'README current-release line said v0.5.0; it and the site current-release strings now say v0.7.0.',
+  'The hook/MCP/launcher IPC client reconnects once when the daemon closes an idle connection, so a long-running MCP server and the launcher\u2019s at-exit transcript scrub keep working after idle gaps.',
+] as const
+
+const LIMITS_070 = [
+  'Open-vocabulary free-text NER (arbitrary names/addresses in prose) is still not built and was explicitly skipped for this release; the new passport/address/name rules are heuristics and can false-positive (first_name: String, capitalized prose, a date after a passport keyword).',
+  'Cursor was explicitly skipped for this release: no gateway/egress wiring was added and its interactive-prompt leak is unchanged. Transcript scrub is at-exit cleanup only (in-flight content is not prevented; database-backed stores, files over 16 MiB and unregistered secrets are not covered).',
+] as const
 
 const CHANGES_060 = [
   'CLI precedence status: while system-wide (managed) hooks are installed, user-level hooks install prints that managed hooks cannot be overridden and changes nothing; user-level uninstall removes only user hooks and says managed hooks remain with the root remove command; managed install/uninstall and hooks check report when user-level hooks are ignored or active again.',
@@ -109,13 +132,55 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
-        <section aria-labelledby="v0-6-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+        <section aria-labelledby="v0-7-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 id="v0-6-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
-              {VERSION}
+            <h2 id="v0-7-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_070}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
               Latest
+            </Badge>
+            <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
+              2026-12-20
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            Policy class changes apply in place, human_only asks for approval, a display-only CLI, at-rest transcript
+            scrubbing, and deterministic PII and pattern additions.
+          </p>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Added</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {CHANGES_070_ADDED.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Changed</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {CHANGES_070_CHANGED.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Fixed</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {CHANGES_070_FIXED.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Limits</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {LIMITS_070.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section aria-labelledby="v0-6-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-6-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_060}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Stable
             </Badge>
             <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
               2026-12-20

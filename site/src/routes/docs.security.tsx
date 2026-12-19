@@ -56,6 +56,23 @@ function SecurityPage() {
           <span className="font-medium text-foreground">Egress proxy.</span> Non-allowlisted hosts are denied and
           plain-HTTP request bodies are scanned before forwarding.
         </li>
+        <li>
+          <span className="font-medium text-foreground">Display-only restoration.</span> Three display paths exist:
+          Claude Code&apos;s <InlineCode>MessageDisplay</InlineCode> hook, the display-only{' '}
+          <InlineCode>veilbridge display</InlineCode> command, and the dashboard Playground&apos;s &quot;Show
+          reversible values&quot; button (<InlineCode>POST /api/display</InlineCode> <InlineCode>{'{text, session}'}</InlineCode>{' '}
+          under the same auth, same-origin and CSRF rules as other writes). They may show reversible session aliases
+          on your screen only when the effective display policy (user + managed policy layers&apos;{' '}
+          <InlineCode>restore_in_responses</InlineCode> or the 0600 <InlineCode>display-policy.toml</InlineCode>) is{' '}
+          <InlineCode>display_only</InlineCode>. Policy class overrides are honored, secrets and redactions are never
+          restored, and display output must never be fed back into agent context.
+        </li>
+        <li>
+          <span className="font-medium text-foreground">Transcript cleanup.</span> After an agent exits,{' '}
+          <InlineCode>veilbridge run</InlineCode> scrubs registered secret values (raw and known encodings) from
+          recent plain-text transcript files in the agent&apos;s known folders; <InlineCode>veilbridge scrub</InlineCode>{' '}
+          does the same for one file or standard input. This is a mitigation, not prevention: it runs at exit only.
+        </li>
       </DocUl>
 
       <DocH2>What it does not cover</DocH2>
@@ -80,18 +97,45 @@ function SecurityPage() {
           daemon has never seen, and that looks like nothing in particular, may pass.
         </li>
         <li>
-          <span className="font-medium text-foreground">Agent transcripts on disk</span> may still hold what the agent
-          saw before a hook rewrote it.
+          <span className="font-medium text-foreground">Detection is deterministic and has no open-vocabulary NER.</span>{' '}
+          Personal data covers checksummed/fixed-shape kinds (emails, cards, IBANs, phones, public IPs, Bitcoin
+          addresses, 30 regions&apos; identity numbers) plus three deterministic heuristics: passport (only beside a
+          passport keyword), street address, and a name only after an honorific or an explicit name label. Those
+          heuristics can false-positive (a name label can flag code like <InlineCode>first_name: String</InlineCode>,
+          the address rule can match capitalized prose, the passport rule can match a date after the keyword).
+          Open-vocabulary free-text entity recognition (arbitrary names and addresses in prose) is not built and was
+          explicitly skipped for this release; no NER is claimed.
         </li>
         <li>
-          <span className="font-medium text-foreground">Same-user trust.</span> Any process running as you can use the
-          daemon.
+          <span className="font-medium text-foreground">Agent transcripts on disk — mitigated at exit only.</span>{' '}
+          They may still hold what the agent saw before a hook rewrote it, and in-flight content is not prevented.{' '}
+          <InlineCode>veilbridge run</InlineCode> scrubs registered secret values from regular UTF-8 files (≤16 MiB,
+          depth ≤8, symlinks skipped, atomic rewrite preserving permissions) modified during the run (2 s slack) in
+          each agent&apos;s known plain-text transcript folders and reports occurrences/files or the error count;
+          database-backed stores, files over 16 MiB and unregistered secrets are not covered, and paths that cannot
+          be read or rewritten are counted and reported.
         </li>
         <li>
-          <span className="font-medium text-foreground">Cursor&apos;s pasted prompt.</span> A secret typed into an
-          interactive Cursor prompt reaches its backend before any hook runs; Cursor also cannot use the gateway. A
-          prompt passed in the arguments is covered: <InlineCode>veilbridge run cursor -- -p &quot;...&quot;</InlineCode>{' '}
-          reads the arguments first and refuses to start (prompts read from stdin or a script are not scanned).
+          <span className="font-medium text-foreground">Same-user trust — accepted boundary.</span> Any process
+          running as you can use the daemon. The root key is an owner-only file, not in the OS keychain, and there is
+          no privilege separation.
+        </li>
+        <li>
+          <span className="font-medium text-foreground">Single-account loopback dashboard — accepted boundary.</span>{' '}
+          The dashboard has one local account, binds to loopback only and keeps sessions in memory; it is not a
+          multi-user or remote service. The Sessions page is metadata only; the Playground&apos;s &quot;Show reversible
+          values&quot; reveal is display-only, gated by the display policy, never restores secrets or redactions, and
+          uses the same write guards as other dashboard writes.
+        </li>
+        <li>
+          <span className="font-medium text-foreground">
+            Cursor&apos;s pasted prompt — skipped for this release.
+          </span>{' '}
+          Cursor was explicitly skipped for this release: no gateway or egress wiring was added, and the gap is
+          unchanged. A secret typed into an interactive Cursor prompt reaches its backend before any hook runs;
+          Cursor also cannot use the gateway. A prompt passed in the arguments is covered:{' '}
+          <InlineCode>veilbridge run cursor -- -p &quot;...&quot;</InlineCode> reads the arguments first and refuses
+          to start (prompts read from stdin or a script are not scanned).
         </li>
         <li>
           <span className="font-medium text-foreground">Copilot CLI is not wired to the gateway by the launcher,</span>{' '}
@@ -103,9 +147,14 @@ function SecurityPage() {
           defence in depth, not a replacement for the prompt and tool hooks.
         </li>
         <li>
-          <span className="font-medium text-foreground">No restore command, on purpose.</span> Originals are never
-          handed back to the command line. A secret typed into a terminal is visible as you type it; pipe it in
-          instead.
+          <span className="font-medium text-foreground">
+            No restore command for agents, on purpose.
+          </span>{' '}
+          Originals are never handed back to the command line as an agent restore path.{' '}
+          <InlineCode>veilbridge display</InlineCode> and the dashboard Playground&apos;s &quot;Show reversible
+          values&quot; reveal are display-only: they show reversible session aliases only, under the display policy,
+          honor policy class overrides, never restore secrets or redactions, and must never be fed back into agent
+          context. A secret typed into a terminal is visible as you type it; pipe it in instead.
         </li>
       </DocUl>
 

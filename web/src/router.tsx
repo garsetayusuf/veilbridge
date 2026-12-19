@@ -5,6 +5,7 @@ import i18n from '@/lib/i18n'
 import { ConsoleLayout } from './components/session-gate'
 import { ActivityPage } from './routes/activity'
 import { AgentsPage } from './routes/agents'
+import { ApprovalsPage } from './routes/approvals'
 import { AuditPage } from './routes/audit'
 import { DoctorPage } from './routes/doctor'
 import { LoginPage } from './routes/login'
@@ -101,6 +102,12 @@ const sessionsRoute = createRoute({
   component: SessionsPage,
 })
 
+const approvalsRoute = createRoute({
+  getParentRoute: () => consoleRoute,
+  path: '/approvals',
+  component: ApprovalsPage,
+})
+
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/setup',
@@ -133,6 +140,7 @@ const routeTree = rootRoute.addChildren([
     agentsRoute,
     activityRoute,
     sessionsRoute,
+    approvalsRoute,
     notFoundRoute,
   ]),
   setupRoute,

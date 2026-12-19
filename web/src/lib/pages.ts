@@ -7,6 +7,7 @@ import {
   ScrollText,
   Server,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Stethoscope,
   Users,
@@ -56,6 +57,12 @@ export const pageMeta = {
     titleKey: 'page.sessions.title',
     descriptionKey: 'page.sessions.description',
     icon: Users,
+    section: 'console',
+  },
+  '/approvals': {
+    titleKey: 'page.approvals.title',
+    descriptionKey: 'page.approvals.description',
+    icon: ShieldCheck,
     section: 'console',
   },
   '/playground': {

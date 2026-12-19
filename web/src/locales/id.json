@@ -75,6 +75,10 @@
     "sessions": {
       "title": "Sesi",
       "description": "Sesi agen yang berbicara dengan daemon."
+    },
+    "approvals": {
+      "title": "Persetujuan",
+      "description": "Permintaan yang hanya bisa diputuskan oleh manusia."
     }
   },
   "auth": {
@@ -303,7 +307,10 @@
     "output": "Keluaran",
     "diff": "Perbedaan",
     "copySanitized": "Salin teks tersanitasi",
-    "snippetWarning": "Cuplikan tersimpan tetap di mesin ini dalam teks biasa."
+    "snippetWarning": "Cuplikan tersimpan tetap di mesin ini dalam teks biasa.",
+    "showReversible": "Tampilkan nilai yang dapat dipulihkan",
+    "displayLabel": "Ditampilkan di layar (hanya tampilan)",
+    "displayNote": "Nilai asli ini hanya untuk layar Anda dan tidak boleh dikirim ke agen; rahasia dan nilai yang disamarkan tidak pernah dipulihkan."
   },
   "secrets": {
     "addSecret": "Tambah rahasia",
@@ -464,5 +471,30 @@
     "colRequests": "Permintaan",
     "detailsTitle": "Detail sesi",
     "viewDetails": "Lihat sesi {{session}}"
+  },
+  "approvals": {
+    "loading": "persetujuan",
+    "subject": "persetujuan",
+    "emptyTitle": "Tidak ada persetujuan yang menunggu",
+    "emptyBody": "Saat agen meminta pemulihan nilai yang dilindungi, permintaannya muncul di sini untuk disetujui atau ditolak.",
+    "colId": "ID",
+    "colStatus": "Status",
+    "colCommand": "Perintah",
+    "colSession": "Sesi",
+    "colEnv": "Env",
+    "colCreated": "Dibuat",
+    "colActions": "Tindakan",
+    "approve": "Setujui",
+    "deny": "Tolak",
+    "approveNamed": "Setujui permintaan {{id}}",
+    "denyNamed": "Tolak permintaan {{id}}",
+    "approvedToast": "Permintaan disetujui.",
+    "deniedToast": "Permintaan ditolak.",
+    "status": {
+      "pending": "menunggu",
+      "approved": "disetujui",
+      "denied": "ditolak",
+      "expired": "kedaluwarsa"
+    }
   }
 }

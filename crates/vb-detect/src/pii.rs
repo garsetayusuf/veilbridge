@@ -1,8 +1,10 @@
 //! Personal data with a checksum or a fixed shape: cards, IBANs, phones, emails, public
 //! IPs and national identity numbers. Each detector is a candidate pattern plus the
 //! standard's own validation (Luhn, ISO 7064, per-country check digits), so random
-//! digits are rejected without a language model. Names, addresses and free text need
-//! entity recognition and are not covered. A hit carries kind, ISO 3166 region and confidence.
+//! digits are rejected without a language model. Names and addresses are caught only in
+//! strong-context or fixed-shape cases (an honorific or an explicit name label; a
+//! numbered street with a capitalized suffix), and open-vocabulary free-text entity
+//! recognition is still not covered. A hit carries kind, ISO 3166 region and confidence.
 
 // The checksums read as the standards write them, with `%`.
 #![allow(clippy::manual_is_multiple_of)]
@@ -63,6 +65,9 @@ pub const KINDS: &[(&str, &str, &str)] = &[
     ("israel_id", "IL", "nine digits, Luhn"),
     ("nhs", "GB", "ten digits, weighted mod 11 check digit"),
     ("btc_address", "--", "Bitcoin base58 address: version byte and double-SHA-256 checksum"),
+    ("passport", "--", "a passport number shape only beside a passport keyword"),
+    ("address", "--", "a numbered street address with a capitalized street suffix"),
+    ("name", "--", "a name only after an honorific or an explicit name label"),
 ];
 
 fn digits(s: &[u8]) -> Vec<u32> {
@@ -632,10 +637,16 @@ fn sa_id_ok(d: &[u32]) -> bool {
     d.len() == 13 && luhn(d) && valid_date(2000, d[2] * 10 + d[3], d[4] * 10 + d[5])
 }
 
+/// One capitalized name token: a word, an initial with its period, or a hyphenated or
+/// apostrophe compound (`Jean-Luc`, `O'Brien`).
+const NAME_TOKEN: &str = r"(?:[A-Z]\.|[A-Z][a-zA-Z]*(?:['-][A-Z][a-zA-Z]*)*)";
+
 /// All the detectors, compiled once.
 pub struct PiiSet {
     /// Words that mark a run of digits as an identity or card number.
     context: Regex,
+    /// The words that turn a passport-shaped number into a passport, in any language.
+    passport_context: Regex,
     email: Regex,
     card: Regex,
     iban: Regex,
@@ -674,6 +685,9 @@ pub struct PiiSet {
     curp: Regex,
     rrn: Regex,
     personnummer: Regex,
+    passport: Regex,
+    address: Regex,
+    name: Regex,
 }
 
 impl Default for PiiSet {
@@ -729,6 +743,14 @@ impl PiiSet {
             curp: re(r"(?-u:\b)[A-Z]{4}\d{6}[HM][A-Z]{2}[B-DF-HJ-NP-TV-Z]{3}[A-Z0-9]\d(?-u:\b)"),
             rrn: re(r"(?-u:\b)\d{6}-?[1-8]\d{6}(?-u:\b)"),
             personnummer: re(r"(?-u:\b)\d{6}[-+]?\d{4}(?-u:\b)"),
+            passport_context: re(r"(?i)(?:passport|passaporte|passeport|reisepass|paspoort|passaporto|паспорт|パスポート|护照)"),
+            // Letters + digits, or digits with at most one separator; the digit count is checked in scan.
+            passport: re(r"(?-u:\b)(?:[A-Z]{1,2}[ -]?\d{6,9}|\d{1,8}[ -]\d{1,8}|\d{6,9})(?-u:\b)"),
+            address: re(r"(?-u:\b)\d{1,5} (?:[A-Z][a-zA-Z]* ){1,4}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Court|Ct|Way|Place|Pl|Terrace|Ter|Parkway|Pkwy|Circle|Cir|Highway|Hwy|Square|Sq|Loop|Trail|Trl)(?: (?:NE|NW|SE|SW|[NSEW])(?-u:\b))?(?:[, ]+(?:Apt|Suite|Ste|Unit)\.? ?[A-Za-z0-9-]+| ?# ?[A-Za-z0-9-]+)?(?-u:\b)"),
+            name: re(&format!(
+                r#"(?-u:\b)(?:(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Mx)\.? {t}(?: {t}){{0,2}}|(?i:(?:full|legal|first|last|patient|customer|client|employee|holder|emergency[ _]contact)[ _]name)\s*[:=]\s*["']?{t}(?: {t}){{0,2}}["']?)(?-u:\b)"#,
+                t = NAME_TOKEN
+            )),
         }
     }
 
@@ -1007,6 +1029,22 @@ impl PiiSet {
                 push("curp", "MX", m, 0.9);
             }
         }
+        for m in self.passport.find_iter(data) {
+            // A passport-shaped run of digits is an ordinary number unless a passport word
+            // sits just before it or just after it.
+            let ndigits = m.as_bytes().iter().filter(|b| b.is_ascii_digit()).count();
+            let before = self.passport_context.is_match(&data[m.start().saturating_sub(40)..m.start()]);
+            let after = self.passport_context.is_match(&data[m.end()..(m.end() + 20).min(data.len())]);
+            if (6..=9).contains(&ndigits) && (before || after) {
+                push("passport", "--", m, 0.8);
+            }
+        }
+        for m in self.address.find_iter(data) {
+            push("address", "--", m, 0.75);
+        }
+        for m in self.name.find_iter(data) {
+            push("name", "--", m, 0.75);
+        }
         hits.extend(extra);
         resolve(hits)
     }
@@ -1066,6 +1104,46 @@ mod tests {
         for text in ["card 4111 1111 1111 1112", "iban GB82 WEST 1234 5698 7654 33", "cpf 529.982.247-26", "ssn 666-12-3456", "ssn 000-12-3456", "ssn 123-00-4567", "nino QQ123456C", "dni 12345678A", "mail someone@example.com", "10.0.0.1 and 192.168.1.1 and 127.0.0.1", "version 1.2.3.4", "call +999 1234567"] {
             let k = kinds(text);
             assert!(k.is_empty(), "{text} -> {k:?}");
+        }
+    }
+
+    #[test]
+    fn passport_numbers_need_a_passport_keyword() {
+        for text in [
+            "Passport No: AB1234567",
+            "passport: 123456789",
+            "паспорт 12 3456789",
+            "ПАСПОРТ 123456789",
+            "パスポート: AB1234567",
+            "护照 123456789",
+            "123456789 passport",
+        ] {
+            assert!(kinds(text).contains(&"passport"), "{text} -> {:?}", kinds(text));
+        }
+        // The digit-run detectors also see this number; the passport hit is the one kept.
+        assert_eq!(kinds("passport: 123456789"), vec!["passport"]);
+        for text in ["Order 987654321", "version 2.10.3", "tracking 123456789012", "AB1234567"] {
+            assert!(!kinds(text).contains(&"passport"), "{text} -> {:?}", kinds(text));
+        }
+    }
+
+    #[test]
+    fn street_addresses_are_found_and_prose_is_not() {
+        for text in ["123 Main Street", "1600 Pennsylvania Ave NW", "500 Market St, Apt 4B", "10 Downing St #5"] {
+            assert!(kinds(text).contains(&"address"), "{text} -> {:?}", kinds(text));
+        }
+        for text in ["the main street", "3rd Street", "5 drive tests", "version 2 lane", "123 main street"] {
+            assert!(!kinds(text).contains(&"address"), "{text} -> {:?}", kinds(text));
+        }
+    }
+
+    #[test]
+    fn names_only_after_an_honorific_or_a_label() {
+        for text in ["Dr. Grace Hopper", "Patient Name: Ada Lovelace", "full_name: Grace Hopper", "Mr. O'Brien-Smith", "Ms. J. K. Rowling"] {
+            assert!(kinds(text).contains(&"name"), "{text} -> {:?}", kinds(text));
+        }
+        for text in ["name: foo", "filename: main.rs", r#"customer_name = """#, "the quick brown fox", "Name: x"] {
+            assert!(!kinds(text).contains(&"name"), "{text} -> {:?}", kinds(text));
         }
     }
 

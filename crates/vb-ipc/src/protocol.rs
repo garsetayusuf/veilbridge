@@ -30,6 +30,10 @@ pub enum Body {
     Scan { project: String, text: String },
     /// Replace every secret in `text` with its placeholder for `session`.
     Sanitize { project: String, session: String, text: String },
+    /// Replace only registered secret values (raw and their common encodings) in
+    /// `text` with placeholders, for scrubbing stored transcripts and logs after the
+    /// fact. Pattern and personal-data detectors do not run, so ordinary text is kept.
+    Scrub { project: String, session: String, text: String },
     /// Restore reversible session aliases in `text` for a user-facing display path:
     /// only reversible values, and only when the user's display policy
     /// (`<daemon home>/display-policy.toml`) allows display-only restoration. The reply
@@ -55,6 +59,9 @@ pub enum Body {
     /// Run a command in the broker: `$VB{<S1>}` and bare `<S1>`/`<E1>` alias
     /// references in argv/env are resolved for `session`, the child runs, and
     /// its output comes back sanitized. Resolved values never leave the daemon.
+    /// Under `mode = "human_only"`, a command that references an alias answers
+    /// `approval_required` instead of running; the caller approves it and retries
+    /// with [`Body::ExecApproved`].
     Exec {
         project: String,
         session: String,
@@ -62,6 +69,22 @@ pub enum Body {
         argv: Vec<String>,
         env: Vec<(String, String)>,
     },
+    /// Execute a previously approved human-only broker command (same fields as `Exec`).
+    ExecApproved {
+        /// Named `approval_id` so it does not collide with the request envelope's `id`.
+        approval_id: u64,
+        project: String,
+        session: String,
+        cwd: String,
+        argv: Vec<String>,
+        env: Vec<(String, String)>,
+    },
+    /// Pending and recent human-only approval requests (no secret values).
+    ApprovalList,
+    /// The status of one approval request.
+    ApprovalStatus { approval_id: u64 },
+    /// Approve or deny one pending human-only restore.
+    ApprovalDecide { approval_id: u64, approve: bool },
 }
 
 impl fmt::Debug for Body {
@@ -72,6 +95,9 @@ impl fmt::Debug for Body {
             Body::Scan { project, text } => write!(f, "Scan {{ project: {project:?}, text: [{} bytes] }}", text.len()),
             Body::Sanitize { project, session, text } => {
                 write!(f, "Sanitize {{ project: {project:?}, session: {session:?}, text: [{} bytes] }}", text.len())
+            }
+            Body::Scrub { project, session, text } => {
+                write!(f, "Scrub {{ project: {project:?}, session: {session:?}, text: [{} bytes] }}", text.len())
             }
             Body::Display { project, session, text } => {
                 write!(f, "Display {{ project: {project:?}, session: {session:?}, text: [{} bytes] }}", text.len())
@@ -84,6 +110,10 @@ impl fmt::Debug for Body {
             Body::SessionList => write!(f, "SessionList"),
             Body::TokenList { project } => write!(f, "TokenList {{ project: {project:?} }}"),
             Body::Exec { argv, env, .. } => write!(f, "Exec {{ argv: {} items, env: {} items }}", argv.len(), env.len()),
+            Body::ExecApproved { argv, env, .. } => write!(f, "ExecApproved {{ argv: {} items, env: {} items }}", argv.len(), env.len()),
+            Body::ApprovalList => write!(f, "ApprovalList"),
+            Body::ApprovalStatus { approval_id } => write!(f, "ApprovalStatus {{ approval_id: {approval_id} }}"),
+            Body::ApprovalDecide { approval_id, approve } => write!(f, "ApprovalDecide {{ approval_id: {approval_id}, approve: {approve} }}"),
             Body::Discover { root, .. } => write!(f, "Discover {{ root: {root:?} }}"),
         }
     }
@@ -134,6 +164,7 @@ pub mod code {
     pub const UNSUPPORTED_VERSION: &str = "unsupported_version";
     pub const NOT_FOUND: &str = "not_found";
     pub const NOT_PERMITTED: &str = "not_permitted";
+    pub const APPROVAL_REQUIRED: &str = "approval_required";
     pub const INTERNAL: &str = "internal";
 }
 
@@ -188,6 +219,31 @@ pub struct ExecData {
     pub stdout: String,
     pub stderr: String,
     pub exit_code: i32,
+}
+
+/// One human-only approval request as shown to the user. Never holds a secret value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalView {
+    pub id: u64,
+    pub project: String,
+    pub session: String,
+    pub command: String,
+    /// Environment variable names only, never values.
+    pub env: Vec<String>,
+    /// pending, approved, denied or expired.
+    pub status: String,
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalListData {
+    pub approvals: Vec<ApprovalView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalData {
+    pub id: u64,
+    pub status: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

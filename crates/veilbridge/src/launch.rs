@@ -563,6 +563,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     // The agent leads its own process group, so that stopping it stops everything it started,
     // and a terminal's Ctrl-C reaches it because the group is handed the terminal.
     cmd.process_group(0);
+    let scrub_since = std::time::SystemTime::now();
     let mut child = cmd.spawn().with_context(|| format!("cannot start {}", t.program))?;
     let pgid = child.id() as i32;
     let terminal = give_terminal(pgid);
@@ -610,11 +611,139 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     }
     // Anything the agent left running goes with it.
     signal_group(pgid, libc::SIGKILL);
+    // At-exit transcript cleanup: replace registered secrets (and their encoded copies)
+    // in the agent's plain-text transcript folders, for files touched during this run.
+    if let (Some(agent), Some(home)) = (t.agent, std::env::var_os("HOME").map(PathBuf::from)) {
+        let report = scrub_transcripts(daemon, &home, agent, &project, &session, scrub_since);
+        if report.replaced > 0 {
+            eprintln!(
+                "veilbridge: scrubbed {} registered secret occurrence{} from {} transcript file{} on exit. This is at-exit cleanup of plain-text transcript folders only: database-backed stores and unregistered secrets are not covered.",
+                report.replaced,
+                if report.replaced == 1 { "" } else { "s" },
+                report.files,
+                if report.files == 1 { "" } else { "s" },
+            );
+        }
+        if report.errors > 0 {
+            eprintln!("veilbridge: transcript scrub could not read or rewrite {} path(s) on exit.", report.errors);
+        }
+    }
     stop_gateway(&mut dashboard_child);
     stop_gateway(&mut gateway_child);
     stop_gateway(&mut egress_child);
     stop_daemon(started, opts.keep_daemon, socket);
     Ok(code)
+}
+
+/// Plain-text transcript folders the known agents keep under the user's home. Only
+/// folders that exist are scanned; database-backed stores are not plain text and are skipped.
+fn transcript_roots(user_home: &Path, agent: &str) -> Vec<PathBuf> {
+    let roots: Vec<PathBuf> = match agent {
+        "claude-code" => vec![user_home.join(".claude/projects"), user_home.join(".claude/sessions")],
+        "codex" => vec![user_home.join(".codex/sessions"), user_home.join(".codex/archived_sessions")],
+        "gemini-cli" => vec![user_home.join(".gemini/tmp"), user_home.join(".gemini/sessions")],
+        "cursor" => vec![user_home.join(".cursor/projects")],
+        "copilot-cli" => vec![user_home.join(".copilot/session-state"), user_home.join(".copilot/logs"), user_home.join(".copilot/history")],
+        "opencode" => vec![user_home.join(".local/share/opencode/storage"), user_home.join(".local/share/opencode/session")],
+        "omp" => vec![user_home.join(".omp/agent/sessions"), user_home.join(".omp/sessions"), user_home.join(".omp/agent/history")],
+        _ => Vec::new(),
+    };
+    roots.into_iter().filter(|r| r.is_dir()).collect()
+}
+
+/// Per-file size cap for transcript scrubbing; larger files are skipped, not loaded.
+const SCRUB_FILE_CAP: u64 = 16 * 1024 * 1024;
+const SCRUB_DEPTH_CAP: usize = 8;
+
+#[derive(Default)]
+struct ScrubReport {
+    files: usize,
+    replaced: usize,
+    errors: usize,
+}
+
+/// Scrub registered secret values from the agent's plain-text transcript files that were
+/// modified during this run. Never fails the launch: unreadable or unwritable files are
+/// counted and reported.
+fn scrub_transcripts(daemon: &mut dyn Daemon, user_home: &Path, agent: &str, project: &str, session: &str, since: std::time::SystemTime) -> ScrubReport {
+    let mut report = ScrubReport::default();
+    for root in transcript_roots(user_home, agent) {
+        scrub_dir(daemon, &root, 0, project, session, since, &mut report);
+    }
+    report
+}
+
+fn scrub_dir(daemon: &mut dyn Daemon, dir: &Path, depth: usize, project: &str, session: &str, since: std::time::SystemTime, report: &mut ScrubReport) {
+    if depth > SCRUB_DEPTH_CAP {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        report.errors += 1;
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            report.errors += 1;
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            scrub_dir(daemon, &path, depth + 1, project, session, since, report);
+            continue;
+        }
+        if !meta.is_file() || meta.len() == 0 || meta.len() > SCRUB_FILE_CAP {
+            continue;
+        }
+        let Ok(modified) = meta.modified() else { continue };
+        // Two seconds of slack for coarse filesystem timestamps.
+        if modified + Duration::from_secs(2) < since {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else {
+            report.errors += 1;
+            continue;
+        };
+        let Ok(text) = String::from_utf8(bytes) else { continue };
+        let Ok(outcome) = daemon.call(Body::Scrub { project: project.to_string(), session: session.to_string(), text }) else {
+            report.errors += 1;
+            continue;
+        };
+        let Ok(data) = outcome.into_data::<SanitizeData>() else {
+            report.errors += 1;
+            continue;
+        };
+        if data.replacements.is_empty() {
+            continue;
+        }
+        match atomic_rewrite(&path, &data.text, &meta) {
+            Ok(()) => {
+                report.files += 1;
+                report.replaced += data.replacements.len();
+            }
+            Err(_) => report.errors += 1,
+        }
+    }
+}
+
+/// Write a sibling temp file, copy the original's permissions, then rename over the
+/// original so a reader never sees a half-written transcript.
+fn atomic_rewrite(path: &Path, text: &str, meta: &std::fs::Metadata) -> std::io::Result<()> {
+    let Some(dir) = path.parent() else { return Err(std::io::Error::other("no parent folder")) };
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("transcript");
+    let tmp = dir.join(format!(".{name}.vb-scrub-{}", std::process::id()));
+    std::fs::write(&tmp, text)?;
+    if let Err(e) = std::fs::set_permissions(&tmp, meta.permissions()) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// The host of a URL, as the egress allowlist names it.
@@ -827,5 +956,79 @@ mod tests {
         assert_eq!(a.len(), 16);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(a, b);
+    }
+
+    struct ScrubFake {
+        secret: &'static str,
+    }
+
+    impl Daemon for ScrubFake {
+        fn call(&mut self, body: Body) -> Result<vb_ipc::Outcome, String> {
+            match body {
+                Body::Scrub { text, .. } => {
+                    let n = text.matches(self.secret).count();
+                    let replacements = vec![vb_ipc::ReplacementView { start: 0, end: 1, placeholder: "<S1>".into() }; n];
+                    Ok(vb_ipc::Outcome::ok(&SanitizeData { text: text.replace(self.secret, "<S1>"), replacements }))
+                }
+                other => Err(format!("unexpected call {other:?}")),
+            }
+        }
+    }
+
+    #[test]
+    fn transcripts_are_scrubbed_only_in_known_folders_and_only_when_recent() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path();
+        let projects = home.join(".claude/projects/-tmp-proj");
+        std::fs::create_dir_all(&projects).unwrap();
+        let fresh = projects.join("session.jsonl");
+        let old = projects.join("old.jsonl");
+        let body = format!("before {} after\n", "sk-proj-TESTSECRET1234567890");
+        std::fs::write(&fresh, &body).unwrap();
+        std::fs::write(&old, &body).unwrap();
+        let unrelated = home.join("notes.txt");
+        std::fs::write(&unrelated, &body).unwrap();
+
+        let mut fake = ScrubFake { secret: "sk-proj-TESTSECRET1234567890" };
+        // A `since` far in the future skips both files.
+        let future = std::time::SystemTime::now() + Duration::from_secs(3600);
+        let skipped = scrub_transcripts(&mut fake, home, "claude-code", "proj", "s1", future);
+        assert_eq!((skipped.files, skipped.replaced), (0, 0));
+        assert_eq!(std::fs::read_to_string(&fresh).unwrap(), body);
+
+        // A recent `since` rewrites files under the agent's transcript folder only.
+        let since = std::time::SystemTime::now() - Duration::from_secs(10);
+        let report = scrub_transcripts(&mut fake, home, "claude-code", "proj", "s1", since);
+        assert_eq!((report.files, report.replaced), (2, 2));
+        assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "before <S1> after\n");
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "before <S1> after\n");
+        assert!(std::fs::read_to_string(&unrelated).unwrap().contains("TESTSECRET"));
+        // Folder lists exist for all known agents and none for unknown programs.
+        for agent in ["claude-code", "codex", "gemini-cli", "cursor", "copilot-cli", "opencode", "omp"] {
+            let roots = transcript_roots(home, agent);
+            assert!(roots.iter().all(|r| r.is_dir()));
+        }
+        assert!(transcript_roots(home, "fish").is_empty());
+    }
+
+    #[test]
+    fn a_transcript_symlink_or_non_utf8_file_is_not_rewritten() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path();
+        let projects = home.join(".claude/projects");
+        std::fs::create_dir_all(&projects).unwrap();
+        let outside = home.join("outside.txt");
+        let body = "secret sk-proj-TESTSECRET1234567890";
+        std::fs::write(&outside, body).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, projects.join("link.jsonl")).unwrap();
+        let binary = projects.join("binary.bin");
+        std::fs::write(&binary, [0xff, 0xfe, b'a']).unwrap();
+        let mut fake = ScrubFake { secret: "sk-proj-TESTSECRET1234567890" };
+        let since = std::time::SystemTime::now() - Duration::from_secs(10);
+        let report = scrub_transcripts(&mut fake, home, "claude-code", "proj", "s1", since);
+        assert_eq!((report.files, report.replaced), (0, 0));
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), body);
+        assert_eq!(std::fs::read(&binary).unwrap(), [0xff, 0xfe, b'a']);
     }
 }

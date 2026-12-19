@@ -88,19 +88,55 @@ impl Core {
         Ok(SanitizeData { text: out, replacements })
     }
 
+    /// Replace only registered secret values (raw and their common encodings) with
+    /// placeholders, leaving everything else untouched. Used to scrub transcripts and
+    /// logs after the fact; a policy class override still applies, and a broken policy
+    /// falls back to each secret's stored class so a scrub never leaves a value behind.
+    pub(crate) fn scrub(&self, project: &str, session: &str, text: &str) -> Result<SanitizeData, Outcome> {
+        let policy = self.enforced_policy().ok();
+        let mut spans: Vec<Span> = Vec::new();
+        for h in self.engine.known.scan(text.as_bytes()) {
+            let (start, end) = char_boundaries(text, h.start, h.end);
+            let item = &self.registry.items()[self.indexed_items[h.secret]];
+            let entity = entity_name(item.name());
+            let class = policy.as_ref().and_then(|p| p.class_for(&entity)).unwrap_or(item.class);
+            spans.push(Span { start, end, priority: 3, class, entity, value: Zeroizing::new(item.value().to_string()) });
+        }
+        let spans = merge(spans);
+        let mut out = String::with_capacity(text.len());
+        let mut replacements = Vec::with_capacity(spans.len());
+        let mut cursor = 0;
+        for span in &spans {
+            let placeholder = self.placeholder_for(project, session, span).map_err(|e| {
+                Outcome::err(code::INTERNAL, format!("could not tokenize a secret, so nothing was returned: {e}"))
+            })?;
+            out.push_str(&text[cursor..span.start]);
+            out.push_str(&placeholder);
+            replacements.push(ReplacementView { start: span.start, end: span.end, placeholder });
+            cursor = span.end;
+        }
+        out.push_str(&text[cursor..]);
+        Ok(SanitizeData { text: out, replacements })
+    }
+
     fn placeholder_for(&self, project: &str, session: &str, span: &Span) -> Result<String, VaultError> {
         let token = match self.vault.tokenize(project, "sanitize", &span.entity, &span.value, span.class) {
             Ok(t) => t,
             // The value was revoked: still remove it, with a marker that cannot be restored.
             Err(VaultError::Revoked) => return Ok(redacted_marker(&span.entity)),
             Err(VaultError::ClassConflict { existing }) => {
-                // Values already tokenized keep their stored class, except that a policy
-                // override to redact always wins: the value never becomes restorable.
+                // A policy class override applies to existing tokens too: redact returns
+                // a marker directly, and any other class is reclassified in the vault so
+                // placeholders, broker and display all follow the policy layer.
                 if span.class == ValueClass::Redact {
                     return Ok(redacted_marker(&span.entity));
                 }
-                let class = parse_class(existing).unwrap_or(ValueClass::Redact);
-                self.vault.tokenize(project, "sanitize", &span.entity, &span.value, class)?
+                let _ = parse_class(existing);
+                match self.vault.reclassify(project, "sanitize", &span.entity, &span.value, span.class) {
+                    Ok(t) => t,
+                    Err(VaultError::Revoked) => return Ok(redacted_marker(&span.entity)),
+                    Err(e) => return Err(e),
+                }
             }
             Err(e) => return Err(e),
         };

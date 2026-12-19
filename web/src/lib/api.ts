@@ -119,6 +119,11 @@ export interface SanitizeResponse {
   replacements: Replacement[]
 }
 
+export interface DisplayResponse {
+  text: string
+  restored: number
+}
+
 export interface HookInstallResponse {
   /** Whether hooks were written; the row refreshes /api/agents for the real state. */
   hooked: boolean
@@ -367,9 +372,34 @@ export interface SessionsResponse {
   sessions: SessionEntry[]
 }
 
+export interface ApprovalView {
+  id: number
+  project: string
+  session: string
+  command: string
+  /** Environment variable names only - never values. */
+  env: string[]
+  status: 'pending' | 'approved' | 'denied' | 'expired'
+  /** UNIX seconds, not a date string. */
+  created_at: number
+}
+
+export interface ApprovalsResponse {
+  approvals: ApprovalView[]
+}
+
+export interface ApprovalData {
+  id: number
+  status: string
+}
+
 export const getPolicy = (project?: string): Promise<PolicyResponse> =>
   getJson<PolicyResponse>(`/api/policy${project ? `?project=${encodeURIComponent(project)}` : ''}`)
 export const getSessions = (): Promise<SessionsResponse> => getJson<SessionsResponse>('/api/sessions')
+
+export const getApprovals = (): Promise<ApprovalsResponse> => getJson<ApprovalsResponse>('/api/approvals')
+export const decideApproval = (id: number, approve: boolean): Promise<ApprovalData> =>
+  writeJson<ApprovalData>('POST', '/api/approvals/decide', { id, approve })
 
 export const getDisplayPolicy = (): Promise<DisplayPolicy> => getJson<DisplayPolicy>('/api/display-policy')
 export const updateDisplayPolicy = (restore: RestoreInResponses): Promise<void> =>
@@ -378,6 +408,8 @@ export const updateDisplayPolicy = (restore: RestoreInResponses): Promise<void> 
 export const scanText = (text: string): Promise<ScanResponse> => writeJson<ScanResponse>('POST', '/api/scan', { text })
 export const sanitizeText = (text: string, session?: string): Promise<SanitizeResponse> =>
   writeJson<SanitizeResponse>('POST', '/api/sanitize', { text, ...(session ? { session } : {}) })
+export const displayText = (text: string, session?: string): Promise<DisplayResponse> =>
+  writeJson<DisplayResponse>('POST', '/api/display', { text, ...(session ? { session } : {}) })
 export const changePassword = (current: string, next: string): Promise<void> =>
   writeJson<void>('PUT', '/api/account/password', { current, new: next })
 

@@ -71,6 +71,22 @@ fn rss_bytes() -> u64 {
     }
 }
 
+/// One pending human-only restore request; keeps no secret values (argv/env hold
+/// placeholders and environment names only, as the caller sent them).
+#[derive(Clone)]
+pub(crate) struct PendingApproval {
+    pub id: u64,
+    pub project: String,
+    pub session: String,
+    pub cwd: String,
+    pub argv: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub status: String,
+    pub created_at: u64,
+}
+
+const APPROVAL_TTL_SECS: u64 = 600;
+
 pub struct Core {
     pub(crate) engine: Engine,
     pub(crate) registry: Registry,
@@ -86,6 +102,9 @@ pub struct Core {
     requests_failed: u64,
     latencies: Latencies,
     load_failed: usize,
+    /// Human-only restore requests awaiting a user decision (bounded, in memory).
+    pub(crate) approvals: std::cell::RefCell<Vec<PendingApproval>>,
+    next_approval: std::cell::Cell<u64>,
 }
 
 impl Core {
@@ -117,6 +136,8 @@ impl Core {
             requests_failed: 0,
             latencies: Latencies::default(),
             load_failed: report.failed,
+            approvals: std::cell::RefCell::new(Vec::new()),
+            next_approval: std::cell::Cell::new(1),
         };
         core.reindex();
         Ok(core)
@@ -220,6 +241,15 @@ impl Core {
                     Err(outcome) => outcome,
                 }
             }
+            Body::Scrub { project, session, text } => {
+                if project.is_empty() || session.is_empty() || session.len() > 128 {
+                    return Outcome::err(code::BAD_REQUEST, "project and session must be set (session at most 128 bytes)");
+                }
+                match self.scrub(&project, &session, &text) {
+                    Ok(data) => Outcome::ok(&data),
+                    Err(outcome) => outcome,
+                }
+            }
             Body::SecretAdd { name, value, class } => self.secret_add(&name, &value, &class),
             Body::SecretImport { path } => self.secret_import(&path),
             Body::SecretRemove { name } => self.secret_remove(&name),
@@ -252,6 +282,25 @@ impl Core {
                     Err(outcome) => outcome,
                 }
             }
+            Body::ExecApproved { approval_id, project, session, cwd, argv, env } => {
+                self.record_session(&project, &session);
+                match self.consume_approval(approval_id, &project, &session, &cwd, &argv, &env) {
+                    Ok(()) => match self.exec_approved(&project, &session, &cwd, &argv, &env) {
+                        Ok(data) => Outcome::ok(&data),
+                        Err(outcome) => outcome,
+                    },
+                    Err(outcome) => outcome,
+                }
+            }
+            Body::ApprovalList => Outcome::ok(&vb_ipc::ApprovalListData { approvals: self.approval_views() }),
+            Body::ApprovalStatus { approval_id } => match self.approval_data(approval_id) {
+                Some(d) => Outcome::ok(&d),
+                None => Outcome::err(code::NOT_FOUND, format!("no approval request {approval_id}")),
+            },
+            Body::ApprovalDecide { approval_id, approve } => match self.approval_decide(approval_id, approve) {
+                Some(d) => Outcome::ok(&d),
+                None => Outcome::err(code::NOT_FOUND, format!("no approval request {approval_id}")),
+            },
             Body::Discover { root, home } => {
                 let found = candidates(Path::new(&root), home.as_deref().map(Path::new));
                 Outcome::ok(&DiscoverData {
@@ -259,6 +308,88 @@ impl Core {
                 })
             }
         }
+    }
+
+    /// Queue a human-only restore request and return its id.
+    pub(crate) fn request_approval(&self, project: &str, session: &str, cwd: &str, argv: &[String], env: &[(String, String)]) -> u64 {
+        let mut approvals = self.approvals.borrow_mut();
+        let now = unix_now();
+        approvals.retain(|a| now.saturating_sub(a.created_at) < APPROVAL_TTL_SECS * 2);
+        let id = self.next_approval.get();
+        self.next_approval.set(id + 1);
+        if approvals.len() >= 64 {
+            approvals.remove(0);
+        }
+        approvals.push(PendingApproval {
+            id,
+            project: project.to_string(),
+            session: session.to_string(),
+            cwd: cwd.to_string(),
+            argv: argv.to_vec(),
+            env: env.to_vec(),
+            status: "pending".to_string(),
+            created_at: now,
+        });
+        id
+    }
+
+    fn expire_approvals(&self) {
+        let now = unix_now();
+        for a in self.approvals.borrow_mut().iter_mut() {
+            if matches!(a.status.as_str(), "pending" | "approved") && now.saturating_sub(a.created_at) > APPROVAL_TTL_SECS {
+                a.status = "expired".to_string();
+            }
+        }
+    }
+
+    pub(crate) fn approval_views(&self) -> Vec<vb_ipc::ApprovalView> {
+        self.expire_approvals();
+        self.approvals
+            .borrow()
+            .iter()
+            .map(|a| vb_ipc::ApprovalView {
+                id: a.id,
+                project: a.project.clone(),
+                session: a.session.clone(),
+                command: a.argv.join(" "),
+                env: a.env.iter().map(|(k, _)| k.clone()).collect(),
+                status: a.status.clone(),
+                created_at: a.created_at,
+            })
+            .collect()
+    }
+
+    fn approval_data(&self, id: u64) -> Option<vb_ipc::ApprovalData> {
+        self.expire_approvals();
+        self.approvals.borrow().iter().find(|a| a.id == id).map(|a| vb_ipc::ApprovalData { id: a.id, status: a.status.clone() })
+    }
+
+    pub(crate) fn approval_decide(&self, id: u64, approve: bool) -> Option<vb_ipc::ApprovalData> {
+        self.expire_approvals();
+        let mut approvals = self.approvals.borrow_mut();
+        let a = approvals.iter_mut().find(|a| a.id == id)?;
+        if a.status == "pending" {
+            a.status = if approve { "approved" } else { "denied" }.to_string();
+        }
+        Some(vb_ipc::ApprovalData { id: a.id, status: a.status.clone() })
+    }
+
+    /// An approval is single-use and bound to the exact request it was shown for.
+    pub(crate) fn consume_approval(&self, id: u64, project: &str, session: &str, cwd: &str, argv: &[String], env: &[(String, String)]) -> Result<(), Outcome> {
+        self.expire_approvals();
+        let mut approvals = self.approvals.borrow_mut();
+        let Some(pos) = approvals.iter().position(|a| a.id == id) else {
+            return Err(Outcome::err(code::NOT_FOUND, format!("no approval request {id}")));
+        };
+        if approvals[pos].status != "approved" {
+            return Err(Outcome::err(code::NOT_PERMITTED, format!("approval {id} is {}", approvals[pos].status)));
+        }
+        let a = &approvals[pos];
+        if a.project != project || a.session != session || a.cwd != cwd || a.argv != argv || a.env != env {
+            return Err(Outcome::err(code::BAD_REQUEST, format!("approval {id} was granted for a different command or session")));
+        }
+        approvals.remove(pos);
+        Ok(())
     }
 
     fn scan_views(&self, text: &str) -> Vec<DetectionView> {

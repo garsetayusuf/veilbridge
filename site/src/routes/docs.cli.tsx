@@ -47,11 +47,19 @@ const GROUPS: { title: string; commands: [command: string, description: string][
     commands: [
       [
         'veilbridge scan [FILE]',
-        'Find secrets in a file or standard input. Exits 1 if any are found, so it works in CI. --json for machine output.',
+        'Find secrets in a file or standard input. Exits 1 if any are found, so it works in CI. --json for machine output; --scope and --countries filter regional personal data. Detection is deterministic (no model, no NER): passport beside a keyword, street-address shapes and names only after an honorific or explicit label can be found, while arbitrary names and addresses in prose are not.',
       ],
       [
         'veilbridge sanitize [FILE]',
         'Print the text with every secret replaced by a placeholder. --session NAME picks the session.',
+      ],
+      [
+        'veilbridge display [--project P] --session S [FILE]',
+        'Display-only restoration: print the text with reversible session aliases shown only when the effective display policy (user + managed policy layers\u2019 restore_in_responses or the 0600 display-policy.toml) is display_only. Honors policy class overrides; secrets and redactions are never restored. Standard input by default; its output must never be fed back into agent context, and there is still no restore command for agents. The dashboard Playground\u2019s "Show reversible values" button is the same display-only path via POST /api/display {text, session} (daemon project dashboard; same auth/same-origin/CSRF rules as other writes), and Claude Code\u2019s MessageDisplay hook is the third display path.',
+      ],
+      [
+        'veilbridge scrub [--project P] [--session S] [FILE]',
+        'Replace only registered secret values (raw and known encodings: base64, hex, URL/JSON, truncated, split) with placeholders; pattern and PII detectors do not run, so ordinary text is untouched. A policy class override still applies; a broken policy falls back to the stored class. Standard input by default.',
       ],
     ],
   },
@@ -69,7 +77,7 @@ const GROUPS: { title: string; commands: [command: string, description: string][
       ],
       [
         'veilbridge run AGENT [-- ARGS]',
-        'Start the agent with secrets taken out of its environment, after checking its hooks, and keep checking while it runs.',
+        'Start the agent with secrets taken out of its environment, after checking its hooks, and keep checking while it runs. After the agent exits, scrub registered secrets from recent plain-text transcript files in the agent\u2019s known folders (at-exit cleanup only; database-backed stores, files over 16 MiB and unregistered secrets are not covered).',
       ],
       ['veilbridge shell', 'The same for a shell, for agents Veilbridge has no hooks for.'],
       [
@@ -101,7 +109,11 @@ const GROUPS: { title: string; commands: [command: string, description: string][
       ],
       [
         'veilbridge exec [--session S] [--env NAME=VALUE]... -- CMD...',
-        'Broker exec: resolves placeholder arguments and environment for this session inside the child process only; output returns sanitized.',
+        'Broker exec: resolves placeholder arguments and environment for this session inside the child process only; output returns sanitized. Under mode = "human_only" an exec that references a session alias queues an approval request and waits up to VEILBRIDGE_APPROVAL_TIMEOUT_SECS (default 120 s); timeout, deny or expiry runs nothing.',
+      ],
+      [
+        'veilbridge approvals list|approve ID|deny ID',
+        'List human_only restore requests and decide them. Views show the command as submitted (normally placeholders) and environment variable names only, never secret values; requests are in memory, TTL 600 s, max 64, single-use, and bound to the exact project/session/cwd/argv/env. The dashboard Approvals page (/approvals) uses GET /api/approvals and POST /api/approvals/decide {id, approve} under the same auth/CSRF rules as other writes.',
       ],
       [
         'veilbridge serve egress [--port N] [--allow HOST]...',

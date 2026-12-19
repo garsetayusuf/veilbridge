@@ -113,6 +113,10 @@
     "sessions": {
       "title": "Sessions",
       "description": "Agent sessions talking to the daemon."
+    },
+    "approvals": {
+      "title": "Approvals",
+      "description": "Human-only requests, waiting for your decision."
     }
   },
   "auth": {
@@ -303,7 +307,10 @@
     "output": "Output",
     "diff": "Diff",
     "copySanitized": "Copy sanitized text",
-    "snippetWarning": "Saved snippets stay on this machine in plain text."
+    "snippetWarning": "Saved snippets stay on this machine in plain text.",
+    "showReversible": "Show reversible values",
+    "displayLabel": "Shown on screen (display only)",
+    "displayNote": "These originals are for your screen only and must never be sent to the agent; secrets and redacted values are never restored."
   },
   "secrets": {
     "addSecret": "Add secret",
@@ -464,5 +471,30 @@
     "colRequests": "Requests",
     "detailsTitle": "Session details",
     "viewDetails": "View session {{session}}"
+  },
+  "approvals": {
+    "loading": "approvals",
+    "subject": "approvals",
+    "emptyTitle": "No approvals waiting",
+    "emptyBody": "When an agent asks to restore a protected value, the request appears here to approve or deny.",
+    "colId": "ID",
+    "colStatus": "Status",
+    "colCommand": "Command",
+    "colSession": "Session",
+    "colEnv": "Env",
+    "colCreated": "Created",
+    "colActions": "Actions",
+    "approve": "Approve",
+    "deny": "Deny",
+    "approveNamed": "Approve request {{id}}",
+    "denyNamed": "Deny request {{id}}",
+    "approvedToast": "Request approved.",
+    "deniedToast": "Request denied.",
+    "status": {
+      "pending": "pending",
+      "approved": "approved",
+      "denied": "denied",
+      "expired": "expired"
+    }
   }
 }

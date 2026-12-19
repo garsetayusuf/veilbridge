@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.7.0] - 2026-12-20
+
+Policy class changes apply in place, `human_only` asks for approval, a display-only CLI, at-rest transcript scrubbing, and deterministic PII/pattern additions.
+
+### Added
+
+- **`mode = "human_only"` approvals.** A broker `exec` that references a session alias answers `approval_required` with an approval id and queues a pending request in memory (TTL 600 s, max 64, single-use, bound to the exact project/session/cwd/argv/env); views expose no secret values — the command is shown as submitted (normally placeholders) and environment variable names only. Commands with no alias still run. CLI: `veilbridge exec` polls for a decision up to `VEILBRIDGE_APPROVAL_TIMEOUT_SECS` (default 120 s) and prints the request and approve instructions; `veilbridge approvals list|approve ID|deny ID` decide; timeout, deny or expiry runs nothing (fail closed). Dashboard: new Approvals page (`/approvals`, sidebar + route, 8 locales) with Approve/Deny for pending rows, backed by `GET /api/approvals` and `POST /api/approvals/decide` `{id, approve}` under the same auth/CSRF rules as other writes. MCP `exec` polls the same way and retries the approved command once.
+- **`veilbridge display [--project P] --session S [FILE]`** (stdin default): prints the text with reversible session aliases shown only when the effective display policy (user + managed policy layers' `restore_in_responses` or the 0600 `display-policy.toml`) is `display_only`; honors policy class overrides; secrets and redactions are never restored. Display-only and must never be fed back into agent context; there is still no restore command for agents. The dashboard Playground's "Show reversible values" button is the same display path via `POST /api/display` `{text, session}` → `{text, restored}` (daemon project `dashboard`, same auth/same-origin/CSRF rules as other writes); the Sessions page remains metadata only.
+- **`veilbridge scrub [--project P] [--session S] [FILE]`** (stdin default): replaces only registered secret values (raw and known encodings: base64, hex, URL/JSON, truncated, split) with placeholders; pattern and PII detectors do not run, so ordinary text is untouched. A policy class override still applies, and a broken policy falls back to the stored class so a scrub never leaves a value behind.
+- **`veilbridge run` at-exit transcript scrub.** After the agent exits, regular UTF-8 files (≤16 MiB, depth ≤8, symlinks skipped, atomic rewrite preserving permissions) modified during the run (2 s slack) in each agent's known plain-text transcript folders are scrubbed with the run's project/session, and the count of occurrences/files (or errors) is printed; it never fails the launch.
+- **Detection (deterministic, no NER or model).** New PII kinds: `passport` (6–9 digit candidate only when a passport keyword is within 40 bytes before or 20 bytes after; confidence 0.8), `address` (1–5 digit house number, 1–4 capitalized street tokens, street suffix, optional directional/unit; 0.75), and `name` (only after an honorific or an explicit name label followed by `:`/`=`; bare `name:` is not matched; 0.75). Seven new unknown-secret formats in `patterns.rs`: `gitlab-token`, `npm-token`, `pypi-token`, `huggingface-token`, `sendgrid-key`, `slack-webhook`, `databricks-token`; added to `pattern_recall` generated formats (each reported 100% recall, 0 of 2,000 missed, when run).
+
+### Changed
+
+- **Policy class changes apply in place.** When `classes.<name>` changes the class of a value already tokenized in the vault, sanitizing that value again reclassifies the stored token (re-sealed under the new class, old session aliases cleared) so placeholders, broker and display follow the policy layer (`use_only` ↔ `reversible`). A `redact` override still returns a redaction marker and the broker/display honor it; revoked tokens stay redacted.
+- **Docs and evidence.** New `EVIDENCE.md` maps claims and limits to evidence, test commands and outcomes; README, crate READMEs, `install.sh` example, web README and site docs updated for the 0.7.0 commands and limits.
+
+### Fixed
+
+- README's stale current-release line (said `v0.5.0`) and site current-release strings now say `v0.7.0`.
+- The hook/MCP/launcher IPC client reconnects once when the daemon closes an idle connection, so a long-running MCP server and the launcher's at-exit transcript scrub keep working after idle gaps.
+
+### Limits
+
+- Open-vocabulary free-text NER (arbitrary names/addresses in prose) is still not built and was explicitly skipped for this release; the new passport/address/name rules are heuristics and can false-positive (`first_name: String`, capitalized prose, a date after a passport keyword).
+- Cursor was explicitly skipped for this release: no gateway/egress wiring was added, and its interactive-prompt leak is unchanged. Transcript scrub is at-exit cleanup only: in-flight content is not prevented, and database-backed stores, files over 16 MiB and unregistered secrets are not covered.
+
 ## [0.6.0] - 2026-12-20
 
 Clear precedence status in the CLI and dashboard where a higher layer cannot be overridden.
@@ -152,7 +179,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.0
 [0.6.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.6.0
 [0.5.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.5.0
 [0.4.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.4.0

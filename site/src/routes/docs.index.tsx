@@ -35,7 +35,7 @@ const FAQ = [
   {
     question: 'Does it ever show my secret values?',
     answer:
-      'Not in the dashboard or the model context: the dashboard shows names and sources only, and the model sees placeholders such as <S1>, never the value. Reversible values can be shown on your screen only when you enable display-only restoration in the dashboard (your own ~/.veilbridge/display-policy.toml); the broker also resolves placeholders inside a child command\u2019s environment when it runs one. There is no restore command on purpose.',
+      'Not in the dashboard\u2019s secret lists or the model context: those lists show names and sources only, and the model sees placeholders such as <S1>, never the value. Reversible values can be shown on your screen only when display-only restoration is on (enabled by the user + managed policy layers\u2019 restore_in_responses or your own private ~/.veilbridge/display-policy.toml), through Claude Code\u2019s MessageDisplay hook, the display-only veilbridge display command, or the dashboard Playground\u2019s Show reversible values reveal (POST /api/display); the broker also resolves placeholders inside a child command\u2019s environment when it runs one. All display paths are display-only: their output must never be fed back into agent context, secrets and redactions are never restored, and there is still no restore command for agents.',
   },
   {
     question: 'What happens when the daemon is down?',
@@ -92,7 +92,7 @@ function DocsOverview() {
 
       <DocH2 id="quick-start">Quick start</DocH2>
       <DocP>
-        <InlineCode>v0.6.0</InlineCode> is out on GitHub Releases and installs on Linux (x86_64 or aarch64):
+        <InlineCode>v0.7.0</InlineCode> is out on GitHub Releases and installs on Linux (x86_64 or aarch64):
       </DocP>
       <CommandBlock label="install" command={INSTALL_COMMAND} />
       <DocP>

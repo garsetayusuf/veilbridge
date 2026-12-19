@@ -138,7 +138,9 @@
     "blocked": "已阻止",
     "withheld": "已保留",
     "now": "现在",
-    "refresh": "刷新"
+    "refresh": "刷新",
+    "jsonPayload": "JSON 数据",
+    "viewJson": "查看 JSON 数据"
   },
   "errors": {
     "sessionExpired": "会话已过期，请重新登录。",
@@ -457,6 +459,8 @@
     "colProject": "项目",
     "colFirstSeen": "首次出现",
     "colLastSeen": "最近出现",
-    "colRequests": "请求"
+    "colRequests": "请求",
+    "detailsTitle": "会话详情",
+    "viewDetails": "查看会话 {{session}}"
   }
 }

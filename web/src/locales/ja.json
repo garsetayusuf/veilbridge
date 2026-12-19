@@ -138,7 +138,9 @@
     "blocked": "ブロック",
     "withheld": "保留",
     "now": "現在",
-    "refresh": "更新"
+    "refresh": "更新",
+    "jsonPayload": "JSON ペイロード",
+    "viewJson": "JSON ペイロードを表示"
   },
   "errors": {
     "sessionExpired": "セッションの有効期限が切れました。再度サインインしてください。",
@@ -457,6 +459,8 @@
     "colProject": "プロジェクト",
     "colFirstSeen": "初回",
     "colLastSeen": "最終",
-    "colRequests": "リクエスト"
+    "colRequests": "リクエスト",
+    "detailsTitle": "セッションの詳細",
+    "viewDetails": "セッション {{session}} を表示"
   }
 }

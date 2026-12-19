@@ -161,22 +161,23 @@ function PolicyReadModel() {
       </h2>
       <p className="text-xs text-muted-foreground">{i18n.t('policies.readModelNote')}</p>
 
-      <form className="flex flex-wrap items-end gap-2" onSubmit={submit}>
-        <div className="min-w-56 flex-1 space-y-1.5">
-          <Label htmlFor="policy-project">{i18n.t('policies.projectLabel')}</Label>
+      <form className="space-y-1.5" onSubmit={submit}>
+        <Label htmlFor="policy-project">{i18n.t('policies.projectLabel')}</Label>
+        <div className="flex flex-col gap-2 sm:flex-row">
           <Input
             id="policy-project"
-            className="font-mono"
+            className="min-w-0 flex-1 font-mono sm:min-w-56"
             placeholder={i18n.t('policies.projectPlaceholder')}
             value={input}
             onChange={(event) => setInput(event.target.value)}
           />
-          <p className="text-xs text-muted-foreground">{i18n.t('policies.projectHint')}</p>
+          {/* The icon swaps for the spinner while loading, so the button keeps its width. */}
+          <Button type="submit" variant="outline" className="h-9 sm:shrink-0" loading={query.isFetching}>
+            {query.isFetching ? null : <RefreshCw aria-hidden="true" />}
+            {i18n.t('policies.refresh')}
+          </Button>
         </div>
-        <Button type="submit" variant="outline" loading={query.isFetching}>
-          <RefreshCw aria-hidden="true" />
-          {i18n.t('policies.refresh')}
-        </Button>
+        <p className="text-xs text-muted-foreground">{i18n.t('policies.projectHint')}</p>
       </form>
 
       {errors.length > 0 ? (

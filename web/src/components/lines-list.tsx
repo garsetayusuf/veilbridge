@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react'
-import { Search } from 'lucide-react'
+import { Maximize2, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { usePagination } from '@/lib/pagination'
 import { useDebouncedValue } from '@/lib/use-debounced'
 
+import { JsonDialog } from './json-dialog'
 import { PaginationBar } from './pagination-bar'
 import { StatusBadge, type Tone } from './status-badge'
 import { Button } from './ui/button'
@@ -53,6 +54,7 @@ function LinesList({
   const [agent, setAgent] = useState('all')
   const [event, setEvent] = useState('all')
   const [pageSize, setPageSize] = useState(20)
+  const [inspect, setInspect] = useState<{ value: unknown } | null>(null)
 
   const parsed = lines.map(parseLine)
   const agents = unique(parsed.map((entry) => entry.agent))
@@ -138,7 +140,11 @@ function LinesList({
         <>
           <ul key={pagination.page} aria-label={listLabel} className="divide-y divide-border">
             {rows.map((entry, index) => (
-              <LineRow key={`${pagination.start + index}-${entry.line}`} entry={entry} />
+              <LineRow
+                key={`${pagination.start + index}-${entry.line}`}
+                entry={entry}
+                onInspect={(value) => setInspect({ value })}
+              />
             ))}
           </ul>
           <PaginationBar
@@ -157,22 +163,24 @@ function LinesList({
           </Button>
         </div>
       ) : null}
+
+      <JsonDialog
+        open={inspect !== null}
+        onClose={() => setInspect(null)}
+        title={t('common.jsonPayload')}
+        data={inspect?.value ?? null}
+      />
     </>
   )
 }
 
-/** Structured, never a raw wall: time, agent, event and reason - no hover on non-clickable rows. */
-function LineRow({ entry }: { entry: ParsedLine }) {
-  if (!entry.unix) {
-    return (
-      <li className="px-4 py-2 font-mono text-[13px] leading-5 break-words whitespace-pre-wrap text-muted-foreground">
-        {entry.line}
-      </li>
-    )
-  }
+/** Structured, never a raw wall: time, agent, event and reason - hover only when the row opens JSON. */
+function LineRow({ entry, onInspect }: { entry: ParsedLine; onInspect: (value: unknown) => void }) {
+  const { t } = useTranslation()
+  const payload = jsonPayload(entry)
 
-  return (
-    <li className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2 text-[13px]">
+  const body = entry.unix ? (
+    <>
       <span className="shrink-0 font-mono text-xs text-faint">{formatUnix(entry.unix)}</span>
       {entry.agent ? (
         <span className="shrink-0 rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-xs">
@@ -181,8 +189,48 @@ function LineRow({ entry }: { entry: ParsedLine }) {
       ) : null}
       {entry.event ? <StatusBadge tone={eventTones[entry.event] ?? 'neutral'}>{entry.event}</StatusBadge> : null}
       {entry.reason ? <span className="min-w-0 break-words text-muted-foreground">{entry.reason}</span> : null}
+    </>
+  ) : (
+    <span className="font-mono text-[13px] leading-5 break-words whitespace-pre-wrap text-muted-foreground">
+      {entry.line}
+    </span>
+  )
+
+  if (!payload) {
+    return (
+      <li className={`flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2 ${entry.unix ? 'text-[13px]' : ''}`}>
+        {body}
+      </li>
+    )
+  }
+
+  return (
+    <li>
+      <button
+        type="button"
+        aria-label={t('common.viewJson')}
+        title={t('common.viewJson')}
+        onClick={() => onInspect(payload)}
+        className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2 text-left text-[13px] transition-colors duration-[120ms] hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+      >
+        {body}
+        <Maximize2 className="ml-auto size-3.5 shrink-0 self-center text-faint" aria-hidden="true" />
+      </button>
     </li>
   )
+}
+
+/** The row's reason, or the whole line when it was not structured, parsed as a JSON object/array. */
+function jsonPayload(entry: ParsedLine): unknown | null {
+  const text = entry.unix ? entry.reason : entry.line
+  const trimmed = text.trim()
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null
+  try {
+    const value: unknown = JSON.parse(trimmed)
+    return typeof value === 'object' && value !== null ? value : null
+  } catch {
+    return null
+  }
 }
 
 function parseLine(line: string): ParsedLine {

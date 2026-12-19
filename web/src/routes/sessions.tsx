@@ -1,7 +1,10 @@
+import { useState } from 'react'
+
 import { useQuery } from '@tanstack/react-query'
 import { Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { JsonDialog } from '@/components/json-dialog'
 import { PageHeader } from '@/components/page-header'
 import { ErrorState, LoadingRows } from '@/components/query-states'
 import { Button } from '@/components/ui/button'
@@ -22,6 +25,7 @@ function SessionsPage() {
     refetchIntervalInBackground: false, // pauses while the tab is hidden
   })
 
+  const [inspect, setInspect] = useState<SessionEntry | null>(null)
   const sessions = query.data?.sessions ?? []
 
   return (
@@ -56,7 +60,11 @@ function SessionsPage() {
               </TableHeader>
               <TableBody>
                 {sessions.map((session) => (
-                  <SessionRow key={`${session.session}-${session.project}`} session={session} />
+                  <SessionRow
+                    key={`${session.session}-${session.project}`}
+                    session={session}
+                    onInspect={setInspect}
+                  />
                 ))}
               </TableBody>
             </Table>
@@ -65,17 +73,36 @@ function SessionsPage() {
           <ErrorState error={query.error} subject={t('sessions.subject')} onRetry={() => void query.refetch()} />
         )}
       </Card>
+
+      <JsonDialog
+        open={inspect !== null}
+        onClose={() => setInspect(null)}
+        title={t('sessions.detailsTitle')}
+        data={inspect}
+      />
     </div>
   )
 }
 
-function SessionRow({ session }: { session: SessionEntry }) {
+function SessionRow({ session, onInspect }: { session: SessionEntry; onInspect: (session: SessionEntry) => void }) {
   const { t, i18n } = useTranslation()
   const first = toDate(session.first_seen)
   const last = toDate(session.last_seen)
 
   return (
-    <TableRow className="h-12 hover:bg-surface-raised">
+    <TableRow
+      className="h-12 cursor-pointer hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+      tabIndex={0}
+      role="button"
+      aria-label={t('sessions.viewDetails', { session: session.session })}
+      onClick={() => onInspect(session)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onInspect(session)
+        }
+      }}
+    >
       <TableCell className="max-w-56 truncate px-4 font-mono text-[13px]" title={session.session}>
         {session.session}
       </TableCell>

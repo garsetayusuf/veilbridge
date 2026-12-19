@@ -138,7 +138,9 @@
     "blocked": "Diblokir",
     "withheld": "Ditahan",
     "now": "sekarang",
-    "refresh": "Muat ulang"
+    "refresh": "Muat ulang",
+    "jsonPayload": "Muatan JSON",
+    "viewJson": "Lihat muatan JSON"
   },
   "errors": {
     "sessionExpired": "Sesi Anda berakhir. Masuk lagi.",
@@ -457,6 +459,8 @@
     "colProject": "Proyek",
     "colFirstSeen": "Pertama terlihat",
     "colLastSeen": "Terakhir terlihat",
-    "colRequests": "Permintaan"
+    "colRequests": "Permintaan",
+    "detailsTitle": "Detail sesi",
+    "viewDetails": "Lihat sesi {{session}}"
   }
 }

@@ -255,12 +255,11 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
                       </TableCell>
                       <TableCell className="px-4">
                         <Button
-                          variant="ghost"
+                          variant="destructive"
                           size="icon"
                           aria-label={i18n.t('secrets.removeSecretNamed', { name: secret.name })}
                           title={i18n.t('secrets.removeSecret')}
                           onClick={() => setRemoveTarget(secret)}
-                          className="text-muted-foreground hover:text-danger"
                         >
                           <Trash2 aria-hidden="true" />
                         </Button>

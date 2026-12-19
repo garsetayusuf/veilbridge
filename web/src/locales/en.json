@@ -33,7 +33,9 @@
     "blocked": "Blocked",
     "withheld": "Withheld",
     "now": "now",
-    "refresh": "Refresh"
+    "refresh": "Refresh",
+    "jsonPayload": "JSON payload",
+    "viewJson": "View JSON payload"
   },
   "shell": {
     "nav": {
@@ -457,6 +459,8 @@
     "colProject": "Project",
     "colFirstSeen": "First seen",
     "colLastSeen": "Last seen",
-    "colRequests": "Requests"
+    "colRequests": "Requests",
+    "detailsTitle": "Session details",
+    "viewDetails": "View session {{session}}"
   }
 }

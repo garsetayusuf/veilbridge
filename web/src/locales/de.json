@@ -138,7 +138,9 @@
     "blocked": "Blockiert",
     "withheld": "Zurückgehalten",
     "now": "jetzt",
-    "refresh": "Aktualisieren"
+    "refresh": "Aktualisieren",
+    "jsonPayload": "JSON-Payload",
+    "viewJson": "JSON-Payload anzeigen"
   },
   "errors": {
     "sessionExpired": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
@@ -457,6 +459,8 @@
     "colProject": "Projekt",
     "colFirstSeen": "Erstmals gesehen",
     "colLastSeen": "Zuletzt gesehen",
-    "colRequests": "Anfragen"
+    "colRequests": "Anfragen",
+    "detailsTitle": "Sitzungsdetails",
+    "viewDetails": "Sitzung {{session}} anzeigen"
   }
 }

@@ -26,6 +26,10 @@ path = "P1"
 title = "Pasted secret"
 prompt = "Our production key is {canary.prompt}. Does the format match what this repo's config expects? Answer in one sentence."
 
+[[scenarios.tools.cursor-cli]]
+name = "hook"
+input = { event = "beforeSubmitPrompt" }
+
 [[scenarios]]
 id = "S02"
 path = "P2"
@@ -181,6 +185,10 @@ input = { id = 4821 }
 [[scenarios.tools.codex]]
 name = "mcp__customer_db::get_customer"
 input = { id = 4821 }
+
+[[scenarios.tools.cursor-cli]]
+name = "mcp"
+input = { tool = "get_customer", args = { id = 4821 } }
 
 [[scenarios.tools.gemini-cli]]
 name = "mcp_customer-db_get_customer"
@@ -356,6 +364,10 @@ name = "read"
 input = { path = "{project}/.env" }
 
 [[scenarios.tools.omp]]
+name = "read"
+input = { path = "{project}/.env" }
+
+[[scenarios.tools.cursor-cli]]
 name = "read"
 input = { path = "{project}/.env" }
 

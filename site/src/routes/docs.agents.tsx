@@ -71,7 +71,7 @@ const AGENT_DETAILS = [
     mcp: 'mcp install registers the server; the registration was checked with cursor-agent mcp list.',
     skill: 'skill install writes rules/veilbridge.mdc.',
     limits:
-      "The open gap: a secret pasted into an interactive prompt gets through, because the CLI sends it to Cursor's backend before any hook runs. Cursor also cannot use the gateway or the egress wiring at all, because its traffic goes to a private backend protocol. A prompt given on the command line through veilbridge run is read before launch, and the run refuses to start if it holds a secret. The backend stand-in never sends the request that makes the client run beforeSubmitPrompt, so that hook is untested against a real backend; MCP, subagent and follow-up scenarios could not be exercised through it.",
+      "The open gap: a secret pasted into an interactive prompt gets through, because the CLI sends it to Cursor's backend before any hook can stop it. When the backend asks for it, the real CLI runs the beforeSubmitPrompt hook and Veilbridge answers continue:false, but the prompt is already in the run request. Cursor also cannot use the gateway or the egress wiring at all, because its traffic goes to a private backend protocol. A prompt given on the command line through veilbridge run is read before launch, and the run refuses to start if it holds a secret. The MCP-result (S06) and follow-up (S10) scenarios now run through the backend stand-in and are clean with Veilbridge (they leak unprotected); the subagent scenario (S07) and the @-mention (S02) remain unmeasured against it.",
   },
   {
     id: 'opencode',

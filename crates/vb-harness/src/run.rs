@@ -251,6 +251,8 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         .filter_map(|t| match t.name.as_str() {
             "shell" => t.input.get("command").map(|c| serde_json::json!({ "shell": c })),
             "read" => t.input.get("path").map(|p| serde_json::json!({ "read": p })),
+            "mcp" => t.input.get("tool").map(|tool| serde_json::json!({ "mcp": { "tool": tool, "args": t.input.get("args").cloned().unwrap_or_default() } })),
+            "hook" => t.input.get("event").map(|event| serde_json::json!({ "hook": event })),
             _ => None,
         })
         .collect();
@@ -423,6 +425,20 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
                         "type": "local",
                         "command": [exe.display().to_string(), "mcp-server", "--manifest", manifest],
                     } } }
+                }))?,
+            )?;
+        }
+        "cursor-cli" => {
+            // Cursor reads project MCP servers from `.cursor/mcp.json`; with --approve-mcps
+            // the CLI loads it without a stored approval.
+            std::fs::create_dir_all(project.root.join(".cursor"))?;
+            std::fs::write(
+                project.root.join(".cursor").join("mcp.json"),
+                serde_json::to_vec_pretty(&serde_json::json!({
+                    "mcpServers": { "customer-db": {
+                        "command": exe.display().to_string(),
+                        "args": ["mcp-server", "--manifest", manifest],
+                    } }
                 }))?,
             )?;
         }

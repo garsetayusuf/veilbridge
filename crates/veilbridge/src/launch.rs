@@ -163,6 +163,10 @@ pub fn ensure_daemon(home: &Path, socket: &Path) -> Result<Option<u32>> {
     bail!("the daemon did not start; run `veilbridge serve daemon` to see why")
 }
 
+/// M5 network sealing (network namespace / Landlock TCP port pinning) is disabled:
+/// the launcher keeps the implementation below but never activates it from the CLI.
+const M5_ENABLED: bool = false;
+
 pub struct RunOptions {
     pub target: String,
     pub args: Vec<String>,
@@ -219,9 +223,6 @@ fn apply_strict(strict: Strict, opts: &RunOptions) -> Result<LaunchSeal, String>
             }
             if !opts.landlock {
                 return Err("strict = required forbids --no-landlock".into());
-            }
-            if !opts.net_seal {
-                return Err("strict = required forbids --no-net-seal".into());
             }
             Ok(LaunchSeal {
                 require_managed: true,
@@ -386,7 +387,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     }
     // On Linux the sealed run gets its own network namespace; the gateway and egress
     // proxy are reached through private Unix sockets bridged onto loopback inside it.
-    let netns_candidate = cfg!(target_os = "linux") && seal_opts.landlock && opts.net_seal && crate::landlock::abi().is_some();
+    let netns_candidate = M5_ENABLED && cfg!(target_os = "linux") && seal_opts.landlock && opts.net_seal && crate::landlock::abi().is_some();
     let mut run_sockets = RunSockets { paths: Vec::new(), forwards: Vec::new() };
     let run_dir = opts.home.join("run");
     let gw_sock: Option<PathBuf> = netns_candidate.then(|| run_dir.join(format!("gw-{}.sock", std::process::id())));
@@ -569,14 +570,10 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         all_ports.sort_unstable();
         all_ports.dedup();
     }
-    let net_ports: Vec<u16> = if opts.net_seal { all_ports.clone() } else { Vec::new() };
-    let net_unsupported = seal && !net_ports.is_empty() && !netns_candidate && !crate::landlock::net_supported();
+    let net_ports: Vec<u16> = if M5_ENABLED && opts.net_seal { all_ports.clone() } else { Vec::new() };
+    let net_unsupported = M5_ENABLED && seal && !net_ports.is_empty() && !netns_candidate && !crate::landlock::net_supported();
     if seal_opts.require_seal && (!seal || net_unsupported) {
-        let why = if !seal {
-            "file sealing is unavailable here (Linux with Landlock is needed)"
-        } else {
-            "TCP egress pinning is unavailable here (Linux with Landlock ABI 4+ is needed)"
-        };
+        let why = "file sealing is unavailable here (Linux with Landlock is needed)";
         eprintln!("veilbridge: not starting {}: {why}, and --require-seal or strict = required was given.", opts.target);
         stop_gateway(&mut dashboard_child);
         stop_gateway(&mut gateway_child);
@@ -912,7 +909,7 @@ mod tests {
             egress_allow: vec![],
             dashboard: false,
             landlock,
-            net_seal: true,
+            net_seal: false,
             net_allow: vec![],
             require_seal,
             check_every: Duration::from_secs(5),
@@ -937,10 +934,6 @@ mod tests {
         assert!(err.contains("--allow-unprotected"), "{err}");
         let err = apply_strict(Strict::Required, &strict_run_opts(false, false, false, false)).unwrap_err();
         assert!(err.contains("--no-landlock"), "{err}");
-        let mut no_net = strict_run_opts(false, false, false, true);
-        no_net.net_seal = false;
-        let err = apply_strict(Strict::Required, &no_net).unwrap_err();
-        assert!(err.contains("--no-net-seal"), "{err}");
     }
 
     #[test]

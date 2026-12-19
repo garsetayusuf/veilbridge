@@ -8,7 +8,8 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
-const VERSION = 'v0.4.0'
+const VERSION = 'v0.5.0'
+const VERSION_040 = 'v0.4.0'
 const VERSION_030 = 'v0.3.0'
 const VERSION_022 = 'v0.2.2'
 const VERSION_021 = 'v0.2.1'
@@ -18,6 +19,12 @@ const BETA = 'v0.1.0-beta.1'
 const ALPHA2 = 'v0.1.0-alpha.2'
 const PREVIOUS = 'v0.1.0-alpha.1'
 const DATE = '2026-12-19'
+
+const CHANGES_050 = [
+  'Disabled M5 network sealing: the Linux network namespace and Landlock TCP port pinning stay in the tree but are no longer wired into the launcher, and their CLI surface is removed (--no-net-seal, --net-allow, the hidden relay/forward helpers and internal Unix-socket flags). Egress control is the egress proxy plus the shell-command rule; Landlock file sealing still protects the daemon key, vault and policy files.',
+  'Dashboard JSON dialogs: the Copy action now lives inside the code block header, and Activity/Audit JSON dialogs show the entry agent badge and event (for example PreToolUse) beside the title.',
+  'Release v0.5.0; Python/Windows CI fixes and tests unchanged.',
+] as const
 
 const CHANGES_040 = [
   'Network namespace sealing (Linux): the seal helper enters a user + network namespace (preserving the caller uid so agents do not see root), brings loopback up, and starts relays inside it that forward the gateway and egress-proxy ports to private host Unix sockets; TCP, UDP, DNS, QUIC and ICMP have no route out. --net-allow PORT adds a host-loopback forwarder and relay; --no-net-seal opts out; Landlock ABI 4+ TCP port pinning is the fallback where user namespaces are restricted; --require-seal/strict = required fail only when neither works.',
@@ -96,13 +103,36 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
-        <section aria-labelledby="v0-4-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+        <section aria-labelledby="v0-5-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 id="v0-4-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+            <h2 id="v0-5-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
               Latest
+            </Badge>
+            <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
+              2026-12-20
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            M5 network sealing disabled and removed from the CLI; JSON dialogs show agent/event context and copy from the code block.
+          </p>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Changed</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {CHANGES_050.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section aria-labelledby="v0-4-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-4-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_040}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Stable
             </Badge>
             <time dateTime={DATE} className="font-mono text-xs text-faint">
               {DATE}

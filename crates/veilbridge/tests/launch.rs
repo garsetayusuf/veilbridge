@@ -607,35 +607,35 @@ fn strict_required_refuses_opt_out_flags_and_targets_without_a_gateway() {
     assert!(o.status.success(), "{}", text(&o));
 }
 
-#[cfg(target_os = "linux")]
 #[test]
-fn a_sealed_launch_pins_tcp_connect_to_the_proxy_ports() {
-    if !veilbridge::landlock::net_supported() {
-        eprintln!("skipped: this kernel has no Landlock network rights (needs ABI 4+)");
-        return;
-    }
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let direct = listener.local_addr().unwrap().port();
+fn m5_network_flags_and_commands_are_removed_from_the_cli() {
     let d = tempfile::tempdir().unwrap();
     let home = d.path().join("home");
-    let script = r#"
-p=${HTTPS_PROXY#http://}; h=${p%:*}; pt=${p##*:}
-if timeout 2 bash -c "exec 3<>/dev/tcp/$h/$pt" 2>/dev/null; then echo proxy-open; else echo proxy-blocked; fi
-if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/$TEST_DIRECT_PORT" 2>/dev/null; then echo direct-open; else echo direct-blocked; fi
-"#;
-    let run = |extra: &[&str]| {
-        let mut cmd = vb(&home);
-        cmd.args(["run", "--allow-unprotected"]).args(extra).args(["sh", "--", "-c", script]);
-        cmd.env("TEST_DIRECT_PORT", direct.to_string());
-        let o = cmd.output().unwrap();
-        assert!(o.status.success(), "{}", text(&o));
-        String::from_utf8_lossy(&o.stdout).to_string()
-    };
-    let sealed = run(&[]);
-    assert!(sealed.contains("proxy-open"), "the proxy port must stay reachable: {sealed}");
-    assert!(sealed.contains("direct-blocked"), "a direct TCP connect bypassed the seal: {sealed}");
-    let allowed = run(&["--net-allow", &direct.to_string()]);
-    assert!(allowed.contains("direct-open"), "--net-allow must open that port: {allowed}");
-    let unsealed = run(&["--no-net-seal"]);
-    assert!(unsealed.contains("direct-open"), "--no-net-seal must leave TCP open: {unsealed}");
+    for args in [
+        vec!["run", "--no-net-seal", "sh"],
+        vec!["run", "--net-allow", "8080", "sh"],
+        vec!["relay", "--port", "8080", "--unix", "/tmp/x"],
+        vec!["forward", "--unix", "/tmp/x", "--target", "127.0.0.1:8080"],
+        vec!["serve", "gateway", "--unix-socket", "/tmp/x"],
+        vec!["serve", "egress", "--unix-socket", "/tmp/x"],
+    ] {
+        let o = vb(&home).args(&args).output().unwrap();
+        assert!(!o.status.success(), "M5 option still accepted: {args:?}");
+        let err = text(&o);
+        assert!(err.contains("unexpected argument") || err.contains("unrecognized subcommand"), "{args:?}: {err}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn m5_network_sealing_is_disabled_so_direct_tcp_is_not_pinned() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    let script = format!("timeout 2 bash -c 'exec 3<>/dev/tcp/127.0.0.1/{port}' 2>/dev/null && echo direct-open || echo direct-blocked");
+    let o = vb(&home).args(["run", "--allow-unprotected", "sh", "--", "-c", &script]).output().unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(out.contains("direct-open"), "M5 network sealing ran while disabled: {out}");
 }

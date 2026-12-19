@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.5.0] - 2026-12-20
+
+M5 network sealing disabled and removed from the CLI; dashboard JSON dialog improvements.
+
+### Changed
+
+- **M5 network sealing disabled and removed from the command surface.** The Linux network-namespace sealing, Landlock TCP port pinning, Unix-socket relays and host forwarders stay in the tree but are no longer wired into the launcher: `--no-net-seal` and `--net-allow` are gone from `run`/`shell`, and the hidden `relay`/`forward` helpers and internal `--unix-socket` gateway/egress flags are gone. `veilbridge run` no longer creates a network namespace or installs Landlock TCP rules; `--require-seal` and `strict = "required"` cover Landlock file sealing only (key, vault, `policy.toml`, `display-policy.toml`). Egress control is the egress proxy plus the shell-command rule. M6 sealing remains not built.
+- **Dashboard JSON dialog:** the Copy action moved into the code block header; Activity/Audit JSON dialogs show the entry's agent badge and event (for example `PreToolUse`) beside the title.
+- Cross-platform test fixes for Windows path separators and Unix-only tests.
+
 ## [0.4.0] - 2026-12-19
 
 Linux agents launched by `veilbridge run` are sealed in a loopback-only network namespace.
@@ -132,7 +142,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.5.0
 [0.4.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.4.0
 [0.3.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.3.0
 [0.2.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.2

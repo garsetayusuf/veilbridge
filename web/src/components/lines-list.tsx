@@ -54,7 +54,7 @@ function LinesList({
   const [agent, setAgent] = useState('all')
   const [event, setEvent] = useState('all')
   const [pageSize, setPageSize] = useState(20)
-  const [inspect, setInspect] = useState<{ value: unknown } | null>(null)
+  const [inspect, setInspect] = useState<{ value: unknown; agent: string | null; event: string | null } | null>(null)
 
   const parsed = lines.map(parseLine)
   const agents = unique(parsed.map((entry) => entry.agent))
@@ -143,7 +143,7 @@ function LinesList({
               <LineRow
                 key={`${pagination.start + index}-${entry.line}`}
                 entry={entry}
-                onInspect={(value) => setInspect({ value })}
+                onInspect={(value, agent, event) => setInspect({ value, agent, event })}
               />
             ))}
           </ul>
@@ -168,6 +168,20 @@ function LinesList({
         open={inspect !== null}
         onClose={() => setInspect(null)}
         title={t('common.jsonPayload')}
+        meta={
+          inspect ? (
+            <>
+              {inspect.agent ? (
+                <span className="rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-xs">
+                  {inspect.agent}
+                </span>
+              ) : null}
+              {inspect.event ? (
+                <StatusBadge tone={eventTones[inspect.event] ?? 'neutral'}>{inspect.event}</StatusBadge>
+              ) : null}
+            </>
+          ) : null
+        }
         data={inspect?.value ?? null}
       />
     </>
@@ -175,7 +189,13 @@ function LinesList({
 }
 
 /** Structured, never a raw wall: time, agent, event and reason - hover only when the row opens JSON. */
-function LineRow({ entry, onInspect }: { entry: ParsedLine; onInspect: (value: unknown) => void }) {
+function LineRow({
+  entry,
+  onInspect,
+}: {
+  entry: ParsedLine
+  onInspect: (value: unknown, agent: string | null, event: string | null) => void
+}) {
   const { t } = useTranslation()
   const payload = jsonPayload(entry)
 
@@ -210,7 +230,7 @@ function LineRow({ entry, onInspect }: { entry: ParsedLine; onInspect: (value: u
         type="button"
         aria-label={t('common.viewJson')}
         title={t('common.viewJson')}
-        onClick={() => onInspect(payload)}
+        onClick={() => onInspect(payload, entry.agent, entry.event)}
         className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2 text-left text-[13px] transition-colors duration-[120ms] hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
       >
         {body}

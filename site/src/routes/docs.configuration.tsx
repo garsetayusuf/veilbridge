@@ -116,12 +116,11 @@ function ConfigurationPage() {
           does not support SOCKS or proxy authentication).
         </li>
         <li>
-          On Linux the sealed run enters a loopback-only user + network namespace whose gateway and egress-proxy ports
-          are bridged through private Unix sockets, so TCP, UDP, DNS, QUIC and ICMP have no route out.{' '}
-          <InlineCode>--net-allow PORT</InlineCode> adds a host-loopback forwarder for a local service;{' '}
-          <InlineCode>--no-net-seal</InlineCode> opts out. Where user namespaces are restricted it falls back to
-          Landlock ABI 4+ TCP port pinning (port-scoped; no UDP/DNS), and <InlineCode>--require-seal</InlineCode>{' '}
-          refuses when neither works. Host Unix sockets (for example a container runtime socket) remain reachable.
+          On Linux, Landlock file sealing makes the daemon&apos;s key, vault and policy files unreadable to the
+          launched agent; <InlineCode>--require-seal</InlineCode> refuses to start when file sealing is unavailable.{' '}
+          <InlineCode>--no-landlock</InlineCode> turns it off. OS-level network sealing (M5) is disabled in this
+          release and its flags are removed from the CLI, so egress control is the egress proxy plus the
+          shell-command rule.
         </li>
         <li>
           <InlineCode>veilbridge shell</InlineCode> does the same scrubbing for a shell, for agents that have no
@@ -189,10 +188,10 @@ function ConfigurationPage() {
         </li>
         <li>
           <InlineCode>strict</InlineCode>: <InlineCode>off</InlineCode> leaves the launcher flags alone;{' '}
-          <InlineCode>preferred</InlineCode> warns when hooks are user-level or sealing is unavailable;{' '}
-          <InlineCode>required</InlineCode> demands managed hooks and a gateway-mediated sealed run, refusing{' '}
-          <InlineCode>--allow-unprotected</InlineCode>, <InlineCode>--no-landlock</InlineCode>,{' '}
-          <InlineCode>--no-net-seal</InlineCode> and targets with no gateway (including Cursor).
+          <InlineCode>preferred</InlineCode> warns when hooks are user-level or file sealing is unavailable;{' '}
+          <InlineCode>required</InlineCode> demands managed hooks and a gateway-mediated file-sealed run, refusing{' '}
+          <InlineCode>--allow-unprotected</InlineCode>, <InlineCode>--no-landlock</InlineCode> and targets with no
+          gateway (including Cursor).
         </li>
       </DocUl>
       <DocP>

@@ -109,12 +109,9 @@ function SecurityPage() {
         </li>
       </DocUl>
 
-      <Callout tone="warning" title="Egress sealing is a Linux network namespace with documented edges">
-        On Linux, a launched agent runs in a loopback-only user + network namespace whose gateway and egress-proxy
-        ports are bridged through private Unix sockets, so TCP, UDP, DNS, QUIC and ICMP have no route out. Where user
-        namespaces are restricted it falls back to Landlock ABI 4+ TCP port pinning (port-scoped; no UDP/DNS). Host
-        Unix sockets remain reachable from inside the namespace, so a local daemon such as a container runtime socket
-        can still reach the network; Cursor gets no gateway/egress wiring and therefore no namespace.
+      <Callout tone="warning" title="Egress sealing is proxy-based, not OS-level">
+        A process that ignores proxy environment variables, connects by raw IP, or tunnels DNS still bypasses the
+        egress proxy. OS-level network sealing (M5) is disabled in this release and its flags are removed from the CLI.
       </Callout>
 
       <Callout tone="info" title="Fail closed is the default">

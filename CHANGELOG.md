@@ -9,6 +9,7 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 ### Changed
 
 - Cursor CLI in the canary harness: the backend stand-in now speaks the subagent exec message and continues the script across the subagent's second stream, so the subagent-read scenario (S07) runs. It leaks unprotected and is clean with Veilbridge (the subagent's read is denied). Cursor's remaining unmeasured cell is the `@`-mention (S02).
+- README limits: the egress proxy connects directly and does not chain to an upstream HTTP proxy; on a machine that needs one (a sandbox VM with a local proxy), run with `--no-egress` or give the proxy direct network access. Found while verifying the release on a fresh Linux VM.
 
 ## [0.1.0] - 2026-12-19
 

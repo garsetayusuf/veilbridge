@@ -250,15 +250,6 @@ enum Command {
         #[arg(long)]
         no_activate: bool,
     },
-    /// Deprecated: use `secret discover`. Kept for one release; prints a notice.
-    #[command(hide = true)]
-    Discover {
-        /// The folder to look in (default: the current directory).
-        dir: Option<PathBuf>,
-        /// Also look for the usual credential files in your home folder.
-        #[arg(long)]
-        include_home: bool,
-    },
 }
 
 #[derive(Subcommand)]
@@ -968,10 +959,6 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Secret(SecretCommand::Discover { dir, include_home }) => discover(&home, dir, include_home),
-        Command::Discover { dir, include_home } => {
-            eprintln!("discover is now secret discover");
-            discover(&home, dir, include_home)
-        }
     }
 }
 

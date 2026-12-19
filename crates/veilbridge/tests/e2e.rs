@@ -148,7 +148,7 @@ fn import_a_credential_file_and_list_what_was_found_without_showing_values() {
     std::fs::create_dir_all(env.parent().unwrap()).unwrap();
     std::fs::write(&env, format!("APP_ENV=production\nPORT=8080\nOPENAI_API_KEY={KEY}\nDATABASE_URL={DB}\n")).unwrap();
 
-    let disc = cli(&home, &["discover", dir.path().to_str().unwrap()], "");
+    let disc = cli(&home, &["secret", "discover", dir.path().to_str().unwrap()], "");
     assert!(out(&disc).contains("DotEnv") && out(&disc).contains(".env"), "{}", out(&disc));
     assert!(err(&disc).contains("nothing was read"));
     assert_eq!(out(&cli(&home, &["status"], "")).matches("0 secrets known").count(), 1, "discovering imported nothing");
@@ -651,21 +651,24 @@ fn every_agent_alias_resolves_the_same_for_hooks_mcp_skill_and_run() {
 }
 
 #[test]
-fn discover_is_now_secret_discover_with_the_same_output() {
+fn discover_is_gone_and_secret_discover_is_unchanged() {
     let (d, home) = setup();
     let _daemon = Daemon::start(&home);
     let project = d.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
     std::fs::write(project.join(".env"), "KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP\n").unwrap();
     let root = project.to_str().unwrap();
+    // The removed alias fails like any unknown command: no hint, no shim.
     let old = cli(&home, &["discover", root], "");
+    assert_eq!(code(&old), 2);
+    assert!(err(&old).contains("unrecognized subcommand"), "{}", err(&old));
+    // The real command is unchanged.
     let new = cli(&home, &["secret", "discover", root], "");
-    assert_eq!(code(&old), code(&new));
-    assert_eq!(out(&old), out(&new), "the deprecated alias must print the same list");
-    assert!(out(&old).contains(".env"), "{}", out(&old));
-    assert!(err(&old).contains("discover is now secret discover"), "{}", err(&old));
-    assert!(!err(&new).contains("discover is now"), "{}", err(&new));
-    // The hidden alias is gone from --help, the new command is there.
+    assert_eq!(code(&new), 0);
+    assert!(out(&new).contains(".env"), "{}", out(&new));
+    let again = cli(&home, &["secret", "discover", root], "");
+    assert_eq!(out(&again), out(&new));
+    // Listed under secret, not at the top level.
     let help = cli(&home, &["--help"], "");
     assert!(!out(&help).contains("discover"), "{}", out(&help));
     let help = cli(&home, &["secret", "--help"], "");

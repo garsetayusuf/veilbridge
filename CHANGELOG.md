@@ -22,6 +22,7 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ### Changed
 
+- **oh-my-pi managed install warns when it is shadowed:** if another `omp` comes before the system folder on `PATH`, `hooks install omp --managed` says so, because that shell would start the real program without Veilbridge's wrapper (`veilbridge run omp` is the way to be sure).
 - **`run`/`shell` help grouped:** the shared flags are grouped by purpose (Environment, Protection, Services, Locations, Tuning) and `-h` shows only the everyday ones, ending with a pointer to `--help` for the rest.
 
 ## [0.7.2] - 2026-12-20

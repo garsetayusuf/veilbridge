@@ -385,7 +385,32 @@ const OMP_LINK: &str = "omp-link-target";
 /// invocation of the real binary skips it; `veilbridge run omp` is the way to be sure.
 pub fn install_omp(paths: &Paths, exe: &Path) -> Result<usize> {
     let real = resolve_real_omp(&paths.system_dir).context("cannot find the real `omp` on PATH")?;
-    install_omp_with(paths, exe, &real)
+    let n = install_omp_with(paths, exe, &real)?;
+    // The wrapper only protects `omp` when its folder comes first on PATH: an earlier
+    // real omp silently wins, and the agent runs unprotected.
+    if let Some(shadow) = earlier_omp(&paths.system_dir, &std::env::var_os("PATH").unwrap_or_default()) {
+        eprintln!(
+            "veilbridge: warning: {} comes before {} on PATH, so `omp` started from this shell skips Veilbridge's wrapper. Put {} first, or start it with `veilbridge run omp`.",
+            shadow.display(),
+            paths.system_dir.display(),
+            paths.system_dir.display()
+        );
+    }
+    Ok(n)
+}
+
+/// An `omp` on `path` that comes before the wrapper's folder, so it wins the lookup.
+fn earlier_omp(system_dir: &Path, path: &std::ffi::OsStr) -> Option<PathBuf> {
+    for dir in std::env::split_paths(path) {
+        if dir == system_dir {
+            return None;
+        }
+        let candidate = dir.join("omp");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 /// The real `omp`: another one on PATH, else the target of the symlink in
@@ -625,6 +650,25 @@ mod tests {
         assert!(!w.contains(p.system_dir.join("omp").to_str().unwrap()), "the wrapper must not run itself");
         assert_eq!(uninstall_omp(&p).unwrap(), 2);
         assert!(!p.system_dir.join("omp").exists());
+    }
+
+    #[test]
+    fn an_earlier_omp_on_path_is_reported() {
+        let d = tempfile::tempdir().unwrap();
+        let wrapper_dir = d.path().join("system");
+        std::fs::create_dir_all(&wrapper_dir).unwrap();
+        let earlier = d.path().join("earlier");
+        std::fs::create_dir_all(&earlier).unwrap();
+        std::fs::write(earlier.join("omp"), "#!/bin/sh\n").unwrap();
+        let path = |parts: &[&Path]| std::env::join_paths(parts.iter().map(|p| p.to_path_buf())).unwrap();
+        // An earlier omp shadows the wrapper.
+        assert_eq!(earlier_omp(&wrapper_dir, &path(&[&earlier, &wrapper_dir])), Some(earlier.join("omp")));
+        // The wrapper first: nothing shadows it.
+        assert_eq!(earlier_omp(&wrapper_dir, &path(&[&wrapper_dir, &earlier])), None);
+        // The wrapper missing from PATH: the only omp still wins.
+        assert_eq!(earlier_omp(&wrapper_dir, &path(&[&earlier])), Some(earlier.join("omp")));
+        // Nothing anywhere.
+        assert_eq!(earlier_omp(&wrapper_dir, &path(&[&wrapper_dir])), None);
     }
 
     #[test]

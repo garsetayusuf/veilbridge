@@ -11,6 +11,7 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 - Cursor CLI in the canary harness: the backend stand-in now speaks the subagent exec message and continues the script across the subagent's second stream, so the subagent-read scenario (S07) runs. It leaks unprotected and is clean with Veilbridge (the subagent's read is denied). Measured through the launcher (`veilbridge run cursor`), the full suite is clean or blocked, with S01 blocked before launch and only the headless `@`-mention (S02) inconclusive.
 - Machine-checkable release gate: `vb-harness gate --dir <sweep dir>` checks a protected sweep against `harness/gate.toml` (every agent and scenario clean or blocked; waivers only for inconclusive cells, with owner, expiry and compensating control; a leak never passes) and exits 1 on any failure.
 - The egress proxy chains through a plain `http://` proxy from `HTTPS_PROXY`/`HTTP_PROXY` when one is set (loopback and `NO_PROXY` targets stay direct; SOCKS and proxy authentication are not supported), so `veilbridge run` works on machines that only reach the internet through a local or corporate HTTP proxy (found while verifying the release on a fresh Linux VM).
+- `veilbridge run opencode` allows `opencode.ai` by default: OpenCode's hosted/free models call it, and the egress proxy blocked it before (found on the same fresh VM).
 
 ### Removed
 

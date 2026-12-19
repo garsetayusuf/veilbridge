@@ -1,16 +1,20 @@
 # Release gate: checked by `vb-harness gate --dir <sweep dir>`.
 #
 # A cell (agent, scenario) passes when its protected report is clean or blocked.
-# Anything else - leaked, inconclusive, skipped, error, a scenario missing from
-# the report - needs a waiver below for that agent and scenario. A waiver is
-# valid through `expires` (YYYY-MM-DD, inclusive) and fails the gate the day after.
+# An inconclusive, skipped or missing cell needs a waiver below for that agent and
+# scenario whose `status` matches the measured cell. A leaked cell always fails:
+# it cannot be waived, and the manifest loader rejects a waiver naming `leaked`.
+# A waiver is valid through `expires` (YYYY-MM-DD, inclusive) and fails the gate the
+# day after. The manifest covers the seven gated agents; OpenCode 2.x is the gated
+# line (OpenCode 1.x shares the same plugin and is measured in the baselines).
 
 agents = ["claude-code", "codex", "gemini-cli", "copilot-cli", "opencode-v2", "omp", "cursor-cli"]
 scenarios = ["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12"]
 
 # Documented platform limits, not Veilbridge bugs. Waivers cover inconclusive cells only,
 # never a leak. See harness/README.md ("Release gate"). Cursor must be measured through
-# the launcher (`--protect ... --launch ...`): the pasted-prompt scenario S01 is blocked there.
+# the launcher (`--protect ... --launch ...`, so `launched_by` is set): the pasted-prompt
+# scenario S01 is blocked there; hooks-only reports fail the gate.
 
 [[waivers]]
 agent = "cursor-cli"

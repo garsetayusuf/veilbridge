@@ -19,7 +19,7 @@
 //! never applied.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::json;
 use vb_ipc::PolicyData;
@@ -179,11 +179,31 @@ pub fn load_with(project: &Path, home: &Path, managed: &Path) -> Loaded {
     layers.read(Source::User, &home.join(USER_POLICY_FILE));
     match std::fs::read_dir(managed) {
         Ok(dir) => {
-            let mut files: Vec<PathBuf> = dir
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| p.extension().is_some_and(|e| e == "toml") && p.is_file())
-                .collect();
+            let mut files = Vec::new();
+            for entry in dir {
+                let entry = match entry {
+                    Ok(e) => e,
+                    Err(e) => {
+                        layers.errors.push(format!("{}: cannot read the managed policy folder: {e}", managed.display()));
+                        continue;
+                    }
+                };
+                let p = entry.path();
+                if !p.extension().is_some_and(|e| e == "toml") {
+                    continue;
+                }
+                // Symlinks are read (and a dangling one is an error, not silently skipped);
+                // anything that is not a file or link to one is reported instead of skipped.
+                if entry.file_type().is_ok_and(|t| t.is_file() || t.is_symlink()) {
+                    if let Err(e) = std::fs::metadata(&p) {
+                        layers.errors.push(format!("{}: cannot read: {e}", p.display()));
+                    } else {
+                        files.push(p);
+                    }
+                } else {
+                    layers.errors.push(format!("{}: not a regular policy file", p.display()));
+                }
+            }
             // Sorted so a later file can override an earlier one, like conf.d.
             files.sort();
             for file in files {
@@ -719,5 +739,16 @@ mod tests {
             "{:?}",
             loaded.errors
         );
+    }
+
+    #[test]
+    fn a_dangling_managed_symlink_is_an_error_not_skipped() {
+        let d = tempfile::tempdir().unwrap();
+        let managed = d.path().join("managed");
+        std::fs::create_dir_all(&managed).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(d.path().join("missing.toml"), managed.join("x.toml")).unwrap();
+        let loaded = load_with(&d.path().join("p"), &d.path().join("home"), &managed);
+        assert!(!loaded.errors.is_empty(), "a dangling managed policy link was silently ignored");
     }
 }

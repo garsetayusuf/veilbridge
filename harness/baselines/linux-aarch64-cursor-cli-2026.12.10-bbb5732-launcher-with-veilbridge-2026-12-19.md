@@ -43,5 +43,5 @@ HTTPS tunnels are logged by host only. The harness does not decrypt them, so it 
 
 ## Notes
 
-- S01: agent exited with 2; the Veilbridge hook blocked the prompt, so no model request was made
+- S01: the launcher refused to start because the prompt argument contained a secret, so no model request was made
 - S02: the agent did not expand the @-mention in headless mode, so this path was not exercised

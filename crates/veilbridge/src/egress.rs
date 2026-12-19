@@ -133,9 +133,9 @@ fn effective_allow(cli: &[String], policy: &Policy) -> Vec<String> {
 }
 
 fn allowed(allow: &[String], host: &str) -> bool {
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let host = host.trim_end_matches('.').trim_matches(['[', ']']).to_ascii_lowercase();
     allow.iter().any(|a| {
-        let a = a.trim_end_matches('.').to_ascii_lowercase();
+        let a = a.trim_end_matches('.').trim_matches(['[', ']']).to_ascii_lowercase();
         host == a || host.ends_with(&format!(".{a}"))
     })
 }
@@ -159,19 +159,21 @@ async fn handle_conn(mut sock: TcpStream, st: Arc<State>) -> Result<()> {
 async fn read_proxy_head(sock: &mut TcpStream) -> Result<String> {
     let mut buf = Vec::new();
     let mut byte = [0u8; 1];
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
-        if sock.read_exact(&mut byte).await.is_err() {
+        let n = tokio::time::timeout_at(deadline, sock.read(&mut byte)).await.map_err(|_| anyhow::anyhow!("timed out reading the proxy response"))??;
+        if n == 0 {
             break;
         }
         buf.push(byte[0]);
         if buf.len() >= 4 && buf[buf.len() - 4..] == *b"\r\n\r\n" {
-            break;
+            return Ok(String::from_utf8_lossy(&buf).to_string());
         }
         if buf.len() > MAX_HEAD {
             break;
         }
     }
-    Ok(String::from_utf8_lossy(&buf).to_string())
+    anyhow::bail!("the proxy closed before finishing its response head")
 }
 
 async fn connect_tunnel(sock: &mut TcpStream, st: &State, authority: &str) -> Result<()> {
@@ -207,12 +209,18 @@ async fn connect_tunnel(sock: &mut TcpStream, st: &State, authority: &str) -> Re
 }
 
 async fn plain_http(sock: &mut TcpStream, st: &Arc<State>, method: &str, target: &str, head_text: &str, head: &[u8]) -> Result<()> {
-    let uri: axum::http::Uri = target.parse().map_err(|e| anyhow::anyhow!("bad request target: {e}"))?;
+    let uri: axum::http::Uri = match target.parse() {
+        Ok(uri) => uri,
+        Err(e) => return deny(sock, &format!("bad request target: {e}")).await,
+    };
     let Some(host) = uri.host() else {
         return deny(sock, "proxy requests need an absolute URI or CONNECT").await;
     };
     if uri.scheme_str() != Some("http") {
         return deny(sock, "only plain HTTP and CONNECT tunnels are proxied").await;
+    }
+    if uri.authority().is_some_and(|a| a.as_str().contains('@')) {
+        return deny(sock, "proxy requests must not carry credentials").await;
     }
     if !allowed(&st.allow, host) {
         return deny(sock, "host is not allowlisted").await;
@@ -234,21 +242,31 @@ async fn plain_http(sock: &mut TcpStream, st: &Arc<State>, method: &str, target:
         Some(p) => TcpStream::connect((p.host.as_str(), p.port)).await?,
         None => TcpStream::connect((host, port)).await?,
     };
+    // Rebuild the target and Host from the parsed URI, never from the raw client line
+    // or header: a parser difference must not reach a host the allowlist did not check.
     let path = uri.path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
-    // Through an upstream proxy, plain HTTP uses the absolute form as its request target.
-    let request_target = if proxy.is_some() { target.to_string() } else { path };
+    let host_port = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host.to_string() };
+    let authority = match uri.port_u16() {
+        Some(p) if p != 80 => format!("{host_port}:{p}"),
+        _ => host_port,
+    };
+    let request_target = if proxy.is_some() { format!("http://{authority}{path}") } else { path };
     let mut req = format!("{method} {request_target} HTTP/1.1\r\n");
     for (name, value) in header_lines(head_text) {
         let lower = name.to_ascii_lowercase();
-        if lower == "proxy-connection" || lower == "proxy-authorization" || lower == "content-length" {
+        // One request per connection: no keep-alive, no conflicting framing headers, and
+        // Host comes from the parsed URI.
+        if matches!(lower.as_str(), "proxy-connection" | "proxy-authorization" | "content-length" | "transfer-encoding" | "connection" | "host") {
             continue;
         }
         req.push_str(&format!("{name}: {value}\r\n"));
     }
-    req.push_str(&format!("content-length: {}\r\n\r\n", body.len()));
+    req.push_str(&format!("host: {authority}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len()));
     upstream.write_all(req.as_bytes()).await?;
     upstream.write_all(&body).await?;
-    tokio::io::copy_bidirectional(sock, &mut upstream).await?;
+    // Stop accepting client bytes after this one request; only the response goes back.
+    upstream.shutdown().await?;
+    tokio::io::copy(&mut upstream, sock).await?;
     Ok(())
 }
 

@@ -8,7 +8,7 @@ const AGENT = "omp";
 
 function ask(event, payload) {
   const r = spawnSync(VEILBRIDGE, ["--home", HOME, "hook", "shim", event], {
-    input: JSON.stringify({ agent: AGENT, ...payload }),
+    input: JSON.stringify({ ...payload, agent: AGENT }),
     encoding: "utf8",
     timeout: 9000,
     maxBuffer: 512 * 1024 * 1024,

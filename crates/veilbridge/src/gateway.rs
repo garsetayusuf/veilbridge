@@ -40,7 +40,9 @@ pub fn run(config: GatewayConfig) -> Result<()> {
         .map_err(|errors| anyhow::anyhow!("the policy has errors, so the gateway refuses to start: {}", errors.join("; ")))?;
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async move {
-        let client = reqwest::Client::builder().no_proxy().build().context("building HTTP client")?;
+        // reqwest honors HTTPS_PROXY / HTTP_PROXY / ALL_PROXY and NO_PROXY from the
+        // launcher's environment (system-proxy feature), like the egress proxy does.
+        let client = reqwest::Client::builder().build().context("building HTTP client")?;
         let session = format!("gateway-{}", std::process::id());
         let port = config.port;
         let state = Arc::new(AppState { cfg: config, client, session, providers_allow: policy.providers_allow, daemon: std::sync::Mutex::new(None) });

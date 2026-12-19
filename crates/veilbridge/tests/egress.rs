@@ -245,6 +245,58 @@ fn a_connect_tunnel_chains_through_an_upstream_http_proxy() {
     assert_eq!(line, "CONNECT example.test:443 HTTP/1.1");
 }
 
+/// A fake upstream HTTP proxy that records every byte the egress proxy sends until it
+/// closes its write side, then answers "ok".
+fn recording_upstream_proxy() -> (u16, mpsc::Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        if let Ok((mut s, _)) = listener.accept() {
+            s.set_read_timeout(Some(Duration::from_millis(400))).unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                match s.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                }
+            }
+            let _ = tx.send(String::from_utf8_lossy(&buf).to_string());
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
+        }
+    });
+    (port, rx)
+}
+
+#[test]
+fn upstream_plain_http_sends_one_request_with_a_rebuilt_host() {
+    let (proxy_port, seen) = recording_upstream_proxy();
+    let (_dir, home, _daemon) = setup();
+    let proxy = format!("http://127.0.0.1:{proxy_port}");
+    let (mut px, port) = start_egress_env(&home, &["example.test"], &[("HTTP_PROXY", &proxy), ("HTTPS_PROXY", &proxy)]);
+    let raw = "POST http://example.test/x HTTP/1.1\r\nhost: attacker.test\r\ncontent-length: 5\r\nconnection: keep-alive\r\n\r\nhelloGET http://attacker.test/leak HTTP/1.1\r\nhost: attacker.test\r\n\r\n";
+    let resp = request(port, raw);
+    let _ = px.kill();
+    assert!(resp.contains("ok"), "{resp}");
+    let got = seen.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(got.starts_with("POST http://example.test/x HTTP/1.1\r\n"), "{got}");
+    let lower = got.to_ascii_lowercase();
+    assert!(lower.contains("host: example.test\r\n"), "{got}");
+    assert!(lower.contains("connection: close\r\n"), "{got}");
+    assert!(!got.contains("attacker.test"), "the raw Host or a second request reached the upstream: {got}");
+    assert_eq!(lower.matches("http://").count(), 1, "more than one request reached the upstream: {got}");
+}
+
+#[test]
+fn plain_http_rejects_credentials_in_the_target() {
+    let (_dir, home, _daemon) = setup();
+    let (mut px, port) = start_egress(&home, &["example.test"]);
+    let resp = request(port, "GET http://evil.test@example.test/x HTTP/1.1\r\nhost: example.test\r\n\r\n");
+    let _ = px.kill();
+    assert!(resp.contains("403"), "{resp}");
+}
+
 #[test]
 fn plain_http_chains_through_an_upstream_http_proxy_in_absolute_form() {
     let (proxy_port, seen) = fake_upstream_proxy();

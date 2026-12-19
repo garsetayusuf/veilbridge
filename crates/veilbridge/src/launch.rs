@@ -338,17 +338,15 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let copilot_byok: Option<String> = (t.agent == Some("copilot-cli")).then(|| std::env::var("COPILOT_PROVIDER_BASE_URL").ok().filter(|u| !u.trim().is_empty())).flatten();
     let egress_wanted = t.agent != Some("cursor");
     // The policy is enforced from the user and managed layers only. A policy error
-    // stops the run before any sibling starts: nothing can be trusted then.
-    let policy = if egress_wanted {
-        match enforced_policy(&opts.home) {
-            Ok(policy) => Some(policy),
-            Err(e) => {
-                stop_daemon(started, opts.keep_daemon, socket);
-                return Err(e);
-            }
+    // stops the run before any sibling starts: nothing can be trusted then. This is
+    // checked even for agents that get no egress proxy (Cursor), so every launch
+    // fails closed on a broken policy.
+    let policy = match enforced_policy(&opts.home) {
+        Ok(policy) => policy,
+        Err(e) => {
+            stop_daemon(started, opts.keep_daemon, socket);
+            return Err(e);
         }
-    } else {
-        None
     };
     // The gateway only applies to agents with a base-URL setting that reaches a
     // standard-format provider; Cursor's private backend and unknown programs skip it.
@@ -371,7 +369,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let mut egress_child: Option<std::process::Child> = None;
     let egress_port: Option<u16> = if egress_wanted {
         let byok_host = copilot_byok.as_deref().and_then(host_of);
-        let allow = egress_allowlist(&t, &opts.egress_allow, gateway_port.is_some(), byok_host.as_deref(), policy.as_ref().expect("loaded when the egress proxy is wanted"));
+        let allow = egress_allowlist(&t, &opts.egress_allow, gateway_port.is_some(), byok_host.as_deref(), &policy);
         match start_egress(&opts.home, &allow) {
             Ok((child, port)) => {
                 egress_child = Some(child);
@@ -572,23 +570,20 @@ fn host_of(url: &str) -> Option<String> {
 /// authoritative: the agent's built-in list is not used, and only the policy, the
 /// user's extras, loopback and a BYOK host are allowed.
 fn egress_allowlist(t: &Target, extra: &[String], gateway: bool, byok_host: Option<&str>, policy: &Policy) -> Vec<String> {
-    if !policy.egress_allow.is_empty() {
+    let mut allow: Vec<String> = if !policy.egress_allow.is_empty() {
         let mut allow = policy.egress_allow.clone();
         allow.extend(extra.iter().cloned());
         allow.extend(crate::egress::LOOPBACK.iter().map(|h| h.to_string()));
-        if let Some(host) = byok_host
-            && !host.is_empty()
-            && !allow.iter().any(|a| a == host)
-        {
-            allow.push(host.to_string());
-        }
-        return allow;
-    }
-    let mut allow: Vec<String> = t.egress.iter().map(|h| h.to_string()).collect();
-    allow.extend(extra.iter().cloned());
+        allow
+    } else {
+        let mut allow: Vec<String> = t.egress.iter().map(|h| h.to_string()).collect();
+        allow.extend(extra.iter().cloned());
+        allow
+    };
     if gateway {
         // Model traffic goes through the gateway; a direct provider connection would
-        // bypass its sanitizing, so the provider hosts are not allowed.
+        // bypass its sanitizing, so the provider hosts are not allowed. This applies
+        // to a policy allowlist too: naming a provider host must not re-open it.
         const PROVIDER_HOSTS: [&str; 3] = ["api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com"];
         allow.retain(|h| !PROVIDER_HOSTS.contains(&h.as_str()));
     }
@@ -700,12 +695,12 @@ mod tests {
     #[test]
     fn a_policy_egress_allowlist_is_authoritative_and_keeps_extras_and_loopback() {
         let t = target("claude");
-        let policy = Policy { egress_allow: vec!["policy.example".to_string()], ..Default::default() };
+        let policy = Policy { egress_allow: vec!["policy.example".to_string(), "api.anthropic.com".to_string()], ..Default::default() };
         let allow = egress_allowlist(&t, &["extra.example".to_string()], true, Some("api.byok.example"), &policy);
         for host in ["policy.example", "extra.example", "api.byok.example", "127.0.0.1", "localhost", "::1"] {
             assert!(allow.contains(&host.to_string()), "{host} missing: {allow:?}");
         }
-        assert!(!allow.contains(&"api.anthropic.com".to_string()), "the agent's built-in host survived: {allow:?}");
+        assert!(!allow.contains(&"api.anthropic.com".to_string()), "the agent's built-in host or a policy provider host survived: {allow:?}");
     }
 
     #[test]

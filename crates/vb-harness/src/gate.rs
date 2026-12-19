@@ -19,8 +19,8 @@ pub struct GateManifest {
     pub waivers: Vec<Waiver>,
 }
 
-/// One allowed non-passing cell (leaked, inconclusive, skipped, missing, ...),
-/// valid through `expires`.
+/// One allowed non-leaked non-passing cell (`inconclusive`, `skipped` or `missing`),
+/// matching the measured `status`, valid through `expires`. A leak is never waived.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Waiver {
     pub agent: String,
@@ -41,6 +41,12 @@ impl GateManifest {
         let m: Self = toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
         let mut seen = HashSet::new();
         for w in &m.waivers {
+            if !matches!(w.status.as_str(), "inconclusive" | "skipped" | "missing") {
+                bail!(
+                    "waiver {} {}: status {:?} cannot be waived (only inconclusive, skipped or missing cells)",
+                    w.agent, w.scenario, w.status
+                );
+            }
             if !is_date(&w.expires) {
                 bail!("waiver {} {}: expires must be YYYY-MM-DD, got {:?}", w.agent, w.scenario, w.expires);
             }
@@ -168,6 +174,16 @@ pub fn check(manifest: &GateManifest, dir: &Path, today: &str) -> Result<GateOut
             agents.push(out);
             continue;
         };
+        // Cursor's only supported protected path is the launcher (`veilbridge run cursor`):
+        // a hooks-only Cursor report does not measure the supported path.
+        if agent == "cursor-cli" && report.launched_by.is_none() {
+            out.failures.push(Failure {
+                scenario: None,
+                detail: "Cursor must be measured through the launcher (--protect ... --launch ...)".to_string(),
+            });
+            agents.push(out);
+            continue;
+        }
         for sid in &manifest.scenarios {
             let entries: Vec<_> = report.scenarios.iter().filter(|r| &r.id == sid).collect();
             if !entries.is_empty() && entries.iter().all(|e| passes(e.status)) {
@@ -178,8 +194,21 @@ pub fn check(manifest: &GateManifest, dir: &Path, today: &str) -> Result<GateOut
                 Some(e) => format!("{:?}", e.status).to_lowercase(),
                 None => "missing".to_string(),
             };
-            let label = if status == "leaked" { "LEAKED".to_string() } else { status };
-            match waivers.get(&(agent.as_str(), sid.as_str())) {
+            let label = if status == "leaked" { "LEAKED".to_string() } else { status.clone() };
+            let waiver = waivers.get(&(agent.as_str(), sid.as_str()));
+            if status == "leaked" {
+                let detail = if waiver.is_some() { "LEAKED (a leak cannot be waived)" } else { "LEAKED (no waiver)" };
+                out.failures.push(Failure {
+                    scenario: Some(sid.clone()),
+                    detail: detail.to_string(),
+                });
+                continue;
+            }
+            match waiver {
+                Some(w) if w.status != status => out.failures.push(Failure {
+                    scenario: Some(sid.clone()),
+                    detail: format!("{label} (waiver is for status {:?}, not {status:?})", w.status),
+                }),
                 Some(w) if w.expires.as_str() >= today => out.waived.push(sid.clone()),
                 Some(w) => out.failures.push(Failure {
                     scenario: Some(sid.clone()),
@@ -340,22 +369,64 @@ mod tests {
     #[test]
     fn unexpired_waiver_passes_and_reports_waived() {
         let tmp = tempfile::tempdir().unwrap();
-        write(tmp.path(), false, &report("agent-a", true, &[("S01", "leaked"), ("S02", "clean")]));
-        let out = run(tmp.path(), &manifest(vec![waiver("agent-a", "S01", "leaked", "2027-03-31")]), "2026-12-19");
+        write(tmp.path(), false, &report("agent-a", true, &[("S01", "inconclusive"), ("S02", "clean")]));
+        let out = run(tmp.path(), &manifest(vec![waiver("agent-a", "S01", "inconclusive", "2027-03-31")]), "2026-12-19");
         assert!(out.passed(), "{}", out.render());
         assert!(out.render().contains("agent-a: 1 pass, 1 waived (S01)"), "{}", out.render());
         assert!(!out.render().contains("FAIL"), "{}", out.render());
     }
 
     #[test]
-    fn expired_waiver_fails_naming_the_expiry() {
+    fn a_leak_is_never_waived() {
         let tmp = tempfile::tempdir().unwrap();
         write(tmp.path(), false, &report("agent-a", true, &[("S01", "leaked"), ("S02", "clean")]));
-        let out = run(tmp.path(), &manifest(vec![waiver("agent-a", "S01", "leaked", "2026-12-18")]), "2026-12-19");
+        let out = run(tmp.path(), &manifest(vec![waiver("agent-a", "S01", "leaked", "2027-03-31")]), "2026-12-19");
+        assert_eq!(out.issues(), 1);
+        assert!(out.render().contains("S01: LEAKED (a leak cannot be waived)"), "{}", out.render());
+        // A manifest can never declare a leak waivable.
+        let path = tmp.path().join("gate.toml");
+        std::fs::write(&path, "agents = [\"agent-a\"]\nscenarios = [\"S01\"]\n[[waivers]]\nagent = \"agent-a\"\nscenario = \"S01\"\nstatus = \"leaked\"\nreason = \"x\"\ncompensating_control = \"x\"\napproved_by = \"x\"\nexpires = \"2027-03-31\"\n").unwrap();
+        let err = GateManifest::load(&path).unwrap_err().to_string();
+        assert!(err.contains("cannot be waived"), "{err}");
+    }
+
+    #[test]
+    fn a_waiver_only_covers_the_status_it_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(tmp.path(), false, &report("agent-a", true, &[("S01", "skipped"), ("S02", "clean")]));
+        let out = run(tmp.path(), &manifest(vec![waiver("agent-a", "S01", "inconclusive", "2027-03-31")]), "2026-12-19");
+        assert_eq!(out.issues(), 1);
+        assert!(out.render().contains("waiver is for status \"inconclusive\", not \"skipped\""), "{}", out.render());
+    }
+
+    #[test]
+    fn cursor_must_be_measured_through_the_launcher() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut r = report("cursor-cli", true, &[("S01", "blocked"), ("S02", "inconclusive")]);
+        write(tmp.path(), false, &r);
+        let m = GateManifest {
+            agents: vec!["cursor-cli".into()],
+            scenarios: SCENARIOS.iter().map(|s| s.to_string()).collect(),
+            waivers: vec![waiver("cursor-cli", "S02", "inconclusive", "2027-03-31")],
+        };
+        let out = run(tmp.path(), &m, "2026-12-19");
+        assert!(!out.passed(), "{}", out.render());
+        assert!(out.render().contains("through the launcher"), "{}", out.render());
+        r.launched_by = Some("veilbridge 0.2.2".into());
+        write(tmp.path(), false, &r);
+        let out = run(tmp.path(), &m, "2026-12-19");
+        assert!(out.passed(), "{}", out.render());
+    }
+
+    #[test]
+    fn expired_waiver_fails_naming_the_expiry() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(tmp.path(), false, &report("agent-a", true, &[("S01", "inconclusive"), ("S02", "clean")]));
+        let out = run(tmp.path(), &manifest(vec![waiver("agent-a", "S01", "inconclusive", "2026-12-18")]), "2026-12-19");
         assert_eq!(out.issues(), 1);
         assert!(out.render().contains("waiver expired 2026-12-18"), "{}", out.render());
         // The expiry day itself is still covered.
-        let out = run(tmp.path(), &manifest(vec![waiver("agent-a", "S01", "leaked", "2026-12-19")]), "2026-12-19");
+        let out = run(tmp.path(), &manifest(vec![waiver("agent-a", "S01", "inconclusive", "2026-12-19")]), "2026-12-19");
         assert!(out.passed(), "{}", out.render());
     }
 
@@ -414,5 +485,6 @@ mod tests {
         assert_eq!(m.waivers.len(), 2, "only inconclusive cells are waived; a leaked cell is never waived");
         assert!(m.waivers.iter().all(|w| is_date(&w.expires)));
         assert!(m.waivers.iter().all(|w| w.agent != "cursor-cli" || w.scenario != "S01"));
+        assert!(m.waivers.iter().all(|w| w.status == "inconclusive"), "only inconclusive cells are waived");
     }
 }

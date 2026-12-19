@@ -8,13 +8,20 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
-const VERSION = 'v0.2.1'
+const VERSION = 'v0.2.2'
+const VERSION_021 = 'v0.2.1'
 const VERSION_020 = 'v0.2.0'
 const STABLE_010 = 'v0.1.0'
 const BETA = 'v0.1.0-beta.1'
 const ALPHA2 = 'v0.1.0-alpha.2'
 const PREVIOUS = 'v0.1.0-alpha.1'
 const DATE = '2026-12-19'
+
+const CHANGES_022 = [
+  'Managed hooks: the Gemini CLI managed hook check now expects the wrapper command with its event argument, so hooks check, doctor and run --require-managed report managed hooks; sudo veilbridge hooks install omp --managed finds the real omp in the invoking user\'s ~/.local/bin when sudo\'s secure PATH omits it.',
+  'Security hardening: egress plain-HTTP upstream chaining sends one request per connection with a rebuilt target and Host and no client framing headers, rejects credentials in the target and times out a stalled response; provider hosts in a policy egress_allow are dropped while the gateway is on; the launcher validates the policy for every agent; dangling or non-regular managed policy files fail closed; the gateway honors HTTP(S)_PROXY/NO_PROXY; gate waivers only cover their own status and a leak is never waived; Cursor must be launcher-measured; OpenCode and oh-my-pi set their agent name after the payload; denials.log strips CR/LF from the event.',
+  'Docs and site corrected for the current release, the read-model scope, Gemini CLI S06, Cursor baseline wording and the egress chaining limits (SOCKS and proxy authentication unsupported).',
+] as const
 
 const CHANGES_021 = [
   'Policies: the project path Input and Refresh button align on one row (hint below; stacks on mobile); the icon swaps for a spinner while loading so the button width does not jump.',
@@ -75,13 +82,36 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
-        <section aria-labelledby="v0-2-1" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+        <section aria-labelledby="v0-2-2" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 id="v0-2-1" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+            <h2 id="v0-2-2" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
               Latest
+            </Badge>
+            <time dateTime={DATE} className="font-mono text-xs text-faint">
+              {DATE}
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            Managed-hooks fixes and security hardening from an internal review.
+          </p>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Fixed</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {CHANGES_022.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section aria-labelledby="v0-2-1" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-2-1" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_021}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Stable
             </Badge>
             <time dateTime={DATE} className="font-mono text-xs text-faint">
               {DATE}

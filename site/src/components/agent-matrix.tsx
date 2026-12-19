@@ -51,7 +51,7 @@ const MATRIX: { name: string; values: Record<ColumnKey, Value> }[] = [
 const NOTES: Record<string, string> = {
   'Cursor-rewrite':
     'MCP results are rewritten; shell commands are rerouted through the broker so their output is sanitized; a built-in read result cannot be rewritten, so reads are blocked beforehand.',
-  'Gemini CLI-mcp': 'registration only: the MCP-result scenario never ran in headless mode.',
+  'Gemini CLI-mcp': 'measured 2026-12-19 with the canary server in user scope: unprotected S06 leaks, protected S06 is clean.',
   'Claude Code-skill': 'native skill (~/.claude/skills/veilbridge/SKILL.md).',
   'Cursor-skill': 'always-applied rule (rules/veilbridge.mdc).',
   'Codex-skill': 'AGENTS.md instructions block.',

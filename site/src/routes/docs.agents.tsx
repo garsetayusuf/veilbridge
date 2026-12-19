@@ -45,7 +45,7 @@ const AGENT_DETAILS = [
     mcp: 'mcp install registers the server; the registration was checked with gemini mcp list.',
     skill: 'skill install writes GEMINI.md.',
     limits:
-      'The agent can disable its own hooks at user level (hooksConfig.enabled = false). The BeforeModel hook does not cover internal helper requests, so it is defence in depth, not a replacement for the prompt and tool hooks. The MCP-result scenario never ran in headless mode, so MCP support covers registration only.',
+      'The agent can disable its own hooks at user level (hooksConfig.enabled = false). The BeforeModel hook does not cover internal helper requests, so it is defence in depth, not a replacement for the prompt and tool hooks. The MCP-result scenario (S06) runs in headless mode once the canary MCP server is registered in `$GEMINI_CLI_HOME/.gemini/settings.json`: it leaks unprotected and is clean with Veilbridge.',
   },
   {
     id: 'copilot-cli',

@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.2.2] - 2026-12-19
+
+Managed-hooks fixes found while testing `--managed` on every agent, plus security hardening from an internal review.
+
+### Fixed
+
+- Gemini CLI's managed hook check now expects the wrapper command with its event argument, so `veilbridge hooks check gemini-cli`, `doctor` and `veilbridge run --require-managed gemini` report managed hooks instead of "missing or points elsewhere".
+- `sudo veilbridge hooks install omp --managed` now finds the real `omp` in the invoking user's `~/.local/bin/omp` when sudo's secure PATH does not include it (the official installer's location). A real managed Claude Code session was verified to block a prompt containing a registered secret.
+- Egress proxy plain-HTTP upstream chaining forwards exactly one request per connection (`Connection: close`, no client bytes relayed after it), rebuilds the absolute target and `Host` header from the parsed URI instead of the raw request line, strips client framing headers, rejects credentials in the target, and times out a stalled upstream response head. Previously a second keep-alive request on the same connection reached the upstream proxy without an allowlist check or body scan.
+- When the gateway is on, provider hosts named in a policy `egress_allow` are dropped from the egress allowlist like the agents' built-in ones, so an allowlisted provider cannot bypass the gateway's sanitizing; a bring-your-own-key host still stays reachable.
+- The launcher validates the user and managed policy for every agent, Cursor included, so any launch fails closed on a broken policy. Managed policy files that are dangling symlinks or not regular files are reported as errors instead of silently skipped.
+- The gateway honors `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY` and `NO_PROXY` from the environment (reqwest `system-proxy`), so model traffic also works on proxy-only networks.
+- Release gate: a waiver only covers the cell status it names (`inconclusive`, `skipped` or `missing`); a leaked cell always fails and the manifest loader rejects a waiver for a leak. A Cursor report must come from the launcher (`launched_by`), or the gate fails the agent.
+- Activity: the OpenCode and oh-my-pi plugins set their agent name after the payload so event data cannot override it; `denials.log` replaces CR/LF in the event argument and reason.
+- Docs and site corrected: current release version, read-model wording, Gemini CLI MCP-result measurement, Cursor baseline wording, and the egress chaining limits (SOCKS and proxy authentication unsupported).
+
 ## [0.2.1] - 2026-12-19
 
 Dashboard follow-up: the UI fixes from feedback, and agent names in Activity.
@@ -25,7 +41,7 @@ Feature release: policy enforcement for two allowlists, egress proxy chaining, a
 - Cursor CLI in the canary harness: the backend stand-in now speaks the subagent exec message and continues the script across the subagent's second stream, so the subagent-read scenario (S07) runs. It leaks unprotected and is clean with Veilbridge (the subagent's read is denied). Measured through the launcher (`veilbridge run cursor`), the full suite is clean or blocked, with S01 blocked before launch and only the headless `@`-mention (S02) inconclusive.
 - Policy enforcement (partial): `egress_allow` and `providers_allow` are enforced from the user and managed layers by the launcher, the gateway and the egress proxy, fail closed (the project file cannot widen them). `mode`, `strict`, `restore_in_responses` and `classes` remain a read model only. Dashboard, README and site copy updated.
 - Machine-checkable release gate: `vb-harness gate --dir <sweep dir>` checks a protected sweep against `harness/gate.toml` (every agent and scenario clean or blocked; waivers only for inconclusive cells, with owner, expiry and compensating control; a leak never passes) and exits 1 on any failure.
-- The egress proxy chains through a plain `http://` proxy from `HTTPS_PROXY`/`HTTP_PROXY` when one is set (loopback and `NO_PROXY` targets stay direct; SOCKS and proxy authentication are not supported), so `veilbridge run` works on machines that only reach the internet through a local or corporate HTTP proxy (found while verifying the release on a fresh Linux VM).
+- The egress proxy chains through a plain `http://` proxy from `HTTPS_PROXY`/`HTTP_PROXY` when one is set (loopback and `NO_PROXY` targets stay direct; SOCKS and proxy authentication are not supported by the egress proxy), so `veilbridge run` works on machines that only reach the internet through a local or corporate HTTP proxy (found while verifying the release on a fresh Linux VM; the gateway honors the same proxy variables since 0.2.2).
 - `veilbridge run opencode` allows `opencode.ai` by default: OpenCode's hosted/free models call it, and the egress proxy blocked it before (found on the same fresh VM).
 
 ### Removed
@@ -90,7 +106,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.2
 [0.2.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.1
 [0.2.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.0
 [0.1.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0

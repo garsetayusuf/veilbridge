@@ -89,9 +89,9 @@ function SecurityPage() {
         </li>
         <li>
           <span className="font-medium text-foreground">Cursor&apos;s pasted prompt.</span> A secret typed into an
-          interactive Cursor prompt reaches its backend before any hook runs; Cursor also cannot use the gateway. The
-          headless path is covered: <InlineCode>veilbridge run cursor -- -p &quot;...&quot;</InlineCode> reads the
-          arguments first and refuses to start.
+          interactive Cursor prompt reaches its backend before any hook runs; Cursor also cannot use the gateway. A
+          prompt passed in the arguments is covered: <InlineCode>veilbridge run cursor -- -p &quot;...&quot;</InlineCode>{' '}
+          reads the arguments first and refuses to start (prompts read from stdin or a script are not scanned).
         </li>
         <li>
           <span className="font-medium text-foreground">Copilot CLI is not wired to the gateway by the launcher,</span>{' '}

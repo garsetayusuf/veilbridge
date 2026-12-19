@@ -107,11 +107,13 @@ function ConfigurationPage() {
           are left alone, because it cannot reach its model without them.
         </li>
         <li>
-          The run also starts the gateway and the egress proxy: <InlineCode>HTTP_PROXY</InlineCode> and{' '}
+          The run also starts the gateway (for agents whose provider can be pointed at it; Cursor and non-BYOK Copilot
+          skip it) and the egress proxy: <InlineCode>HTTP_PROXY</InlineCode> and{' '}
           <InlineCode>HTTPS_PROXY</InlineCode> point at the proxy (localhost exempt).{' '}
           <InlineCode>--no-gateway</InlineCode> and <InlineCode>--egress-allow HOST</InlineCode> change that; the egress proxy
-          also chains to an <InlineCode>http://</InlineCode> proxy from <InlineCode>HTTPS_PROXY</InlineCode>/
-          <InlineCode>HTTP_PROXY</InlineCode> when one is set.
+          and the gateway chain to an <InlineCode>http://</InlineCode> proxy from <InlineCode>HTTPS_PROXY</InlineCode>/
+          <InlineCode>HTTP_PROXY</InlineCode> when one is set (<InlineCode>NO_PROXY</InlineCode> respected; the egress proxy
+          does not support SOCKS or proxy authentication).
         </li>
         <li>
           <InlineCode>veilbridge shell</InlineCode> does the same scrubbing for a shell, for agents that have no
@@ -159,7 +161,8 @@ function ConfigurationPage() {
       <DocP>
         <InlineCode>mode</InlineCode>, <InlineCode>strict</InlineCode>, <InlineCode>restore_in_responses</InlineCode>{' '}
         and class entries are a read model only: merged and reported, not enforced yet. A file that cannot be read,
-        parsed or validated is reported by file and key, and its entries must not be trusted.
+        parsed or validated is reported by file and key, and its entries must not be trusted. The launcher checks the
+        policy for every agent, Cursor included, so a launch fails closed on any policy error.
       </DocP>
     </article>
   )

@@ -1156,6 +1156,8 @@ fn log_denial(home: &Path, agent: &str, event: Option<&str>, r: &hook::HookResul
     }
     let reason: String = out.chars().take(300).collect::<String>().replace('\n', " ");
     let reason = if reason.is_empty() { r.stderr.clone().unwrap_or_default() } else { reason };
+    let reason = reason.replace(['\r', '\n'], " ");
+    let event = event.unwrap_or("-").replace(['\r', '\n'], " ");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let _ = std::fs::create_dir_all(home);
     let mut options = std::fs::OpenOptions::new();
@@ -1166,7 +1168,7 @@ fn log_denial(home: &Path, agent: &str, event: Option<&str>, r: &hook::HookResul
         options.mode(0o600);
     }
     if let Ok(mut f) = options.open(home.join("denials.log")) {
-        let _ = writeln!(f, "{now} {agent} {} {reason}", event.unwrap_or("-"));
+        let _ = writeln!(f, "{now} {agent} {event} {reason}");
     }
 }
 

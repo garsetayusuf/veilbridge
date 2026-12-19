@@ -71,6 +71,61 @@ fn start_gateway(upstream_port: u16, home: &std::path::Path) -> (Child, u16) {
     (child, port)
 }
 
+fn start_gateway_with(
+    upstreams: [&str; 3],
+    home: &std::path::Path,
+    envs: &[(&str, &str)],
+) -> (Child, u16) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_veilbridge"));
+    cmd.args(["--home", &home.display().to_string(), "serve", "gateway", "--port", "0"]);
+    for (flag, url) in ["--upstream-anthropic", "--upstream-openai", "--upstream-google"].iter().zip(upstreams) {
+        cmd.arg(flag).arg(url);
+    }
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let port: u16 = line.rsplit(':').next().unwrap().trim().parse().unwrap();
+    (child, port)
+}
+
+/// A fake HTTP proxy: records the request line and replies with a canned JSON body.
+fn fake_http_proxy() -> (u16, mpsc::Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        if let Ok((mut s, _)) = listener.accept() {
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 8192];
+            loop {
+                let n = s.read(&mut chunk).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                let text = String::from_utf8_lossy(&buf);
+                if let Some(pos) = text.find("\r\n\r\n") {
+                    let len: usize = text[..pos]
+                        .lines()
+                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0)))
+                        .unwrap_or(0);
+                    if buf.len() >= pos + 4 + len {
+                        break;
+                    }
+                }
+            }
+            let text = String::from_utf8_lossy(&buf).to_string();
+            let _ = tx.send(text);
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 11\r\n\r\n{\"ok\":true}");
+        }
+    });
+    (port, rx)
+}
+
 fn read_response(s: &mut TcpStream) -> String {
     s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     let mut out = Vec::new();
@@ -260,4 +315,21 @@ fn a_content_encoding_it_cannot_decode_is_refused_and_not_forwarded() {
     }
     let _ = gw.kill();
     assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "upstream received a body the gateway could not scan");
+}
+
+#[test]
+fn the_gateway_honors_an_upstream_http_proxy_from_the_environment() {
+    let (proxy_port, seen) = fake_http_proxy();
+    let (_d, home, _daemon) = common::setup();
+    let proxy = format!("http://127.0.0.1:{proxy_port}");
+    let (mut gw, port) = start_gateway_with(
+        ["http://upstream.example", "http://upstream.example", "http://upstream.example"],
+        &home,
+        &[("HTTP_PROXY", &proxy), ("http_proxy", &proxy), ("NO_PROXY", ""), ("no_proxy", "")],
+    );
+    let resp = post(port, "/anthropic/v1/messages", "{\"messages\":[]}");
+    let _ = gw.kill();
+    assert!(resp.contains("\"ok\":true"), "{resp}");
+    let got = seen.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(got.starts_with("POST http://upstream.example/v1/messages HTTP/1.1"), "{got}");
 }

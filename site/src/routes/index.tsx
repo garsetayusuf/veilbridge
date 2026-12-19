@@ -406,7 +406,7 @@ function Install() {
           Install
         </h2>
         <p className="mx-auto mt-2 max-w-[65ch] text-sm leading-[22px] text-muted-foreground">
-          v0.2.1 is out on GitHub Releases and installs on Linux (x86_64 or aarch64).
+          v0.2.2 is out on GitHub Releases and installs on Linux (x86_64 or aarch64).
         </p>
         <CodeBlock className="mx-auto mt-6 max-w-[640px] text-left">
           <CodeBlockHeader className="border-b border-border pb-2">

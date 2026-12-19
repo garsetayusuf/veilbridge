@@ -8,7 +8,8 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
-const VERSION = 'v0.2.2'
+const VERSION = 'v0.3.0'
+const VERSION_022 = 'v0.2.2'
 const VERSION_021 = 'v0.2.1'
 const VERSION_020 = 'v0.2.0'
 const STABLE_010 = 'v0.1.0'
@@ -16,6 +17,13 @@ const BETA = 'v0.1.0-beta.1'
 const ALPHA2 = 'v0.1.0-alpha.2'
 const PREVIOUS = 'v0.1.0-alpha.1'
 const DATE = '2026-12-19'
+
+const CHANGES_030 = [
+  'Every policy key is enforced from the user and managed layers (fail closed; the project file is never enforced): classes.<name> overrides sanitization (exact names and * wildcards; redact wins for already-tokenized values; broker and display honor the effective class); mode = human_only refuses automatic alias restoration; restore_in_responses set explicitly by a policy layer wins over the display-policy file and the dashboard reports source/editable and returns 409; strict off/preferred/required enforces managed hooks and sealing at launch; policy.toml and display-policy.toml are created private and sealed.',
+  'TCP egress pinning (M5 partial): on Linux with Landlock ABI 4+ the launcher restricts connect() in the agent process tree to the gateway and egress-proxy ports (plus --net-allow PORT; --no-net-seal opts out). Port-scoped only: UDP, DNS, QUIC, inbound binds and address scoping are not covered; older kernels keep proxy-only egress.',
+  'Release gate: an unexpanded @-mention marker with otherwise normal completion is derived not_applicable (reported as n/a, not a pass and not a failure); the shipped manifest declares zero waivers and the 2026-12-19 seven-agent sweep passes GATE: PASS with S02 n/a for Cursor CLI and Copilot CLI.',
+  'macOS tests fixed and a CI job now checks the workspace and runs the core crates on macOS and Windows; Windows compilation fixed for the seal helper and shell quoting.',
+] as const
 
 const CHANGES_022 = [
   'Managed hooks: the Gemini CLI managed hook check now expects the wrapper command with its event argument, so hooks check, doctor and run --require-managed report managed hooks; sudo veilbridge hooks install omp --managed finds the real omp in the invoking user\'s ~/.local/bin when sudo\'s secure PATH omits it.',
@@ -82,13 +90,36 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
-        <section aria-labelledby="v0-2-2" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+        <section aria-labelledby="v0-3-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 id="v0-2-2" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+            <h2 id="v0-3-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
               Latest
+            </Badge>
+            <time dateTime={DATE} className="font-mono text-xs text-faint">
+              {DATE}
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            Full policy enforcement, TCP egress pinning on Linux, zero-waiver release gate and cross-platform CI.
+          </p>
+          <h3 className="mt-6 text-base font-semibold text-foreground">Changed</h3>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            {CHANGES_030.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section aria-labelledby="v0-2-2" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-2-2" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_022}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Stable
             </Badge>
             <time dateTime={DATE} className="font-mono text-xs text-faint">
               {DATE}

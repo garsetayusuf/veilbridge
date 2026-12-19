@@ -58,7 +58,7 @@ const AGENT_DETAILS = [
     mcp: 'mcp install registers the server; the registration was checked with copilot mcp list.',
     skill: 'skill install writes copilot-instructions.md.',
     limits:
-      'The documented switch is disableAllHooks in the repository settings, though the one harness attempt did not turn the hooks off. The launcher does not wire it to the gateway, because that means switching it to bring-your-own-key mode, which is your choice. The @-mention scenario is inconclusive in headless mode.',
+      'The documented switch is disableAllHooks in the repository settings, though the one harness attempt did not turn the hooks off. The launcher does not wire it to the gateway, because that means switching it to bring-your-own-key mode, which is your choice. The @-mention scenario (S02) is derived n/a: neither headless nor interactive Copilot CLI sends file content for a mention (interactive adds only a path tag), and reading the file is covered by the tool-path scenarios.',
   },
   {
     id: 'cursor',
@@ -71,7 +71,7 @@ const AGENT_DETAILS = [
     mcp: 'mcp install registers the server; the registration was checked with cursor-agent mcp list.',
     skill: 'skill install writes rules/veilbridge.mdc.',
     limits:
-      "The open gap: without the launcher, a secret pasted into a prompt gets through, because the CLI sends it to Cursor's backend before any hook can stop it. When the backend asks for it, the real CLI runs the beforeSubmitPrompt hook and Veilbridge answers continue:false, but the prompt is already in the run request. Start Cursor through veilbridge run (the supported path): the launcher reads the command-line prompt before launch, refuses to start if it holds a secret, and blocks that scenario. Cursor also cannot use the gateway or the egress wiring at all, because its traffic goes to a private backend protocol. The MCP-result (S06), subagent (S07) and follow-up (S10) scenarios now run through the backend stand-in and are clean with Veilbridge (they leak unprotected); the @-mention (S02) remains unmeasured against it.",
+      "The open gap: without the launcher, a secret pasted into a prompt gets through, because the CLI sends it to Cursor's backend before any hook can stop it. When the backend asks for it, the real CLI runs the beforeSubmitPrompt hook and Veilbridge answers continue:false, but the prompt is already in the run request. Start Cursor through veilbridge run (the supported path): the launcher reads the command-line prompt before launch, refuses to start if it holds a secret, and blocks that scenario. Cursor also cannot use the gateway or the egress wiring at all, because its traffic goes to a private backend protocol. The MCP-result (S06), subagent (S07) and follow-up (S10) scenarios run through the backend stand-in and are clean with Veilbridge (they leak unprotected); the @-mention (S02) is derived n/a because Cursor CLI never expands mentions client-side against the stand-in.",
   },
   {
     id: 'opencode',

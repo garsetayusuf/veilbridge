@@ -116,6 +116,13 @@ function ConfigurationPage() {
           does not support SOCKS or proxy authentication).
         </li>
         <li>
+          On Linux with Landlock ABI 4+ the sealed run also pins outbound TCP <InlineCode>connect()</InlineCode> in the
+          agent&apos;s process tree to the gateway and egress-proxy ports plus <InlineCode>--net-allow PORT</InlineCode>{' '}
+          (<InlineCode>--no-net-seal</InlineCode> opts out; <InlineCode>--require-seal</InlineCode> refuses when pinning
+          is unavailable). The rule is port-scoped, not address-scoped; UDP, DNS, QUIC, raw sockets, inbound binds and
+          Unix sockets are not restricted.
+        </li>
+        <li>
           <InlineCode>veilbridge shell</InlineCode> does the same scrubbing for a shell, for agents that have no
           hooks.
         </li>
@@ -126,6 +133,8 @@ function ConfigurationPage() {
         The display policy is your own file, <InlineCode>~/.veilbridge/display-policy.toml</InlineCode> (mode 0600),
         toggled from the dashboard&apos;s Policies page. It is read from the daemon home, not from a project: a
         project folder is agent-writable, so a <InlineCode>.veilbridge.toml</InlineCode> there cannot opt itself in.
+        If <InlineCode>policy.toml</InlineCode> or a managed policy file sets <InlineCode>restore_in_responses</InlineCode>{' '}
+        explicitly, that value wins and the dashboard switch becomes read-only.
       </DocP>
       <DocP>
         When it is on, Claude Code&apos;s MessageDisplay hook may show reversible values on your screen. It is
@@ -151,18 +160,44 @@ function ConfigurationPage() {
         </li>
       </DocUl>
       <DocP>
-        The highest layer that defines a key wins, and a key set by the managed layer is locked. Two keys are
-        enforced, from the user and managed layers only (the project file is agent-writable and cannot widen them): a
-        non-empty <InlineCode>egress_allow</InlineCode> replaces the agent&apos;s default egress hosts (plus
-        <InlineCode>--egress-allow</InlineCode>, loopback and a bring-your-own-key host), and a non-empty{' '}
-        <InlineCode>providers_allow</InlineCode> restricts the gateway to those provider routes. Any policy error makes
-        the launcher, gateway and egress proxy refuse to start (fail closed).
+        The highest layer that defines a key wins, and a key set by the managed layer is locked. Every key is
+        enforced from the user and managed layers only; the project file is agent-writable and never enforced as a
+        control:
       </DocP>
+      <DocUl>
+        <li>
+          <InlineCode>egress_allow</InlineCode>: a non-empty list replaces the agent&apos;s default egress hosts (plus{' '}
+          <InlineCode>--egress-allow</InlineCode>, loopback and a bring-your-own-key host).
+        </li>
+        <li>
+          <InlineCode>providers_allow</InlineCode>: a non-empty list restricts the gateway to those provider routes.
+        </li>
+        <li>
+          <InlineCode>classes.&lt;name&gt;</InlineCode>: overrides the value class during sanitization. Names are vault
+          entity types (<InlineCode>DATABASE_URL</InlineCode>, <InlineCode>pii_email</InlineCode>, ...) and{' '}
+          <InlineCode>*</InlineCode> matches any run of characters. A <InlineCode>redact</InlineCode> override wins even
+          for a value tokenized earlier; the broker and display path honor the effective class.
+        </li>
+        <li>
+          <InlineCode>mode = &quot;human_only&quot;</InlineCode>: the broker refuses automatic restoration of aliases
+          (<InlineCode>not_permitted</InlineCode>); commands that reference no alias still run.
+        </li>
+        <li>
+          <InlineCode>restore_in_responses</InlineCode>: when set explicitly by a policy layer, controls screen
+          restoration and wins over <InlineCode>display-policy.toml</InlineCode>.
+        </li>
+        <li>
+          <InlineCode>strict</InlineCode>: <InlineCode>off</InlineCode> leaves the launcher flags alone;{' '}
+          <InlineCode>preferred</InlineCode> warns when hooks are user-level or sealing is unavailable;{' '}
+          <InlineCode>required</InlineCode> demands managed hooks and a gateway-mediated sealed run, refusing{' '}
+          <InlineCode>--allow-unprotected</InlineCode>, <InlineCode>--no-landlock</InlineCode>,{' '}
+          <InlineCode>--no-net-seal</InlineCode> and targets with no gateway (including Cursor).
+        </li>
+      </DocUl>
       <DocP>
-        <InlineCode>mode</InlineCode>, <InlineCode>strict</InlineCode>, <InlineCode>restore_in_responses</InlineCode>{' '}
-        and class entries are a read model only: merged and reported, not enforced yet. A file that cannot be read,
-        parsed or validated is reported by file and key, and its entries must not be trusted. The launcher checks the
-        policy for every agent, Cursor included, so a launch fails closed on any policy error.
+        Any policy error makes the launcher (every agent, Cursor included), gateway, egress proxy and daemon
+        sanitization refuse to run (fail closed). A file that cannot be read, parsed or validated is reported by file
+        and key, and its entries must not be trusted.
       </DocP>
     </article>
   )

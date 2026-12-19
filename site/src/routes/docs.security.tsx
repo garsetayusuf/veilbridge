@@ -109,9 +109,11 @@ function SecurityPage() {
         </li>
       </DocUl>
 
-      <Callout tone="warning" title="Egress sealing is proxy-based, not OS-level">
-        A process that ignores proxy environment variables, connects by raw IP, or tunnels DNS still bypasses it.
-        OS-level pinning is not built.
+      <Callout tone="warning" title="Egress sealing is proxy-based plus partial TCP pinning">
+        On Linux with Landlock ABI 4+, a launched agent&apos;s process tree may only TCP-connect to the gateway and
+        egress-proxy ports (plus <InlineCode>--net-allow</InlineCode>). The rule is port-scoped, not address-scoped;
+        UDP, DNS, QUIC, raw sockets, inbound binds and Unix sockets are not restricted, and older kernels and Cursor
+        runs stay proxy-only. Full network-namespace sealing is not built.
       </Callout>
 
       <Callout tone="info" title="Fail closed is the default">

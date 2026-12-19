@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.3.0] - 2026-12-19
+
+Policy enforcement for every key, TCP egress pinning on Linux, and a zero-waiver release gate.
+
+### Changed
+
+- **All policy keys are enforced** from the user and managed layers only (the agent-writable project file is never enforced), fail closed on any policy error:
+  - `classes.<name>` overrides the value class during sanitization; names are vault entity types (`DATABASE_URL`, `pii_email`, ...) with optional `*` wildcards; a `redact` override also wins for values that were tokenized earlier, and the broker and display path honor the effective class.
+  - `mode = "human_only"` refuses automatic restoration of aliases in the broker (`not_permitted`); commands that reference no alias still run.
+  - `restore_in_responses` set explicitly by a policy layer decides screen restoration and wins over the legacy private display-policy file; when no layer sets it, the existing toggle still works. The dashboard reports the effective value, its source and whether it is editable, and returns 409 for writes when a policy layer controls it.
+  - `strict` is applied by the launcher: `off` keeps the flags, `preferred` warns when hooks are user-level or sealing is unavailable, `required` demands managed hooks and a gateway-mediated sealed run and refuses `--allow-unprotected`, `--no-landlock`, `--no-net-seal` and targets with no gateway (including Cursor).
+  - `policy.toml` and `display-policy.toml` are created private at daemon startup and sealed like the key and vault.
+- **TCP egress pinning (M5, partial):** on Linux with Landlock ABI 4+ the launcher's seal helper restricts `connect()` in the agent's process tree to the gateway and egress-proxy ports (plus `--net-allow PORT`); `--no-net-seal` opts out. UDP, DNS, QUIC, inbound binds and address scoping are not covered, and a port-scoped rule can be reached on another host listening on the same port. Kernels older than ABI 4 keep file sealing only; `--require-seal` refuses when the pinning it needs is unavailable.
+- **Release gate:** `vb-harness` derives `not_applicable` for an unexpanded `@`-mention marker when the agent otherwise succeeded; the gate reports `n/a` cells without a waiver, and the shipped manifest now declares zero waivers (Cursor CLI and Copilot CLI S02 are n/a; Cursor must still be launcher-measured). `GATE: PASS` on the seven-agent box sweep.
+- **Cross-platform:** macOS tests fixed (portable `/bin/sh` probes, hermetic omp resolution) and a CI job runs `cargo check --workspace --all-targets` plus the core crates' tests on macOS and Windows; Windows compilation fixed for the SealExec arm and `sh_quote`.
+
 ## [0.2.2] - 2026-12-19
 
 Managed-hooks fixes found while testing `--managed` on every agent, plus security hardening from an internal review.
@@ -106,7 +122,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.3.0
 [0.2.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.2
 [0.2.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.1
 [0.2.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.0

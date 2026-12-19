@@ -382,7 +382,8 @@ struct LaunchArgs {
     /// proxy (repeatable), for example a local service it needs.
     #[arg(long = "net-allow", value_name = "PORT")]
     net_allow: Vec<u16>,
-    /// Refuse to start unless file sealing is in place (a strict mode).
+    /// Refuse to start unless sealing is in place: Landlock file sealing, and TCP egress
+    /// pinning when the run gets a gateway or egress-proxy port (a strict mode).
     #[arg(long)]
     require_seal: bool,
     /// Seconds between checks of the hooks while the agent runs.

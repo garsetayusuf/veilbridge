@@ -298,7 +298,9 @@ fn gemini(w: &Where) -> Verdict {
     if let Some(v) = read_json(&system).filter(|v| v["hooks"]["BeforeModel"].to_string().contains("gemini-cli-hook")) {
         let wrapper = w.paths.wrapper("gemini-cli").display().to_string();
         for (event, _) in crate::install::events_for("gemini-cli") {
-            let ours = v["hooks"][event].as_array().into_iter().flatten().flat_map(|g| g["hooks"].as_array().into_iter().flatten()).any(|h| h["command"].as_str() == Some(wrapper.as_str()));
+            // The wrapper is given the event as its argument to shape a failed-hook block.
+            let expected = format!("{wrapper} {event}");
+            let ours = v["hooks"][event].as_array().into_iter().flatten().flat_map(|g| g["hooks"].as_array().into_iter().flatten()).any(|h| h["command"].as_str() == Some(expected.as_str()));
             if !ours {
                 problems.push(format!("the managed {event} hook is missing or points elsewhere"));
             }
@@ -411,6 +413,18 @@ mod tests {
         managed::install_opencode(&paths, Path::new("/bin/sh")).unwrap();
         let w = Where { config_dir: d.path().join("user"), paths, project: d.path().to_path_buf() };
         let v = check("opencode", &w);
+        assert_eq!(v.layer, Some(Layer::Managed));
+        assert!(v.problems.is_empty(), "{:?}", v.problems);
+    }
+
+    #[test]
+    fn a_managed_gemini_install_passes_the_integrity_check() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = managed::Paths { system_dir: d.path().join("etc"), managed_dir: d.path().join("managed") };
+        std::fs::create_dir_all(&paths.system_dir).unwrap();
+        managed::install_gemini(&paths, Path::new("/bin/sh")).unwrap();
+        let w = Where { config_dir: d.path().join("user"), paths, project: d.path().to_path_buf() };
+        let v = check("gemini-cli", &w);
         assert_eq!(v.layer, Some(Layer::Managed));
         assert!(v.problems.is_empty(), "{:?}", v.problems);
     }

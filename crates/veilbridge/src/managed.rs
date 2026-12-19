@@ -394,6 +394,14 @@ fn resolve_real_omp(system_dir: &Path) -> Option<PathBuf> {
     if let Some(p) = find_real(system_dir, "omp") {
         return Some(p);
     }
+    // `sudo veilbridge hooks install omp --managed` runs with sudo's secure PATH, which
+    // usually lacks the invoking user's ~/.local/bin where the official installer puts omp.
+    if let Some(home) = sudo_user_home() {
+        let candidate = home.join(".local/bin/omp");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
     let link = system_dir.join("omp");
     let canonical = std::fs::canonicalize(&link).ok()?;
     if canonical.is_file() && canonical != link {
@@ -417,6 +425,28 @@ fn resolve_real_omp(system_dir: &Path) -> Option<PathBuf> {
     }
     let p = PathBuf::from(out);
     p.is_file().then_some(p)
+}
+
+/// The invoking user's home when running under sudo, from /etc/passwd (else /home/USER).
+fn sudo_user_home() -> Option<PathBuf> {
+    let user = std::env::var("SUDO_USER").ok()?;
+    if user.is_empty() || user == "root" {
+        return None;
+    }
+    if let Ok(passwd) = std::fs::read_to_string("/etc/passwd") {
+        for line in passwd.lines() {
+            let mut fields = line.split(':');
+            if fields.next() == Some(user.as_str()) {
+                let home = fields.nth(4)?;
+                let path = PathBuf::from(home);
+                if path.is_dir() {
+                    return Some(path);
+                }
+            }
+        }
+    }
+    let fallback = PathBuf::from(format!("/home/{user}"));
+    fallback.is_dir().then_some(fallback)
 }
 
 /// `install_omp` with the real program already found, so a test needs no `omp` on PATH.

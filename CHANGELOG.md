@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
-## [Unreleased]
+## [0.7.3] - 2026-12-20
 
 ### Changed
 
@@ -14,6 +14,7 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 ### Added
 
 - **`run --strict` / `shell --strict`:** the same as `strict = "required"` in the policy for one run (managed hooks, a gateway-mediated and file-sealed run), on the same code path; it conflicts with `--allow-unprotected` and `--no-landlock`. A policy can only be stricter, never weaker.
+- **Cursor gateway spike:** `harness/cursor/gateway.js` is a local hop that accepts the Cursor CLI's mixed HTTP/1.1 and HTTP/2 Connect-RPC traffic, walks each protobuf message, sends every text field through the daemon, rebuilds the lengths and forwards upstream - failing closed (stream reset, nothing forwarded) when the daemon is unreachable or refuses. It logs counts only, never bodies. `VB_HARNESS_STAND_IN_GATEWAY` runs the harness through it; exercised in the harness against the stand-in; the real CLI is run on the box as part of the release check. The walker is shape-based (no schema), so exotic protobuf shapes remain its documented limit.
 - **`status` is a read-only snapshot (`--json` too):** daemon state/version/uptime, boot service, dashboard on port 8666, vault counts, active sessions, policy mode/strictness/error state, pending `human_only` approvals, refusals by kind for the last 24h (kinds and numbers only), and each of the seven agents' hook state and scope. The Status IPC reply's new fields are optional on the wire, so a new CLI works against an old daemon (unknown becomes `-`/null) and an old CLI ignores them. Exit codes are unchanged (0 when the daemon answers, 2 when it does not). It never starts, stops or repairs anything and never checks for updates; `doctor` remains the diagnose-and-fix command.
 
 ### Removed
@@ -217,7 +218,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.3
 [0.7.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.2
 [0.7.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.1
 [0.7.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.0

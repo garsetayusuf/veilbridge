@@ -9,6 +9,7 @@ export const Route = createFileRoute('/changelog')({
 })
 
 const VERSION_071 = 'v0.7.1'
+const VERSION_073 = 'v0.7.3'
 const VERSION_072 = 'v0.7.2'
 const VERSION_070 = 'v0.7.0'
 const VERSION_060 = 'v0.6.0'
@@ -138,13 +139,39 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
+        <section aria-labelledby="v0-7-3" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-7-3" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_073}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Latest
+            </Badge>
+            <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
+              2026-12-20
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            A smaller CLI: one agent resolver, grouped help, a read-only status snapshot, a
+            self-updating binary and a sanitizing Cursor gateway spike.
+          </p>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            <li>Removed the top-level discover command (use secret discover); one agent resolver for run, hooks, mcp and skill; sectioned --help; canonical agent ids in docs.</li>
+            <li>run/shell flags grouped by purpose, -h shows the everyday ones, and the new --strict is the policy&apos;s required mode for one run.</li>
+            <li>status is a fast read-only snapshot of the daemon, service, dashboard, vault, sessions, policy, approvals, refusals and each agent&apos;s hooks, with --json; doctor still fixes.</li>
+            <li>update proves the new binary runs before dropping the old one (rollback) and takes --restart; pending human_only approvals survive a daemon restart.</li>
+            <li>The oh-my-pi managed install warns when another omp shadows its wrapper; name detection ignores type words.</li>
+            <li>Cursor gateway spike: a local hop sanitizes the CLI&apos;s protobuf text fields through the daemon and fails closed, exercised in the harness against the stand-in; the walker&apos;s shape heuristics are its documented limit.</li>
+          </ul>
+        </section>
+
         <section aria-labelledby="v0-7-2" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="v0-7-2" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION_072}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
-              Latest
+              Stable
             </Badge>
             <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
               2026-12-20

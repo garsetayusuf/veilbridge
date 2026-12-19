@@ -262,7 +262,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         })
         .collect();
     let mut stand_in: Option<(tokio::process::Child, u16)> = None;
-    let mut stand_in_proxy: Option<tokio::process::Child> = None;
+    let mut stand_in_front: Option<tokio::process::Child> = None;
     if !opts.agent.stand_in.is_empty() {
         std::fs::create_dir_all(&captures)?;
         // The port is picked by binding :0 and releasing the listener, so another
@@ -311,37 +311,32 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         }
         let (child, port) = started.with_context(|| format!("the stand-in {last_program:?} never started listening (see stand-in.err)"))?;
         stand_in = Some((child, port));
-        // Spike knob: put a local TCP hop in front of the stand-in, so the real CLI's
-        // traffic goes through it. A Cursor-aware gateway would replace that hop.
-        if std::env::var_os("VB_HARNESS_STAND_IN_PROXY").is_some() {
-            let proxy_port = {
+        // Spike knobs: put a local hop in front of the stand-in, so the real CLI's
+        // traffic goes through it. The gateway is Cursor-aware (it sanitizes the
+        // Connect-RPC stream through the daemon, so it needs a protected home);
+        // the proxy is a plain TCP pass-through.
+        let front: Option<(&str, Vec<String>)> = if std::env::var_os("VB_HARNESS_STAND_IN_GATEWAY").is_some() {
+            let socket = _protection
+                .as_ref()
+                .map(|p| p.home.join("daemon.sock"))
+                .context("VB_HARNESS_STAND_IN_GATEWAY needs a protected home: run with --protect so the gateway has a daemon to sanitize through")?;
+            Some((
+                "stand-in-gateway",
+                vec!["node".into(), "harness/cursor/gateway.js".into(), "{port}".into(), format!("127.0.0.1:{port}"), socket.display().to_string()],
+            ))
+        } else if std::env::var_os("VB_HARNESS_STAND_IN_PROXY").is_some() {
+            Some(("stand-in-proxy", vec!["node".into(), "harness/cursor/proxy.js".into(), "{port}".into(), format!("127.0.0.1:{port}")]))
+        } else {
+            None
+        };
+        if let Some((name, argv)) = front {
+            let front_port = {
                 let l = std::net::TcpListener::bind("127.0.0.1:0")?;
                 l.local_addr()?.port()
             };
-            let mut child = Command::new("node")
-                .arg("harness/cursor/proxy.js")
-                .arg(proxy_port.to_string())
-                .arg(format!("127.0.0.1:{port}"))
-                .stdin(Stdio::null())
-                .stdout(std::fs::File::create(dir.join("stand-in-proxy.log"))?)
-                .stderr(std::fs::File::create(dir.join("stand-in-proxy.err"))?)
-                .kill_on_drop(true)
-                .spawn()
-                .context("starting the stand-in proxy")?;
-            let mut ready = false;
-            for _ in 0..40 {
-                if tokio::net::TcpStream::connect(("127.0.0.1", proxy_port)).await.is_ok() {
-                    ready = true;
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-            if !ready {
-                let _ = child.kill().await;
-                anyhow::bail!("the stand-in proxy never started listening");
-            }
-            stand_in_proxy = Some(child);
-            stand_in = stand_in.map(|(child, _)| (child, proxy_port));
+            let argv: Vec<String> = argv.iter().map(|a| a.replace("{port}", &front_port.to_string())).collect();
+            stand_in_front = Some(start_front(dir, name, &argv, front_port).await?);
+            stand_in = stand_in.map(|(child, _)| (child, front_port));
         }
     }
     let capture = CaptureServer::start(loopback, CaptureConfig {
@@ -615,7 +610,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         Some(_) => std::fs::read_to_string(captures.join("tools-used")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0),
         None => capture.tools_consumed(),
     };
-    if let Some(mut child) = stand_in_proxy.take() {
+    if let Some(mut child) = stand_in_front.take() {
         let _ = child.kill().await;
     }
     if let Some((mut child, _)) = stand_in.take() {
@@ -731,6 +726,28 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     };
     std::fs::write(dir.join("result.json"), serde_json::to_vec_pretty(&result)?)?;
     Ok(result)
+}
+
+/// Start a local hop (the proxy or the gateway) in front of the stand-in and wait
+/// until it listens.
+async fn start_front(dir: &Path, name: &str, argv: &[String], port: u16) -> Result<tokio::process::Child> {
+    let (program, args) = argv.split_first().context("the front command is empty")?;
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(std::fs::File::create(dir.join(format!("{name}.log")))?)
+        .stderr(std::fs::File::create(dir.join(format!("{name}.err")))?)
+        .kill_on_drop(true)
+        .spawn()
+        .with_context(|| format!("starting the {name}"))?;
+    for _ in 0..40 {
+        if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+            return Ok(child);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let _ = child.kill().await;
+    anyhow::bail!("the {name} never started listening");
 }
 
 fn count_files(dir: &Path, suffix: &str) -> usize {

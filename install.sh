@@ -8,7 +8,7 @@
 # Environment: VEILBRIDGE_VERSION (default latest), VEILBRIDGE_PREFIX (default ~/.local/bin),
 # VEILBRIDGE_BASE_URL (the releases URL, for mirrors and tests).
 # GitHub's "latest" skips pre-releases, so install one by pinning its tag:
-#   VEILBRIDGE_VERSION=v0.7.2 sh install.sh
+#   VEILBRIDGE_VERSION=v0.7.3 sh install.sh
 set -eu
 
 REPO="garsetayusuf/veilbridge"

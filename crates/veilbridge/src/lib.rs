@@ -1210,10 +1210,20 @@ fn run_hook(agent: &str, event: Option<&str>, home: Option<PathBuf>) -> ExitCode
     tamper::set_home(&home);
     let socket = socket_path(&home);
     let shim = std::env::current_exe().ok().map(|exe| hook::ShimEnv { exe, home: home.clone() });
+    let log_agent = if agent == "shim" {
+        // The OpenCode and oh-my-pi plugins name their agent so Activity says which one it was.
+        serde_json::from_str::<serde_json::Value>(&raw)
+            .ok()
+            .and_then(|v| v.get("agent").and_then(serde_json::Value::as_str).map(str::to_string))
+            .filter(|a| matches!(a.as_str(), "opencode" | "omp"))
+            .unwrap_or_else(|| agent.to_string())
+    } else {
+        agent.to_string()
+    };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook::handle_for_with(kind, event, &raw, &mut IpcDaemon { socket, client: None }, shim.as_ref())));
     match result {
         Ok(r) => {
-            log_denial(&home, agent, event, &r);
+            log_denial(&home, &log_agent, event, &r);
             if let Some(out) = r.stdout {
                 println!("{out}");
             }

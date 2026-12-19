@@ -4,10 +4,11 @@ import { spawnSync } from "node:child_process";
 
 const VEILBRIDGE = __VEILBRIDGE__;
 const HOME = __HOME__;
+const AGENT = "omp";
 
 function ask(event, payload) {
   const r = spawnSync(VEILBRIDGE, ["--home", HOME, "hook", "shim", event], {
-    input: JSON.stringify(payload),
+    input: JSON.stringify({ agent: AGENT, ...payload }),
     encoding: "utf8",
     timeout: 9000,
     maxBuffer: 512 * 1024 * 1024,

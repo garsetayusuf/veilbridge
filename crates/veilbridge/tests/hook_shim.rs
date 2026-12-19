@@ -29,6 +29,18 @@ fn denied(out: &Option<Value>) -> bool {
 }
 
 #[test]
+fn the_plugins_name_their_agent_in_the_denial_log() {
+    let (_d, home, _daemon) = setup();
+    for agent in ["opencode", "omp"] {
+        let event = with(base(), json!({"agent": agent, "text": format!("my key is {KEY}")}));
+        let (out, _) = hook(&home, "prompt", &event);
+        assert!(denied(&out), "{agent}: {out:?}");
+        let log = std::fs::read_to_string(home.join("denials.log")).unwrap_or_default();
+        assert!(log.contains(&format!(" {agent} prompt ")), "{agent}: {log}");
+    }
+}
+
+#[test]
 fn a_prompt_with_a_secret_is_denied_and_a_clean_one_is_not() {
     let (_d, home, _daemon) = setup();
     let (out, code) = hook(&home, "prompt", &with(base(), json!({"text": format!("my key is {KEY}")})));

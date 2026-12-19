@@ -236,6 +236,7 @@
   "overview": {
     "agentsProtected": "Agen terlindungi",
     "secrets": "Rahasia",
+    "requests": "Permintaan",
     "quickActions": "Tindakan cepat",
     "daemon": "Daemon",
     "running": "Berjalan",

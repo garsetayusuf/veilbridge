@@ -236,6 +236,7 @@
   "overview": {
     "agentsProtected": "Agents protégés",
     "secrets": "Secrets",
+    "requests": "Requêtes",
     "quickActions": "Actions rapides",
     "daemon": "Démon",
     "running": "En cours",

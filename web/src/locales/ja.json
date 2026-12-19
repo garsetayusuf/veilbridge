@@ -236,6 +236,7 @@
   "overview": {
     "agentsProtected": "保護済みエージェント",
     "secrets": "シークレット",
+    "requests": "リクエスト",
     "quickActions": "クイック操作",
     "daemon": "デーモン",
     "running": "稼働中",

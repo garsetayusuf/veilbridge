@@ -236,6 +236,7 @@
   "overview": {
     "agentsProtected": "受保护的代理",
     "secrets": "密钥",
+    "requests": "请求",
     "quickActions": "快捷操作",
     "daemon": "守护进程",
     "running": "运行中",

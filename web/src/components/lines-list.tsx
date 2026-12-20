@@ -231,10 +231,10 @@ function LineRow({
         aria-label={t('common.viewJson')}
         title={t('common.viewJson')}
         onClick={() => onInspect(payload, entry.agent, entry.event)}
-        className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2 text-left text-[13px] transition-colors duration-[120ms] hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+        className="relative flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2 pr-10 text-left text-[13px] transition-colors duration-[120ms] hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
       >
         {body}
-        <Maximize2 className="ml-auto size-3.5 shrink-0 self-center text-faint" aria-hidden="true" />
+        <Maximize2 className="absolute top-2 right-4 size-3.5 text-faint" aria-hidden="true" />
       </button>
     </li>
   )

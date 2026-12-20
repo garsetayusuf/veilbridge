@@ -201,9 +201,10 @@ async fn guard(State(state): State<Arc<AppState>>, req: Request, next: Next) -> 
 }
 
 /// Refuse any Host but this machine's (a DNS-rebinding guard), then require either the
-/// bearer token or a live session cookie on the API. First setup, login, the session
-/// probe and the launch-token exchange are open: they exist for callers with no
-/// credential yet.
+/// bearer token or a live session cookie on the API. Login, the session probe and the
+/// launch-token exchange are open: they exist for callers with no credential yet.
+/// Setup is not open: it creates the one account, so it needs a credential only the
+/// terminal's user has (the bearer, or the session the one-time launch token mints).
 async fn guard_inner(state: Arc<AppState>, req: Request, next: Next) -> Response {
     let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
     if host != format!("127.0.0.1:{}", state.port) && host != format!("localhost:{}", state.port) {
@@ -215,7 +216,7 @@ async fn guard_inner(state: Arc<AppState>, req: Request, next: Next) -> Response
         SessionCheck::Absent => None,
     };
     if req.uri().path().starts_with("/api/") {
-        let open = matches!(req.uri().path(), "/api/setup" | "/api/login" | "/api/session" | "/api/session/exchange");
+        let open = matches!(req.uri().path(), "/api/login" | "/api/session" | "/api/session/exchange");
         let bearer = bearer_matches(req.headers(), &state.token);
         if !open && !bearer && session.is_none() {
             return error(StatusCode::UNAUTHORIZED, "unauthorized");

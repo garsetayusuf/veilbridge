@@ -247,8 +247,12 @@ fn json(port: u16, method: &str, path: &str, body: &str, headers: &[(&str, &str)
     send(port, method, path, &all, body)
 }
 
-fn setup_account(port: u16, name: &str, email: &str, password: &str) -> (u16, String, String) {
-    post_json(port, "/api/setup", &serde_json::json!({ "name": name, "email": email, "password": password }).to_string(), &[])
+/// Setup creates the one account, so it needs a credential only the terminal's user has.
+/// The bearer is the easy one; `setup_needs_a_credential_from_the_terminal` covers the
+/// launch-token exchange that mints a session for the page.
+fn setup_account(dashboard: &Dashboard, name: &str, email: &str, password: &str) -> (u16, String, String) {
+    let auth = bearer(&dashboard.token);
+    post_json(dashboard.port, "/api/setup", &serde_json::json!({ "name": name, "email": email, "password": password }).to_string(), &[("authorization", &auth)])
 }
 
 fn login(port: u16, email: &str, password: &str) -> (u16, String, String) {
@@ -567,7 +571,7 @@ fn changing_the_password_ends_the_session_and_swaps_the_hash() {
     // No account yet.
     let (status, _, _) = change("whatever", "newpassword123");
     assert_eq!(status, 409);
-    let (status, headers, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, headers, body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{body}");
     let cookie = format!("vb_session={}", session_cookie(&headers).unwrap());
     // Wrong current password, then a new one that is too short.
@@ -653,11 +657,11 @@ fn setup_validates_input_refuses_twice_and_writes_a_private_file() {
     std::fs::create_dir_all(&home).unwrap();
     let dashboard = start_dashboard(&home);
     for (name, email, password) in [("", "ada@example.com", "password123"), ("Ada", "not-an-email", "password123"), ("Ada", "ada@example", "password123"), ("Ada", "ada@example.com", "short")] {
-        let (status, _, body) = setup_account(dashboard.port, name, email, password);
+        let (status, _, body) = setup_account(&dashboard, name, email, password);
         assert_eq!(status, 400, "{name:?} {email:?} {password:?}: {body}");
     }
     assert!(!home.join("dashboard-account.json").exists(), "a refused setup wrote the account");
-    let (status, headers, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, headers, body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{body}");
     // Registration signs the user in: the same cookie login would set.
     let cookie = session_cookie(&headers).expect("setup sets the session cookie");
@@ -670,7 +674,7 @@ fn setup_validates_input_refuses_twice_and_writes_a_private_file() {
     assert_eq!(v["name"], "Ada");
     assert_eq!(v["email"], "ada@example.com");
     assert_eq!(v["csrf"].as_str().unwrap().len(), 64);
-    let (status, _, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, _, body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 409, "{body}");
     #[cfg(unix)]
     {
@@ -688,7 +692,7 @@ fn login_answers_the_same_for_a_wrong_password_and_an_unknown_email() {
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let dashboard = start_dashboard(&home);
-    let (status, _, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, _, body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{body}");
     let (wrong_status, _, wrong) = login(dashboard.port, "ada@example.com", "wrong password");
     let (unknown_status, _, unknown) = login(dashboard.port, "nobody@example.com", "wrong password");
@@ -704,7 +708,7 @@ fn the_session_cookie_authenticates_and_the_bearer_token_still_does() {
     let home = dir.path().join("home");
     let _daemon = fake_daemon(&home);
     let dashboard = start_dashboard(&home);
-    let (status, _, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, _, body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{body}");
     let (status, _) = request(dashboard.port, "/api/status", &[]);
     assert_eq!(status, 401);
@@ -742,7 +746,7 @@ fn session_reports_registered_and_authenticated() {
         serde_json::from_str(&body).unwrap()
     };
     assert_eq!(probe(None), serde_json::json!({ "registered": false, "authenticated": false, "name": null, "email": null, "csrf": null }));
-    setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(probe(None), serde_json::json!({ "registered": true, "authenticated": false, "name": null, "email": null, "csrf": null }));
     let (_, headers, _) = login(dashboard.port, "ada@example.com", "correct horse battery");
     let cookie = session_cookie(&headers).unwrap();
@@ -787,7 +791,7 @@ fn reset_password_refuses_bad_input_and_swaps_the_hash() {
     let o = reset_password(&home, "newpassword123\nnewpassword123\n");
     assert_eq!(o.status.code(), Some(2), "{}", common::text(&o));
     assert!(String::from_utf8_lossy(&o.stderr).contains("no dashboard account"), "{}", common::text(&o));
-    let (status, _, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, _, body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{body}");
     let o = reset_password(&home, "short\nshort\n");
     assert_eq!(o.status.code(), Some(2), "{}", common::text(&o));
@@ -969,7 +973,7 @@ fn cookie_writes_need_a_same_origin_signal_but_bearer_writes_do_not() {
     let home = dir.path().join("home");
     let _daemon = fake_daemon(&home);
     let dashboard = start_dashboard(&home);
-    let (status, headers, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, headers, body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{body}");
     let cookie = session_cookie(&headers).unwrap();
     let csrf = csrf_of(&body);
@@ -1147,7 +1151,7 @@ fn an_idle_session_expires_and_clears_the_cookie() {
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let dashboard = start_dashboard_with(&home, &[("VEILBRIDGE_DASHBOARD_IDLE_SECS", "2")]);
-    let (status, headers, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, headers, body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{body}");
     let cookie = format!("vb_session={}", session_cookie(&headers).unwrap());
     // Each authenticated request slides the idle window: the second one is past the
@@ -1172,7 +1176,7 @@ fn a_session_ends_at_its_absolute_lifetime() {
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let dashboard = start_dashboard_with(&home, &[("VEILBRIDGE_DASHBOARD_MAX_SECS", "2")]);
-    let (status, headers, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, headers, body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{body}");
     let cookie = format!("vb_session={}", session_cookie(&headers).unwrap());
     std::thread::sleep(Duration::from_millis(1200));
@@ -1216,6 +1220,36 @@ fn the_launch_token_exchanges_once_and_expires() {
 }
 
 #[test]
+fn setup_needs_a_credential_from_the_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let setup = serde_json::json!({ "name": "Ada", "email": "ada@example.com", "password": "correct horse battery" }).to_string();
+    // Another local process has neither the launch token nor the bearer: it cannot
+    // claim the one account.
+    let (status, _, reply) = post_json(dashboard.port, "/api/setup", &setup, &[]);
+    assert_eq!(status, 401, "{reply}");
+    assert!(!home.join("dashboard-account.json").exists(), "a refused setup wrote the account");
+    // A wrong launch token mints no session either.
+    let (status, _, _) = post_json(dashboard.port, "/api/session/exchange", &serde_json::json!({ "token": "0".repeat(64) }).to_string(), &[]);
+    assert_eq!(status, 401);
+    // The launch token from the printed URL exchanges for the session setup accepts.
+    let (status, headers, body) = post_json(dashboard.port, "/api/session/exchange", &serde_json::json!({ "token": dashboard.launch }).to_string(), &[]);
+    assert_eq!(status, 200, "{body}");
+    let cookie = format!("vb_session={}", session_cookie(&headers).expect("exchange sets the session cookie"));
+    let csrf = csrf_of(&body);
+    let origin = format!("http://127.0.0.1:{}", dashboard.port);
+    // A cookie write still needs the same-origin signal and the CSRF token...
+    let (status, _, _) = post_json(dashboard.port, "/api/setup", &setup, &[("cookie", &cookie), ("origin", &origin)]);
+    assert_eq!(status, 403);
+    // ...and with them the account is created and signed in.
+    let (status, _, body) = post_json(dashboard.port, "/api/setup", &setup, &[("cookie", &cookie), ("origin", &origin), ("x-vb-csrf", &csrf)]);
+    assert_eq!(status, 201, "{body}");
+    assert!(home.join("dashboard-account.json").exists());
+}
+
+#[test]
 fn audit_merges_the_auth_and_denial_logs_newest_first() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
@@ -1227,7 +1261,7 @@ fn audit_merges_the_auth_and_denial_logs_newest_first() {
     assert_eq!(status, 200);
     assert_eq!(body, r#"{"lines":[]}"#);
     // Real auth events land in the log, without a password or a token.
-    let (status, headers, setup_body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, headers, setup_body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{setup_body}");
     let cookie = format!("vb_session={}", session_cookie(&headers).unwrap());
     let csrf = csrf_of(&setup_body);
@@ -1445,7 +1479,7 @@ fn settings_reports_and_manages_the_boot_service() {
     assert_eq!(v["installed"], false, "{v}");
     assert!(!unit.exists());
     // Cookie writes need a same-origin signal and the CSRF token.
-    let (status, headers, setup) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, headers, setup) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{setup}");
     let cookie = format!("vb_session={}", session_cookie(&headers).unwrap());
     let csrf = csrf_of(&setup);
@@ -1469,7 +1503,7 @@ fn secret_remove_is_guarded_validated_and_proxied() {
     assert_eq!(status, 401, "{body}");
 
     // A cookie session needs the same-origin signal and its CSRF token.
-    let (status, headers, body) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, headers, body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{body}");
     let cookie_header = format!("vb_session={}", session_cookie(&headers).unwrap());
     let csrf = csrf_of(&body);
@@ -1563,7 +1597,7 @@ fn display_api_is_guarded_and_proxied_to_the_display_path() {
     assert_eq!(v["text"], "mail user-1@vb.invalid restored", "{reply}");
     assert_eq!(v["restored"], 1, "{reply}");
     // A cookie write needs the same-origin signal and CSRF token like every other write.
-    let (status, headers, setup) = setup_account(dashboard.port, "Ada", "ada@example.com", "correct horse battery");
+    let (status, headers, setup) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
     assert_eq!(status, 201, "{setup}");
     let cookie = format!("vb_session={}", session_cookie(&headers).unwrap());
     let csrf = csrf_of(&setup);

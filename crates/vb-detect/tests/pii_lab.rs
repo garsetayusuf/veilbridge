@@ -365,6 +365,7 @@ fn score(samples: &[Sample]) -> BTreeMap<(&'static str, &'static str), Counts> {
     let mut by: BTreeMap<(&'static str, &'static str), Counts> = BTreeMap::new();
     // The first false positives of each cell, printed so a number can be traced to a text.
     let mut shown: BTreeMap<(&'static str, &'static str), usize> = BTreeMap::new();
+    let mut missed: BTreeMap<(&'static str, &'static str), usize> = BTreeMap::new();
     for s in samples {
         let hits = set.scan(s.text.as_bytes());
         // Every kind this sample could be scored for: the kinds it holds spans of, and
@@ -382,6 +383,11 @@ fn score(samples: &[Sample]) -> BTreeMap<(&'static str, &'static str), Counts> {
                     c.tp += 1;
                 } else {
                     c.fn_ += 1;
+                    let n = missed.entry((kind, s.lang)).or_default();
+                    if *n < 1 {
+                        *n += 1;
+                        eprintln!("MISS {kind}/{}: {:?} in {:?}", s.lang, &s.text[g.0..g.1], s.text);
+                    }
                 }
             }
             for f in &found {

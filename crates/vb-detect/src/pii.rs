@@ -1343,7 +1343,11 @@ impl PiiSet {
                     push("btc_address", "--", start, i, 0.9);
                 }
                 _ => {}
-            }        }
+            }
+            if b[0].is_ascii_uppercase() {
+                word_address(data, start, i, push);
+            }
+        }
     }
 
     fn hits_2(&self, data: &[u8]) -> Vec<PiiHit> {
@@ -1566,6 +1570,12 @@ fn address_like(v: &[u8]) -> bool {
     if v.len() < 8 || !v.iter().any(u8::is_ascii_digit) || !v.iter().any(u8::is_ascii_alphabetic) {
         return false;
     }
+    // Code and identifiers are not addresses.
+    if v.windows(2).any(|w| matches!(w, b"::" | b"->" | b"=>"))
+        || v.iter().any(|b| matches!(b, b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'_' | b'<' | b'>' | b'@' | b'|'))
+    {
+        return false;
+    }
     let lower = String::from_utf8_lossy(v).to_lowercase();
     if lower.starts_with("0x") || lower.contains("://") || lower.starts_with("http") {
         return false;
@@ -1583,7 +1593,28 @@ fn address_like(v: &[u8]) -> bool {
         "place", "pl", "terrace", "ter", "parkway", "pkwy", "circle", "cir", "highway", "hwy", "square", "sq", "loop", "trail",
         "trl", "straße", "strasse", "str", "weg", "allee", "platz", "gasse", "ring", "damm", "jl", "jalan",
     ];
-    if words.iter().any(|w| SUFFIX.contains(w)) {
+    let has_suffix = words.iter().any(|w| SUFFIX.contains(w));
+    // A house number: 1-5 digits before a space and a capitalized word.
+    let has_house = {
+        let mut i = 0;
+        let mut found = false;
+        while i < v.len() {
+            if v[i].is_ascii_digit() {
+                let start = i;
+                while i < v.len() && v[i].is_ascii_digit() {
+                    i += 1;
+                }
+                if i - start <= 5 && v.get(i) == Some(&b' ') && v.get(i + 1).is_some_and(u8::is_ascii_uppercase) {
+                    found = true;
+                    break;
+                }
+            } else {
+                i += 1;
+            }
+        }
+        found
+    };
+    if has_suffix && has_house {
         return true;
     }
     // A postal code (five digits alone, a US state plus ZIP, a UK postcode) or a
@@ -1604,6 +1635,120 @@ fn address_like(v: &[u8]) -> bool {
         a.len() >= 2 && a.len() <= 4 && a[0].is_ascii_alphabetic() && a.iter().all(u8::is_ascii_alphanumeric)
             && b.len() == 3 && b[0].is_ascii_digit() && b[1..].iter().all(u8::is_ascii_alphabetic)
     })
+}
+
+/// German compound street names and Indonesian `Jl`/`Jalan`, decided from the word
+/// runs the shape scan already walks.
+fn word_address(data: &[u8], start: usize, end: usize, push: &mut impl FnMut(&'static str, &'static str, usize, usize, f32)) {
+    let word = &data[start..end];
+    if word.eq_ignore_ascii_case(b"jl") || word.eq_ignore_ascii_case(b"jalan") {
+        if let Some((a, b)) = indonesian_address(data, (start, end)) {
+            push("address", "--", a, b, 0.75);
+        }
+        return;
+    }
+    // A German street suffix at the end of a mixed-case compound word: an all-caps
+    // macro (PRINTABLESTRING) is not a street.
+    if !word.iter().any(u8::is_ascii_lowercase) {
+        return;
+    }
+    const SUFFIXES: &[&[u8]] = &[b"strasse", b"weg", b"allee", b"platz", b"gasse", b"ring", b"damm", b"ufer"];
+    // "Hauptstraße" stops its word run at the two-byte ß.
+    let (stem, suffix_end) = if word.ends_with(b"stra") && data.get(end..end + 3) == Some(&b"\xc3\x9fe"[..]) {
+        (word.len() - 4, end + 3)
+    } else if let Some(at) = SUFFIXES.iter().find_map(|s| if word.ends_with(s) { Some(word.len() - s.len()) } else { None }) {
+        (at, end)
+    } else {
+        return;
+    };
+    if stem < 2 {
+        return;
+    }
+    // "Spring 5" is not a street: a ring needs the postal code to count.
+    let ring = data[start..suffix_end].ends_with(b"ring") || data[start..suffix_end].ends_with(b"Ring");
+    if let Some((a, b)) = german_address(data, start, suffix_end, ring) {
+        push("address", "--", a, b, 0.75);
+    }
+}
+
+/// A German street address: a house number after the suffix and optionally a postal
+/// code and city (`require_city` for the weak `ring` suffix).
+fn german_address(data: &[u8], start: usize, suffix_end: usize, require_city: bool) -> Option<(usize, usize)> {
+    // The suffix must end the word ("Wegweiser" is not a street).
+    if data.get(suffix_end).is_some_and(|&b| b.is_ascii_alphabetic() || b >= 0x80) {
+        return None;
+    }
+    let mut i = suffix_end;
+    if data.get(i) == Some(&b'.') {
+        i += 1;
+    }
+    if data.get(i) != Some(&b' ') {
+        return None;
+    }
+    i += 1;
+    let digits = i;
+    while i < data.len() && data[i].is_ascii_digit() && i - digits < 4 {
+        i += 1;
+    }
+    if i == digits || data.get(i).is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
+    if data.get(i).is_some_and(u8::is_ascii_lowercase) {
+        i += 1;
+    }
+    if data.get(i).is_some_and(|&b| is_word(b)) {
+        return None;
+    }
+    let house_end = i;
+    // Optional ", 10115 Berlin" (or " 10115 Berlin").
+    let mut j = i;
+    while data.get(j) == Some(&b' ') {
+        j += 1;
+    }
+    if data.get(j) == Some(&b',') {
+        j += 1;
+        while data.get(j) == Some(&b' ') {
+            j += 1;
+        }
+    }
+    let zip = j;
+    while j < data.len() && data[j].is_ascii_digit() && j - zip < 5 {
+        j += 1;
+    }
+    if j - zip == 5 && data.get(j) == Some(&b' ') {
+        j += 1;
+        let city = j;
+        while j < data.len() && (data[j].is_ascii_alphabetic() || data[j] >= 0x80) {
+            j += 1;
+        }
+        if j > city {
+            return Some((start, j));
+        }
+    }
+    if require_city { None } else { Some((start, house_end)) }
+}
+
+/// An Indonesian street address from `Jl`/`Jalan`: a capitalized street name and the
+/// rest of the line (house number, kelurahan, kecamatan, city, postal code), which
+/// must hold a digit.
+fn indonesian_address(data: &[u8], (at, end): (usize, usize)) -> Option<(usize, usize)> {
+    let mut i = end;
+    if data.get(i) == Some(&b'.') {
+        i += 1;
+    }
+    if data.get(i) != Some(&b' ') {
+        return None;
+    }
+    i += 1;
+    if !data.get(i).is_some_and(u8::is_ascii_uppercase) {
+        return None;
+    }
+    let mut stop = (i + 120).min(data.len());
+    stop = data[i..stop].iter().position(|&b| b == b'\n' || b == b'\r').map_or(stop, |p| i + p);
+    while stop > i && matches!(data[stop - 1], b' ' | b'.' | b',' | b';') {
+        stop -= 1;
+    }
+    data[i..stop].iter().any(u8::is_ascii_digit).then_some((at, stop))
 }
 
 /// Whether the document is a package manifest, read from its content (a scan has no
@@ -1777,6 +1922,25 @@ mod tests {
     }
 
     #[test]
+    fn country_address_formats_are_found_and_ordinary_text_is_not() {
+        for text in [
+            "Hauptstraße 12, 10115 Berlin",
+            "Sonnengasse 283, 37868 Köln",
+            "Marktplatz 7",
+            "Bachring 58a, 58741 Hamburg",
+            "Jl. Sudirman No. 45, Jakarta 10310",
+            "Jalan Merdeka 12, Jakarta 10310",
+            "Ship to: Sonnengasse 283, 37868 Köln",
+            "Kirim ke: Jl. Merdeka No. 19",
+        ] {
+            assert!(kinds(text).contains(&"address"), "{text} -> {:?}", kinds(text));
+        }
+        for text in ["Wegweiser 12", "let weg = 3;", "the ring 5 test", "Jl. without a number", "jl: value", "Ring buffer of 5", "Spring 5"] {
+            assert!(!kinds(text).contains(&"address"), "{text} -> {:?}", kinds(text));
+        }
+    }
+
+    #[test]
     fn names_only_after_an_honorific_or_a_label() {
         for text in ["Dr. Grace Hopper", "Patient Name: Ada Lovelace", "full_name: Grace Hopper", "Mr. O'Brien-Smith", "Ms. J. K. Rowling"] {
             assert!(kinds(text).contains(&"name"), "{text} -> {:?}", kinds(text));
@@ -1902,6 +2066,9 @@ mod tests {
         let fused_hits = |data: &[u8]| -> Vec<(&'static str, usize, usize)> {
             let mut v = Vec::new();
             set.hits_word_shapes(data, &mut |kind, _, start, end, _| v.push((kind, start, end)));
+            // The pass also decides other kinds (country addresses); this test is
+            // about the walked shapes and their regexes.
+            v.retain(|(kind, _, _)| matches!(*kind, "dni" | "nie" | "codice_fiscale" | "nric" | "tdc" | "pan" | "curp" | "btc_address"));
             v.sort();
             v
         };

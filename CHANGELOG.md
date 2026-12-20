@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [Unreleased]
+
+### Changed
+
+- **PII scanning runs its detector groups in parallel:** above 8 KB the independent groups scan on threads, with hit order preserved, so results are identical (a unit test compares the parallel scan with the serial groups; the PII corpus and the full hit dump over the dependency tree are unchanged). Measured on the reference Docker corpus: 3.28 → 1.47 ms per 100 KB; with 10,000 secrets and PII the 100 KB probe went from p50 3.48 / p99 5.46 ms to p50 1.07 / p99 2.90 ms. The 0.5 ms p99 target is not reached: 15 letter-mixed shapes still cost a full regex pass each with no usable literal prefilter, so fusing them into the digit-run pass is the next, larger refactor.
+
 ## [0.7.5] - 2026-12-20
 
 Faster, leaner and more robust detection, and a quicker daemon.

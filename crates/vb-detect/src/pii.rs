@@ -911,12 +911,12 @@ impl PiiSet {
             passport_context: re(r"(?i)(?:passport|passaporte|passeport|reisepass|paspoort|passaporto|паспорт|パスポート|护照)"),
             // Letters + digits, or digits with at most one separator; the digit count is checked in scan.
             passport: re(r"(?-u:\b)(?:[A-Z]{1,2}[ -]?\d{6,9}|\d{1,8}[ -]\d{1,8}|\d{6,9})(?-u:\b)"),
-            address: re(r"(?-u:\b)\d{1,5} (?:[A-Z][a-zA-Z]* ){1,4}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Court|Ct|Way|Place|Pl|Terrace|Ter|Parkway|Pkwy|Circle|Cir|Highway|Hwy|Square|Sq|Loop|Trail|Trl)(?: (?:NE|NW|SE|SW|[NSEW])(?-u:\b))?(?:[, ]+(?:Apt|Suite|Ste|Unit)\.? ?[A-Za-z0-9-]+| ?# ?[A-Za-z0-9-]+)?(?-u:\b)"),
+            address: re(r"(?-u:\b)\d{1,5}\s+(?:[A-Z][a-zA-Z]*\s+){1,4}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Court|Ct|Way|Place|Pl|Terrace|Ter|Parkway|Pkwy|Circle|Cir|Highway|Hwy|Square|Sq|Loop|Trail|Trl)(?:\s+(?:NE|NW|SE|SW|[NSEW])(?-u:\b))?(?:[, ]+(?:Apt|Suite|Ste|Unit)\.?\s?[A-Za-z0-9-]+| ?# ?[A-Za-z0-9-]+)?(?-u:\b)"),
             // The two alternatives of one name rule, apart so each keeps a literal prefix
             // the regex engine can prefilter on.
-            honorific_name: re(&format!(r"(?-u:\b)(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Mx|Herr|Frau|Bapak|Ibu|Pak|Sdr|Sdri)\.? {t}(?: {t}){{0,2}}(?-u:\b)", t = NAME_TOKEN)),
+            honorific_name: re(&format!(r"(?-u:\b)(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Mx|Herr|Frau|Bapak|Ibu|Pak|Sdr|Sdri)\.?\s+{t}(?:\s+{t}){{0,2}}(?-u:\b)", t = NAME_TOKEN)),
             labelled_name: re(&format!(
-                r#"(?-u:\b)(?i:(?:full|legal|first|last|patient|customer|client|employee|holder|emergency[ _]contact)[ _]name)\s*[:=]\s*["']?{t}(?: {t}){{0,2}}["']?(?-u:\b)"#,
+                r#"(?-u:\b)(?i:(?:full|legal|first|last|patient|customer|client|employee|holder|emergency[ _]contact)[ _]name)\s*[:=]\s*["']?{t}(?:\s+{t}){{0,2}}["']?(?-u:\b)"#,
                 t = NAME_TOKEN
             )),
         }
@@ -930,7 +930,25 @@ impl PiiSet {
     }
 
     /// Every hit in `data`, sorted by start, overlaps resolved in favour of the more specific kind.
+    /// Zero-width characters and homoglyphs are matched through a normalized copy
+    /// (hits mapped back), and base64 runs under a data key are decoded and scanned.
     pub fn scan(&self, data: &[u8]) -> Vec<PiiHit> {
+        let (normalized, segs) = normalize(data);
+        let hits = self.scan_decoded(&normalized);
+        if segs.is_empty() {
+            return hits;
+        }
+        let mut all: Vec<PiiHit> = hits
+            .into_iter()
+            .map(|h| PiiHit { start: original_at(&segs, h.start, data.len()), end: original_at(&segs, h.end, data.len()), ..h })
+            .collect();
+        // The original too: folding a Cyrillic keyword (`паспорт`) must not lose it.
+        all.extend(self.scan_decoded(data));
+        resolve(all)
+    }
+
+    /// The detectors alone, without the decoding of encoded runs.
+    fn scan_plain(&self, data: &[u8]) -> Vec<PiiHit> {
         // The groups below are independent, so a large payload runs them on
         // threads. Below the threshold a thread costs more than it saves.
         let hits = if data.len() >= PARALLEL_MIN_BYTES {
@@ -950,6 +968,38 @@ impl PiiSet {
             hits
         };
         resolve(hits)
+    }
+
+    /// The detectors plus the decoding of the base64 runs the structured pass marked:
+    /// each run is decoded and scanned, and reported whole with the decoded hit's kind.
+    /// The marker itself is never returned.
+    fn scan_decoded(&self, data: &[u8]) -> Vec<PiiHit> {
+        let mut hits = self.scan_plain(data);
+        let mut decoded = Vec::new();
+        let mut attempts = 0;
+        hits.retain(|h| {
+            if h.kind != "encoded" {
+                return true;
+            }
+            if attempts >= 64 {
+                return false;
+            }
+            attempts += 1;
+            let run = &data[h.start..h.end];
+            let body = run.strip_suffix(b"=").unwrap_or(run);
+            let body = body.strip_suffix(b"=").unwrap_or(body);
+            let Ok(bytes) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD_NO_PAD, body) else { return false };
+            let Ok(text) = std::str::from_utf8(&bytes) else { return false };
+            if !text.chars().all(|c| !c.is_control() || matches!(c, '\n' | '\t' | '\r')) {
+                return false;
+            }
+            for d in self.scan_plain(text.as_bytes()) {
+                decoded.push(PiiHit { kind: d.kind, region: d.region, start: h.start, end: h.end, confidence: d.confidence });
+            }
+            false
+        });
+        hits.extend(decoded);
+        hits
     }
 
     // Detector groups, split for parallel scanning (see `scan`). They are ranges of
@@ -1401,6 +1451,77 @@ impl PiiSet {
     }
 }
 
+// ---------------------------------------------------------------- evasion
+
+/// Zero-width and soft-hyphen characters removed before matching.
+fn zero_width(c: char) -> bool {
+    matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{feff}' | '\u{ad}')
+}
+
+/// Lookalike letters folded to ASCII (Cyrillic and Greek, the common ones).
+fn homoglyph(c: char) -> Option<char> {
+    Some(match c {
+        'а' => 'a', 'е' => 'e', 'о' => 'o', 'р' => 'p', 'с' => 'c', 'у' => 'y', 'х' => 'x', 'і' => 'i', 'ј' => 'j',
+        'ѕ' => 's', 'ԁ' => 'd', 'ӏ' => 'l', 'м' => 'm', 'н' => 'h', 'т' => 't', 'в' => 'b', 'к' => 'k', 'п' => 'n',
+        'г' => 'r', 'А' => 'A', 'Е' => 'E', 'О' => 'O', 'Р' => 'P', 'С' => 'C', 'Т' => 'T', 'Н' => 'H', 'М' => 'M',
+        'К' => 'K', 'Х' => 'X', 'В' => 'B', 'У' => 'Y', 'І' => 'I', 'Ј' => 'J', 'Ѕ' => 'S',
+        'α' => 'a', 'ο' => 'o', 'ρ' => 'p', 'ε' => 'e', 'τ' => 't', 'ν' => 'v', 'κ' => 'k', 'ι' => 'i',
+        _ => return None,
+    })
+}
+
+/// Whether any byte can start a zero-width or homoglyph character: U+00AD is C2 AD,
+/// U+200B-200D and U+2060 are E2, U+FEFF is EF BB BF, Cyrillic is D0/D1/D3/D4, Greek
+/// is CE/CF. Four SIMD searches; ordinary text (ASCII, or Latin-1 accents at C3)
+/// pays nothing more. A test checks every character of the two tables is covered.
+fn may_need_normalizing(data: &[u8]) -> bool {
+    use memchr::memchr3;
+    memchr3(0xC2, 0xD0, 0xD1, data).is_some()
+        || memchr3(0xCE, 0xCF, 0xE2, data).is_some()
+        || memchr3(0xEF, 0xD3, 0xD4, data).is_some()
+}
+
+/// A copy with zero-width characters dropped and homoglyphs folded, and where the
+/// copy-to-original offset changed: `(copy offset, original offset)` at each such
+/// point. Borrowed when nothing needs changing. Invalid UTF-8 is left as it is (no
+/// evasion has been seen in binary input).
+fn normalize(data: &[u8]) -> (std::borrow::Cow<'_, [u8]>, Vec<(usize, usize)>) {
+    use std::borrow::Cow;
+    if !may_need_normalizing(data) {
+        return (Cow::Borrowed(data), Vec::new());
+    }
+    let Ok(s) = std::str::from_utf8(data) else { return (Cow::Borrowed(data), Vec::new()) };
+    if !s.chars().any(|c| zero_width(c) || homoglyph(c).is_some()) {
+        return (Cow::Borrowed(data), Vec::new());
+    }
+    let mut out = Vec::with_capacity(data.len());
+    let mut segs = Vec::new();
+    for (i, c) in s.char_indices() {
+        if zero_width(c) {
+            segs.push((out.len(), i + c.len_utf8()));
+        } else if let Some(r) = homoglyph(c) {
+            out.push(r as u8);
+            segs.push((out.len(), i + c.len_utf8()));
+        } else {
+            out.extend_from_slice(&data[i..i + c.len_utf8()]);
+        }
+    }
+    (Cow::Owned(out), segs)
+}
+
+/// Map a copy offset back to the original one.
+fn original_at(segs: &[(usize, usize)], i: usize, len: usize) -> usize {
+    match segs.partition_point(|(n, _)| *n <= i) {
+        0 => i,
+        k => (segs[k - 1].1 + (i - segs[k - 1].0)).min(len),
+    }
+}
+
+/// The base64 alphabet (plus padding).
+fn is_b64(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')
+}
+
 // ---------------------------------------------------------------- names
 
 /// Common given names and family names (English, Indonesian, German), sorted, exact
@@ -1556,14 +1677,24 @@ fn gazetteer_name(data: &[u8], start: usize, run_end: usize, push: &mut impl FnM
                 return;
             }
         }
+        Some(b'\n') => {}
         Some(&b) if b >= 0x80 => {}
         _ => return,
     }
     let Some(first_end) = name_word_end(data, start) else { return };
     let a = std::str::from_utf8(&data[start..first_end]).unwrap_or("");
     let mut i = first_end;
-    while data.get(i) == Some(&b' ') {
-        i += 1;
+    let mut newline = false;
+    loop {
+        match data.get(i) {
+            Some(b' ') => i += 1,
+            Some(b'\r') => i += 1,
+            Some(b'\n') if !newline => {
+                newline = true;
+                i += 1;
+            }
+            _ => break,
+        }
     }
     let Some(second_end) = name_word_end(data, i) else {
         // A single token is a name only in a salutation.
@@ -1610,30 +1741,9 @@ fn gazetteer_name(data: &[u8], start: usize, run_end: usize, push: &mut impl FnM
 
 // ---------------------------------------------------------------- structured keys
 
-/// Keys (ASCII, matched case-insensitively) that make the value after them a
-/// person's name and/or an address. `name` is not one: it needs a parent
-/// (`customer_name`) and a bare `name:` is not a person.
-fn key_flags(word: &[u8]) -> Option<(bool, bool)> {
-    if word.is_empty() || word.len() > 24 {
-        return None;
-    }
-    let mut low = [0u8; 24];
-    let low = &mut low[..word.len()];
-    low.copy_from_slice(word);
-    low.make_ascii_lowercase();
-    let low: &[u8] = low;
-    Some(match low {
-        b"author" | b"ansprechpartner" | b"kunde" | b"pelanggan" | b"pemilik" | b"pasien" => (true, false),
-        b"customer" | b"contact" | b"owner" | b"patient" | b"client" | b"employee" | b"recipient" | b"guardian" | b"spouse" | b"witness" | b"tenant" | b"landlord" | b"buyer" | b"seller" | b"kontakt" => (true, true),
-        b"billing" | b"shipping" | b"delivery" | b"mailing" | b"postal" | b"address" | b"addr" | b"anschrift" | b"adresse" | b"alamat" | b"lieferadresse" | b"rechnungsadresse" | b"wohnadresse" => (false, true),
-        b"full" | b"first" | b"last" | b"legal" | b"middle" | b"surname" | b"vorname" | b"nachname" => (true, false),
-        _ => return None,
-    })
-}
-
-/// The word ending at `end`, skipping spaces before it.
+/// The word ending at `end`, skipping whitespace before it.
 fn word_before(data: &[u8], mut end: usize) -> Option<(usize, usize)> {
-    while end > 0 && matches!(data[end - 1], b' ' | b'\t') {
+    while end > 0 && data[end - 1].is_ascii_whitespace() {
         end -= 1;
     }
     let stop = end;
@@ -1651,14 +1761,62 @@ fn utf8_prefix(b: &[u8]) -> &str {
     }
 }
 
-/// The flags of the key ending at `w1`: a key word, or a value word decided by its
-/// parent (`customer_name`, `Ship to`).
-fn key_context(data: &[u8], w1: (usize, usize)) -> Option<(bool, bool)> {
+/// What a key word introduces.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Key {
+    Name,
+    Address,
+    Both,
+    /// An encoded run (`data:`, `payload=`, `content: "`).
+    Data,
+}
+
+/// What the word before a separator introduces.
+enum KeyContext {
+    /// A name and/or an address value.
+    Fields(bool, bool),
+    Data,
+}
+
+/// The key class of a word (ASCII, matched case-insensitively). `name` is not a key:
+/// it needs a parent (`customer_name`) and a bare `name:` is not a person.
+fn key_kind(word: &[u8]) -> Option<Key> {
+    if word.is_empty() || word.len() > 24 {
+        return None;
+    }
+    let mut low = [0u8; 24];
+    let low = &mut low[..word.len()];
+    low.copy_from_slice(word);
+    low.make_ascii_lowercase();
+    let low: &[u8] = low;
+    Some(match low {
+        b"author" | b"ansprechpartner" | b"kunde" | b"pelanggan" | b"pemilik" | b"pasien" => Key::Name,
+        b"customer" | b"contact" | b"owner" | b"patient" | b"client" | b"employee" | b"recipient" | b"guardian" | b"spouse" | b"witness" | b"tenant" | b"landlord" | b"buyer" | b"seller" | b"kontakt" => Key::Both,
+        b"billing" | b"shipping" | b"delivery" | b"mailing" | b"postal" | b"address" | b"addr" | b"anschrift" | b"adresse" | b"alamat" | b"lieferadresse" | b"rechnungsadresse" | b"wohnadresse" => Key::Address,
+        b"full" | b"first" | b"last" | b"legal" | b"middle" | b"surname" | b"vorname" | b"nachname" => Key::Name,
+        b"data" | b"payload" | b"content" | b"body" | b"value" | b"text" | b"message" | b"blob" | b"b64" | b"base64" | b"encoded" | b"email" | b"phone" | b"name" | b"nama" => Key::Data,
+        _ => return None,
+    })
+}
+
+fn key_flags(word: &[u8]) -> Option<(bool, bool)> {
+    match key_kind(word)? {
+        Key::Name => Some((true, false)),
+        Key::Address => Some((false, true)),
+        Key::Both => Some((true, true)),
+        Key::Data => None,
+    }
+}
+
+/// The context of the word ending at `w1`: a key word, or a value word decided by
+/// its parent (`customer_name`, `Ship to`).
+fn key_context(data: &[u8], w1: (usize, usize)) -> Option<KeyContext> {
     let word = &data[w1.0..w1.1];
     if word.eq_ignore_ascii_case(b"name") || word.eq_ignore_ascii_case(b"nama") {
         // A bare `name:` is not a person: the parent decides.
         let parent = word_before(data, w1.0)?;
-        return key_flags(&data[parent.0..parent.1]).map(|(n, _)| (n, false));
+        let (n, _) = key_flags(&data[parent.0..parent.1])?;
+        return Some(KeyContext::Fields(n, false));
     }
     if word.eq_ignore_ascii_case(b"to") || word.eq_ignore_ascii_case(b"ke") {
         // "Ship to:", "Kirim ke:" are mailing keys.
@@ -1669,9 +1827,27 @@ fn key_context(data: &[u8], w1: (usize, usize)) -> Option<(bool, bool)> {
             || p.eq_ignore_ascii_case(b"deliver")
             || p.eq_ignore_ascii_case(b"kirim")
             || p.eq_ignore_ascii_case(b"mail");
-        return mailing.then_some((false, true));
+        return mailing.then_some(KeyContext::Fields(false, true));
     }
-    key_flags(word)
+    Some(match key_kind(word)? {
+        Key::Name => KeyContext::Fields(true, false),
+        Key::Address => KeyContext::Fields(false, true),
+        Key::Both => KeyContext::Fields(true, true),
+        Key::Data => KeyContext::Data,
+    })
+}
+
+/// A base64 run after a data key: spaces and an opening quote, then 12+ alphabet bytes.
+fn encoded_run(data: &[u8], from: usize) -> Option<(usize, usize)> {
+    let mut i = from;
+    while data.get(i).is_some_and(|b| matches!(b, b' ' | b'\t' | b'"' | b'\'')) {
+        i += 1;
+    }
+    let start = i;
+    while data.get(i).is_some_and(|b| is_b64(*b)) {
+        i += 1;
+    }
+    (i - start >= 12).then_some((start, i))
 }
 
 /// A person-name value at `from`: one to four capitalized tokens (letters, with
@@ -1687,10 +1863,24 @@ fn name_value(data: &[u8], from: usize) -> Option<(usize, usize)> {
     let start = i;
     let s = utf8_prefix(&data[start..(start + 160).min(data.len())]);
     let mut tokens: Vec<(usize, usize)> = Vec::new();
+    let mut split_after: Option<usize> = None;
     let mut chars = s.char_indices().peekable();
     loop {
-        while chars.peek().is_some_and(|&(_, c)| c == ' ' || c == '\t') {
-            chars.next();
+        let mut newline = false;
+        loop {
+            match chars.peek() {
+                Some(&(_, ' ' | '\t' | '\r')) => {
+                    chars.next();
+                }
+                Some(&(_, '\n')) if !newline => {
+                    newline = true;
+                    chars.next();
+                }
+                _ => break,
+            }
+        }
+        if newline && split_after.is_none() && !tokens.is_empty() {
+            split_after = Some(tokens.len());
         }
         let Some(&(off, c)) = chars.peek() else { break };
         if !c.is_uppercase() || tokens.len() == 4 {
@@ -1711,6 +1901,14 @@ fn name_value(data: &[u8], from: usize) -> Option<(usize, usize)> {
         }
         tokens.push((off, end));
     }
+    // A line break joins only when both halves are known name tokens: a wrapped
+    // name, not a sentence that happens to start with a capital.
+    if let Some(k) = split_after {
+        let known = |t: (usize, usize)| is_name(GIVEN_NAMES, &s[t.0..t.1]) || is_name(FAMILY_NAMES, &s[t.0..t.1]);
+        if k == 0 || k >= tokens.len() || !(known(tokens[k - 1]) && known(tokens[k])) {
+            tokens.truncate(k);
+        }
+    }
     let first = tokens.first()?.0;
     let last = tokens.last()?.1;
     let value = &s[first..last];
@@ -1726,7 +1924,7 @@ fn name_value(data: &[u8], from: usize) -> Option<(usize, usize)> {
     // A CamelCase token is a type or an identifier, not a person (`IUnknown`).
     let camel = |t: &str| t.chars().skip(1).any(|c| c.is_uppercase()) && !t.contains(['\'', '’', '-']);
     // A single token behind a label still has to be a known name (`owner: Expr` is code).
-    let single_unknown = !value.contains(' ') && !(is_name(GIVEN_NAMES, value) || is_name(FAMILY_NAMES, value));
+    let single_unknown = tokens.len() == 1 && !(is_name(GIVEN_NAMES, value) || is_name(FAMILY_NAMES, value));
     if !plausible_name(value) || code_after || single_unknown || value.split_whitespace().any(camel) {
         return None;
     }
@@ -1777,7 +1975,27 @@ fn address_value(data: &[u8], from: usize) -> Option<(usize, usize)> {
         stop -= 1;
     }
     let v = &data[start..stop];
-    address_like(v).then_some((start, stop))
+    if address_like(v) {
+        return Some((start, stop));
+    }
+    // A wrapped address: join the next line and try again.
+    let mut next = stop;
+    if data.get(next) == Some(&b'\r') {
+        next += 1;
+    }
+    if data.get(next) != Some(&b'\n') {
+        return None;
+    }
+    next += 1;
+    while data.get(next).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
+        next += 1;
+    }
+    let line_end = (next + 80).min(data.len());
+    let line_end = data[next..line_end].iter().position(|&b| b == b'\n' || b == b'\r').map_or(line_end, |p| next + p);
+    let mut joined = v.to_vec();
+    joined.push(b' ');
+    joined.extend_from_slice(&data[next..line_end]);
+    address_like(&joined).then_some((start, line_end))
 }
 
 fn address_like(v: &[u8]) -> bool {
@@ -1896,7 +2114,8 @@ fn german_address(data: &[u8], start: usize, suffix_end: usize, require_city: bo
     if data.get(i) == Some(&b'.') {
         i += 1;
     }
-    if data.get(i) != Some(&b' ') {
+    // The house number may be on the next line.
+    if !data.get(i).is_some_and(|b| matches!(b, b' ' | b'\t' | b'\n')) {
         return None;
     }
     i += 1;
@@ -1950,7 +2169,8 @@ fn indonesian_address(data: &[u8], (at, end): (usize, usize)) -> Option<(usize, 
     if data.get(i) == Some(&b'.') {
         i += 1;
     }
-    if data.get(i) != Some(&b' ') {
+    // A wrapped address may break after "Jl.".
+    if !data.get(i).is_some_and(|b| matches!(b, b' ' | b'\t' | b'\n')) {
         return None;
     }
     i += 1;
@@ -1994,7 +2214,16 @@ fn find_structured(data: &[u8]) -> Vec<PiiHit> {
     let mut manifest: Option<bool> = None;
     for pos in memchr::memchr2_iter(b':', b'=', data) {
         let Some((w1s, w1e)) = word_before(data, pos) else { continue };
-        let Some((name_ok, addr_ok)) = key_context(data, (w1s, w1e)) else { continue };
+        let (name_ok, addr_ok) = match key_context(data, (w1s, w1e)) {
+            Some(KeyContext::Fields(n, a)) => (n, a),
+            Some(KeyContext::Data) => {
+                if let Some((a, b)) = encoded_run(data, pos + 1) {
+                    hits.push(PiiHit { kind: "encoded", region: "--", start: a, end: b, confidence: 0.0 });
+                }
+                continue;
+            }
+            None => continue,
+        };
         let in_manifest = match manifest {
             Some(v) => v,
             None => {
@@ -2172,6 +2401,41 @@ mod tests {
         // Places, types and common-word names without a label are not names.
         for text in ["Main Street", "New York", "Vec String", "Error Handling", "Linux Kernel", "Jane", "Mark Smith", "Spring Boot"] {
             assert!(!kinds(text).contains(&"name"), "{text} -> {:?}", kinds(text));
+        }
+    }
+
+    #[test]
+    fn evaded_names_and_addresses_are_found_and_mapped_back() {
+        use base64::Engine as _;
+        // Zero-width characters, a homoglyph, a line break: the hit covers the original.
+        for (text, kind, needle) in [
+            ("Customer: Jane\u{200b} Smith", "name", "Smith"),
+            ("Customer: J\u{430}ne Smith", "name", "Smith"),
+            ("Customer: Jane\nSmith", "name", "Smith"),
+            ("Anschrift: Hauptstra\u{200b}ße 12, 10115 Berlin", "address", "Berlin"),
+        ] {
+            let hits = PiiSet::new().scan(text.as_bytes());
+            let h = hits.iter().find(|h| h.kind == kind).unwrap_or_else(|| panic!("{text:?} -> {hits:?}"));
+            assert!(text.is_char_boundary(h.start) && text.is_char_boundary(h.end), "{text:?} -> {h:?}");
+            assert!(text[h.start..h.end].contains(needle), "{text:?} -> {:?}", &text[h.start..h.end]);
+        }
+        // A zero-width character inside one word does not make it a name.
+        assert!(!kinds("J\u{200b}ane").contains(&"name"));
+        // Base64 under a data key: the run is reported with the decoded kind.
+        let encoded = base64::engine::general_purpose::STANDARD.encode("Customer: Jane Smith");
+        let text = format!("data: {encoded}");
+        let hits = PiiSet::new().scan(text.as_bytes());
+        assert!(hits.iter().any(|h| h.kind == "name"), "{text} -> {hits:?}");
+        assert!(hits.iter().all(|h| h.end <= text.len()));
+    }
+
+    #[test]
+    fn the_normalizer_prefilter_covers_every_evasive_character() {
+        let mut chars = vec!['\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{feff}', '\u{ad}'];
+        chars.extend(('\u{0}'..='\u{ffff}').filter(|c| homoglyph(*c).is_some()));
+        for c in chars {
+            let mut buf = [0u8; 4];
+            assert!(may_need_normalizing(c.encode_utf8(&mut buf).as_bytes()), "{c:?} has no prefilter lead byte");
         }
     }
 

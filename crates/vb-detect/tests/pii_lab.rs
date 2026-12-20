@@ -442,10 +442,116 @@ fn a_package_manifest_never_yields_a_name_or_an_address() {
     }
 }
 
+/// One evasion of a text, or None when it does not apply.
+fn evaded(text: &str, how: usize) -> Option<String> {
+    match how {
+        // A zero-width space inside the first word.
+        0 => {
+            let at = text.find(|c: char| c.is_alphabetic())? + 1;
+            let mut s = text.to_string();
+            s.insert(at, '\u{200b}');
+            Some(s)
+        }
+        // A Cyrillic lookalike for the first foldable letter.
+        1 => text.char_indices().find_map(|(i, c)| {
+            let look = match c {
+                'a' => 'а', 'e' => 'е', 'o' => 'о', 'p' => 'р', 'c' => 'с', 'x' => 'х', 'y' => 'у', 'i' => 'і',
+                's' => 'ѕ', 'h' => 'н', 't' => 'т', 'k' => 'к', 'm' => 'м', 'b' => 'в', 'r' => 'г', 'j' => 'ј',
+                'l' => 'ӏ', 'n' => 'п', 'd' => 'ԁ',
+                _ => return None,
+            };
+            let mut s = text.to_string();
+            s.replace_range(i..i + c.len_utf8(), &look.to_string());
+            Some(s)
+        }),
+        // The first space becomes a line break.
+        2 => Some(text.replacen(' ', "\n", 1)),
+        // The whole text, base64-encoded under a data key.
+        3 => {
+            use base64::Engine as _;
+            Some(format!("data: {}", base64::engine::general_purpose::STANDARD.encode(text)))
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn the_evasion_suite_passes() {
+    let set = PiiSet::new();
+    let samples = corpus();
+    let (mut tried, mut caught) = (0, 0);
+    for s in &samples {
+        let Some((kind, _, _)) = s.spans.first().copied() else { continue };
+        // Only an evasion of a sample that is detected without it is judged.
+        if !set.scan(s.text.as_bytes()).iter().any(|h| h.kind == kind) {
+            continue;
+        }
+        for how in 0..4 {
+            let Some(evaded) = evaded(&s.text, how) else { continue };
+            tried += 1;
+            let hits = set.scan(evaded.as_bytes());
+            // For an encoded run any reported kind counts: the run is reported once,
+            // and an email inside it can outrank the name it also holds.
+            let ok = if how == 3 { !hits.is_empty() } else { hits.iter().any(|h| h.kind == kind) };
+            if ok {
+                caught += 1;
+            } else {
+                eprintln!("EVASION MISS {kind} how={how}: {evaded:?}");
+            }
+        }
+    }
+    println!("evasion suite: {caught}/{tried} detected after zero-width, homoglyph, line-split or base64");
+    assert!(tried > 1_000, "only {tried} cases");
+    assert_eq!(caught, tried, "an evasion hid a detected sample");
+}
+
+/// The confidence curve per kind, for choosing a `pii_sensitivity` threshold from
+/// measured data: at each minimum confidence, precision and recall over the corpus.
+fn calibration(samples: &[Sample]) {
+    const THRESHOLDS: [f32; 7] = [0.5, 0.55, 0.6, 0.62, 0.65, 0.7, 0.75];
+    let set = PiiSet::new();
+    let mut rows: BTreeMap<&'static str, Vec<(usize, usize, usize)>> = BTreeMap::new();
+    for s in samples {
+        let hits = set.scan(s.text.as_bytes());
+        let mut kinds: Vec<&'static str> = s.spans.iter().map(|(k, _, _)| *k).collect();
+        if kinds.is_empty() {
+            kinds = vec!["name", "address"];
+        }
+        for kind in kinds {
+            let gold: Vec<(usize, usize)> = s.spans.iter().filter(|(k, _, _)| *k == kind).map(|(_, a, b)| (*a, *b)).collect();
+            let found: Vec<(usize, usize, f32)> = hits.iter().filter(|h| h.kind == kind).map(|h| (h.start, h.end, h.confidence)).collect();
+            let row = rows.entry(kind).or_insert_with(|| vec![(0, 0, 0); THRESHOLDS.len()]);
+            for (t, cell) in THRESHOLDS.iter().zip(row.iter_mut()) {
+                for g in &gold {
+                    if found.iter().any(|f| f.2 >= *t && overlaps((f.0, f.1), *g)) {
+                        cell.0 += 1;
+                    } else {
+                        cell.2 += 1;
+                    }
+                }
+                for f in &found {
+                    if f.2 >= *t && !gold.iter().any(|g| overlaps((f.0, f.1), *g)) {
+                        cell.1 += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!("calibration: pii_lab synthetic");
+    for (kind, row) in &rows {
+        for (t, (tp, fp, fn_)) in THRESHOLDS.iter().zip(row) {
+            let precision = if tp + fp == 0 { 1.0 } else { *tp as f64 / (*tp + *fp) as f64 };
+            let recall = if tp + fn_ == 0 { 1.0 } else { *tp as f64 / (*tp + *fn_) as f64 };
+            println!("{kind:<8} >= {t:.2}  P {precision:.3}  R {recall:.3}  (tp {tp} fp {fp} fn {fn_})");
+        }
+    }
+}
+
 #[test]
 fn the_scorer_reproduces_the_metrics() {
     let samples = corpus();
     let by = score(&samples);
+    calibration(&samples);
     // The scorer counts every gold span exactly once: a missed span is a false
     // negative, so precision and recall are well defined for every cell.
     for ((kind, lang), c) in &by {

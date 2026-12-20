@@ -9,6 +9,7 @@ export const Route = createFileRoute('/changelog')({
 })
 
 const VERSION_071 = 'v0.7.1'
+const VERSION_076 = 'v0.7.6'
 const VERSION_075 = 'v0.7.5'
 const VERSION_074 = 'v0.7.4'
 const VERSION_073 = 'v0.7.3'
@@ -141,13 +142,35 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
+        <section aria-labelledby="v0-7-6" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-7-6" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_076}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Latest
+            </Badge>
+            <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
+              2026-12-20
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            Security fixes from an independent review, a hardened Cursor gateway, and faster PII scanning.
+          </p>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            <li>Security: broker children sealed (no reading the daemon home), approvals need the sealed key or a terminal, Gemini hook failures block, rewritten tool calls ask first, JSON keys checked, dashboard setup gated on the terminal credential, Landlock seals resolved paths and fails closed.</li>
+            <li>The Cursor gateway fails closed on unclassifiable traffic, bounds its buffering, strips Connection-listed headers, keeps query strings out of logs and cleans up its child (13 Node tests).</li>
+            <li>PII scanning runs in parallel and fuses the letter-mixed shapes: 3.28 to about 0.8 ms per 100 KB with identical hits.</li>
+          </ul>
+        </section>
+
         <section aria-labelledby="v0-7-5" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="v0-7-5" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION_075}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
-              Latest
+              Stable
             </Badge>
             <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
               2026-12-20

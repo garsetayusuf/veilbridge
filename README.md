@@ -10,7 +10,7 @@ Swap secrets for placeholders before they reach the model.
 </div>
 
 > [!WARNING]
-> **Early development — `v0.7.5`. Do not rely on it with real secrets yet.**
+> **Early development — `v0.7.6`. Do not rely on it with real secrets yet.**
 > **Shown:** on the command-line versions of seven coding agents, on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran ([evidence matrix](harness/README.md#evidence-matrix)). The exception is a secret typed or pasted into an interactive Cursor prompt: Cursor's hooks run only after its backend has the prompt. A prompt given on the command line through `veilbridge run` is checked first, and that path was clean.
 > **Not shown:** other agents, the desktop apps, macOS and Windows runtime baselines, a live model choosing its own tools, and secrets in places or forms the tests did not plant.
 > Every limit, the Cursor gap included: [Limits](#limits).
@@ -32,7 +32,7 @@ The installer downloads the release for your machine from GitHub Releases, verif
 curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh
 ```
 
-**Pre-releases must be pinned.** GitHub's "latest" release skips pre-releases; `v0.7.5` is the current stable release, so the command above installs it. Name a pre-release or an older tag with `VEILBRIDGE_VERSION`, for example `VEILBRIDGE_VERSION=v0.1.0`.
+**Pre-releases must be pinned.** GitHub's "latest" release skips pre-releases; `v0.7.6` is the current stable release, so the command above installs it. Name a pre-release or an older tag with `VEILBRIDGE_VERSION`, for example `VEILBRIDGE_VERSION=v0.1.0`.
 
 Then check the setup and start your first agent:
 

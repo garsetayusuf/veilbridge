@@ -4,9 +4,283 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
-## [Unreleased]
+## [0.7.6] - 2026-12-20
+
+Security fixes from an independent review, a hardened Cursor gateway, and faster PII scanning.
+
+### Security
+
+- **Broker children are sealed:** the broker now applies the agent's Landlock seal to its child and refuses a working directory inside the daemon home, so a command cannot read `root.key` or `vault.db` (the argv/env string check stays as a second layer).
+- **Approvals need a human channel:** the daemon mints a capability key in its sealed home; approving a `human_only` request requires it (the dashboard reads it) or an interactive terminal (`veilbridge approvals approve`). An agent on the socket can no longer approve its own request.
+- **Gemini hook failures block:** a timeout, panic or unreachable daemon now answers in Gemini's own block/deny shape instead of exit 2, which Gemini treats as a warning.
+- **Broker rewrites ask first:** a rewritten compound tool call returns `ask`, not `allow`, so the user still confirms it.
+- **JSON keys are checked:** a secret in a map key withholds the whole value or request instead of passing through.
+- **Dashboard setup needs the terminal credential:** `/api/setup` is no longer open, so another local user cannot claim the single account.
+- **Landlock seals against resolved paths and fails closed** when no ruleset can be prepared.
 
 ### Changed
+
+- **The Cursor gateway is hardened** after its own review: non-protobuf agent-stream bodies fail closed, unclassifiable protobuf payloads are refused, buffering is bounded, Connection-listed headers are stripped, logs carry no query strings, and the harness child is kill-on-drop with a port-race check (13 Node tests).
+
+- **PII scanning runs its detector groups in parallel:** above 8 KB the independent groups scan on threads, with hit order preserved, so results are identical (a unit test compares the parallel scan with the serial groups; the PII corpus and the full hit dump over the dependency tree are unchanged). Measured on the reference Docker corpus: 3.28 → 1.47 ms per 100 KB; with 10,000 secrets and PII the 100 KB probe went from p50 3.48 / p99 5.46 ms to p50 1.07 / p99 2.90 ms.
+- **The letter-mixed PII shapes are fused into the shared scans:** the fixed-length word shapes (Taiwan TDC, India PAN, Spain DNI/NIE, Italy codice fiscale, Singapore NRIC, Mexico CURP, Bitcoin addresses) are decided by one word-run pass with their own regexes still confirming each candidate; the national numbers with separators (Swiss AHV, Belgian national number, French NIR, Brazilian CPF/CNPJ, Chilean RUT) run on separator chains; and NINO, HETU and IBAN are walked from their fixed shapes instead of searched for. Fifteen whole-payload regex passes are gone with hit-for-hit identical output: the full hit dump over every `.rs` file of the dependency tree is unchanged, and `pii_bench` still reports the same 765 hits with the same per-kind counts. Measured on the reference Docker corpus, back to back on the same host: 1.48-1.51 → 0.77-0.87 ms per 100 KB; with 10,000 secrets and PII the 100 KB probe went from p50 1.15-1.17 / p99 2.63-2.73 ms to p50 0.62-0.87 / p99 1.14-1.89 ms (two runs each). The 0.5 ms p99 target is still not reached: without PII the same probe measures p99 0.63 ms, so the known-value scan alone is already above it.
+
+## [0.7.5] - 2026-12-20
+
+Faster, leaner and more robust detection, and a quicker daemon.
+
+### Changed
+
+- **PII detection is faster:** the fixed-length digit detectors share one scan over digit runs instead of 11 regex passes over the whole payload (each kind keeps its own validators), and separator-shaped kinds run only on digit/separator chains. Measured: 5.67 -> 3.33 ms per 100 KB on the dependency corpus with the same 765 hits, and 6.16 -> 4.18 ms on a 55.8 MB corpus. PII now runs in the parallel path with known-value and pattern detection on large payloads.
+- **Known-value matching skips work when the vault is empty:** `normalize` and the scan return early when no secrets are indexed (0.21 -> 0.00 ms per 100 KB).
+- **The daemon batches vault writes:** tokenize, an in-place class reclassification and the alias are one SQLite transaction with cached statements (core bench p99 18.35 -> 1.51 ms, p50 1.74 -> 1.12 ms for 60 secrets in 4 KB).
+- **Overlap resolution is O(n log n):** the engine, pattern dedupe and PII resolve no longer compare every hit with every kept one, which removes an algorithmic DoS on large payloads. Output is identical (checked on 20,000 random inputs), and a 100k-hit test bounds the time.
+- **The PII detectors are fuzzed too** (the fuzz target previously built the engine without them).
+- **Docs corrected from fresh measurements:** the 10,000-secret latency tail no longer reproduces (p99 about 0.92 ms), and the PII speed line says 3.33 ms per 100 KB.
+
+## [0.7.4] - 2026-12-20
+
+Two dashboard fixes found in the box UI walk.
+
+### Fixed
+
+- **The Overview's Requests card** showed the raw key `OVERVIEW.REQUESTS`: the label was missing from every locale. All eight locales now have it, and the locale parity test covers it.
+- **The JSON expand icon on Activity and Audit rows** wrapped to the bottom right of a long payload. It is now pinned to the top right of the row, which reserves space for it with right padding.
+
+## [0.7.3] - 2026-12-20
+
+### Changed
+
+- **Sectioned `--help`:** the top-level commands are grouped by purpose (Everyday, Agents, Text tools, Broker, Processes, Maintenance), the help opens with a four-line quick start and ends with the exit codes. A golden test compares every help screen against a committed baseline, so no command or option is lost.
+- **Agent aliases everywhere:** `run`, `hooks`, `mcp` and `skill` share one resolver, so `claude`, `gemini`, `copilot` and `cursor-agent` mean the same agent in all of them (the resolved name is printed when an alias is used).
+
+### Added
+
+- **`run --strict` / `shell --strict`:** the same as `strict = "required"` in the policy for one run (managed hooks, a gateway-mediated and file-sealed run), on the same code path; it conflicts with `--allow-unprotected` and `--no-landlock`. A policy can only be stricter, never weaker.
+- **Cursor gateway spike:** `harness/cursor/gateway.js` is a local hop that accepts the Cursor CLI's mixed HTTP/1.1 and HTTP/2 Connect-RPC traffic, walks each protobuf message, sends every text field through the daemon, rebuilds the lengths and forwards upstream - failing closed (stream reset, nothing forwarded) when the daemon is unreachable or refuses. It logs counts only, never bodies. `VB_HARNESS_STAND_IN_GATEWAY` runs the harness through it; exercised in the harness against the stand-in; the real CLI is run on the box as part of the release check. The walker is shape-based (no schema), so exotic protobuf shapes remain its documented limit.
+- **`status` is a read-only snapshot (`--json` too):** daemon state/version/uptime, boot service, dashboard on port 8666, vault counts, active sessions, policy mode/strictness/error state, pending `human_only` approvals, refusals by kind for the last 24h (kinds and numbers only), and each of the seven agents' hook state and scope. The Status IPC reply's new fields are optional on the wire, so a new CLI works against an old daemon (unknown becomes `-`/null) and an old CLI ignores them. Exit codes are unchanged (0 when the daemon answers, 2 when it does not). It never starts, stops or repairs anything and never checks for updates; `doctor` remains the diagnose-and-fix command.
+
+### Removed
+
+- **Breaking:** `veilbridge discover` was removed; use `veilbridge secret discover`.
+
+### Changed
+
+- **Name detection ignores type words:** a labelled value that is only a type or placeholder word (`first_name: String`, `last_name: Option`) is code, not a person. The false-positive benchmark is otherwise unchanged (765 hits, 1.52 per 10,000 lines on the dependency source tree), because most of its hits are genuine emails, phone numbers and addresses in dependency sources.
+- **Pending approvals survive a daemon restart:** the `human_only` queue is saved to a private `approvals.json` in the daemon home (0600, sealed from a launched agent, best effort) and reloaded at startup, with ids continuing after the highest stored one.
+- **`update` rolls back and can restart:** a new binary is proven to run in place before the old one is dropped, so a bad release restores the previous binary instead of leaving a broken install; `--restart` restarts the installed daemon service after updating.
+- **oh-my-pi managed install warns when it is shadowed:** if another `omp` comes before the system folder on `PATH`, `hooks install omp --managed` says so, because that shell would start the real program without Veilbridge's wrapper (`veilbridge run omp` is the way to be sure).
+- **`run`/`shell` help grouped:** the shared flags are grouped by purpose (Environment, Protection, Services, Locations, Tuning) and `-h` shows only the everyday ones, ending with a pointer to `--help` for the rest.
+
+## [0.7.2] - 2026-12-20
+
+`veilbridge update --dest` now compares against the destination's own version.
+
+### Fixed
+
+- **`veilbridge update --dest PATH`** decided whether an install was current by comparing the release with the *running* binary's version, so pointing it at an older installation reported "already up to date" and changed nothing. It now reads the destination's version (when it holds a runnable binary) and updates or reports against that; a fresh destination says "installed" instead of claiming an earlier version was replaced. Regression test: `update_replaces_the_binary_only_after_the_checksum_matches` (an older `--dest` install is updated even when the running binary is newer).
+
+## [0.7.1] - 2026-12-20
+
+### Added
+
+- **`veilbridge update [--check] [--version TAG] [--base-url URL] [--dest PATH]`.** Replaces the running program with a published GitHub release binary, verified against the release's `SHASUMS256.txt`, without reinstalling through `install.sh`. The release layout is the installer's (`veilbridge-<target>.tar.gz` plus `SHASUMS256.txt`); `--version` pins a tag (pre-releases must be named; `VEILBRIDGE_VERSION` is honored when the flag is absent), `--base-url` (or `VEILBRIDGE_BASE_URL`) selects a mirror, and `--dest PATH` installs elsewhere instead of replacing the running binary. The archive is verified before anything is written (a mismatch refuses with exit 2 and leaves the old binary); `--check` downloads and verifies the release, prints the available version and changes nothing; a release that is already the running version is not reinstalled. Otherwise the new binary is written beside the destination and atomically renamed into place, keeping the destination's mode (and making it executable if it was not). Linux only (x86_64/aarch64), the same platform rule as `install.sh`. A running daemon or dashboard keeps the old version until it is restarted.
+
+## [0.7.0] - 2026-12-20
+
+Policy class changes apply in place, `human_only` asks for approval, a display-only CLI, at-rest transcript scrubbing, and deterministic PII/pattern additions.
+
+### Added
+
+- **`mode = "human_only"` approvals.** A broker `exec` that references a session alias answers `approval_required` with an approval id and queues a pending request in memory (TTL 600 s, max 64, single-use, bound to the exact project/session/cwd/argv/env); views expose no secret values — the command is shown as submitted (normally placeholders) and environment variable names only. Commands with no alias still run. CLI: `veilbridge exec` polls for a decision up to `VEILBRIDGE_APPROVAL_TIMEOUT_SECS` (default 120 s) and prints the request and approve instructions; `veilbridge approvals list|approve ID|deny ID` decide; timeout, deny or expiry runs nothing (fail closed). Dashboard: new Approvals page (`/approvals`, sidebar + route, 8 locales) with Approve/Deny for pending rows, backed by `GET /api/approvals` and `POST /api/approvals/decide` `{id, approve}` under the same auth/CSRF rules as other writes. MCP `exec` polls the same way and retries the approved command once.
+- **`veilbridge display [--project P] --session S [FILE]`** (stdin default): prints the text with reversible session aliases shown only when the effective display policy (user + managed policy layers' `restore_in_responses` or the 0600 `display-policy.toml`) is `display_only`; honors policy class overrides; secrets and redactions are never restored. Display-only and must never be fed back into agent context; there is still no restore command for agents. The dashboard Playground's "Show reversible values" button is the same display path via `POST /api/display` `{text, session}` → `{text, restored}` (daemon project `dashboard`, same auth/same-origin/CSRF rules as other writes); the Sessions page remains metadata only.
+- **`veilbridge scrub [--project P] [--session S] [FILE]`** (stdin default): replaces only registered secret values (raw and known encodings: base64, hex, URL/JSON, truncated, split) with placeholders; pattern and PII detectors do not run, so ordinary text is untouched. A policy class override still applies, and a broken policy falls back to the stored class so a scrub never leaves a value behind.
+- **`veilbridge run` at-exit transcript scrub.** After the agent exits, regular UTF-8 files (≤16 MiB, depth ≤8, symlinks skipped, atomic rewrite preserving permissions) modified during the run (2 s slack) in each agent's known plain-text transcript folders are scrubbed with the run's project/session, and the count of occurrences/files (or errors) is printed; it never fails the launch.
+- **Detection (deterministic, no NER or model).** New PII kinds: `passport` (6–9 digit candidate only when a passport keyword is within 40 bytes before or 20 bytes after; confidence 0.8), `address` (1–5 digit house number, 1–4 capitalized street tokens, street suffix, optional directional/unit; 0.75), and `name` (only after an honorific or an explicit name label followed by `:`/`=`; bare `name:` is not matched; 0.75). Seven new unknown-secret formats in `patterns.rs`: `gitlab-token`, `npm-token`, `pypi-token`, `huggingface-token`, `sendgrid-key`, `slack-webhook`, `databricks-token`; added to `pattern_recall` generated formats (each reported 100% recall, 0 of 2,000 missed, when run).
+
+### Changed
+
+- **Policy class changes apply in place.** When `classes.<name>` changes the class of a value already tokenized in the vault, sanitizing that value again reclassifies the stored token (re-sealed under the new class, old session aliases cleared) so placeholders, broker and display follow the policy layer (`use_only` ↔ `reversible`). A `redact` override still returns a redaction marker and the broker/display honor it; revoked tokens stay redacted.
+- **Docs and evidence.** New `EVIDENCE.md` maps claims and limits to evidence, test commands and outcomes; README, crate READMEs, `install.sh` example, web README and site docs updated for the 0.7.0 commands and limits.
+
+### Fixed
+
+- README's stale current-release line (said `v0.5.0`) and site current-release strings now say `v0.7.0`.
+- The hook/MCP/launcher IPC client reconnects once when the daemon closes an idle connection, so a long-running MCP server and the launcher's at-exit transcript scrub keep working after idle gaps.
+
+### Limits
+
+- Open-vocabulary free-text NER (arbitrary names/addresses in prose) is still not built and was explicitly skipped for this release; the new passport/address/name rules are heuristics and can false-positive (`first_name: String`, capitalized prose, a date after a passport keyword).
+- Cursor was explicitly skipped for this release: no gateway/egress wiring was added, and its interactive-prompt leak is unchanged. Transcript scrub is at-exit cleanup only: in-flight content is not prevented, and database-backed stores, files over 16 MiB and unregistered secrets are not covered.
+
+## [0.6.0] - 2026-12-20
+
+Clear precedence status in the CLI and dashboard where a higher layer cannot be overridden.
+
+### Changed
+
+- **Hook precedence messages:** while system-wide (managed) hooks are installed, user-level `hooks install AGENT` changes nothing and prints that managed hooks cannot be overridden plus the root update/remove commands; user-level `hooks uninstall AGENT` removes only user-level hooks and says managed hooks remain; managed install notes that user-level hooks are present but ignored; managed uninstall says when user-level hooks become active again (and reports "no managed hooks were installed" when nothing was removed); `hooks check` labels the managed layer as system-wide and not overridable.
+- **Dashboard precedence:** Agents page shows that managed hooks cannot be overridden at user level and lists the root update/remove commands; `/api/hooks/install`, `/api/hooks/uninstall` and `/api/hooks/repair` return 409 with that message for a managed agent. Policies marks project-layer entries as "shown only - not enforced" (all 8 locales updated).
+- Tests: integration coverage for the hook precedence messages.
+
+## [0.5.0] - 2026-12-20
+
+Removed the out-of-scope network-sealing additions and improved the dashboard JSON dialog.
+
+### Changed
+
+- **Removed out-of-scope network sealing.** The network-namespace sealing, Landlock TCP port pinning, Unix-socket relays and host forwarders added after 0.2.2 are removed from the tree and from the command surface: `--no-net-seal`/`--net-allow` are gone from `run`/`shell`, and the hidden `relay`/`forward` helpers and internal Unix-socket flags are gone. `veilbridge run` no longer creates a network namespace or installs Landlock TCP rules; `--require-seal` and `strict = "required"` cover Landlock file sealing only (key, vault, `policy.toml`, `display-policy.toml`). Egress control is the egress proxy plus the shell-command rule.
+- **Removed the out-of-scope cross-platform CI job** added in 0.3.0.
+- **Dashboard JSON dialog:** the Copy action moved into the code block header; Activity/Audit JSON dialogs show the entry's agent badge and event (for example `PreToolUse`) beside the title.
+
+## [0.4.0] - 2026-12-19
+
+Linux agents launched by `veilbridge run` are sealed in a loopback-only network namespace.
+
+### Changed
+
+- **Network namespace sealing (Linux; removed in 0.5.0):** the launcher's seal helper enters a user + network namespace (mapping the caller's uid to itself so agents do not see root), brings loopback up, and starts tiny relays inside the namespace that forward the gateway and egress-proxy ports to private host Unix sockets (`--unix-socket`, internal). The agent's process tree therefore has no route for TCP, UDP, DNS, QUIC or ICMP; `--net-allow PORT` adds a host-side Unix-to-TCP forwarder plus in-namespace relay for a host loopback service. Where user namespaces are restricted (some containers) it falls back to Landlock ABI 4+ TCP port pinning; `--require-seal`/`strict = required` fail when neither is available, and a namespace that was created but cannot be configured stops the launch instead of running without a route. Socket files and forwarders are cleaned up on exit; relays terminate with their parent.
+- **Limits:** host Unix sockets remain reachable from inside the namespace (a local daemon such as a container runtime socket is outside this boundary); Cursor gets no gateway/egress wiring and therefore no namespace; the Landlock fallback is port-scoped and does not cover UDP/DNS.
+- Gateway and egress proxy accept an optional Unix listener; egress proxy handles TCP and Unix client streams uniformly.
+
+## [0.3.0] - 2026-12-19
+
+Policy enforcement for every key, TCP egress pinning on Linux, and a zero-waiver release gate.
+
+### Changed
+
+- **All policy keys are enforced** from the user and managed layers only (the agent-writable project file is never enforced), fail closed on any policy error:
+  - `classes.<name>` overrides the value class during sanitization; names are vault entity types (`DATABASE_URL`, `pii_email`, ...) with optional `*` wildcards; a `redact` override also wins for values that were tokenized earlier, and the broker and display path honor the effective class.
+  - `mode = "human_only"` refuses automatic restoration of aliases in the broker (`not_permitted`); commands that reference no alias still run.
+  - `restore_in_responses` set explicitly by a policy layer decides screen restoration and wins over the legacy private display-policy file; when no layer sets it, the existing toggle still works. The dashboard reports the effective value, its source and whether it is editable, and returns 409 for writes when a policy layer controls it.
+  - `strict` is applied by the launcher: `off` keeps the flags, `preferred` warns when hooks are user-level or sealing is unavailable, `required` demands managed hooks and a gateway-mediated sealed run and refuses `--allow-unprotected`, `--no-landlock`, `--no-net-seal` and targets with no gateway (including Cursor).
+  - `policy.toml` and `display-policy.toml` are created private at daemon startup and sealed like the key and vault.
+- **TCP egress pinning (partial; removed in 0.5.0):** on Linux with Landlock ABI 4+ the launcher's seal helper restricts `connect()` in the agent's process tree to the gateway and egress-proxy ports (plus `--net-allow PORT`); `--no-net-seal` opts out. UDP, DNS, QUIC, inbound binds and address scoping are not covered, and a port-scoped rule can be reached on another host listening on the same port. Kernels older than ABI 4 keep file sealing only; `--require-seal` refuses when the pinning it needs is unavailable.
+- **Release gate:** `vb-harness` derives `not_applicable` for an unexpanded `@`-mention marker when the agent otherwise succeeded; the gate reports `n/a` cells without a waiver, and the shipped manifest now declares zero waivers (Cursor CLI and Copilot CLI S02 are n/a; Cursor must still be launcher-measured). `GATE: PASS` on the seven-agent box sweep.
+- **Cross-platform:** macOS tests fixed (portable `/bin/sh` probes, hermetic omp resolution) and a CI job runs `cargo check --workspace --all-targets` plus the core crates' tests on macOS and Windows; Windows compilation fixed for the SealExec arm and `sh_quote`.
+
+## [0.2.2] - 2026-12-19
+
+Managed-hooks fixes found while testing `--managed` on every agent, plus security hardening from an internal review.
+
+### Fixed
+
+- Gemini CLI's managed hook check now expects the wrapper command with its event argument, so `veilbridge hooks check gemini-cli`, `doctor` and `veilbridge run --require-managed gemini` report managed hooks instead of "missing or points elsewhere".
+- `sudo veilbridge hooks install omp --managed` now finds the real `omp` in the invoking user's `~/.local/bin/omp` when sudo's secure PATH does not include it (the official installer's location). A real managed Claude Code session was verified to block a prompt containing a registered secret.
+- Egress proxy plain-HTTP upstream chaining forwards exactly one request per connection (`Connection: close`, no client bytes relayed after it), rebuilds the absolute target and `Host` header from the parsed URI instead of the raw request line, strips client framing headers, rejects credentials in the target, and times out a stalled upstream response head. Previously a second keep-alive request on the same connection reached the upstream proxy without an allowlist check or body scan.
+- When the gateway is on, provider hosts named in a policy `egress_allow` are dropped from the egress allowlist like the agents' built-in ones, so an allowlisted provider cannot bypass the gateway's sanitizing; a bring-your-own-key host still stays reachable.
+- The launcher validates the user and managed policy for every agent, Cursor included, so any launch fails closed on a broken policy. Managed policy files that are dangling symlinks or not regular files are reported as errors instead of silently skipped.
+- The gateway honors `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY` and `NO_PROXY` from the environment (reqwest `system-proxy`), so model traffic also works on proxy-only networks.
+- Release gate: a waiver only covers the cell status it names (`inconclusive`, `skipped` or `missing`); a leaked cell always fails and the manifest loader rejects a waiver for a leak. A Cursor report must come from the launcher (`launched_by`), or the gate fails the agent.
+- Activity: the OpenCode and oh-my-pi plugins set their agent name after the payload so event data cannot override it; `denials.log` replaces CR/LF in the event argument and reason.
+- Docs and site corrected: current release version, read-model wording, Gemini CLI MCP-result measurement, Cursor baseline wording, and the egress chaining limits (SOCKS and proxy authentication unsupported).
+
+## [0.2.1] - 2026-12-19
+
+Dashboard follow-up: the UI fixes from feedback, and agent names in Activity.
+
+### Fixed
+
+- Policies: the project path Input and the Refresh button align on one row (hint below, stacks full width below `sm`); the icon swaps for the spinner while loading so the button keeps its width.
+- Secrets: the remove/trash action uses the destructive button style (danger fill, white icon) and keeps the destructive confirmation.
+- Activity/Audit: rows whose payload is JSON are clickable and open a wide dialog with the pretty-printed JSON and a copy button; Sessions rows open the same dialog with the session JSON. New strings translated in all 8 locales.
+- Activity now records OpenCode and oh-my-pi refusals under `opencode` and `omp` instead of `shim` (the plugins include their agent name in shim payloads).
+- The managed wrapper test retries on a transient `ETXTBSY` when executing a freshly written script (CI flake).
+
+## [0.2.0] - 2026-12-19
+
+Feature release: policy enforcement for two allowlists, egress proxy chaining, a machine-checkable release gate, harness fixes and CLI cleanup.
+
+### Changed
+
+- Cursor CLI in the canary harness: the backend stand-in now speaks the subagent exec message and continues the script across the subagent's second stream, so the subagent-read scenario (S07) runs. It leaks unprotected and is clean with Veilbridge (the subagent's read is denied). Measured through the launcher (`veilbridge run cursor`), the full suite is clean or blocked, with S01 blocked before launch and only the headless `@`-mention (S02) inconclusive.
+- Policy enforcement (partial): `egress_allow` and `providers_allow` are enforced from the user and managed layers by the launcher, the gateway and the egress proxy, fail closed (the project file cannot widen them). `mode`, `strict`, `restore_in_responses` and `classes` remain a read model only. Dashboard, README and site copy updated.
+- Machine-checkable release gate: `vb-harness gate --dir <sweep dir>` checks a protected sweep against `harness/gate.toml` (every agent and scenario clean or blocked; waivers only for inconclusive cells, with owner, expiry and compensating control; a leak never passes) and exits 1 on any failure.
+- The egress proxy chains through a plain `http://` proxy from `HTTPS_PROXY`/`HTTP_PROXY` when one is set (loopback and `NO_PROXY` targets stay direct; SOCKS and proxy authentication are not supported by the egress proxy), so `veilbridge run` works on machines that only reach the internet through a local or corporate HTTP proxy (found while verifying the release on a fresh Linux VM; the gateway honors the same proxy variables since 0.2.2).
+- `veilbridge run opencode` allows `opencode.ai` by default: OpenCode's hosted/free models call it, and the egress proxy blocked it before (found on the same fresh VM).
+
+### Removed
+
+- `--no-egress` from `veilbridge run` and `veilbridge shell`: the egress proxy chains to an upstream HTTP proxy when needed instead of requiring the opt-out.
+
+## [0.1.0] - 2026-12-19
+
+First stable release of the `0.1` line. No code changed since `0.1.0-beta.1`; this release closes the first public pre-release cycle (`alpha.1`, `alpha.2`, `beta.1`) after installs, upgrades and measurements on real Linux machines.
+
+### Changed
+
+- Promoted `0.1.0-beta.1` to the stable `0.1.0` release; `latest` now resolves to this release, so the unpinned installer command installs it without `VEILBRIDGE_VERSION`.
+- README, crate README and website updated for the stable release; the release gate for `2.0.0` stays documented.
+
+## [0.1.0-beta.1] - 2026-12-19
+
+First beta pre-release. No runtime behaviour changed since `alpha.2`; this release updates the measured evidence and documentation.
+
+### Changed
+
+- Cursor CLI in the canary harness: the backend stand-in now speaks the MCP and hook exec messages and ends each turn with a conversation checkpoint, so the MCP-result (S06) and follow-up (S10) scenarios run for Cursor. Both leak unprotected and are clean or denied with Veilbridge. The backend-requested `beforeSubmitPrompt` hook runs and Veilbridge answers `continue:false`, but the prompt is already in the run request, so Cursor's pasted-prompt leak (S01) stays documented; the subagent scenario (S07) and `@`-mention (S02) remain unmeasured.
+- README, crate README, harness matrix and website updated with the new Cursor and Gemini S06 measurements; the release gate for `2.0.0` lists the open items.
+
+## [0.1.0-alpha.2] - 2026-12-19
+
+Fixes found while testing `v0.1.0-alpha.1` on real Linux machines, and a harness gap closed.
+
+### Fixed
+
+- Secret names keep their original case across a daemon restart: a secret added as `MIXED_CASE_KEY` is listed as `MIXED_CASE_KEY` and removed by that spelling. `veilbridge secret remove` also resolves a unique case-insensitive name and clears lowercase vault entities written by earlier versions.
+- `install.sh`'s missing-release message now says that GitHub's "latest" skips pre-releases and that a pre-release is installed by pinning `VEILBRIDGE_VERSION`.
+
+### Changed
+
+- The canary harness now runs the Gemini CLI MCP-result scenario (S06): the canary MCP server is registered in Gemini's user-scope settings file, where headless mode loads it before the first turn. Unprotected S06 leaks; protected S06 is clean, and the full protected Gemini suite is 12 of 12 clean or blocked.
+- The README's roadmap states the release gate for `2.0.0`: every agent must pass every harness scenario (clean or blocked, zero leaked) at a pinned version; an untested or inconclusive cell is not a pass.
+
+## [0.1.0-alpha.1] - 2026-12-19
+
+First public pre-release. Linux x86_64 and aarch64 only. Early development — do not rely on it with real secrets yet.
+
+### Added
+
+- The daemon: a local secret registry and vault (sealed values, per-session aliases) over a private Unix-socket IPC with peer-credential checks, timeouts and fail-closed handling.
+- Secret detection and sanitization: 40 secret and personal-data kinds across 30 regions, every encoding of a known value, and format-valid stand-ins for reversible values.
+- Personal-data detection for emails, payment cards, IBANs, phone numbers, public IP addresses, Bitcoin addresses and national identity numbers from 30 regions, each with its standard's check; scan filters by region group and country.
+- Agent hooks for Claude Code, Codex, Gemini CLI, Copilot CLI, Cursor, OpenCode and oh-my-pi, as user-level or managed (system-wide) installs, with integrity checks.
+- The provider gateway: sanitizes model requests for Anthropic, OpenAI and Gemini wire formats, streaming and not, and fails closed.
+- The execution broker (`veilbridge exec`, the MCP `exec` tool): restores aliases inside one command only and sanitizes its output.
+- The egress proxy: host allowlist and plain-HTTP body scanning, started per run by `veilbridge run` (`--egress-allow`, `--no-egress`).
+- Landlock file sealing for the daemon's key and vault.
+- The MCP server (`veilbridge serve mcp`): `read_file`, `list_secrets` and `exec`, with `mcp install` / `mcp remove` registration for the agents.
+- Skill instructions (`skill install` / `skill remove`): optional, cooperative guidance to use the sanitized MCP `read_file` tool instead of reading credential files raw.
+- Display-only restoration on Claude Code's `MessageDisplay` hook: reversible values can be shown as their originals on the user's screen while the model still sees the stand-ins. It is the user's policy, stored in `~/.veilbridge/display-policy.toml` (owner-only) and set with the dashboard Policies switch; it is off by default, secrets and redactions are never restored, and a project file cannot opt itself in.
+- The local web dashboard console (`veilbridge serve dashboard`, also started per run by `veilbridge run`): loopback-only, one local account with first-run setup, a one-time launch link exchanged for an HttpOnly session cookie, a separate API bearer token, 15-minute idle / 8-hour absolute sessions, and a per-session CSRF header on cookie-authenticated writes. Pages: Overview, Secrets (add, import, remove), Policies, Agents, Activity, Sessions, Playground, Audit, Status, Doctor and Settings. `veilbridge dashboard reset-password` resets the account password from standard input.
+- The policy read model: project `.veilbridge.toml`, user `<home>/policy.toml` and managed `/etc/veilbridge/policy.d/*.toml` are merged per project and shown in the dashboard, with the source of each key and managed keys locked. It is a read model only — gateway, egress and value-class entries are not enforced yet; invalid, unknown or unreadable files are reported as errors and must make the read model untrusted (fail closed).
+- Session tracking in the daemon: in-memory, bounded sessions with project, first/last seen time and request count, shown on the dashboard Sessions page and through `GET /api/sessions`.
+- Secret removal: `veilbridge secret remove NAME` removes a registered secret by name (registry entry and vault token), and the dashboard Secret remove action calls `POST /api/secrets/remove`.
+- `veilbridge run` launches an agent with a scrubbed environment, a provider gateway, an egress proxy, the dashboard and continuous hook checks; `veilbridge shell` does the same scrubbing for a shell. `veilbridge run` also refuses a command-line prompt that holds a secret and agent flags that would strip Veilbridge's plugin.
+- `veilbridge doctor` and `veilbridge service install|uninstall|status`: setup checks with fix commands, and a systemd user service or launchd agent for the daemon.
+- The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
+- The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
+
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.6...HEAD
+[0.7.6]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.6
+[0.7.5]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.5
+[0.7.4]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.4
+[0.7.3]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.3
+[0.7.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.2
+[0.7.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.1
+[0.7.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.0
+[0.6.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.6.0
+[0.5.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.5.0
+[0.4.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.4.0
+[0.3.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.3.0
+[0.2.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.2
+[0.2.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.1
+[0.2.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.0
+[0.1.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0
+[0.1.0-beta.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-beta.1
+[0.1.0-alpha.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-alpha.2
+[0.1.0-alpha.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-alpha.1
+
 
 - **PII scanning runs its detector groups in parallel:** above 8 KB the independent groups scan on threads, with hit order preserved, so results are identical (a unit test compares the parallel scan with the serial groups; the PII corpus and the full hit dump over the dependency tree are unchanged). Measured on the reference Docker corpus: 3.28 → 1.47 ms per 100 KB; with 10,000 secrets and PII the 100 KB probe went from p50 3.48 / p99 5.46 ms to p50 1.07 / p99 2.90 ms.
 - **The letter-mixed PII shapes are fused into the shared scans:** the fixed-length word shapes (Taiwan TDC, India PAN, Spain DNI/NIE, Italy codice fiscale, Singapore NRIC, Mexico CURP, Bitcoin addresses) are decided by one word-run pass with their own regexes still confirming each candidate; the national numbers with separators (Swiss AHV, Belgian national number, French NIR, Brazilian CPF/CNPJ, Chilean RUT) run on separator chains; and NINO, HETU and IBAN are walked from their fixed shapes instead of searched for. Fifteen whole-payload regex passes are gone with hit-for-hit identical output: the full hit dump over every `.rs` file of the dependency tree is unchanged, and `pii_bench` still reports the same 765 hits with the same per-kind counts. Measured on the reference Docker corpus, back to back on the same host: 1.48-1.51 → 0.77-0.87 ms per 100 KB; with 10,000 secrets and PII the 100 KB probe went from p50 1.15-1.17 / p99 2.63-2.73 ms to p50 0.62-0.87 / p99 1.14-1.89 ms (two runs each). The 0.5 ms p99 target is still not reached: without PII the same probe measures p99 0.63 ms, so the known-value scan alone is already above it.

@@ -1481,10 +1481,6 @@ const WATCHDOG_SECS: u64 = 8;
 
 fn run_hook(agent: &str, event: Option<&str>, home: Option<PathBuf>) -> ExitCode {
     const MAX_EVENT: u64 = 64 * 1024 * 1024;
-    let fail = |why: &str| {
-        eprintln!("Veilbridge: {why}, so the action was blocked.");
-        ExitCode::from(2)
-    };
     let kind = match agent {
         "claude-code" => hook::Agent::ClaudeCode,
         "codex" => hook::Agent::Codex,
@@ -1492,19 +1488,40 @@ fn run_hook(agent: &str, event: Option<&str>, home: Option<PathBuf>) -> ExitCode
         "copilot-cli" => hook::Agent::Copilot,
         "shim" => hook::Agent::Shim,
         "cursor" => hook::Agent::Cursor,
-        _ => return fail(&format!("hooks for {agent:?} are not supported")),
+        _ => {
+            eprintln!("Veilbridge: hooks for {agent:?} are not supported, so the action was blocked.");
+            return ExitCode::from(2);
+        }
     };
-    let Ok(home) = home_dir(home) else { return fail("cannot find the Veilbridge home folder") };
+    // A failure is answered the way the agent reads a block. That is exit code 2 for most,
+    // but Gemini CLI ignores a failed hook, so there the answer is its own JSON instead.
+    let fail = |event: Option<&str>, why: &str| -> ExitCode {
+        let r = hook::closed(kind, event, why);
+        if let Some(out) = r.stdout {
+            println!("{out}");
+        }
+        if let Some(err) = r.stderr {
+            eprintln!("{err}");
+        }
+        ExitCode::from(r.exit_code as u8)
+    };
+    let Ok(home) = home_dir(home) else { return fail(event, "cannot find the Veilbridge home folder") };
     let mut raw = String::new();
     if std::io::stdin().take(MAX_EVENT + 1).read_to_string(&mut raw).is_err() || raw.len() as u64 > MAX_EVENT {
-        return fail("could not read the event");
+        return fail(event, "could not read the event");
     }
+    // The event name a failure answer uses: the command line's, or the payload's own.
+    let event_name = event.map(str::to_string).or_else(|| {
+        serde_json::from_str::<serde_json::Value>(&raw)
+            .ok()
+            .and_then(|v| v.get("hook_event_name").and_then(serde_json::Value::as_str).map(str::to_string))
+    });
     // A hook that outlives the agent's timeout is treated by Codex as no answer, and the
     // action goes ahead. So give up first, and block.
-    let event_owned = event.map(str::to_string);
+    let watchdog_event = event_name.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(WATCHDOG_SECS));
-        let r = hook::closed(kind, event_owned.as_deref(), &format!("took longer than {WATCHDOG_SECS} s to check"));
+        let r = hook::closed(kind, watchdog_event.as_deref(), &format!("took longer than {WATCHDOG_SECS} s to check"));
         if let Some(out) = r.stdout {
             println!("{out}");
         }
@@ -1538,7 +1555,7 @@ fn run_hook(agent: &str, event: Option<&str>, home: Option<PathBuf>) -> ExitCode
             }
             ExitCode::from(r.exit_code as u8)
         }
-        Err(_) => fail("the hook hit an internal error"),
+        Err(_) => fail(event_name.as_deref(), "hit an internal error"),
     }
 }
 

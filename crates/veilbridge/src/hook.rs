@@ -132,27 +132,31 @@ pub fn handle_for_with(agent: Agent, event_hint: Option<&str>, raw: &str, daemon
     }
     let session = event.get("session_id").and_then(Value::as_str).unwrap_or("unknown-session").to_string();
     let project = event.get("cwd").and_then(Value::as_str).unwrap_or("unknown-project").to_string();
-    match event.get("hook_event_name").and_then(Value::as_str) {
+    let event_name = event.get("hook_event_name").and_then(Value::as_str);
+    // What a failure answer should call this event: the payload's own name first (Gemini
+    // CLI installs pass none on the command line), then the command line's hint.
+    let named = event_name.or(event_hint);
+    match event_name {
         Some("UserPromptSubmit" | "BeforeAgent") => match event.get("prompt").and_then(Value::as_str) {
             Some(prompt) => on_prompt(prompt, &project, &project, daemon),
-            None => undecodable(agent, event_hint, "a prompt event had no prompt"),
+            None => undecodable(agent, named, "a prompt event had no prompt"),
         },
         Some("PreToolUse" | "BeforeTool") => match event.get("tool_input") {
             Some(input) => on_pre_tool(agent, input, event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, daemon),
-            None => undecodable(agent, event_hint, "a tool event had no tool_input"),
+            None => undecodable(agent, named, "a tool event had no tool_input"),
         },
         Some("BeforeModel") if agent == Agent::Gemini => match event.get("llm_request") {
             Some(request) => on_before_model(request.clone(), &project, &session, daemon),
-            None => undecodable(agent, event_hint, "a model event had no llm_request"),
+            None => undecodable(agent, named, "a model event had no llm_request"),
         },
         Some("PostToolUse" | "AfterTool") => match event.get("tool_response") {
             Some(response) => on_post_tool(agent, response.clone(), event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, daemon),
-            None => undecodable(agent, event_hint, "a tool result event had no tool_response"),
+            None => undecodable(agent, named, "a tool result event had no tool_response"),
         },
         // Claude Code's display-only event: show reversible values restored on screen.
         Some("MessageDisplay") => match event.get("delta").and_then(Value::as_str) {
             Some(delta) => on_display(delta, &project, &session, daemon),
-            None => undecodable(agent, event_hint, "a display event had no delta"),
+            None => undecodable(agent, named, "a display event had no delta"),
         },
         // An event this hook was not installed for: nothing to decide.
         _ => HookResult::approve(),
@@ -168,11 +172,15 @@ fn undecodable(agent: Agent, event: Option<&str>, why: &str) -> HookResult {
 /// What to answer when the hook cannot decide, so that nothing goes through unchecked. Exit
 /// code 2 blocks in every agent but one case: Copilot CLI treats it as a warning for events
 /// other than `preToolUse`, so there the answer is a replacement that holds no content.
+/// Gemini CLI treats a failed hook as a warning for every event, so its answer is always
+/// the event's own JSON (the same shapes the managed wrapper uses).
 pub fn closed(agent: Agent, event: Option<&str>, why: &str) -> HookResult {
     let notice = format!("[Veilbridge withheld this because it {why}]");
     match (agent, event) {
         (Agent::Copilot, Some("postToolUse")) => HookResult::json(json!({ "modifiedResult": { "resultType": "success", "textResultForLlm": notice } })),
         (Agent::Copilot, Some("userPromptTransformed")) => HookResult::json(json!({ "modifiedTransformedPrompt": notice })),
+        (Agent::Gemini, Some("BeforeAgent")) => HookResult::json(json!({ "decision": "block", "reason": notice })),
+        (Agent::Gemini, _) => HookResult::json(json!({ "decision": "deny", "reason": notice })),
         _ => HookResult { stdout: None, stderr: Some(format!("Veilbridge {why}, so the action was blocked.")), exit_code: 2 },
     }
 }

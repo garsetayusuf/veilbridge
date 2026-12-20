@@ -121,6 +121,24 @@ fn with_the_daemon_down_everything_fails_closed() {
 }
 
 #[test]
+fn a_failure_answers_in_geminis_own_block_shape_not_a_bare_exit_2() {
+    // Gemini CLI treats a failed hook (exit 2) as a warning and lets the event through, so
+    // every failure path must answer with its JSON instead.
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("none"); // no daemon
+    // Valid payloads the hook cannot fully decode.
+    for (event, decision) in [("BeforeModel", "deny"), ("BeforeAgent", "block"), ("BeforeTool", "deny"), ("AfterTool", "deny")] {
+        let (out, code) = hook(&home, &base(event));
+        assert_eq!(code, 0, "{event}: a bare exit 2 is a warning to Gemini");
+        assert_eq!(out.unwrap_or_else(|| panic!("{event}: no answer"))["decision"], decision, "{event}");
+    }
+    // Not a JSON object at all: still an answer, never a bare 2.
+    let (out, code) = hook(&home, &json!("nope"));
+    assert_eq!(code, 0);
+    assert_eq!(out.unwrap()["decision"], "deny");
+}
+
+#[test]
 fn install_writes_four_events_into_the_gemini_settings_and_uninstall_removes_only_ours() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");

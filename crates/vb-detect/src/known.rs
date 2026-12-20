@@ -236,6 +236,10 @@ impl KnownSecrets {
     /// (a raw hit also contains its own prefix and suffix); [`crate::Engine`]
     /// resolves that.
     pub fn scan(&self, data: &[u8]) -> Vec<KnownHit> {
+        // Nothing indexed: skip the scan and the normalization pass it would pay for.
+        if self.variants.is_empty() {
+            return Vec::new();
+        }
         let mut hits = self.scan_once(data);
 
         // A value split across lines or string literals matches only once the noise

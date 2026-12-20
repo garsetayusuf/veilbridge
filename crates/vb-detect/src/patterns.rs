@@ -159,36 +159,45 @@ impl PatternSet {
     /// pieces are joined and the formats run on the result. Only matches crossing a join
     /// count; the hit covers the literals' contents, leaving the quotes in place.
     fn joined_literals(&self, data: &[u8], hits: &mut Vec<PatternHit>) {
-        let pieces: Vec<(usize, usize)> = self
-            .literal
-            .captures_iter(data)
-            .filter_map(|c| c.get(1).or_else(|| c.get(2)).map(|m| (m.start(), m.end())))
-            .collect();
-        let mut i = 0;
-        while i < pieces.len() {
-            // Extend the chain while the gap is only spaces, a `+`, a diff marker and one
-            // line break, and the quote characters themselves.
-            let mut j = i;
-            while j + 1 < pieces.len() && is_join_gap(&data[pieces[j].1 + 1..pieces[j + 1].0 - 1]) {
-                j += 1;
-            }
-            if j > i {
-                let joined: Vec<u8> = (i..=j).flat_map(|k| data[pieces[k].0..pieces[k].1].iter().copied()).collect();
-                let first_len = pieces[i].1 - pieces[i].0;
-                for pat in self.patterns.iter().filter(|p| p.id != "private-key-block" && p.id != "connection-string-password") {
-                    for m in pat.re.find_iter(&joined) {
-                        if m.start() < first_len && m.end() > first_len || (m.start() >= first_len && i + 1 < j) {
-                            hits.push(PatternHit {
-                                id: pat.id,
-                                start: pieces[i].0,
-                                end: pieces[j].1,
-                                confidence: pat.confidence,
-                            });
-                        }
+        // Streamed, not collected: a payload with no join gap (most code) never builds a
+        // chain, so the chain buffer stays empty and unallocated.
+        let mut prev: Option<(usize, usize)> = None;
+        let mut chain: Vec<(usize, usize)> = Vec::new();
+        for p in self.literal.captures_iter(data).filter_map(|c| c.get(1).or_else(|| c.get(2)).map(|m| (m.start(), m.end()))) {
+            match prev {
+                // Extend the chain while the gap is only spaces, a `+`, a diff marker and
+                // one line break, and the quote characters themselves.
+                Some(q) if is_join_gap(&data[q.1 + 1..p.0 - 1]) => {
+                    if chain.is_empty() {
+                        chain.push(q);
                     }
+                    chain.push(p);
+                }
+                _ => {
+                    if chain.len() > 1 {
+                        self.join_chain(data, &chain, hits);
+                    }
+                    chain.clear();
                 }
             }
-            i = j + 1;
+            prev = Some(p);
+        }
+        if chain.len() > 1 {
+            self.join_chain(data, &chain, hits);
+        }
+    }
+
+    /// Run the provider formats over one chain of adjacent literals.
+    fn join_chain(&self, data: &[u8], chain: &[(usize, usize)], hits: &mut Vec<PatternHit>) {
+        let joined: Vec<u8> = chain.iter().flat_map(|&(s, e)| data[s..e].iter().copied()).collect();
+        let first_len = chain[0].1 - chain[0].0;
+        let last = chain[chain.len() - 1].1;
+        for pat in self.patterns.iter().filter(|p| p.id != "private-key-block" && p.id != "connection-string-password") {
+            for m in pat.re.find_iter(&joined) {
+                if m.start() < first_len && m.end() > first_len || (m.start() >= first_len && chain.len() > 2) {
+                    hits.push(PatternHit { id: pat.id, start: chain[0].0, end: last, confidence: pat.confidence });
+                }
+            }
         }
     }
 }
@@ -196,34 +205,46 @@ impl PatternSet {
 /// True for the text between two string literals that are one value: spaces, `+`,
 /// a diff marker, at most one line break.
 fn is_join_gap(gap: &[u8]) -> bool {
+    // Unescaping never grows a gap, so a cleaned gap of at most 24 bytes is a raw gap of
+    // at most 48; and a chain needs a `+`, which unescaping neither adds nor removes.
+    if gap.len() > 48 || !gap.contains(&b'+') {
+        return false;
+    }
     // Escaped gaps (`\" +\n  \"` inside JSON-encoded output) unescape first;
     // a trailing lone backslash belongs to the next literal's opening quote.
-    let mut cleaned: Vec<u8> = Vec::with_capacity(gap.len());
+    let (mut len, mut newlines, mut bad) = (0usize, 0usize, 0usize);
+    let mut plus = false;
+    let mut last = None;
+    let mut emit = |b: u8| {
+        len += 1;
+        newlines += usize::from(b == b'\n');
+        bad += usize::from(!matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'+' | b'-' | b'"'));
+        plus |= b == b'+';
+        last = Some(b);
+    };
     let mut i = 0;
     while i < gap.len() {
         if gap[i] == b'\\' && i + 1 < gap.len() {
             match gap[i + 1] {
-                b'n' => cleaned.push(b'\n'),
-                b't' => cleaned.push(b'\t'),
-                b'"' => cleaned.push(b'"'),
+                b'n' => emit(b'\n'),
+                b't' => emit(b'\t'),
+                b'"' => emit(b'"'),
                 other => {
-                    cleaned.push(b'\\');
-                    cleaned.push(other);
+                    emit(b'\\');
+                    emit(other);
                 }
             }
             i += 2;
         } else {
-            cleaned.push(gap[i]);
+            emit(gap[i]);
             i += 1;
         }
     }
-    if cleaned.last() == Some(&b'\\') {
-        cleaned.pop();
+    if last == Some(b'\\') {
+        len -= 1;
+        bad -= 1;
     }
-    cleaned.len() <= 24
-        && cleaned.iter().filter(|&&b| b == b'\n').count() <= 1
-        && cleaned.iter().all(|&b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'+' | b'-' | b'"'))
-        && cleaned.contains(&b'+')
+    len <= 24 && newlines <= 1 && bad == 0 && plus
 }
 
 /// Drop a hit that lies inside another with higher confidence (or an earlier equal

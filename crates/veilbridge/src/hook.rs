@@ -370,7 +370,14 @@ fn on_pre_tool(agent: Agent, input: &Value, tool: &str, project: &str, session: 
                 let mut updated = input.clone();
                 if let Some(obj) = updated.as_object_mut() {
                     obj.insert("command".into(), Value::String(rewritten));
-                    return HookResult::json(json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": updated } }));
+                    // "ask", not "allow": the rewrite restores real values inside the whole
+                    // command, so the user must still confirm what will run.
+                    return HookResult::json(json!({ "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "ask",
+                        "permissionDecisionReason": "Veilbridge restores the placeholders in this command through the broker; confirm it before it runs.",
+                        "updatedInput": updated
+                    } }));
                 }
             }
             HookResult::approve()
@@ -1248,6 +1255,7 @@ mod mention_tests {
         for tool in ["Bash", "mcp__shell__run_command"] {
             let event = json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/work", "tool_name": tool, "tool_input": {"command": "echo <S1>", "timeout": 30}}).to_string();
             let out = handle(&event, &mut d).stdout.expect("a rewritten input");
+            assert_eq!(out["hookSpecificOutput"]["permissionDecision"], "ask", "{tool}: a rewrite must not skip the permission prompt: {out}");
             let updated = &out["hookSpecificOutput"]["updatedInput"];
             let rewritten = updated["command"].as_str().expect("updatedInput command");
             assert!(rewritten.contains(" exec --session 's' -- /bin/sh -c "), "{tool}: {rewritten}");
@@ -1257,6 +1265,23 @@ mod mention_tests {
             let event = json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/work", "tool_name": tool, "tool_input": {"command": "echo hello"}}).to_string();
             assert_eq!(handle(&event, &mut d), HookResult::approve(), "{tool}");
         }
+    }
+
+    #[test]
+    fn a_rewritten_compound_command_still_needs_the_users_confirmation() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut d = daemon(dir.path());
+        // Mint <S1> for this session.
+        assert!(matches!(d.0.handle(Body::Sanitize { project: "/work".into(), session: "s".into(), text: format!("key is {KEY}") }), Outcome::Ok { .. }));
+        let marker = dir.path().join("ran");
+        let command = format!("echo <S1>; touch {}", marker.display());
+        let event = json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/work", "tool_name": "Bash", "tool_input": {"command": command}}).to_string();
+        let out = handle(&event, &mut d).stdout.expect("a rewritten input");
+        let decision = &out["hookSpecificOutput"]["permissionDecision"];
+        assert_ne!(decision, "allow", "the whole command would run without a prompt: {out}");
+        assert_eq!(decision, "ask", "{out}");
+        assert!(out["hookSpecificOutput"]["updatedInput"]["command"].as_str().unwrap().contains("exec --session"), "{out}");
+        assert!(!marker.exists(), "the hook must not run the command");
     }
 
     #[test]

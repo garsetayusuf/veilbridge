@@ -161,7 +161,7 @@ impl KnownSecrets {
 
     /// Rebuild the filter 4x larger once it holds too many entries.
     fn grow_filter(&mut self) {
-        while self.variants.len() * 16 > 1usize << self.filter_log2 {
+        while self.variants.len() * 4 > 1usize << self.filter_log2 {
             self.filter_log2 += 2;
         }
         self.filter = vec![0; 1usize << (self.filter_log2 - 6)];
@@ -210,7 +210,7 @@ impl KnownSecrets {
             }
             self.filter_insert(first4);
         }
-        if self.variants.len() * 16 > 1usize << self.filter_log2 {
+        if self.variants.len() * 4 > 1usize << self.filter_log2 {
             self.grow_filter();
         }
         Ok(secret)
@@ -245,11 +245,11 @@ impl KnownSecrets {
         // A value split across lines or string literals matches only once the noise
         // between its pieces is gone. The offset map costs 4 bytes per input byte, and
         // only a raw hit in the normalized pass ever reads it, so it is built on demand.
-        let (normalized, _) = normalize_impl::<false>(data);
+        let normalized = normalize_bytes(data);
         if normalized.len() != data.len() {
             let found = self.scan_once(&normalized);
             if found.iter().any(|h| h.encoding == Encoding::Raw) {
-                let (_, map) = normalize_impl::<true>(data);
+                let (_, map) = normalize(data);
                 for h in found {
                     if h.encoding != Encoding::Raw {
                         continue;
@@ -324,10 +324,10 @@ static NOISE: [bool; 256] = {
 };
 
 /// Remove whitespace, quotes, backticks and `+`, and the escapes `\n \r \t \" \' \\`.
-/// With `MAP`, also record for each output byte its index in the input.
-fn normalize_impl<const MAP: bool>(data: &[u8]) -> (Vec<u8>, Vec<u32>) {
+/// Returns the result and, for each output byte, its index in the input.
+pub fn normalize(data: &[u8]) -> (Vec<u8>, Vec<u32>) {
     let mut out = Vec::with_capacity(data.len());
-    let mut map = Vec::with_capacity(if MAP { data.len() } else { 0 });
+    let mut map = Vec::with_capacity(data.len());
     let mut i = 0;
     while i < data.len() {
         let b = data[i];
@@ -337,19 +337,32 @@ fn normalize_impl<const MAP: bool>(data: &[u8]) -> (Vec<u8>, Vec<u32>) {
         }
         if !NOISE[b as usize] {
             out.push(b);
-            if MAP {
-                map.push(i as u32);
-            }
+            map.push(i as u32);
         }
         i += 1;
     }
     (out, map)
 }
 
-/// Remove whitespace, quotes, backticks and `+`, and the escapes `\n \r \t \" \' \\`.
-/// Returns the result and, for each output byte, its index in the input.
-pub fn normalize(data: &[u8]) -> (Vec<u8>, Vec<u32>) {
-    normalize_impl::<true>(data)
+/// The bytes `normalize` keeps, without the offset map. Every byte is written and the
+/// length advances only for the kept ones: the noise branch would otherwise mispredict
+/// on ordinary text, where it is taken about half the time.
+fn normalize_bytes(data: &[u8]) -> Vec<u8> {
+    let mut out = vec![0u8; data.len()];
+    let mut len = 0;
+    let mut i = 0;
+    while i < data.len() {
+        let b = data[i];
+        if b == b'\\' && i + 1 < data.len() && matches!(data[i + 1], b'n' | b'r' | b't' | b'"' | b'\'' | b'\\') {
+            i += 2;
+            continue;
+        }
+        out[len] = b;
+        len += usize::from(!NOISE[b as usize]);
+        i += 1;
+    }
+    out.truncate(len);
+    out
 }
 
 /// All encoded forms of a value, each in a buffer that is wiped when dropped.

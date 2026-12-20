@@ -85,6 +85,17 @@ impl Core {
                 return Err(Outcome::err(code::BAD_REQUEST, "the command touches Veilbridge's own files"));
             }
         }
+        // A working directory inside the daemon home would let a command name its files
+        // relatively (`cat root*`), so it is refused; from anywhere else the child is
+        // sealed off from them (see `child_sealer`).
+        let home = std::fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
+        let dir = if cwd.is_empty() { std::env::current_dir().ok() } else { Some(std::path::PathBuf::from(cwd)) };
+        if let Some(dir) = dir {
+            let dir = if dir.is_absolute() { dir } else { std::env::current_dir().map(|d| d.join(&dir)).unwrap_or(dir) };
+            if std::fs::canonicalize(&dir).unwrap_or(dir).starts_with(&home) {
+                return Err(Outcome::err(code::BAD_REQUEST, "the working directory is inside Veilbridge's own home folder"));
+            }
+        }
         // Restoration is automatic only in `policy` mode; `human_only` refuses to
         // restore any value (the user has to run the command), and a broken policy fails
         // closed. Commands that reference no alias restore nothing and still run.
@@ -144,6 +155,9 @@ impl Core {
         }
         if !cwd.is_empty() {
             cmd.current_dir(cwd);
+        }
+        if let Some(sealer) = &self.child_sealer {
+            sealer(&mut cmd).map_err(|e| Outcome::err(code::INTERNAL, format!("could not seal the command: {e}")))?;
         }
         let mut child = cmd.spawn().map_err(|e| Outcome::err(code::BAD_REQUEST, format!("could not start the command: {e}")))?;
         let out_handle = child.stdout.take().map(read_capped);
@@ -257,5 +271,31 @@ mod tests {
         assert!(core.exec("p", "s1", "", &["/bin/echo".into(), "<S9>".into()], &[]).is_err());
         assert!(core.exec("p", "s1", "", &["/bin/echo".into(), "<VB:REDACTED:KEY>".into()], &[]).is_err());
         assert!(core.exec("p", "s1", "", &["/bin/cat".into(), "/home/u/.veilbridge/vault.db".into()], &[]).is_err());
+    }
+
+    #[test]
+    fn exec_refuses_a_working_directory_inside_the_daemon_home() {
+        let (dir, core) = core_with_secret();
+        let sub = dir.path().join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        // The review's bypass: cwd = the daemon home, `cat root*` reads the key by relative name.
+        for cwd in [dir.path().to_path_buf(), sub.clone()] {
+            let err = core
+                .exec("p", "s1", cwd.to_str().unwrap(), &["/bin/sh".into(), "-c".into(), "cat root*".into()], &[])
+                .expect_err("a cwd in the daemon home must be refused");
+            assert!(format!("{err:?}").contains("home folder"), "{err:?}");
+        }
+        // A path that only resolves into the home (a symlink) is refused too.
+        #[cfg(unix)]
+        {
+            let link = tempfile::tempdir().unwrap();
+            let link = link.path().join("elsewhere");
+            std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+            assert!(core.exec("p", "s1", link.to_str().unwrap(), &["/bin/true".into()], &[]).is_err());
+        }
+        // A command in an ordinary folder still runs.
+        let work = tempfile::tempdir().unwrap();
+        let ok = core.exec("p", "s1", work.path().to_str().unwrap(), &["/bin/sh".into(), "-c".into(), "echo ok".into()], &[]).unwrap();
+        assert_eq!(ok.exit_code, 0);
     }
 }

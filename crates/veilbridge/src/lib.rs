@@ -1005,6 +1005,15 @@ fn daemon(home: &Path) -> Result<()> {
     }
     let socket = socket_path(home);
     let listener = bind(&socket).with_context(|| format!("cannot listen on {}", socket.display()))?;
+    // Broker commands run for the agent, so they get the agent's file seal too: the
+    // daemon's own files stay unreadable even from a command it runs on the agent's behalf.
+    if let Some(prepared) = landlock::prepare(&protected_files(home))? {
+        let prepared = Arc::new(prepared);
+        core.set_child_sealer(Some(Arc::new(move |cmd| {
+            landlock::seal_command(cmd, &prepared);
+            Ok(())
+        })));
+    }
     let core = Arc::new(Mutex::new(core));
     let server = Server::start(listener, socket.clone(), ServeConfig::default(), {
         let core = core.clone();

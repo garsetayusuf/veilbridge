@@ -90,12 +90,19 @@ pub(crate) struct PendingApproval {
 
 const APPROVAL_TTL_SECS: u64 = 600;
 
+/// Applies the daemon's file seal to a broker child before it execs. The daemon sets it
+/// (the seal itself belongs to the platform layer); a Core without one runs children
+/// unsealed, as tests do.
+pub type ChildSealer = std::sync::Arc<dyn Fn(&mut std::process::Command) -> std::io::Result<()> + Send + Sync>;
+
 pub struct Core {
     pub(crate) engine: Engine,
     pub(crate) registry: Registry,
     pub(crate) vault: Vault,
     /// The daemon home: where the user's own policy files live, out of the agent's reach.
     pub(crate) home: PathBuf,
+    /// Seals broker children off from the daemon's files, when the daemon has a seal to apply.
+    pub(crate) child_sealer: Option<ChildSealer>,
     /// For each secret the engine was given, the index of its item in the registry.
     pub(crate) indexed_items: Vec<usize>,
     /// Sessions seen, for the dashboard. Bounded, in memory only.
@@ -135,6 +142,7 @@ impl Core {
             registry,
             vault,
             home: home.to_path_buf(),
+            child_sealer: None,
             indexed_items: Vec::new(),
             sessions: Sessions::default(),
             started: Instant::now(),
@@ -158,6 +166,12 @@ impl Core {
     /// Turn on personal-data detection for every scan and sanitize.
     pub fn enable_pii(&mut self) {
         self.engine.enable_pii();
+    }
+
+    /// Seal every broker child with the daemon's file protection (the platform layer
+    /// supplies it). Without one, children run unsealed.
+    pub fn set_child_sealer(&mut self, sealer: Option<ChildSealer>) {
+        self.child_sealer = sealer;
     }
 
     pub fn secret_count(&self) -> usize {

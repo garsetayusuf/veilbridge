@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{KEY, run, setup, text};
+use common::{KEY, run, setup, text, vb};
 
 #[test]
 fn exec_restores_the_value_inside_the_command_and_sanitizes_its_output() {
@@ -36,4 +36,27 @@ fn exec_refuses_another_sessions_alias_and_runs_nothing() {
     let refused = run(&home, &["exec", "--session", "other", "--", "/bin/sh", "-c", &script], "");
     assert_eq!(refused.status.code(), Some(2), "{}", text(&refused));
     assert!(!marker.exists(), "the command ran despite the refusal");
+}
+
+#[test]
+fn a_broker_command_cannot_read_the_daemons_home() {
+    let (_dir, home, _daemon) = setup();
+    // A working directory inside the daemon home is refused before anything runs: this is
+    // the review's bypass, `cwd=$HOME/.veilbridge` + `cat root*`.
+    let o = vb(&home).current_dir(&home).args(["exec", "--session", "s1", "--", "/bin/sh", "-c", "cat root*"]).output().unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+    assert!(o.stdout.is_empty(), "the refused command still printed: {}", text(&o));
+    assert!(text(&o).contains("working directory"), "{}", text(&o));
+
+    // From an ordinary folder the child is sealed off from the home (where Landlock exists).
+    if veilbridge::landlock::abi().is_none() {
+        eprintln!("no Landlock here; the sealed-read half is skipped");
+        return;
+    }
+    // A canary, not the real key: readable outside the broker, never through it.
+    let canary = "VB-CANARY-NOT-A-REAL-KEY";
+    std::fs::write(home.join("root.key"), canary).unwrap();
+    assert!(std::fs::read_to_string(home.join("root.key")).unwrap().contains(canary));
+    let o = vb(&home).args(["exec", "--session", "s1", "--", "/bin/sh", "-c", &format!("cat {}", home.join("root.key").display())]).output().unwrap();
+    assert!(!text(&o).contains(canary), "the sealed child read the key file: {}", text(&o));
 }

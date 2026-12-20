@@ -21,14 +21,59 @@ pub fn abi() -> Option<u32> {
 /// In the forked child, before exec: deny reads under `protected` to this process
 /// tree. `Err` is reported by the launcher; the caller decides whether to go on.
 pub fn seal(protected: &[std::path::PathBuf]) -> std::io::Result<()> {
+    match prepare(protected)? {
+        Some(prepared) => prepared.apply(),
+        None => Ok(()),
+    }
+}
+
+/// A Landlock ruleset built before a fork, ready to be applied in the child. `None`
+/// where Landlock is not available, so nothing can be sealed.
+pub struct Prepared {
+    #[cfg(target_os = "linux")]
+    ruleset: std::os::fd::OwnedFd,
+}
+
+/// Build the ruleset that denies reads under `protected`. All filesystem walking and
+/// allocation happen here, in the parent; [`Prepared::apply`] is what the child runs.
+pub fn prepare(protected: &[std::path::PathBuf]) -> std::io::Result<Option<Prepared>> {
     #[cfg(target_os = "linux")]
     {
-        linux::seal(protected)
+        Ok(linux::prepare(protected)?.map(|ruleset| Prepared { ruleset }))
     }
     #[cfg(not(target_os = "linux"))]
     {
         let _ = protected;
-        Ok(())
+        Ok(None)
+    }
+}
+
+impl Prepared {
+    /// Restrict this process (and everything it goes on to start). Only syscalls, so it
+    /// is safe to call between fork and exec.
+    pub fn apply(&self) -> std::io::Result<()> {
+        #[cfg(target_os = "linux")]
+        {
+            linux::apply(&self.ruleset)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Ok(())
+        }
+    }
+}
+
+/// Make `cmd` start its child under this seal: applied between fork and exec, before
+/// the command runs.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+pub fn seal_command(cmd: &mut std::process::Command, prepared: &std::sync::Arc<Prepared>) {
+    use std::os::unix::process::CommandExt;
+    let prepared = prepared.clone();
+    // SAFETY: apply only makes syscalls (prctl and Landlock's restrict_self) on a ruleset
+    // prepared before the fork; it allocates nothing and takes no locks in the child.
+    unsafe {
+        cmd.pre_exec(move || prepared.apply());
     }
 }
 
@@ -168,8 +213,8 @@ mod linux {
 
     // The crate's audited unsafe sites: raw Landlock/prctl syscalls, each with a SAFETY note.
     #[allow(unsafe_code)]
-    pub fn seal(protected: &[PathBuf]) -> io::Result<()> {
-        let Some(abi) = abi() else { return Ok(()) };
+    pub fn prepare(protected: &[PathBuf]) -> io::Result<Option<OwnedFd>> {
+        let Some(abi) = abi() else { return Ok(None) };
         let handled = handled_for(abi);
         let attr = RulesetAttr { handled_access_fs: handled, handled_access_net: 0, scoped: 0 };
         // SAFETY: attr is initialized and sized correctly.
@@ -188,7 +233,12 @@ mod linux {
         for e in entries.flatten() {
             allow_entry(&ruleset, &e.path(), allow, protected);
         }
+        Ok(Some(ruleset))
+    }
 
+    // The crate's audited unsafe sites: raw Landlock/prctl syscalls, each with a SAFETY note.
+    #[allow(unsafe_code)]
+    pub fn apply(ruleset: &OwnedFd) -> io::Result<()> {
         // SAFETY: no_new_privs is required before a sandbox can be applied, and
         // restrict_self consumes the ruleset's fd contents.
         let rc = unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) };

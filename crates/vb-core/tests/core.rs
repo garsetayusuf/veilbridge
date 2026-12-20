@@ -10,6 +10,71 @@ use vb_vault::ValueClass;
 const KEY: &str = "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP";
 const DB: &str = "postgres://app:Zq7Lm2Xv9Rb4Nc8Wd1Ks6@db.internal:5432/prod";
 
+#[test]
+fn registering_credential_files_previews_names_only_then_commits() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let secret = ["sk-proj-", "Zq7Lm2Xv9Rb4Nc8Wd1Ks6"].concat();
+    std::fs::write(
+        project.join(".env"),
+        format!("OPENAI_API_KEY={secret}\nPORT=3000\nNODE_ENV=production\nDEBUG=true\n"),
+    )
+    .unwrap();
+    let root = project.display().to_string();
+    let mut core = open(dir.path());
+
+    let preview: vb_ipc::RegisterData = core.handle(Body::RegisterPreview { root: root.clone(), home: None }).into_data().unwrap();
+    assert_eq!(preview.files.len(), 1);
+    assert_eq!(preview.names, vec!["OPENAI_API_KEY"], "ordinary values are not named");
+    assert!(!format!("{preview:?}").contains(&secret), "the preview never carries a value");
+    // The preview registered nothing.
+    let list: SecretListData = core.handle(Body::SecretList).into_data().unwrap();
+    assert!(list.secrets.is_empty(), "{list:?}");
+
+    let done: vb_ipc::RegisterData = core.handle(Body::RegisterCommit { root, home: None }).into_data().unwrap();
+    assert_eq!(done.names, preview.names);
+    let list: SecretListData = core.handle(Body::SecretList).into_data().unwrap();
+    assert_eq!(list.secrets.len(), 1);
+    assert_eq!(list.secrets[0].name, "OPENAI_API_KEY");
+    // The value is indexed: a later scan finds it as a known secret.
+    assert!(scan(&mut core, &format!("key {secret}")).detections.iter().any(|d| d.kind == "known"));
+}
+
+#[test]
+fn registering_ordinary_values_records_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join(".env"), "PORT=3000\nNODE_ENV=production\nDEBUG=true\n").unwrap();
+    let mut core = open(dir.path());
+    let done: vb_ipc::RegisterData = core.handle(Body::RegisterCommit { root: project.display().to_string(), home: None }).into_data().unwrap();
+    assert_eq!(done.files.len(), 1);
+    assert!(done.names.is_empty(), "{done:?}");
+    let list: SecretListData = core.handle(Body::SecretList).into_data().unwrap();
+    assert!(list.secrets.is_empty(), "{list:?}");
+}
+
+#[test]
+fn the_home_folder_is_registered_only_when_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let (project, home_folder) = (dir.path().join("project"), dir.path().join("user"));
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&home_folder).unwrap();
+    let token = ["npm_", "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6"].concat();
+    std::fs::write(home_folder.join(".npmrc"), format!("//registry.npmjs.org/:_authToken={token}\n")).unwrap();
+    let mut core = open(dir.path());
+    let root = project.display().to_string();
+    let home = home_folder.display().to_string();
+
+    let project_only: vb_ipc::RegisterData = core.handle(Body::RegisterPreview { root: root.clone(), home: None }).into_data().unwrap();
+    assert!(project_only.files.is_empty(), "{project_only:?}");
+    let with_home: vb_ipc::RegisterData = core.handle(Body::RegisterPreview { root, home: Some(home) }).into_data().unwrap();
+    assert_eq!(with_home.files.len(), 1);
+    assert!(with_home.names.iter().any(|n| n.contains("authToken")), "{with_home:?}");
+    assert!(!format!("{with_home:?}").contains(&token));
+}
+
 fn open(dir: &Path) -> Core {
     Core::open(&dir.join("home")).unwrap()
 }

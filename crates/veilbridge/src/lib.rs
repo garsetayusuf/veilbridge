@@ -289,6 +289,15 @@ enum HooksCommand {
         /// With --managed: where the hook program and wrapper go (default /opt/veilbridge/managed).
         #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed")]
         managed_dir: PathBuf,
+        /// Register the secrets of credential files found in this project (asks first on a terminal).
+        #[arg(long)]
+        register: bool,
+        /// Never register credential files.
+        #[arg(long, conflicts_with = "register")]
+        no_register: bool,
+        /// With registration: also look for credential files in your home folder.
+        #[arg(long)]
+        include_home: bool,
     },
     /// Remove Veilbridge's hooks from a coding agent's settings, leaving everything else.
     Uninstall {
@@ -484,6 +493,15 @@ struct LaunchArgs {
     /// Seconds between checks of the hooks while the agent runs.
     #[arg(long, default_value_t = 5, help_heading = "Tuning", hide_short_help = true)]
     check_secs: u64,
+    /// Register the secrets of credential files found in this project (asks first on a terminal).
+    #[arg(long, help_heading = "Registration")]
+    register: bool,
+    /// Never register credential files.
+    #[arg(long, conflicts_with = "register", help_heading = "Registration")]
+    no_register: bool,
+    /// With registration: also look for credential files in your home folder.
+    #[arg(long, help_heading = "Registration")]
+    include_home: bool,
 }
 
 #[derive(Subcommand)]
@@ -613,7 +631,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Hooks(HooksCommand::Install { agent, config_dir, system_dir, managed_dir, .. }) => {
+        Command::Hooks(HooksCommand::Install { agent, config_dir, system_dir, managed_dir, register, no_register, include_home, .. }) => {
             let agent = agents::resolve_for("hooks", &agent, &[])?;
             if managed_hooks_active(&agent, system_dir, &managed_dir) {
                 println!("{agent} has system-wide (managed) hooks installed; user-level hooks cannot override them, so nothing was changed.");
@@ -630,6 +648,17 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 match codex_trust::trust_our_hooks(&codex_home) {
                     Ok(k) => println!("trusted {k} Codex hooks in {}", codex_home.join("config.toml").display()),
                     Err(e) => println!("Codex does not run hooks it has not been told to trust, and trusting them failed ({e:#}). Open Codex, run /hooks and trust the Veilbridge entries."),
+                }
+            }
+            // Registration reads credential files, so it needs the running daemon.
+            if !no_register {
+                let socket = socket_path(&home);
+                if socket.exists() {
+                    let mut daemon = IpcDaemon { socket, client: None };
+                    let project = std::env::current_dir().context("cannot find the current folder")?;
+                    launch::register_credential_files(&mut daemon, &project, include_home, register, no_register, std::io::stdin().is_terminal())?;
+                } else if register || std::io::stdin().is_terminal() {
+                    println!("Start the daemon (`veilbridge serve daemon`) and rerun to register credential files.");
                 }
             }
             println!("Start the daemon with `veilbridge serve daemon`. Until it runs, the hooks block prompts and withhold tool output, because they cannot check anything.");
@@ -1281,6 +1310,9 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
             landlock: !l.no_landlock,
             require_seal: l.require_seal,
             check_every: std::time::Duration::from_secs(l.check_secs.max(1)),
+            include_home: l.include_home,
+            register: l.register,
+            no_register: l.no_register,
         },
         &mut daemon,
         &socket,

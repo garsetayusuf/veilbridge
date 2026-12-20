@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use vb_detect::{DetectionKind, Engine, KnownSecrets};
 use vb_ipc::{
-    Body, CandidateView, DetectionView, DiscoverData, Outcome, ScanData, SecretAddData, SecretImportData, SecretListData, SecretRemoveData, SecretView,
+    Body, CandidateView, DetectionView, DiscoverData, Outcome, RegisterData, ScanData, SecretAddData, SecretImportData, SecretListData, SecretRemoveData, SecretView,
     SessionListData, StatusData, TokenListData, TokenView, code,
 };
 use vb_registry::{Registry, Source, candidates};
@@ -354,6 +354,8 @@ impl Core {
                     candidates: found.into_iter().map(|s| CandidateView { path: s.path.display().to_string(), kind: format!("{:?}", s.kind) }).collect(),
                 })
             }
+            Body::RegisterPreview { root, home } => self.register(&root, home.as_deref(), false),
+            Body::RegisterCommit { root, home } => self.register(&root, home.as_deref(), true),
         }
     }
 
@@ -571,16 +573,10 @@ impl Core {
             Err(vb_registry::Error::Io(e)) => return Outcome::err(code::NOT_PERMITTED, format!("cannot read the file: {e}")),
             Err(e) => return Outcome::err(code::BAD_REQUEST, e.to_string()),
         };
-        for item in self.registry.items() {
-            if let Err(e) = self.persist(item.name(), item.value(), item.class) {
-                return Outcome::err(code::INTERNAL, format!("could not store the secrets: {e}"));
-            }
-        }
-        let mut known = KnownSecrets::new();
-        let index = self.registry.index_into(&mut known);
-        self.indexed_items = index.indexed_items;
-        // Only the secrets change; the compiled patterns are kept.
-        self.engine.known = known;
+        let index = match self.persist_registry() {
+            Ok(index) => index,
+            Err(outcome) => return outcome,
+        };
         Outcome::ok(&SecretImportData {
             entries: scan.entries,
             secrets: scan.secrets,
@@ -589,6 +585,66 @@ impl Core {
             indexed: self.indexed_items.len(),
             unindexable: index.unindexable.into_iter().map(|u| u.name).collect(),
         })
+    }
+
+    /// Store every registry item in the vault and rebuild the detection index.
+    fn persist_registry(&mut self) -> Result<vb_registry::IndexReport, Outcome> {
+        for item in self.registry.items() {
+            if let Err(e) = self.persist(item.name(), item.value(), item.class) {
+                return Err(Outcome::err(code::INTERNAL, format!("could not store the secrets: {e}")));
+            }
+        }
+        let mut known = KnownSecrets::new();
+        let index = self.registry.index_into(&mut known);
+        self.indexed_items = index.indexed_items.clone();
+        // Only the secrets change; the compiled patterns are kept.
+        self.engine.known = known;
+        Ok(index)
+    }
+
+    /// Read the credential files under `root` (and `home` when given) and, when
+    /// `commit`, register their secrets. The preview runs the same registry decision
+    /// logic on a scratch registry, so a preview never changes what the daemon holds;
+    /// the reply carries names and counts, never values.
+    fn register(&mut self, root: &str, home: Option<&str>, commit: bool) -> Outcome {
+        if root.is_empty() || root.len() > MAX_PROJECT {
+            return Outcome::err(code::BAD_REQUEST, format!("root must be 1 to {MAX_PROJECT} bytes"));
+        }
+        if home.is_some_and(|h| h.len() > MAX_PROJECT) {
+            return Outcome::err(code::BAD_REQUEST, format!("home must be at most {MAX_PROJECT} bytes"));
+        }
+        let sources = candidates(Path::new(root), home.map(Path::new));
+
+        // The preview reads the same files into a throwaway registry: its items are
+        // wiped when it drops, and the real registry is untouched.
+        let mut preview = Registry::default();
+        let mut files = Vec::new();
+        let mut ignored = 0;
+        for source in &sources {
+            match preview.scan_source(source) {
+                Ok(report) => {
+                    files.push(source.path.display().to_string());
+                    ignored += report.ignored;
+                }
+                // An unreadable file is skipped, not fatal: the others still register.
+                Err(e) => eprintln!("veilbridge: skipping {}: {e}", source.path.display()),
+            }
+        }
+        let mut names: Vec<String> = preview.items().iter().map(|i| i.name().to_string()).collect();
+        names.sort();
+        names.dedup();
+
+        if commit {
+            for source in &sources {
+                if let Err(e) = self.registry.scan_source(source) {
+                    return Outcome::err(code::NOT_PERMITTED, format!("cannot read {}: {e}", source.path.display()));
+                }
+            }
+            if let Err(outcome) = self.persist_registry() {
+                return outcome;
+            }
+        }
+        Outcome::ok(&RegisterData { files, names, ignored })
     }
 
     /// Stored tokens' metadata, newest first: one project, or all when it is empty.

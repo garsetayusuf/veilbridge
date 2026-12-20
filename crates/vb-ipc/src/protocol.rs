@@ -57,6 +57,12 @@ pub enum Body {
     TokenList { project: Option<String> },
     /// List credential files under `root` (and in `home`) without reading them.
     Discover { root: String, home: Option<String> },
+    /// Read the credential files under `root` (and `home` when set) and report what
+    /// registering them would record. Nothing is stored.
+    RegisterPreview { root: String, home: Option<String> },
+    /// The same files, registered: their secrets are stored under the registry's
+    /// existing decision logic and indexed for detection.
+    RegisterCommit { root: String, home: Option<String> },
     /// Run a command in the broker: `$VB{<S1>}` and bare `<S1>`/`<E1>` alias
     /// references in argv/env are resolved for `session`, the child runs, and
     /// its output comes back sanitized. Resolved values never leave the daemon.
@@ -118,6 +124,8 @@ impl fmt::Debug for Body {
             Body::ApprovalStatus { approval_id } => write!(f, "ApprovalStatus {{ approval_id: {approval_id} }}"),
             Body::ApprovalDecide { approval_id, approve, .. } => write!(f, "ApprovalDecide {{ approval_id: {approval_id}, approve: {approve} }}"),
             Body::Discover { root, .. } => write!(f, "Discover {{ root: {root:?} }}"),
+            Body::RegisterPreview { root, home } => write!(f, "RegisterPreview {{ root: {root:?}, home: {home:?} }}"),
+            Body::RegisterCommit { root, home } => write!(f, "RegisterCommit {{ root: {root:?}, home: {home:?} }}"),
         }
     }
 }
@@ -235,6 +243,17 @@ pub struct DetectionView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScanData {
     pub detections: Vec<DetectionView>,
+}
+
+/// What a registration pass found or recorded. Names only, never values.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RegisterData {
+    /// The credential files that were read.
+    pub files: Vec<String>,
+    /// Secret names, sorted and deduplicated.
+    pub names: Vec<String>,
+    /// Entries the registry's decision logic judged not to be secrets.
+    pub ignored: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

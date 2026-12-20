@@ -8,7 +8,7 @@
 //! the network directly, and nothing here stops that.
 
 use std::collections::BTreeSet;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, IsTerminal};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use vb_core::policy::{MANAGED_POLICY_DIR, Policy, Strict, load_enforced};
-use vb_ipc::{Body, SanitizeData, ScanData, SecretAddData};
+use vb_ipc::{Body, RegisterData, SanitizeData, ScanData, SecretAddData};
 
 use crate::hook::Daemon;
 use crate::integrity::{self, Where};
@@ -184,6 +184,12 @@ pub struct RunOptions {
     pub landlock: bool,
     pub require_seal: bool,
     pub check_every: Duration,
+    /// Look for credential files in the home folder too, not only the project.
+    pub include_home: bool,
+    /// Register without asking (the default off a terminal).
+    pub register: bool,
+    /// Never register credential files.
+    pub no_register: bool,
 }
 
 /// How the launch applies `strict` from the enforced policy (user + managed layers).
@@ -390,6 +396,81 @@ fn start_dashboard(home: &Path) -> Result<(std::process::Child, String)> {
     Ok((child, url))
 }
 
+/// Register the secrets of credential files under `root` (the project; the home folder
+/// only with `include_home`). A preview of names is printed first and committed when
+/// `register` was given or the user says yes on an interactive terminal (`interactive`);
+/// `no_register` opts out. Names and counts only, never a value.
+pub(crate) fn register_credential_files(
+    daemon: &mut dyn Daemon,
+    root: &Path,
+    include_home: bool,
+    register: bool,
+    no_register: bool,
+    interactive: bool,
+) -> Result<()> {
+    if no_register {
+        return Ok(());
+    }
+    if !register && !interactive {
+        return Ok(());
+    }
+    let home = if include_home {
+        std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).ok().filter(|h| !h.is_empty())
+    } else {
+        None
+    };
+    let root = root.display().to_string();
+    let preview: RegisterData = daemon
+        .call(Body::RegisterPreview { root: root.clone(), home: home.clone() })
+        .map_err(|e| anyhow::anyhow!("cannot look for credential files: {e}"))?
+        .into_data()
+        .map_err(|(c, m)| anyhow::anyhow!("the daemon refused to look for credential files: {c} {m}"))?;
+    if preview.files.is_empty() {
+        return Ok(());
+    }
+    if preview.names.is_empty() {
+        eprintln!("veilbridge: {} credential file{} read, no secret to register", preview.files.len(), plural(preview.files.len()));
+        return Ok(());
+    }
+    eprintln!(
+        "veilbridge: {} credential file{} read; {} secret name{}: {}",
+        preview.files.len(),
+        plural(preview.files.len()),
+        preview.names.len(),
+        if preview.names.len() == 1 { "" } else { "s" },
+        preview.names.join(", ")
+    );
+    if !register && !confirm("Register them? [y/N] ")? {
+        return Ok(());
+    }
+    let done: RegisterData = daemon
+        .call(Body::RegisterCommit { root, home })
+        .map_err(|e| anyhow::anyhow!("cannot register credential files: {e}"))?
+        .into_data()
+        .map_err(|(c, m)| anyhow::anyhow!("the daemon refused to register credential files: {c} {m}"))?;
+    eprintln!(
+        "veilbridge: registered {} secret{} from {} file{}. `veilbridge secret remove NAME` undoes one.",
+        done.names.len(),
+        if done.names.len() == 1 { "" } else { "s" },
+        done.files.len(),
+        plural(done.files.len())
+    );
+    Ok(())
+}
+
+fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
+
+/// Read a yes/no answer from the terminal. Anything but an explicit yes is no.
+fn confirm(prompt: &str) -> Result<bool> {
+    eprint!("{prompt}");
+    std::io::Write::flush(&mut std::io::stderr())?;
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    Ok(matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
+}
+
 pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<ExitCode> {
     let t = target(&opts.target);
     // These flags strip the plugin or extension that carries Veilbridge's hooks, so the
@@ -477,6 +558,18 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         }
     }
     let plan = plan_env(&env, t.keep, &opts.keep, opts.remove_only, &project, &session, daemon)?;
+    // Register the project's credential files (and the home folder's only when asked)
+    // before the agent starts, so they are protected from its first request on.
+    if !opts.dry_run {
+        register_credential_files(
+            daemon,
+            &opts.where_.project,
+            opts.include_home,
+            opts.register,
+            opts.no_register,
+            std::io::stdin().is_terminal(),
+        )?;
+    }
     let egress_wanted = t.agent != Some("cursor");
     // Cursor: the endpoint the CLI would use without us becomes the gateway's
     // upstream, and the CLI is pointed at the gateway instead (its endpoint flags are
@@ -1032,6 +1125,9 @@ mod tests {
             landlock,
             require_seal,
             check_every: Duration::from_secs(5),
+            include_home: false,
+            register: false,
+            no_register: false,
         }
     }
 
@@ -1053,6 +1149,39 @@ mod tests {
         assert!(err.contains("--allow-unprotected"), "{err}");
         let err = apply_strict(Strict::Required, &strict_run_opts(false, false, false, false)).unwrap_err();
         assert!(err.contains("--no-landlock"), "{err}");
+    }
+
+    /// Answers every registration call with one file and one name, and records what it
+    /// was asked.
+    #[derive(Default)]
+    struct RegisterFake {
+        calls: Vec<String>,
+    }
+
+    impl Daemon for RegisterFake {
+        fn call(&mut self, body: Body) -> Result<vb_ipc::Outcome, String> {
+            self.calls.push(format!("{body:?}"));
+            Ok(vb_ipc::Outcome::ok(&RegisterData {
+                files: vec!["/project/.env".into()],
+                names: vec!["OPENAI_API_KEY".into()],
+                ignored: 1,
+            }))
+        }
+    }
+
+    #[test]
+    fn registration_is_opt_in_and_previews_before_committing() {
+        let root = tempfile::tempdir().unwrap();
+        let mut none = RegisterFake::default();
+        register_credential_files(&mut none, root.path(), false, false, true, true).unwrap();
+        assert!(none.calls.is_empty(), "--no-register touches nothing");
+        let mut quiet = RegisterFake::default();
+        register_credential_files(&mut quiet, root.path(), false, false, false, false).unwrap();
+        assert!(quiet.calls.is_empty(), "off a terminal, nothing is read without --register");
+        let mut on = RegisterFake::default();
+        register_credential_files(&mut on, root.path(), false, true, false, false).unwrap();
+        assert_eq!(on.calls.len(), 2, "{:?}", on.calls);
+        assert!(on.calls[0].starts_with("RegisterPreview") && on.calls[1].starts_with("RegisterCommit"), "{:?}", on.calls);
     }
 
     #[test]
@@ -1088,7 +1217,6 @@ mod tests {
     struct ScrubFake {
         secret: &'static str,
     }
-
     impl Daemon for ScrubFake {
         fn call(&mut self, body: Body) -> Result<vb_ipc::Outcome, String> {
             match body {

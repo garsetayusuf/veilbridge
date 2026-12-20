@@ -142,6 +142,66 @@ fn explain_names_the_rule_and_never_the_secret_or_its_name() {
     assert!(!out(&o).contains("known-value"), "{}", out(&o));
 }
 
+/// `veilbridge --home HOME ARGS` started in `dir`, with no terminal attached.
+fn cli_in(dir: &Path, home: &Path, args: &[&str]) -> Output {
+    Command::new(BIN)
+        .arg("--home")
+        .arg(home)
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn hooks_install_registers_credential_files_only_when_asked_and_never_prints_values() {
+    let (dir, home) = setup();
+    let _daemon = Daemon::start(&home);
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let secret = ["sk-proj-", "Zq7Lm2Xv9Rb4Nc8Wd1Ks6"].concat();
+    std::fs::write(
+        project.join(".env"),
+        format!("OPENAI_API_KEY={secret}\nPORT=3000\nNODE_ENV=production\nDEBUG=true\n"),
+    )
+    .unwrap();
+    let (cfg, sys, managed) = (dir.path().join("cfg"), dir.path().join("sys"), dir.path().join("m"));
+    let args = |extra: &[&'static str]| {
+        let mut a = vec![
+            "hooks",
+            "install",
+            "claude-code",
+            "--config-dir",
+            cfg.to_str().unwrap(),
+            "--system-dir",
+            sys.to_str().unwrap(),
+            "--managed-dir",
+            managed.to_str().unwrap(),
+        ];
+        a.extend_from_slice(extra);
+        a
+    };
+
+    // --no-register reads and stores nothing.
+    let o = cli_in(&project, &home, &args(&["--no-register"]));
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(!format!("{}{}", out(&o), err(&o)).contains("registered"), "{}", out(&o));
+    assert!(out(&cli(&home, &["secret", "list"], "")).contains("no secrets"));
+
+    // --register previews the names and stores them, never a value.
+    let o = cli_in(&project, &home, &args(&["--register"]));
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let shown = format!("{}{}", out(&o), err(&o));
+    assert!(shown.contains("OPENAI_API_KEY") && shown.contains("registered"), "{shown}");
+    assert!(!shown.contains(&secret), "a value reached the output: {shown}");
+    let list = out(&cli(&home, &["secret", "list"], ""));
+    assert!(list.contains("OPENAI_API_KEY"), "{list}");
+    assert!(!list.contains("PORT") && !list.contains("NODE_ENV") && !list.contains("DEBUG"), "ordinary values registered: {list}");
+}
+
 #[test]
 fn clean_text_exits_zero_and_changes_nothing() {
     let (_d, home) = setup();

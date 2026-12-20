@@ -82,7 +82,7 @@ All seven have hooks and a system-wide install. Counts are scenarios that ran: a
 
 ## Commands
 
-`veilbridge --help` groups them; the full reference with every option is in [crates/veilbridge/README.md](crates/veilbridge/README.md).
+`veilbridge --help` groups them. Every command with its options, flags, exit codes and environment variables is in [docs/commands.md](docs/commands.md); the full reference is in [crates/veilbridge/README.md](crates/veilbridge/README.md).
 
 | Everyday | What it is for |
 | --- | --- |
@@ -98,7 +98,7 @@ All seven have hooks and a system-wide install. Counts are scenarios that ran: a
 | `mcp install\|remove AGENT` | Register the MCP server (also `claude-desktop`, `vscode`) |
 | `skill install\|remove AGENT` | Standing instructions to use the MCP tool (also `agents`, `all`) |
 
-The text tools (`scan`, `sanitize`, `scrub`, `display`), the broker (`exec`, `approvals`), the processes (`serve`, `service`, `dashboard`) and `update` are documented in the crate README. Exit codes: 0 success; 1 `scan` found secrets or a check found a problem; 2 any error; 3 `run` stopped the agent because its hooks changed.
+The text tools (`scan`, `sanitize`, `scrub`, `display`), the broker (`exec`, `approvals`), the processes (`serve`, `service`, `dashboard`) and `update` are documented in [docs/commands.md](docs/commands.md). Exit codes: 0 success; 1 `scan` found secrets or a check found a problem; 2 any error; 3 `run` stopped the agent because its hooks changed.
 
 ## Dashboard
 

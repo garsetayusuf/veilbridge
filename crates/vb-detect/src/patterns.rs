@@ -35,6 +35,13 @@ pub struct PatternSet {
     /// A short quoted string with nothing odd in it: one piece of a value written as
     /// `"abc" + "def"` over several lines.
     literal: Regex,
+    /// `Authorization: Basic <base64>`, whose pair is decoded and checked. Matched on
+    /// the lowercased copy (offsets are preserved); decoded from the original bytes.
+    basic: Regex,
+    /// `--password`/`--token` flag values, on the lowercased copy.
+    flag: Regex,
+    /// AWS key markers (`akia`, `aws_secret_access_key`) on the lowercased copy.
+    aws_marker: Regex,
 }
 
 impl Default for PatternSet {
@@ -106,12 +113,17 @@ impl PatternSet {
         // the literal prefilter, while lowercasing costs ~0.01 ms and the same pattern
         // case-sensitively costs 0.011 ms. ASCII folding only; see `scan`.
         let keyword = Regex::new(
-            r#"(?:key|token|secret|passw(?:or)?d|pwd|auth|credential)[a-z0-9_]*["']?(?:\\.|\s)*[:=](?:\\.|\s)*(\\?["']?)([A-Za-z0-9_+/=.\-]{8,})"#,
+            r#"(?:key|token|secret|passw(?:or)?d|pwd|auth|credential)[a-z0-9_]*["']?(?:\\.|\s)*[:=](?:\\.|\s)*(\\?["']?)([A-Za-z0-9_+/=.\-]{1,})"#,
         )
         .expect("keyword pattern compiles");
         let literal = Regex::new(r#"(?:\\?")([A-Za-z0-9_+/=.\-]{2,})(?:\\?")|(?:\\?')([A-Za-z0-9_+/=.\-]{2,})(?:\\?')"#)
             .expect("literal pattern compiles");
-        PatternSet { patterns, keyword, literal }
+        let basic = Regex::new(r"\bauthorization\s*[:=]\s*basic\s+([a-z0-9+/=]{8,})").expect("basic auth pattern compiles");
+        // Command-line flag values.
+        let flag = Regex::new(r#"--(password|token)(?:=|\s+)["']?([^\s"']{6,})"#).expect("flag pattern compiles");
+        // Lowercased literals: an aho-corasick pass, used only to bound the AWS window.
+        let aws_marker = Regex::new(r"akia|aws_secret_access_key").expect("aws marker pattern compiles");
+        PatternSet { patterns, keyword, literal, basic, flag, aws_marker }
     }
 
     /// All pattern and entropy matches in `data`.
@@ -130,6 +142,21 @@ impl PatternSet {
                     }
                 }
                 if pat.id == "connection-string-password" && is_placeholder_password(m.as_bytes()) {
+                    continue;
+                }
+                // A weak hit still skips structure and references: they are never secrets.
+                if pat.report_only
+                    && (looks_like_placeholder(m.as_bytes()) || is_reference(m.as_bytes()) || is_hash_like(m.as_bytes()))
+                {
+                    continue;
+                }
+                // A quoted phrase is a secret only in assignment style (`password = "..."`,
+                // `"password": "..."`), never in prose or code (`let password = "..."`).
+                if pat.report_only
+                    && pat.id.starts_with("keyword:")
+                    && let Some(whole) = caps.get(0)
+                    && !is_config_assignment(data, whole.start(), whole.end())
+                {
                     continue;
                 }
                 hits.push(PatternHit { id: pat.id, start: m.start(), end: m.end(), confidence: pat.confidence, report_only: pat.report_only });
@@ -151,6 +178,8 @@ impl PatternSet {
                     data.get(m.end()) == q.first()
                 };
                 if !closing_ok {
+                    // Not a plain value: maybe a quoted phrase with spaces.
+                    quoted_phrase(data, &lower, whole.start(), m.start(), q, &mut hits);
                     continue;
                 }
             } else if !is_config_assignment(data, whole.start(), m.end()) {
@@ -190,8 +219,82 @@ impl PatternSet {
                 hits.push(PatternHit { id, start: m.start(), end: m.end(), confidence: 0.35, report_only: true });
             }
         }
+        self.weak_shapes(data, &lower, &mut hits);
         self.joined_literals(data, &mut hits);
+        self.aws_secret_proximity(data, &lower, &mut hits);
         dedupe(hits)
+    }
+
+    /// The A2/A3 shapes that read the lowercased copy: a decoded `Basic` pair, a quoted
+    /// phrase after a password-like key, and flag values. All report-only, and every
+    /// range indexes the original bytes, so a caller can still redact them.
+    fn weak_shapes(&self, data: &[u8], lower: &[u8], hits: &mut Vec<PatternHit>) {
+        use base64::Engine as _;
+        let skip = |value: &[u8]| looks_like_placeholder(value) || is_reference(value) || is_hash_like(value);
+
+        for caps in self.basic.captures_iter(lower) {
+            let Some(m) = caps.get(1) else { continue };
+            // The encoded value is case-sensitive: decode the original bytes.
+            let encoded = &data[m.start()..m.end()];
+            let decoded = base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(encoded));
+            let Ok(decoded) = decoded else { continue };
+            let Some(colon) = decoded.iter().position(|&b| b == b':') else { continue };
+            let password = &decoded[colon + 1..];
+            if password.len() >= 6 && !is_placeholder_password(password) && !looks_like_placeholder(password) {
+                hits.push(PatternHit { id: "header:basic-auth", start: m.start(), end: m.end(), confidence: 0.5, report_only: true });
+            }
+        }
+
+        for caps in self.flag.captures_iter(lower) {
+            let (Some(name), Some(value)) = (caps.get(1), caps.get(2)) else { continue };
+            if skip(&data[value.start()..value.end()]) {
+                continue;
+            }
+            let id = if name.as_bytes() == b"password" { "flag:password" } else { "flag:token" };
+            hits.push(PatternHit { id, start: value.start(), end: value.end(), confidence: 0.35, report_only: true });
+        }
+    }
+
+    /// A 40-character base64-like value is an AWS secret access key only near an `AKIA`
+    /// key id or an `aws_secret_access_key` name - never on its own. The context window
+    /// is 3 lines or 512 bytes on either side, whichever is farther (capped at 4 KiB).
+    fn aws_secret_proximity(&self, data: &[u8], lower: &[u8], hits: &mut Vec<PatternHit>) {
+        // Markers first: they are rare, and an aho-corasick pass over the literals is
+        // far cheaper than walking every byte of the payload for a 40-char run.
+        for m in self.aws_marker.find_iter(lower) {
+            let start = context_start(data, m.start());
+            let end = context_end(data, m.end());
+            let mut i = start;
+            while i < end {
+                if !is_base64_byte(data[i]) {
+                    i += 1;
+                    continue;
+                }
+                let run_start = i;
+                while i < end && is_base64_byte(data[i]) {
+                    i += 1;
+                }
+                // Only a whole run of exactly 40: not a slice of a longer blob.
+                if i - run_start != 40
+                    || (run_start > 0 && is_base64_byte(data[run_start - 1]))
+                    || (i < data.len() && is_base64_byte(data[i]))
+                {
+                    continue;
+                }
+                let value = &data[run_start..i];
+                // A real AWS secret mixes case and carries a digit or base64 symbol; a
+                // pure hex run is a git object id, which A2 excludes.
+                if value.iter().any(u8::is_ascii_uppercase)
+                    && value.iter().any(u8::is_ascii_lowercase)
+                    && (value.iter().any(u8::is_ascii_digit) || value.iter().any(|b| matches!(b, b'+' | b'/')))
+                    && !value.iter().all(u8::is_ascii_hexdigit)
+                {
+                    hits.push(PatternHit { id: "aws-secret-access-key", start: run_start, end: i, confidence: 0.8, report_only: true });
+                }
+            }
+        }
     }
 
     /// Provider keys split over adjacent string literals (`"pk_live_ab" + "cdef"`): the
@@ -239,6 +342,33 @@ impl PatternSet {
             }
         }
     }
+}
+
+/// How far an AWS context window reaches from a marker, at most.
+const AWS_CONTEXT_CAP: usize = 4096;
+
+/// Start of the AWS context before `at`: 3 lines or 512 bytes, whichever is farther.
+fn context_start(data: &[u8], at: usize) -> usize {
+    let floor = at.saturating_sub(AWS_CONTEXT_CAP);
+    let (mut i, mut lines, mut bytes) = (at, 0usize, 0usize);
+    while i > floor && !(lines >= 3 && bytes >= 512) {
+        i -= 1;
+        bytes += 1;
+        lines += usize::from(data[i] == b'\n');
+    }
+    i
+}
+
+/// End of the AWS context after `at`: 3 lines or 512 bytes, whichever is farther.
+fn context_end(data: &[u8], at: usize) -> usize {
+    let ceiling = (at + AWS_CONTEXT_CAP).min(data.len());
+    let (mut i, mut lines, mut bytes) = (at, 0usize, 0usize);
+    while i < ceiling && !(lines >= 3 && bytes >= 512) {
+        lines += usize::from(data[i] == b'\n');
+        i += 1;
+        bytes += 1;
+    }
+    i
 }
 
 /// True for the text between two string literals that are one value: spaces, `+`,
@@ -367,6 +497,11 @@ fn is_config_assignment(data: &[u8], keyword_start: usize, value_end: usize) -> 
     prefix_ok && suffix_ok
 }
 
+/// A byte of a base64 run (padding `=` ends a run and is not part of the value).
+fn is_base64_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/')
+}
+
 /// Values that are structure, not secrets: a git object id (40 or 64 hex), a UUID, or a
 /// lockfile integrity digest (`sha512-...`). They only reach this check next to a
 /// keyword, which is exactly where a lockfile digest would otherwise look like one.
@@ -388,6 +523,27 @@ fn is_hash_like(value: &[u8]) -> bool {
 fn is_reference(value: &[u8]) -> bool {
     const PREFIXES: [&[u8]; 5] = [b"process.env", b"os.getenv", b"os.environ", b"env.", b"ENV."];
     PREFIXES.iter().any(|p| value.starts_with(p))
+}
+
+/// A quoted phrase after a keyword (`password = "correct horse battery"`), which the
+/// keyword value class stops at the first space. Report-only.
+fn quoted_phrase(data: &[u8], lower: &[u8], name_at: usize, value_at: usize, quote: &[u8], hits: &mut Vec<PatternHit>) {
+    let [q] = quote else { return };
+    let rest = &data[value_at..];
+    // Up to 64 bytes, ending at the matching quote on the same line.
+    let Some(len) = rest.iter().take(64).position(|&b| b == *q || b == b'\n') else { return };
+    let value = &rest[..len];
+    if len < 8 || looks_like_placeholder(value) || is_reference(value) || is_hash_like(value) {
+        return;
+    }
+    let end = value_at + len;
+    // The assignment context is checked with the closing quote still ahead.
+    if !is_config_assignment(data, name_at, end) {
+        return;
+    }
+    if let Some(id) = weak_keyword_id(&lower[name_start(lower, name_at)..value_at]) {
+        hits.push(PatternHit { id, start: value_at, end, confidence: 0.35, report_only: true });
+    }
 }
 
 /// The start of the assignment name that ends at `at`: `API_KEY` in `export API_KEY=`,

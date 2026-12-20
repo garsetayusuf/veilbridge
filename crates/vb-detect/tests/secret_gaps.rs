@@ -36,18 +36,19 @@ fn provider_formats_and_strong_shapes_are_caught() {
 
 #[test]
 fn the_known_gaps_still_pass() {
-    // A Basic header is not decoded (A3); A2 reports the header value, report-only.
+    // A Basic header's pair is not decoded; A3 reports it only when the password part
+    // is not a placeholder, so `user:password` stays a header value (A2).
     let basic = ["Authorization: Basic ", "dXNlcjpwYXNzd29yZA=="].concat();
     assert_eq!(ids(&basic), vec!["header:authorization"], "{basic:?}");
-    // A password flag is not a keyword assignment.
+    // A password flag is now a report-only hit (A3), never enforced.
     let flag = ["curl --pas", "sword hunter2"].concat();
-    assert!(ids(&flag).is_empty(), "{flag:?}");
+    assert_eq!(ids(&flag), vec!["flag:password"], "{flag:?}");
     // The AWS secret access key alone has no format.
     let aws_secret = ["wJalrXUtnFEMI/", "K7MDENG/bPxRfiCYEXAMPLEKEY"].concat();
     assert!(ids(&aws_secret).is_empty(), "{aws_secret:?}");
-    // Spaces break the keyword rule's value class.
+    // A quoted value with spaces after a password key is reported (A3).
     let spaced = ["pass", "word = \"correct horse battery\""].concat();
-    assert!(ids(&spaced).is_empty(), "{spaced:?}");
+    assert_eq!(ids(&spaced), vec!["keyword:password"], "{spaced:?}");
     // A short value under a keyword is too short to check.
     let short = ["TO", "KEN=short"].concat();
     assert!(ids(&short).is_empty(), "{short:?}");
@@ -119,4 +120,41 @@ fn a2_keyword_and_header_rules_report_only_and_their_exclusions_stay_clean() {
     ] {
         assert!(rules(text).is_empty(), "{text:?} -> {:?}", rules(text));
     }
+}
+
+#[test]
+fn a3_shapes_report_only_with_their_context() {
+    use base64::Engine as _;
+    // A Basic pair with a real-looking password, built at run time.
+    let pair = base64::engine::general_purpose::STANDARD.encode(format!("deploy:{}", "Zq7Lm2Xv9Rb4"));
+    let basic = format!("Authorization: Basic {pair}");
+    assert_eq!(rules(&basic), vec![("header:basic-auth", true)], "{basic:?}");
+
+    // Flag values.
+    for (text, rule) in [
+        ("curl --password hunter2hunter2 https://x.test", "flag:password"),
+        ("curl --token=abc123def456 https://x.test", "flag:token"),
+    ] {
+        assert_eq!(rules(text), vec![(rule, true)], "{text:?}");
+    }
+    // A placeholder behind a flag is not a credential.
+    assert!(rules("curl --password changeme https://x.test").is_empty());
+
+    // The AWS secret access key is a secret only near a marker, never alone.
+    let aws = ["wJalrXUtnFEMI/", "K7MDENG/bPxRfiCYEXAMPLEKEY"].concat();
+    let akia = ["AKIA", "IOSFODNN7EXAMPLE"].concat();
+    let near_id = format!("aws_access_key_id = {akia}\nregion = us-east-1\naws_secret = {aws}");
+    assert!(rules(&near_id).iter().any(|&(id, report)| id == "aws-secret-access-key" && report), "{near_id:?}");
+    assert_eq!(rules(&format!("aws_secret_access_key = {aws}")), vec![("aws-secret-access-key", true)]);
+    assert!(rules(&aws).is_empty(), "never alone");
+    // A 40-char hex git SHA near an id is still a git SHA.
+    let sha = format!("{akia}\n{}", "0123456789abcdef0123456789abcdef01234567");
+    assert!(!rules(&sha).iter().any(|&(id, _)| id == "aws-secret-access-key"), "{sha:?}");
+    // Far in both lines and bytes is not near.
+    let far = format!("{akia}\n{}{aws}", "y = 1\n".repeat(4) + &"y".repeat(600));
+    assert!(!rules(&far).iter().any(|&(id, _)| id == "aws-secret-access-key"), "far from the id");
+
+    // A quoted phrase after a password key is reported; the same phrase in code is not.
+    assert_eq!(rules("password = \"correct horse battery\""), vec![("keyword:password", true)]);
+    assert!(rules("let password = \"correct horse battery\";").is_empty());
 }

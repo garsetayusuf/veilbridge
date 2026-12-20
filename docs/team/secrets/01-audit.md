@@ -23,20 +23,20 @@ was closed: flip its assertion and this list.
 | A known value in any indexed encoding (base64 alignments, hex, URL, JSON, truncated, split) | known-value matching |
 | A provider key split over adjacent string literals | joined-literal matching |
 | Keyword assignments (`password`, `passwd`, `secret`, `token`, `api_key`) of 8+ chars in `.env`/JSON/YAML/TOML style, `Authorization:`/`Bearer` header values | report-only keyword and header rules (A2) |
+| `Authorization: Basic <base64>` with a real-looking password part | report-only `header:basic-auth` (A3, decoded) |
+| `--password`/`--token` flag values | report-only `flag:*` (A3) |
+| A 40-char base64 AWS secret within 3 lines or 512 bytes of `AKIA`/`aws_secret_access_key` | report-only `aws-secret-access-key` (A3) |
+| `password = "correct horse battery"` (quoted, with spaces) | report-only `keyword:password` (A3) |
 
 ## Still passes (the gaps)
 
 | Case | Why | Plan |
 | --- | --- | --- |
-| `Authorization: Basic <base64 user:pass>` | Basic headers are never decoded; A2 reports the header value report-only | A3: decode and check the pair |
-| `curl --password hunter2` | A flag is not a keyword assignment | A3: flag values |
-| A bare 40-char AWS secret access key | No format of its own | A3: proximity to `AKIA`/`aws_secret_access_key` only |
-| `password = "correct horse battery"` | The keyword value class has no spaces | A2/A3: quoted values with spaces after a password key |
-| `TOKEN=short`, `DB_PASSWORD=hunter2` | Under 12 bytes: not indexable, and the entropy rule needs 16+ | A2: keyword assignment with 8+ chars, report-only first |
+| `TOKEN=short`, `DB_PASSWORD=hunter2` | Under 12 bytes: not indexable, and the entropy rule needs 16+ | A2 reports keyword assignments of 8+ chars; under 8 stays undetectable |
 | `_authToken=abc123def456` in arbitrary text | Only caught when the file is registered (the line's URL prefix is not a config assignment) | A4 auto-registration |
-
-Report-only rules (A2) are counted in the daemon and shown by `scan --explain`; nothing is replaced or blocked. Measured on the dependency source tree (`/usr/local/cargo/registry/src`, 1233 files, 546,624 lines, 18.4 MB): **0 report-only false positives**. The code fixtures cover each positive and each exclusion (`git SHAs`, UUIDs, lockfile `integrity` digests, `changeme`, `example`, `your_password_here`, `${VAR}`, `$VAR`, `process.env.X`, `os.getenv(...)`, `os.environ[...]`, `<password>`, `****`).
 | A low-entropy value with no keyword or context (`the pin is 1234`) | Nothing distinguishes it from ordinary text | Declared unfixable without a model |
+
+Report-only rules (A2/A3) are counted in the daemon and shown by `scan --explain`; nothing is replaced or blocked. Measured on the dependency source tree (`/usr/local/cargo/registry/src`, 1233 files, 546,624 lines, 18.4 MB): **0 report-only false positives** after A2 and after A3. The code fixtures (`crates/vb-detect/tests/secret_gaps.rs`) cover each positive and each exclusion (`git SHAs`, UUIDs, lockfile `integrity` digests, `changeme`, `example`, `your_password_here`, `${VAR}`, `$VAR`, `process.env.X`, `os.getenv(...)`, `os.environ[...]`, `<password>`, `****`), and the AWS rule's negatives: never alone, never a 40-char hex git SHA, never beyond both the 3-line and 512-byte windows.
 
 ## Placeholders and references (never secrets)
 

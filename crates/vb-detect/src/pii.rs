@@ -825,8 +825,8 @@ fn name_is_a_type(hit: &str) -> bool {
 }
 
 /// One capitalized name token: a word, an initial with its period, or a hyphenated or
-/// apostrophe compound (`Jean-Luc`, `O'Brien`).
-const NAME_TOKEN: &str = r"(?:[A-Z]\.|[A-Z][a-zA-Z]*(?:['-][A-Z][a-zA-Z]*)*)";
+/// apostrophe compound (`Jean-Luc`, `O'Brien`, `Jürgen`).
+const NAME_TOKEN: &str = r"(?:[\p{Lu}]\.|[\p{Lu}][\p{L}\p{M}]*(?:['-][\p{Lu}][\p{L}\p{M}]*)*)";
 
 /// Payloads at least this large scan the detector groups on threads; below it the
 /// spawn cost is more than the scan it saves.
@@ -914,7 +914,7 @@ impl PiiSet {
             address: re(r"(?-u:\b)\d{1,5} (?:[A-Z][a-zA-Z]* ){1,4}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Court|Ct|Way|Place|Pl|Terrace|Ter|Parkway|Pkwy|Circle|Cir|Highway|Hwy|Square|Sq|Loop|Trail|Trl)(?: (?:NE|NW|SE|SW|[NSEW])(?-u:\b))?(?:[, ]+(?:Apt|Suite|Ste|Unit)\.? ?[A-Za-z0-9-]+| ?# ?[A-Za-z0-9-]+)?(?-u:\b)"),
             // The two alternatives of one name rule, apart so each keeps a literal prefix
             // the regex engine can prefilter on.
-            honorific_name: re(&format!(r"(?-u:\b)(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Mx)\.? {t}(?: {t}){{0,2}}(?-u:\b)", t = NAME_TOKEN)),
+            honorific_name: re(&format!(r"(?-u:\b)(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Mx|Herr|Frau|Bapak|Ibu|Pak|Sdr|Sdri)\.? {t}(?: {t}){{0,2}}(?-u:\b)", t = NAME_TOKEN)),
             labelled_name: re(&format!(
                 r#"(?-u:\b)(?i:(?:full|legal|first|last|patient|customer|client|employee|holder|emergency[ _]contact)[ _]name)\s*[:=]\s*["']?{t}(?: {t}){{0,2}}["']?(?-u:\b)"#,
                 t = NAME_TOKEN
@@ -1346,6 +1346,7 @@ impl PiiSet {
             }
             if b[0].is_ascii_uppercase() {
                 word_address(data, start, i, push);
+                gazetteer_name(data, start, i, push);
             }
         }
     }
@@ -1398,6 +1399,213 @@ impl PiiSet {
         }
         hits
     }
+}
+
+// ---------------------------------------------------------------- names
+
+/// Common given names and family names (English, Indonesian, German), sorted, exact
+/// case. Two capitalized words that are both here are a person's name even without a
+/// label. A rule-based gazetteer, not a model: an uncommon name needs a label or an
+/// honorific.
+const GIVEN_NAMES: &[&str] = &[
+    "Aaron", "Adam", "Adi", "Agus", "Ahmad", "Aisyah", "Alan", "Albert",
+    "Alice", "Amanda", "Amy", "Andi", "Andrea", "Andreas", "Andrew", "Angela",
+    "Angelika", "Ani", "Anja", "Anke", "Anna", "Anne", "Anthony", "Arthur",
+    "Ayu", "Bagus", "Bambang", "Barbara", "Bayu", "Benjamin", "Bernd", "Birgit",
+    "Brian", "Brigitte", "Budi", "Carol", "Charles", "Charlotte", "Christian", "Christina",
+    "Christine", "Christopher", "Citra", "Clara", "Claudia", "Cornelia", "Daniel", "Daniela",
+    "David", "Deborah", "Dedi", "Dewi", "Dian", "Diana", "Dieter", "Dirk",
+    "Donald", "Dorothy", "Dwi", "Edward", "Eko", "Eleanor", "Elizabeth", "Elke",
+    "Emily", "Emma", "Endang", "Eric", "Ethan", "Eugene", "Eva", "Fajar",
+    "Felix", "Fitri", "Frances", "Frank", "Franz", "Gabriele", "George", "Gerald",
+    "Gerd", "Gisela", "Gita", "Gloria", "Günter", "Hadi", "Hannah", "Hans",
+    "Harold", "Heather", "Heike", "Heinrich", "Helen", "Helga", "Helmut", "Hendra",
+    "Henry", "Horst", "Indah", "Ingrid", "Intan", "Isabella", "Iwan", "Jack",
+    "Jacob", "James", "Jane", "Janet", "Jason", "Jeffrey", "Jennifer", "Jens", "Jessica",
+    "Joachim", "Joan", "Johannes", "John", "Joko", "Jonas", "Jonathan", "Joseph",
+    "Joshua", "Joyce", "Judith", "Julia", "Julie", "Justin", "Jörg", "Jürgen",
+    "Kai", "Karen", "Karin", "Karl", "Kartika", "Katharina", "Katherine", "Kathleen",
+    "Kathryn", "Keith", "Kenneth", "Ketut", "Kevin", "Kimberly", "Klaus", "Komang",
+    "Lars", "Laura", "Lawrence", "Lena", "Lestari", "Linda", "Lisa", "Lori",
+    "Lucy", "Lukas", "Made", "Madison", "Manfred", "Margaret", "Maria", "Marie",
+    "Marilyn", "Marion", "Markus", "Martha", "Martin", "Mary", "Matthew", "Matthias",
+    "Maya", "Megan", "Melissa", "Michael", "Michelle", "Monika", "Nancy", "Nanda",
+    "Natalie", "Nathan", "Nicholas", "Nicole", "Noah", "Norbert", "Nur", "Olaf",
+    "Olivia", "Pamela", "Patricia", "Patrick", "Paul", "Peter", "Petra", "Philip",
+    "Putra", "Putri", "Rachel", "Rainer", "Ralph", "Randy", "Ratna", "Raymond",
+    "Rebecca", "Renate", "Richard", "Rina", "Rizky", "Robert", "Roger", "Rolf",
+    "Ronald", "Roy", "Russell", "Ruth", "Ryan", "Sabine", "Samantha", "Sandra",
+    "Sara", "Sarah", "Sari", "Scott", "Sean", "Sharon", "Shirley", "Silke",
+    "Simon", "Siti", "Sophia", "Sophie", "Sri", "Stefan", "Steffen", "Stephanie",
+    "Stephen", "Steven", "Sudirman", "Susan", "Susanne", "Susi", "Teresa", "Thomas",
+    "Thorsten", "Timothy", "Tri", "Tyler", "Ulrich", "Ursula", "Uwe", "Victoria",
+    "Vincent", "Virginia", "Volker", "Walter", "Wayan", "Wayne", "Werner", "William",
+    "Wolfgang", "Wulan", "Yanto", "Yudi", "Yusuf", "Zachary",
+];
+
+const FAMILY_NAMES: &[&str] = &[
+    "Adams", "Allen", "Anderson", "Anggraini", "Baker", "Barnes", "Bauer", "Becker",
+    "Bell", "Bennett", "Bergmann", "Brandt", "Braun", "Brooks", "Brown", "Bryant",
+    "Busch", "Butler", "Böhm", "Campbell", "Carter", "Clark", "Coleman", "Collins",
+    "Cook", "Cooper", "Cox", "Cruz", "Davis", "Diaz", "Edwards", "Elliott",
+    "Engel", "Evans", "Firmansyah", "Fischer", "Foster", "Franke", "Fuchs", "Garcia",
+    "Gibson", "Gonzalez", "Gordon", "Graf", "Graham", "Grant", "Gray", "Green",
+    "Groß", "Gunawan", "Günther", "Haas", "Hakim", "Halim", "Hall", "Hamilton",
+    "Harris", "Harrison", "Hart", "Hartmann", "Hartono", "Hayes", "Heinrich", "Henderson",
+    "Hernandez", "Herrmann", "Hidayat", "Hill", "Hofmann", "Holmes", "Horn", "Howard",
+    "Huber", "Hudson", "Hughes", "Iskandar", "Jackson", "James", "Jenkins", "Johnson",
+    "Jones", "Jordan", "Jung", "Kaiser", "Keller", "Kelly", "Kennedy", "King",
+    "Klein", "Knight", "Koch", "Krämer", "Krüger", "Kuhn", "Kusuma", "Köhler",
+    "König", "Lang", "Lange", "Lee", "Lehmann", "Lewis", "Long", "Lopez",
+    "Lorenz", "Ludwig", "Maier", "Marshall", "Martin", "Martinez", "Mason", "Matthews",
+    "Maulana", "Mayer", "McCarthy", "McDonald", "Meier", "Meyer", "Miller", "Mitchell",
+    "Moore", "Morgan", "Morris", "Murphy", "Murray", "Möller", "Müller", "Nelson",
+    "Neumann", "Nguyen", "Nugroho", "O'Brien", "O'Connor", "Okafor", "Olson", "Otto",
+    "Owens", "Palmer", "Parker", "Patel", "Patterson", "Payne", "Pearson", "Perez",
+    "Permata", "Perry", "Peters", "Peterson", "Pfeiffer", "Phillips", "Pierce", "Porter",
+    "Powell", "Pratama", "Price", "Purnama", "Quinn", "Rahayu", "Ramirez", "Reed",
+    "Reid", "Reynolds", "Rice", "Richards", "Richardson", "Richter", "Rivera", "Roberts",
+    "Robertson", "Robinson", "Rodriguez", "Rogers", "Ross", "Roth", "Russell", "Sanders",
+    "Santiago", "Santoso", "Saputra", "Sauer", "Saunders", "Schmid", "Schmidt", "Schmitt",
+    "Schneider", "Scholz", "Schröder", "Schubert", "Schulte", "Schulz", "Schulze", "Schumacher",
+    "Schwarz", "Schäfer", "Scott", "Seidel", "Setiawan", "Shaw", "Simanjuntak", "Simmons",
+    "Simon", "Simpson", "Sinclair", "Singer", "Siregar", "Smith", "Snyder", "Spencer",
+    "Stein", "Stevens", "Stewart", "Stone", "Sullivan", "Suryana", "Susanto", "Taylor",
+    "Thomas", "Thompson", "Torres", "Turner", "Utami", "Vogel", "Vogt", "Voigt",
+    "Wagner", "Walker", "Wallace", "Walsh", "Walter", "Ward", "Warren", "Washington",
+    "Watson", "Weaver", "Webb", "Weber", "Wegner", "Weiss", "Wells", "Werner",
+    "West", "Wheeler", "White", "Wibowo", "Wijaya", "Williams", "Willis", "Wilson",
+    "Wolf", "Wolff", "Wong", "Wood", "Woods", "Wright", "Young", "Zimmermann",
+];
+
+const AMBIGUOUS_NAMES: &[&str] = &[
+    "Art", "Bill", "Dawn", "Frank", "Grace", "Hope", "Joy", "Mark",
+    "May", "Rose", "Sue", "Will",
+];
+
+fn is_name(list: &[&str], t: &str) -> bool {
+    list.binary_search(&t).is_ok()
+}
+
+/// The end of the Unicode word starting at `from`: a capitalized first letter, then
+/// letters with inner `'`, `’`, `-`, `.`. The run loop is ASCII, so this re-reads the
+/// word as UTF-8 for names like `Jürgen`.
+fn name_word_end(data: &[u8], from: usize) -> Option<usize> {
+    let s = utf8_prefix(&data[from..(from + 64).min(data.len())]);
+    let mut end = from;
+    let mut first = true;
+    for (o, c) in s.char_indices() {
+        let ok = if first { c.is_uppercase() } else { c.is_alphabetic() || matches!(c, '\'' | '’' | '-' | '.') };
+        if !ok {
+            break;
+        }
+        first = false;
+        end = from + o + c.len_utf8();
+    }
+    while end > from + 1 && matches!(data[end - 1], b'.' | b'-') {
+        end -= 1;
+    }
+    (!first && end > from).then_some(end)
+}
+
+fn trim_ascii_end(mut b: &[u8]) -> &[u8] {
+    while b.last().is_some_and(u8::is_ascii_whitespace) {
+        b = &b[..b.len() - 1];
+    }
+    b
+}
+
+/// A salutation or closing just before the name: "Dear", "Thanks,", "cc:", "Hormat kami,".
+fn name_context_before(data: &[u8], at: usize) -> bool {
+    let from = at.saturating_sub(40);
+    let mut buf = [0u8; 40];
+    let n = at - from;
+    buf[..n].copy_from_slice(&data[from..at]);
+    buf[..n].make_ascii_lowercase();
+    let b = trim_ascii_end(&buf[..n]);
+    ["dear", "thanks,", "thanks", "regards,", "sincerely,", "best,", "cc:", "grüße", "grüßen", "hormat kami,", "salam,"].iter().any(|c| b.ends_with(c.as_bytes()))
+}
+
+/// A name that introduces its own clause: "Jane Doe wrote:", "Budi Santoso menulis:".
+fn name_context_after(data: &[u8], at: usize) -> bool {
+    let end = (at + 16).min(data.len());
+    let mut buf = [0u8; 16];
+    let n = end - at;
+    buf[..n].copy_from_slice(&data[at..end]);
+    buf[..n].make_ascii_lowercase();
+    let mut b = &buf[..n];
+    while b.first().is_some_and(u8::is_ascii_whitespace) {
+        b = &b[1..];
+    }
+    b.starts_with(b"wrote:") || b.starts_with(b"schrieb:") || b.starts_with(b"menulis:")
+}
+
+/// A person's name from two capitalized words: both in the gazetteer, or one name word
+/// in a salutation/closing context. Common-word names need that context, and a single
+/// token needs it too. Rule-based, not a model.
+fn gazetteer_name(data: &[u8], start: usize, run_end: usize, push: &mut impl FnMut(&'static str, &'static str, usize, usize, f32)) {
+    // A token glued to a path or identifier is code.
+    if start > 0 && matches!(data[start - 1], b'.' | b':' | b'_' | b'/' | b'-') {
+        return;
+    }
+    // Fast reject: most runs are followed by punctuation, not by another word. A
+    // non-ASCII byte continues the word (Jürgen), so that goes to the slow path.
+    match data.get(run_end) {
+        Some(b' ') => {
+            if !data.get(run_end + 1).is_some_and(|b| b.is_ascii_uppercase() || *b >= 0x80) {
+                return;
+            }
+        }
+        Some(&b) if b >= 0x80 => {}
+        _ => return,
+    }
+    let Some(first_end) = name_word_end(data, start) else { return };
+    let a = std::str::from_utf8(&data[start..first_end]).unwrap_or("");
+    let mut i = first_end;
+    while data.get(i) == Some(&b' ') {
+        i += 1;
+    }
+    let Some(second_end) = name_word_end(data, i) else {
+        // A single token is a name only in a salutation.
+        if (is_name(GIVEN_NAMES, a) || is_name(FAMILY_NAMES, a)) && !is_name(AMBIGUOUS_NAMES, a) && name_context_before(data, start) {
+            push("name", "--", start, first_end, 0.55);
+        }
+        return;
+    };
+    let b = std::str::from_utf8(&data[i..second_end]).unwrap_or("");
+    // Code, not prose, right after the pair.
+    let code_after = match data.get(second_end) {
+        Some(b'(' | b'[' | b':' | b'_' | b'=') => true,
+        Some(b'.') => data.get(second_end + 1).is_some_and(u8::is_ascii_alphanumeric),
+        _ => false,
+    };
+    if code_after {
+        return;
+    }
+    let known = |t: &str| is_name(GIVEN_NAMES, t) || is_name(FAMILY_NAMES, t);
+    let both_known = known(a) && known(b);
+    // Neither token known: no context can make it a name (a salutation alone is not
+    // enough: "Dear Customer Service" is not a person).
+    if !both_known && !known(a) && !known(b) {
+        return;
+    }
+    let ambiguous = is_name(AMBIGUOUS_NAMES, a) || is_name(AMBIGUOUS_NAMES, b);
+    let (context_before, context_after) = if both_known && !ambiguous {
+        (false, false)
+    } else {
+        (name_context_before(data, start), name_context_after(data, second_end))
+    };
+    if ambiguous && !(context_before || context_after) {
+        return;
+    }
+    if !(both_known || context_before || context_after) {
+        return;
+    }
+    let pair = std::str::from_utf8(&data[start..second_end]).unwrap_or("");
+    if !plausible_name(pair) {
+        return;
+    }
+    push("name", "--", start, second_end, if both_known { 0.62 } else { 0.55 });
 }
 
 // ---------------------------------------------------------------- structured keys
@@ -1507,13 +1715,19 @@ fn name_value(data: &[u8], from: usize) -> Option<(usize, usize)> {
     let last = tokens.last()?.1;
     let value = &s[first..last];
     // A call, path or field right after the value is code, not prose:
-    // `author: Foo(`, `Owner = Jones::new`, `Shipping.new`.
+    // `author: Foo(`, `Owner = Jones::new`, `Shipping.new`. A word byte right after
+    // means the token was cut out of a longer identifier (`client: IDebugClient4`).
     let code_after = match data.get(start + last) {
         Some(b'(' | b'[' | b':' | b'_') => true,
         Some(b'.') => data.get(start + last + 1).is_some_and(u8::is_ascii_alphanumeric),
-        _ => false,
+        Some(&b) => is_word(b),
+        None => false,
     };
-    if !plausible_name(value) || code_after {
+    // A CamelCase token is a type or an identifier, not a person (`IUnknown`).
+    let camel = |t: &str| t.chars().skip(1).any(|c| c.is_uppercase()) && !t.contains(['\'', '’', '-']);
+    // A single token behind a label still has to be a known name (`owner: Expr` is code).
+    let single_unknown = !value.contains(' ') && !(is_name(GIVEN_NAMES, value) || is_name(FAMILY_NAMES, value));
+    if !plausible_name(value) || code_after || single_unknown || value.split_whitespace().any(camel) {
         return None;
     }
     Some((start + first, start + last))
@@ -1947,6 +2161,24 @@ mod tests {
         }
         for text in ["name: foo", "filename: main.rs", r#"customer_name = """#, "the quick brown fox", "Name: x", "first_name: String", "last_name: Option"] {
             assert!(!kinds(text).contains(&"name"), "{text} -> {:?}", kinds(text));
+        }
+    }
+
+    #[test]
+    fn gazetteer_names_are_found_and_ordinary_capitalized_pairs_are_not() {
+        for text in ["Thanks,\nThomas Lee\n", "Dear Jane Smith,", "cc: Budi Santoso", "Jürgen Müller wrote:", "Hormat kami,\nSiti Rahayu"] {
+            assert!(kinds(text).contains(&"name"), "{text} -> {:?}", kinds(text));
+        }
+        // Places, types and common-word names without a label are not names.
+        for text in ["Main Street", "New York", "Vec String", "Error Handling", "Linux Kernel", "Jane", "Mark Smith", "Spring Boot"] {
+            assert!(!kinds(text).contains(&"name"), "{text} -> {:?}", kinds(text));
+        }
+    }
+
+    #[test]
+    fn the_name_gazetteers_are_sorted() {
+        for list in [GIVEN_NAMES, FAMILY_NAMES, AMBIGUOUS_NAMES] {
+            assert!(list.windows(2).all(|w| w[0] < w[1]), "unsorted: {:?}", list.windows(2).find(|w| w[0] >= w[1]));
         }
     }
 

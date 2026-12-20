@@ -16,6 +16,17 @@ pub enum DetectionKind {
 }
 
 impl DetectionKind {
+    /// The rule that matched, for `scan --explain`: a category and a rule id, never a
+    /// value. Stable enough to script against; the ids are the detectors' own names.
+    pub fn rule_id(&self) -> String {
+        match self {
+            DetectionKind::Known { .. } => "known-value".into(),
+            DetectionKind::HighEntropy => "entropy".into(),
+            DetectionKind::Pii { kind, .. } => format!("pii:{kind}"),
+            DetectionKind::Pattern { id } => format!("provider-format:{id}"),
+        }
+    }
+
     /// Precedence when two detections cover the same bytes.
     fn priority(&self) -> u8 {
         match self {
@@ -196,6 +207,16 @@ mod tests {
         assert_eq!(kept.len(), 100_000);
         assert!(kept.windows(2).all(|w| w[0].end <= w[1].start), "kept hits are sorted and disjoint");
         assert!(elapsed < std::time::Duration::from_millis(100), "resolve took {elapsed:?}");
+    }
+
+    #[test]
+    fn rule_ids_name_the_detector_never_the_value() {
+        assert_eq!(DetectionKind::Known { secret: 0, encoding: Encoding::Raw }.rule_id(), "known-value");
+        assert_eq!(DetectionKind::HighEntropy.rule_id(), "entropy");
+        assert_eq!(DetectionKind::Pii { kind: "iban", region: "--" }.rule_id(), "pii:iban");
+        assert_eq!(DetectionKind::Pattern { id: "github-token" }.rule_id(), "provider-format:github-token");
+        let d = engine().scan(format!("OPENAI_API_KEY={KEY}").as_bytes());
+        assert!(!d[0].kind.rule_id().contains(KEY), "the rule carries no value");
     }
 
     #[test]

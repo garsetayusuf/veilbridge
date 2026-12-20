@@ -219,6 +219,10 @@ pub struct DetectionView {
     pub confidence: f32,
     /// ISO 3166-1 alpha-2 for national personal data, `--` otherwise.
     pub region: String,
+    /// The rule that matched (`provider-format:github-token`, `entropy`, `known-value`,
+    /// `pii:iban`, ...). Empty from a daemon older than the field.
+    #[serde(default)]
+    pub rule: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

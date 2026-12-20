@@ -117,6 +117,32 @@ fn add_a_secret_then_scan_and_sanitize_text_that_contains_it() {
 }
 
 #[test]
+fn explain_names_the_rule_and_never_the_secret_or_its_name() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    let name = "TEAM_CANARY";
+    let canary = ["Zq7Lm2Xv", "9Rb4Nc8Wd1Ks6"].concat();
+    let o = cli(&home, &["secret", "add", name], &format!("{canary}\n"));
+    assert_eq!(code(&o), 0, "{}", err(&o));
+
+    let o = cli(&home, &["scan", "--explain"], &format!("x = {canary}\n"));
+    let shown = format!("{}{}", out(&o), err(&o));
+    assert!(shown.contains("known-value"), "{shown}");
+    assert!(!shown.contains(&canary), "explain printed the value: {shown}");
+    assert!(!shown.contains(name), "explain printed the secret's name: {shown}");
+
+    // A provider format names its rule too.
+    let gh = ["ghp_", "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6"].concat();
+    let o = cli(&home, &["scan", "--explain"], &format!("t={gh}\n"));
+    assert!(out(&o).contains("provider-format:github-token"), "{}", out(&o));
+
+    // Without --explain the detail column is unchanged.
+    let o = cli(&home, &["scan"], &format!("x = {canary}\n"));
+    assert!(out(&o).contains(name), "{}", out(&o));
+    assert!(!out(&o).contains("known-value"), "{}", out(&o));
+}
+
+#[test]
 fn clean_text_exits_zero_and_changes_nothing() {
     let (_d, home) = setup();
     let _daemon = Daemon::start(&home);

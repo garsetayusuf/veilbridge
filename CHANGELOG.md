@@ -6,6 +6,11 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ## [Unreleased]
 
+### Added
+
+- **`veilbridge scan --explain`** names the rule behind each detection (`provider-format:github-token`, `entropy`, `known-value`, `pii:iban`, ...): kinds, offsets and rule ids only, never a value, and never a known secret's name. The JSON scan view carries the rule too.
+- **The `pii_sensitivity` policy key** (`low`, `standard`, `high`, default `standard`) is accepted from the user and managed policy layers, and rejected in the project layer like every other control. Nothing reads it yet: it is reserved so a managed file written for a later release does not trip this release's unknown-key check.
+
 ## [0.7.8] - 2026-12-20
 
 The pattern scanner is about twice as fast.

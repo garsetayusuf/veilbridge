@@ -112,6 +112,36 @@ impl Restore {
     }
 }
 
+/// How sensitive personal-data detection is. Accepted from the user and managed
+/// layers only; nothing reads it yet, it is reserved so a managed file written for a
+/// later release does not fail an older one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PiiSensitivity {
+    Low,
+    #[default]
+    Standard,
+    High,
+}
+
+impl PiiSensitivity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PiiSensitivity::Low => "low",
+            PiiSensitivity::Standard => "standard",
+            PiiSensitivity::High => "high",
+        }
+    }
+
+    fn parse(s: &str) -> Option<PiiSensitivity> {
+        match s {
+            "low" => Some(PiiSensitivity::Low),
+            "standard" => Some(PiiSensitivity::Standard),
+            "high" => Some(PiiSensitivity::High),
+            _ => None,
+        }
+    }
+}
+
 /// Where the effective `restore_in_responses` value came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RestoreSource {
@@ -182,6 +212,7 @@ pub struct Policy {
     pub providers_allow: Vec<String>,
     pub egress_allow: Vec<String>,
     pub classes: BTreeMap<String, ValueClass>,
+    pub pii_sensitivity: PiiSensitivity,
 }
 
 impl Policy {
@@ -414,6 +445,23 @@ impl Layers {
                     }
                 }
             }
+            "pii_sensitivity" => {
+                // The project file is agent-writable, so it may never tune a
+                // detection control; the key is not even accepted there.
+                if source == Source::Project {
+                    self.error(path, Some(key), "not accepted in the project layer (set it in policy.toml or a managed file)");
+                    return;
+                }
+                if let Some(s) = self.string(path, key, value) {
+                    match PiiSensitivity::parse(s) {
+                        Some(sensitivity) => {
+                            self.policy.pii_sensitivity = sensitivity;
+                            self.set(source, key);
+                        }
+                        None => self.error(path, Some(key), format!("unknown sensitivity {s:?} (low, standard or high)")),
+                    }
+                }
+            }
             "providers_allow" => {
                 if let Some(list) = self.strings(path, key, value) {
                     let bad: Vec<&String> = list.iter().filter(|p| !valid_provider(p)).collect();
@@ -518,6 +566,7 @@ impl Layers {
                 "restore_in_responses",
                 json!(self.policy.restore_in_responses.as_str()),
             ),
+            ("pii_sensitivity", json!(self.policy.pii_sensitivity.as_str())),
             ("providers_allow", json!(self.policy.providers_allow)),
             ("egress_allow", json!(self.policy.egress_allow)),
         ] {
@@ -632,6 +681,7 @@ mod tests {
                 "mode",
                 "strict",
                 "restore_in_responses",
+                "pii_sensitivity",
                 "providers_allow",
                 "egress_allow"
             ]
@@ -712,6 +762,56 @@ mod tests {
         let loaded = load_with(&d.path().join("p"), &d.path().join("home"), &managed);
         assert_eq!(entry(&loaded, "strict").value, json!("required"));
         assert_eq!(entry(&loaded, "strict").source, Source::Managed);
+    }
+
+    #[test]
+    fn pii_sensitivity_is_accepted_from_user_and_managed_never_project() {
+        let d = tempfile::tempdir().unwrap();
+        let (project, home, managed) = (d.path().join("p"), d.path().join("home"), d.path().join("managed"));
+
+        // Default is standard.
+        let loaded = load_with(&project, &home, &managed);
+        assert_eq!(loaded.policy.pii_sensitivity, PiiSensitivity::Standard);
+        assert_eq!(entry(&loaded, "pii_sensitivity").source, Source::Default);
+
+        // User sets it; managed overrides it.
+        write(&home.join(USER_POLICY_FILE), "pii_sensitivity = \"high\"\n");
+        let loaded = load_with(&project, &home, &managed);
+        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+        assert_eq!(loaded.policy.pii_sensitivity, PiiSensitivity::High);
+        assert_eq!(entry(&loaded, "pii_sensitivity").source, Source::User);
+        write(&managed.join("10-pii.toml"), "pii_sensitivity = \"low\"\n");
+        let loaded = load_with(&project, &home, &managed);
+        assert_eq!(loaded.policy.pii_sensitivity, PiiSensitivity::Low);
+        assert_eq!(entry(&loaded, "pii_sensitivity").source, Source::Managed);
+        assert!(entry(&loaded, "pii_sensitivity").locked);
+
+        // The project layer is rejected, and none of its keys are applied.
+        write(&project.join(PROJECT_POLICY_FILE), "pii_sensitivity = \"high\"\n");
+        let loaded = load_with(&project, &home, &managed);
+        assert_eq!(loaded.policy.pii_sensitivity, PiiSensitivity::Low);
+        assert_eq!(
+            entry(&loaded, "pii_sensitivity").source,
+            Source::Managed,
+            "a project-layer value never wins"
+        );
+        assert!(
+            loaded.errors.iter().any(|e| e.contains("pii_sensitivity") && e.contains("project")),
+            "{:?}",
+            loaded.errors
+        );
+        // The enforced view never reads the project file, so it stays clean.
+        assert!(load_enforced(&home, &managed).is_ok());
+
+        // An unknown value is reported and not applied.
+        write(&home.join(USER_POLICY_FILE), "pii_sensitivity = \"paranoid\"\n");
+        let loaded = load_with(&d.path().join("empty"), &home, &d.path().join("no-managed"));
+        assert_eq!(loaded.policy.pii_sensitivity, PiiSensitivity::Standard);
+        assert!(
+            loaded.errors.iter().any(|e| e.contains("pii_sensitivity") && e.contains("paranoid")),
+            "{:?}",
+            loaded.errors
+        );
     }
 
     #[test]

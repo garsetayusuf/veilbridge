@@ -987,7 +987,7 @@ mod tests {
 
     #[test]
     fn describe_names_secrets_and_never_shows_values() {
-        let d = |kind: &str, detail: &str| DetectionView { start: 0, end: 5, kind: kind.into(), detail: detail.into(), confidence: 1.0, region: "--".into() };
+        let d = |kind: &str, detail: &str| DetectionView { start: 0, end: 5, kind: kind.into(), detail: detail.into(), confidence: 1.0, region: "--".into(), rule: String::new() };
         assert_eq!(describe(&[d("known", "OPENAI_API_KEY"), d("pattern", "github-token"), d("known", "OPENAI_API_KEY")]), "3 secrets (OPENAI_API_KEY, a github-token)");
         assert_eq!(describe(&[d("pattern", "private-key-block")]), "1 secret (a private-key-block)");
     }

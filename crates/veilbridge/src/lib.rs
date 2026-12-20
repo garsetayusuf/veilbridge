@@ -139,6 +139,9 @@ enum Command {
         /// Print the result as JSON.
         #[arg(long)]
         json: bool,
+        /// Also name the rule that matched each detection (never a value).
+        #[arg(long)]
+        explain: bool,
         /// Only report personal data from these region groups (comma-separated:
         /// EU, EEA, EMEA, APAC, LATAM, NA). Global kinds (email, card, ...) always pass.
         #[arg(long, value_name = "GROUPS")]
@@ -899,7 +902,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Status { json } => status::run(&home, json),
-        Command::Scan { input, json, scope, countries, project } => {
+        Command::Scan { input, json, explain, scope, countries, project } => {
             let text = read_input(&input)?;
             let mut data: ScanData = call(&home, Body::Scan { project: project_name(project)?, text })?;
             if scope.is_some() || countries.is_some() {
@@ -914,7 +917,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 println!("{} secret{} found:", data.detections.len(), if data.detections.len() == 1 { "" } else { "s" });
                 for d in &data.detections {
-                    println!("  {:>8}..{:<8} {:<13} {:<28} confidence {:.2}", d.start, d.end, d.kind, d.detail, d.confidence);
+                    if explain {
+                        // Kind, offsets and rule only: a known secret's name is not a
+                        // rule id, so it is left out here on purpose.
+                        println!("  {:>8}..{:<8} {:<13} confidence {:.2}  {}", d.start, d.end, d.kind, d.confidence, d.rule);
+                    } else {
+                        println!("  {:>8}..{:<8} {:<13} {:<28} confidence {:.2}", d.start, d.end, d.kind, d.detail, d.confidence);
+                    }
                 }
             }
             Ok(if data.detections.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(1) })

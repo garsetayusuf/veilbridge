@@ -489,7 +489,7 @@ impl Core {
                     DetectionKind::HighEntropy => ("high_entropy", "high_entropy_near_keyword".to_string(), "--"),
                     DetectionKind::Pii { kind, region } => ("pii", format!("{kind} ({region})"), *region),
                 };
-                DetectionView { start: d.start, end: d.end, kind: kind.to_string(), detail, confidence: d.confidence, region: region.to_string() }
+                DetectionView { start: d.start, end: d.end, kind: kind.to_string(), detail, confidence: d.confidence, region: region.to_string(), rule: d.kind.rule_id() }
             })
             .collect()
     }

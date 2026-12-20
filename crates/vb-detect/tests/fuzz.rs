@@ -32,7 +32,9 @@ fn engine() -> Engine {
     for (i, s) in SECRETS.iter().enumerate() {
         k.add(&format!("S{i}"), "fuzz", s).unwrap();
     }
-    Engine::new(k)
+    let mut e = Engine::new(k);
+    e.enable_pii();
+    e
 }
 
 fn random_text(r: &mut Rng) -> Vec<u8> {

@@ -50,6 +50,13 @@ pub struct TokenMeta {
     pub revoked: bool,
 }
 
+/// One value to replace in a batch ([`Vault::placeholders`]).
+pub struct PlaceholderRequest<'a> {
+    pub entity_type: &'a str,
+    pub value: &'a str,
+    pub class: ValueClass,
+}
+
 /// A value restored from an alias, after the ownership checks (the alias belongs to
 /// the session, resolves to a live token, and the token's project is the caller's).
 /// The value is wiped when this is dropped, and `Debug` never prints it.
@@ -224,18 +231,22 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
         value: &str,
         class: ValueClass,
     ) -> Result<TokenId, Error> {
-        let fp = self.fingerprint(value);
-        let fp_version = self.keys.fingerprint_version();
         let tx = self.immediate()?;
         tx.execute("INSERT OR IGNORE INTO projects (project_id, created_at) VALUES (?1, ?2)", params![project, now()])?;
+        let token = self.tokenize_in(&tx, project, scope, entity_type, value, class)?;
+        tx.commit()?;
+        Ok(token)
+    }
 
+    fn tokenize_in(&self, tx: &Transaction<'_>, project: &str, scope: &str, entity_type: &str, value: &str, class: ValueClass) -> Result<TokenId, Error> {
+        let fp = self.fingerprint(value);
+        let fp_version = self.keys.fingerprint_version();
         let existing: Option<(Vec<u8>, String, Option<i64>)> = tx
-            .query_row(
+            .prepare_cached(
                 "SELECT token_id, value_class, revoked_at FROM token_mappings
                  WHERE project_id = ?1 AND scope = ?2 AND entity_type = ?3 AND fp_key_version = ?4 AND fingerprint = ?5",
-                params![project, scope, entity_type, fp_version, &fp[..]],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
+            )?
+            .query_row(params![project, scope, entity_type, fp_version, &fp[..]], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .optional()?;
         if let Some((id, existing_class, revoked_at)) = existing {
             let existing_class: ValueClass = existing_class.parse()?;
@@ -252,17 +263,15 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
             let id = TokenId::random();
             let aad = aad(&id, project, class);
             let sealed = envelope::seal(&self.keys, &aad, value.as_bytes())?;
-            let inserted = tx.execute(
-                "INSERT INTO token_mappings
-                    (token_id, project_id, scope, entity_type, fingerprint, fp_key_version, value_class, envelope, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![&id.0[..], project, scope, entity_type, &fp[..], fp_version, class.as_str(), sealed, now()],
-            );
+            let inserted = tx
+                .prepare_cached(
+                    "INSERT INTO token_mappings
+                        (token_id, project_id, scope, entity_type, fingerprint, fp_key_version, value_class, envelope, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                )?
+                .execute(params![&id.0[..], project, scope, entity_type, &fp[..], fp_version, class.as_str(), sealed, now()]);
             match inserted {
-                Ok(_) => {
-                    tx.commit()?;
-                    return Ok(id);
-                }
+                Ok(_) => return Ok(id),
                 // A random collision on the token ID: draw another.
                 Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == ErrorCode::ConstraintViolation => continue,
                 Err(e) => return Err(e.into()),
@@ -276,16 +285,21 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
     /// update the row and clear its session aliases so new placeholders use the new
     /// class. A revoked token stays revoked.
     pub fn reclassify(&self, project: &str, scope: &str, entity_type: &str, value: &str, new_class: ValueClass) -> Result<TokenId, Error> {
+        let tx = self.immediate()?;
+        let token = self.reclassify_in(&tx, project, scope, entity_type, value, new_class)?;
+        tx.commit()?;
+        Ok(token)
+    }
+
+    fn reclassify_in(&self, tx: &Transaction<'_>, project: &str, scope: &str, entity_type: &str, value: &str, new_class: ValueClass) -> Result<TokenId, Error> {
         let fp = self.fingerprint(value);
         let fp_version = self.keys.fingerprint_version();
-        let tx = self.immediate()?;
         let existing: Option<(Vec<u8>, String, Option<i64>, String)> = tx
-            .query_row(
+            .prepare_cached(
                 "SELECT token_id, value_class, revoked_at, envelope FROM token_mappings
                  WHERE project_id = ?1 AND scope = ?2 AND entity_type = ?3 AND fp_key_version = ?4 AND fingerprint = ?5",
-                params![project, scope, entity_type, fp_version, &fp[..]],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
+            )?
+            .query_row(params![project, scope, entity_type, fp_version, &fp[..]], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
             .optional()?;
         let Some((id, old_class, revoked_at, sealed)) = existing else { return Err(Error::NotFound) };
         if revoked_at.is_some() {
@@ -298,11 +312,11 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
         }
         let plain = envelope::open(&self.keys, &aad(&token, project, old_class), &sealed)?;
         let sealed = envelope::seal(&self.keys, &aad(&token, project, new_class), &plain)?;
-        tx.execute("UPDATE token_mappings SET value_class = ?1, envelope = ?2 WHERE token_id = ?3", params![new_class.as_str(), sealed, &token.0[..]])?;
+        tx.prepare_cached("UPDATE token_mappings SET value_class = ?1, envelope = ?2 WHERE token_id = ?3")?
+            .execute(params![new_class.as_str(), sealed, &token.0[..]])?;
         // Aliases carry the class letter the value had; drop them so the next
         // placeholder is issued under the new class.
-        tx.execute("DELETE FROM aliases WHERE token_id = ?1", params![&token.0[..]])?;
-        tx.commit()?;
+        tx.prepare_cached("DELETE FROM aliases WHERE token_id = ?1")?.execute(params![&token.0[..]])?;
         Ok(token)
     }
 
@@ -310,12 +324,63 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
     /// different in every other session. Redact tokens have no alias.
     pub fn alias(&self, session: &str, token: &TokenId) -> Result<String, Error> {
         let tx = self.immediate()?;
+        let alias = self.alias_in(&tx, session, token)?;
+        tx.commit()?;
+        Ok(alias)
+    }
+
+    /// The placeholder for every request in `session`, all in one transaction: tokenize
+    /// each value (an existing token of another class is reclassified in place, unless
+    /// the request is redact, which only gets its marker), then resolve every alias.
+    /// Per-request errors are returned in place; the outer error is the transaction's.
+    pub fn placeholders(&self, project: &str, scope: &str, session: &str, requests: &[PlaceholderRequest<'_>]) -> Result<Vec<Result<String, Error>>, Error> {
+        if requests.is_empty() {
+            return Ok(Vec::new());
+        }
+        let tx = self.immediate()?;
+        tx.execute("INSERT OR IGNORE INTO projects (project_id, created_at) VALUES (?1, ?2)", params![project, now()])?;
+        let mut tokens: Vec<Option<TokenId>> = Vec::with_capacity(requests.len());
+        for req in requests {
+            let token = match self.tokenize_in(&tx, project, scope, req.entity_type, req.value, req.class) {
+                Ok(t) => Some(t),
+                Err(Error::Revoked) => None,
+                Err(Error::ClassConflict { .. }) if req.class == ValueClass::Redact => None,
+                Err(Error::ClassConflict { .. }) => match self.reclassify_in(&tx, project, scope, req.entity_type, req.value, req.class) {
+                    Ok(t) => Some(t),
+                    Err(Error::Revoked) => None,
+                    Err(e) => return Err(e),
+                },
+                Err(e) => return Err(e),
+            };
+            tokens.push(token);
+        }
+        let mut out = Vec::with_capacity(requests.len());
+        for (req, token) in requests.iter().zip(tokens) {
+            out.push(match token {
+                Some(t) => self.placeholder_in(&tx, session, &t),
+                None => Ok(format!("<VB:REDACTED:{}>", req.entity_type.to_ascii_uppercase())),
+            });
+        }
+        tx.commit()?;
+        Ok(out)
+    }
+
+    fn placeholder_in(&self, tx: &Transaction<'_>, session: &str, token: &TokenId) -> Result<String, Error> {
+        let (class, entity): (String, String) = tx
+            .prepare_cached("SELECT value_class, entity_type FROM token_mappings WHERE token_id = ?1")?
+            .query_row(params![&token.0[..]], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?
+            .ok_or(Error::NotFound)?;
+        match class.parse::<ValueClass>()? {
+            ValueClass::Redact => Ok(format!("<VB:REDACTED:{}>", entity.to_ascii_uppercase())),
+            _ => self.alias_in(tx, session, token),
+        }
+    }
+
+    fn alias_in(&self, tx: &Transaction<'_>, session: &str, token: &TokenId) -> Result<String, Error> {
         let row: Option<(String, Option<i64>, String, String)> = tx
-            .query_row(
-                "SELECT value_class, revoked_at, project_id, envelope FROM token_mappings WHERE token_id = ?1",
-                params![&token.0[..]],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
+            .prepare_cached("SELECT value_class, revoked_at, project_id, envelope FROM token_mappings WHERE token_id = ?1")?
+            .query_row(params![&token.0[..]], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
             .optional()?;
         let (class, revoked_at, project, sealed) = row.ok_or(Error::NotFound)?;
         if revoked_at.is_some() {
@@ -325,7 +390,8 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
         let letter = class.alias_letter().ok_or(Error::NoAlias)?;
 
         let existing: Option<String> = tx
-            .query_row("SELECT alias FROM aliases WHERE session_id = ?1 AND token_id = ?2", params![session, &token.0[..]], |r| r.get(0))
+            .prepare_cached("SELECT alias FROM aliases WHERE session_id = ?1 AND token_id = ?2")?
+            .query_row(params![session, &token.0[..]], |r| r.get(0))
             .optional()?;
         if let Some(alias) = existing {
             return Ok(alias);
@@ -341,18 +407,18 @@ fn stand_in(original: &str, token: &TokenId, session: &str) -> Option<String> {
         let alias = match stand_in {
             Some(s) => s,
             None => {
-                let number: i64 = tx.query_row(
-                    "INSERT INTO alias_counters (session_id, letter, last) VALUES (?1, ?2, 1)
-                     ON CONFLICT (session_id, letter) DO UPDATE SET last = last + 1
-                     RETURNING last",
-                    params![session, letter.to_string()],
-                    |r| r.get(0),
-                )?;
+                let number: i64 = tx
+                    .prepare_cached(
+                        "INSERT INTO alias_counters (session_id, letter, last) VALUES (?1, ?2, 1)
+                         ON CONFLICT (session_id, letter) DO UPDATE SET last = last + 1
+                         RETURNING last",
+                    )?
+                    .query_row(params![session, letter.to_string()], |r| r.get(0))?;
                 format!("<{letter}{number}>")
             }
         };
-        tx.execute("INSERT INTO aliases (session_id, alias, token_id, created_at) VALUES (?1, ?2, ?3, ?4)", params![session, alias, &token.0[..], now()])?;
-        tx.commit()?;
+        tx.prepare_cached("INSERT INTO aliases (session_id, alias, token_id, created_at) VALUES (?1, ?2, ?3, ?4)")?
+            .execute(params![session, alias, &token.0[..], now()])?;
         Ok(alias)
     }
 

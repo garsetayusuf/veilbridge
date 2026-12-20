@@ -4,10 +4,10 @@
 
 use vb_detect::DetectionKind;
 use vb_ipc::{Outcome, ReplacementView, SanitizeData, code};
-use vb_vault::{Error as VaultError, ValueClass};
+use vb_vault::{Error as VaultError, PlaceholderRequest, ValueClass};
 use zeroize::Zeroizing;
 
-use crate::core::{Core, entity_name, parse_class};
+use crate::core::{Core, entity_name};
 
 /// A region of the text to replace, with the secret it stands for.
 struct Span {
@@ -70,22 +70,8 @@ impl Core {
             }
         }
         let spans = merge(spans);
-
-        let mut out = String::with_capacity(text.len());
-        let mut replacements = Vec::with_capacity(spans.len());
-        let mut cursor = 0;
-        for span in &spans {
-            let placeholder = self.placeholder_for(project, session, span).map_err(|e| {
-                // The text is deliberately not returned: it still holds the secret.
-                Outcome::err(code::INTERNAL, format!("could not tokenize a secret, so nothing was returned: {e}"))
-            })?;
-            out.push_str(&text[cursor..span.start]);
-            out.push_str(&placeholder);
-            replacements.push(ReplacementView { start: span.start, end: span.end, placeholder });
-            cursor = span.end;
-        }
-        out.push_str(&text[cursor..]);
-        Ok(SanitizeData { text: out, replacements })
+        let placeholders = self.placeholders(project, session, &spans)?;
+        Ok(render(text, &spans, placeholders))
     }
 
     /// Replace only registered secret values (raw and their common encodings) with
@@ -103,49 +89,39 @@ impl Core {
             spans.push(Span { start, end, priority: 3, class, entity, value: Zeroizing::new(item.value().to_string()) });
         }
         let spans = merge(spans);
-        let mut out = String::with_capacity(text.len());
-        let mut replacements = Vec::with_capacity(spans.len());
-        let mut cursor = 0;
-        for span in &spans {
-            let placeholder = self.placeholder_for(project, session, span).map_err(|e| {
-                Outcome::err(code::INTERNAL, format!("could not tokenize a secret, so nothing was returned: {e}"))
-            })?;
-            out.push_str(&text[cursor..span.start]);
-            out.push_str(&placeholder);
-            replacements.push(ReplacementView { start: span.start, end: span.end, placeholder });
-            cursor = span.end;
-        }
-        out.push_str(&text[cursor..]);
-        Ok(SanitizeData { text: out, replacements })
+        let placeholders = self.placeholders(project, session, &spans)?;
+        Ok(render(text, &spans, placeholders))
     }
 
-    fn placeholder_for(&self, project: &str, session: &str, span: &Span) -> Result<String, VaultError> {
-        let token = match self.vault.tokenize(project, "sanitize", &span.entity, &span.value, span.class) {
-            Ok(t) => t,
-            // The value was revoked: still remove it, with a marker that cannot be restored.
-            Err(VaultError::Revoked) => return Ok(redacted_marker(&span.entity)),
-            Err(VaultError::ClassConflict { existing }) => {
-                // A policy class override applies to existing tokens too: redact returns
-                // a marker directly, and any other class is reclassified in the vault so
-                // placeholders, broker and display all follow the policy layer.
-                if span.class == ValueClass::Redact {
-                    return Ok(redacted_marker(&span.entity));
-                }
-                let _ = parse_class(existing);
-                match self.vault.reclassify(project, "sanitize", &span.entity, &span.value, span.class) {
-                    Ok(t) => t,
-                    Err(VaultError::Revoked) => return Ok(redacted_marker(&span.entity)),
-                    Err(e) => return Err(e),
-                }
-            }
-            Err(e) => return Err(e),
-        };
-        self.vault.placeholder(session, &token)
+    /// The placeholder for every span, with all the vault writes in one transaction
+    /// instead of two per span. Fails closed on any vault error.
+    fn placeholders(&self, project: &str, session: &str, spans: &[Span]) -> Result<Vec<String>, Outcome> {
+        // The text is deliberately not returned on error: it still holds the secret.
+        let err = |e: VaultError| Outcome::err(code::INTERNAL, format!("could not tokenize a secret, so nothing was returned: {e}"));
+        let requests: Vec<PlaceholderRequest<'_>> =
+            spans.iter().map(|s| PlaceholderRequest { entity_type: &s.entity, value: &s.value, class: s.class }).collect();
+        self.vault
+            .placeholders(project, "sanitize", session, &requests)
+            .map_err(err)?
+            .into_iter()
+            .map(|p| p.map_err(err))
+            .collect()
     }
 }
 
-pub(crate) fn redacted_marker(entity: &str) -> String {
-    format!("<VB:REDACTED:{}>", entity.to_ascii_uppercase())
+/// Splice the placeholders into the text, one per span.
+fn render(text: &str, spans: &[Span], placeholders: Vec<String>) -> SanitizeData {
+    let mut out = String::with_capacity(text.len());
+    let mut replacements = Vec::with_capacity(spans.len());
+    let mut cursor = 0;
+    for (span, placeholder) in spans.iter().zip(placeholders) {
+        out.push_str(&text[cursor..span.start]);
+        out.push_str(&placeholder);
+        replacements.push(ReplacementView { start: span.start, end: span.end, placeholder });
+        cursor = span.end;
+    }
+    out.push_str(&text[cursor..]);
+    SanitizeData { text: out, replacements }
 }
 
 /// Widen a byte range to whole characters. A match can end inside a multi-byte character

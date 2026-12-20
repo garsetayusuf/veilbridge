@@ -12,7 +12,7 @@ function ConfigurationPage() {
     <article>
       <DocTitle
         title="Configuration"
-        intro="Where Veilbridge keeps its state, how hooks are installed, and what the launcher does to an agent's environment."
+        intro="Where Veilbridge keeps its state, how hooks are installed, what the launcher does to an agent's environment, and how policy, approvals, updates and status work."
       />
 
       <DocH2>Home directory</DocH2>
@@ -108,7 +108,7 @@ function ConfigurationPage() {
         </li>
         <li>
           The run also starts the gateway (for agents whose provider can be pointed at it; Cursor and non-BYOK Copilot
-          skip it) and the egress proxy: <InlineCode>HTTP_PROXY</InlineCode> and{' '}
+          skip it) and the egress proxy (Cursor gets neither): <InlineCode>HTTP_PROXY</InlineCode> and{' '}
           <InlineCode>HTTPS_PROXY</InlineCode> point at the proxy (localhost exempt).{' '}
           <InlineCode>--no-gateway</InlineCode> and <InlineCode>--egress-allow HOST</InlineCode> change that; the egress proxy
           and the gateway chain to an <InlineCode>http://</InlineCode> proxy from <InlineCode>HTTPS_PROXY</InlineCode>/
@@ -247,20 +247,7 @@ function ConfigurationPage() {
         </li>
         <li>
           <InlineCode>mode = &quot;human_only&quot;</InlineCode>: asks for approval instead of restoring aliases
-          automatically. A broker <InlineCode>exec</InlineCode> that references a session alias answers{' '}
-          <InlineCode>approval_required</InlineCode> with an approval id and queues a pending request (persisted privately across restarts; TTL
-          600 s, max 64, single-use, bound to the exact project/session/cwd/argv/env). The views expose no secret
-          values — the command is shown as submitted (normally placeholders) and environment variable names only.
-          Commands with no alias still run. CLI: <InlineCode>veilbridge exec</InlineCode> polls up to{' '}
-          <InlineCode>VEILBRIDGE_APPROVAL_TIMEOUT_SECS</InlineCode> (default 120 s) and prints the request and approve
-          instructions; <InlineCode>veilbridge approvals list</InlineCode>,{' '}
-          <InlineCode>veilbridge approvals approve ID</InlineCode> and{' '}
-          <InlineCode>veilbridge approvals deny ID</InlineCode> decide; timeout, deny or expiry runs nothing (fail
-          closed). Dashboard: the Approvals page (<InlineCode>/approvals</InlineCode>) lists requests with
-          Approve/Deny for pending rows, backed by <InlineCode>GET /api/approvals</InlineCode> and{' '}
-          <InlineCode>POST /api/approvals/decide</InlineCode> <InlineCode>{'{id, approve}'}</InlineCode> under the
-          same auth/CSRF rules as other writes. MCP <InlineCode>exec</InlineCode> polls the same way and retries the
-          approved command once. Policy read and fail-closed rules are otherwise unchanged.
+          automatically (see Approvals below).
         </li>
         <li>
           <InlineCode>restore_in_responses</InlineCode>: when set explicitly by a policy layer, controls screen
@@ -278,6 +265,73 @@ function ConfigurationPage() {
         Any policy error makes the launcher (every agent, Cursor included), gateway, egress proxy and daemon
         sanitization refuse to run (fail closed). A file that cannot be read, parsed or validated is reported by file
         and key, and its entries must not be trusted.
+      </DocP>
+
+      <DocH2>Approvals</DocH2>
+      <DocP>
+        Under <InlineCode>mode = &quot;human_only&quot;</InlineCode>, a broker <InlineCode>exec</InlineCode> that
+        references a session alias answers <InlineCode>approval_required</InlineCode> with an approval id and queues a
+        pending request instead of restoring the value. Requests are kept in a private{' '}
+        <InlineCode>approvals.json</InlineCode> in the daemon home (0600, sealed from a launched agent, best effort),
+        so they survive a daemon restart; they expire after 10 minutes (TTL 600 s), are capped at 64, are single-use
+        and are bound to the exact project/session/cwd/argv/env. Commands that reference no alias still run.
+      </DocP>
+      <DocP>
+        Approval views never expose secret values: the command is shown as submitted (normally placeholders) and
+        environment variable names only. Decide a request with <InlineCode>veilbridge approvals list</InlineCode>,{' '}
+        <InlineCode>veilbridge approvals approve ID</InlineCode> or{' '}
+        <InlineCode>veilbridge approvals deny ID</InlineCode>;{' '}
+        <InlineCode>veilbridge exec</InlineCode> polls for a decision up to{' '}
+        <InlineCode>VEILBRIDGE_APPROVAL_TIMEOUT_SECS</InlineCode> (default 120 s) and prints the request and approve
+        instructions. The dashboard&apos;s Approvals page (<InlineCode>/approvals</InlineCode>) lists pending and
+        decided requests with Approve/Deny for pending rows, backed by <InlineCode>GET /api/approvals</InlineCode> and{' '}
+        <InlineCode>POST /api/approvals/decide</InlineCode> <InlineCode>{'{id, approve}'}</InlineCode> under the same
+        auth, same-origin and CSRF rules as other writes. MCP <InlineCode>exec</InlineCode> polls the same queue and
+        retries the approved command once. Timeout, deny or expiry runs nothing (fail closed).
+      </DocP>
+
+      <DocH2>Updating</DocH2>
+      <DocP>
+        <InlineCode>veilbridge update</InlineCode> replaces an installed binary with a published release,
+        checksum-verified against the release&apos;s <InlineCode>SHASUMS256.txt</InlineCode>, without rerunning the
+        installer. Like <InlineCode>install.sh</InlineCode> it is Linux only (x86_64 and aarch64).
+      </DocP>
+      <DocUl>
+        <li>
+          <InlineCode>--check</InlineCode> downloads and verifies the release, prints the available version and
+          changes nothing; without it, a release that is already the running version is not reinstalled.
+        </li>
+        <li>
+          <InlineCode>--version TAG</InlineCode> pins a release (pre-releases must be named;{' '}
+          <InlineCode>VEILBRIDGE_VERSION</InlineCode> is honored when the flag is absent),{' '}
+          <InlineCode>--base-url URL</InlineCode> (or <InlineCode>VEILBRIDGE_BASE_URL</InlineCode>) selects a mirror,
+          and <InlineCode>--dest PATH</InlineCode> installs elsewhere instead of replacing the running binary (it
+          compares against the destination&apos;s own version when that holds a runnable binary).
+        </li>
+        <li>
+          The new binary is proven to run in place before the old one is dropped, so a bad release is rolled back;{' '}
+          <InlineCode>--restart</InlineCode> restarts the installed daemon service after updating.
+        </li>
+        <li>A running daemon or dashboard keeps the old version until it is restarted.</li>
+      </DocUl>
+      <DocP>
+        A write to a folder you cannot write to fails with a hint to run with sudo or use{' '}
+        <InlineCode>install.sh</InlineCode>.
+      </DocP>
+
+      <DocH2>Status and diagnostics</DocH2>
+      <DocP>
+        <InlineCode>veilbridge status</InlineCode> prints a fast, read-only snapshot: daemon state, version and
+        uptime; the boot service; the dashboard on port 8666; vault counts; active sessions; policy mode, strictness
+        and error state; pending <InlineCode>human_only</InlineCode> approvals; refusals by kind for the last 24
+        hours; and each agent&apos;s hook state and scope. <InlineCode>--json</InlineCode> prints one object with{' '}
+        <InlineCode>&quot;schema&quot;: 1</InlineCode>; unknown values are null. It exits 0 when the daemon answers
+        and 2 when it does not, and it never starts, stops or repairs anything or checks for updates.
+      </DocP>
+      <DocP>
+        <InlineCode>veilbridge doctor</InlineCode> is the diagnose-and-fix command: it checks the home folder&apos;s
+        permissions, the daemon, the boot service and every agent&apos;s hooks, and prints the command that fixes
+        each problem. It exits 1 on a failure.
       </DocP>
     </article>
   )

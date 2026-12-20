@@ -86,7 +86,7 @@ Counts are scenarios that ran: an inconclusive, derived n/a or not-run scenario 
 
 ## Commands
 
-Every command is `veilbridge <command> [--home DIR]`. The full reference, with every option, is in [crates/veilbridge/README.md](crates/veilbridge/README.md), and `veilbridge --help` groups them by purpose.
+Every command is `veilbridge <command> [--home DIR]`. The command reference is in [crates/veilbridge/README.md](crates/veilbridge/README.md), and `veilbridge --help` groups them by purpose.
 
 ### Everyday
 
@@ -113,7 +113,7 @@ Every command is `veilbridge <command> [--home DIR]`. The full reference, with e
 | `scan [FILE]` | Find secrets (`--json`, `--scope`, `--countries`); exits 1 if any are found |
 | `sanitize [FILE]` | Print the text with every secret replaced by a placeholder |
 | `scrub [FILE]` | Replace only registered secret values in stored text, leaving the rest untouched |
-| `display [FILE]` | Display-only restoration of reversible aliases (`--session` required) |
+| `display --session S [FILE]` | Display-only restoration of reversible aliases (`--project P` optional) |
 
 ### Broker
 
@@ -129,7 +129,7 @@ Every command is `veilbridge <command> [--home DIR]`. The full reference, with e
 | `serve daemon` | The long-lived process that holds your secrets (it also finds personal data) |
 | `serve gateway [--port N]` | The provider gateway |
 | `serve egress [--port N] [--allow HOST]...` | The egress proxy |
-| `serve dashboard [--port 8666] [--no-open]` | The local dashboard |
+| `serve dashboard [--port N] [--no-open]` | The local dashboard (default port 8666) |
 | `serve mcp` | The MCP server on stdio (an agent starts it) |
 | `service install\|uninstall\|status` | Start the daemon at login or boot |
 | `dashboard reset-password` | Reset the dashboard password from two lines on stdin |

@@ -105,7 +105,7 @@ cargo run -p vb-harness -- run --agent claude-code --mode forward --only S03 --o
 ```
 
 - `--mode script` (default): the capture endpoint answers with "OK" and costs nothing. Where a scenario has a `[scenarios.tools.<agent>]` entry, it first answers the agent's main request with that scripted tool call, so the agent runs the tool itself and sends the result back. That covers every scenario for every agent that supports the path (since 2026-12-19: S06, S07 and S10 for every agent including Cursor).
-- `--mode forward`: requests go on to the real provider with the agent's own credentials, so the agent actually runs its tools. This is needed only where no tool script exists (for example S07), and it costs API usage.
+- `--mode forward`: requests go on to the real provider with the agent's own credentials, so the agent actually runs its tools. This is needed only where no tool script exists, and it costs API usage.
 - `--keep-captures`: keep the raw captured requests for debugging. They hold the fake canary values.
 - `--jobs N`: run N scenarios at once (default 1). Measured 9 s to 2 s for 4 Claude Code scenarios at `--jobs 4`, same results; scenarios share the agent's home folder, so parallel results can in principle differ from a serial run.
 

@@ -79,8 +79,12 @@ function SecurityPage() {
       <DocP>These are the limits as stated by the project, not a complete threat model.</DocP>
       <DocUl>
         <li>
-          <span className="font-medium text-foreground">No network control.</span> An agent can still send a file to
-          another host by a route the command-line check does not catch.
+          <span className="font-medium text-foreground">Network control is proxy- and rule-based, not OS-level.</span>{' '}
+          <InlineCode>veilbridge run</InlineCode> starts an egress proxy that denies non-allowlisted hosts and scans
+          plain-HTTP bodies, and hooks deny a shell command that visibly posts a credential file. A process that
+          ignores proxy environment variables, connects by a raw IP or tunnels DNS bypasses the proxy, and an upload
+          hidden in a script file or another interpreter is not caught by the shell rule. Cursor cannot use the
+          gateway or the egress wiring at all.
         </li>
         <li>
           <span className="font-medium text-foreground">Desktop apps, macOS and Windows are untested.</span> Only the
@@ -105,6 +109,14 @@ function SecurityPage() {
           the address rule can match capitalized prose, the passport rule can match a date after the keyword).
           Open-vocabulary free-text entity recognition (arbitrary names and addresses in prose) is not built and was
           explicitly skipped for this release; no NER is claimed.
+        </li>
+        <li>
+          <span className="font-medium text-foreground">Policy limits.</span> Every key is enforced from the user and
+          managed layers only; a project <InlineCode>.veilbridge.toml</InlineCode> is agent-writable and never
+          enforced. <InlineCode>mode = human_only</InlineCode> approvals expire, and{' '}
+          <InlineCode>strict = required</InlineCode> refuses gateway-less targets such as Cursor. A policy file that
+          cannot be read or parsed is an error and none of its keys are applied; treat the read model as untrusted
+          when any error is present.
         </li>
         <li>
           <span className="font-medium text-foreground">Agent transcripts on disk — mitigated at exit only.</span>{' '}
@@ -133,9 +145,15 @@ function SecurityPage() {
           </span>{' '}
           Cursor was explicitly skipped for this release: no gateway or egress wiring was added, and the gap is
           unchanged. A secret typed into an interactive Cursor prompt reaches its backend before any hook runs;
-          Cursor also cannot use the gateway. A prompt passed in the arguments is covered:{' '}
-          <InlineCode>veilbridge run cursor -- -p &quot;...&quot;</InlineCode> reads the arguments first and refuses
-          to start (prompts read from stdin or a script are not scanned).
+          Cursor also cannot use the gateway. A sanitizing Cursor gateway spike exists in the harness, as{' '}
+          <InlineCode>harness/cursor/gateway.js</InlineCode>: a local hop that accepts the CLI&apos;s mixed HTTP/1.1
+          and HTTP/2 Connect-RPC traffic, walks each protobuf message, sends every text field through the daemon,
+          rebuilds the lengths and forwards upstream, failing closed when the daemon is unreachable or refuses; it logs
+          counts only, never bodies. It was exercised in the harness against the stand-in, and the real CLI is run on
+          the box as part of the release check. It is not wired into <InlineCode>veilbridge run</InlineCode>, and its
+          walker is shape-based (no schema), so exotic protobuf shapes remain its documented limit. A prompt passed in
+          the arguments is covered: <InlineCode>veilbridge run cursor -- -p &quot;...&quot;</InlineCode> reads the
+          arguments first and refuses to start (prompts read from stdin or a script are not scanned).
         </li>
         <li>
           <span className="font-medium text-foreground">Copilot CLI is not wired to the gateway by the launcher,</span>{' '}

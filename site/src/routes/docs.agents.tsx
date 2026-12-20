@@ -115,7 +115,16 @@ function AgentsPage() {
     <article>
       <DocTitle
         title="Agents"
-        intro="Seven command-line agents are supported today. Each one gets its own hook protocol, and all of them fail closed."
+        intro={
+          <>
+            Seven command-line agents are supported today. Each one gets its own hook protocol, and all of them fail
+            closed. Canonical ids are <InlineCode>claude-code</InlineCode>, <InlineCode>codex</InlineCode>,{' '}
+            <InlineCode>gemini-cli</InlineCode>, <InlineCode>copilot-cli</InlineCode>,{' '}
+            <InlineCode>opencode</InlineCode>, <InlineCode>omp</InlineCode> and <InlineCode>cursor</InlineCode>; the
+            aliases <InlineCode>claude</InlineCode>, <InlineCode>gemini</InlineCode>, <InlineCode>copilot</InlineCode>{' '}
+            and <InlineCode>cursor-agent</InlineCode> resolve to them.
+          </>
+        }
       />
 
       <Callout title="User-level hooks can be switched off by the agent" tone="warning">
@@ -169,6 +178,12 @@ function AgentsPage() {
         scripted tool calls. Without protection every agent leaked on most paths; with the hooks, no planted secret got
         through in any scenario that ran, except a secret pasted into a Cursor prompt. That is a statement about these
         tests, not a guarantee.
+      </DocP>
+      <DocP>
+        Measured versions: Claude Code 2.1.347 (baseline 2.1.346), Codex 0.177.4, Gemini CLI 0.73.0, Copilot CLI
+        1.0.126, OpenCode 1.19.6 and 2.5.1, oh-my-pi 19.6.1, and Cursor CLI 2026.12.10. Counts are scenarios that ran:
+        a skipped, inconclusive or derived n/a cell is not a pass. Newer agent releases were checked for install,
+        doctor and hooks only.
       </DocP>
 
       <DocH2>What was not measured</DocH2>

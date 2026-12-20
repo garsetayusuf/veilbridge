@@ -199,11 +199,11 @@ function ChangelogPage() {
             </time>
           </div>
           <p className="mt-3 text-base leading-[26px] text-muted-foreground">
-            A smaller CLI: one agent resolver, grouped help, a read-only status snapshot, a
-            self-updating binary and a sanitizing Cursor gateway spike.
+            A smaller CLI: one agent resolver, grouped help, a read-only status snapshot, a self-update that rolls
+            back and can restart the daemon, and a sanitizing Cursor gateway spike.
           </p>
           <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
-            <li>Removed the top-level discover command (use secret discover); one agent resolver for run, hooks, mcp and skill; sectioned --help; canonical agent ids in docs.</li>
+            <li>Removed the top-level discover command (use secret discover); one agent resolver for run, hooks, mcp and skill (the resolved name is printed when an alias is used); sectioned --help with a four-line quick start and the exit codes.</li>
             <li>run/shell flags grouped by purpose, -h shows the everyday ones, and the new --strict is the policy&apos;s required mode for one run.</li>
             <li>status is a fast read-only snapshot of the daemon, service, dashboard, vault, sessions, policy, approvals, refusals and each agent&apos;s hooks, with --json; doctor still fixes.</li>
             <li>update proves the new binary runs before dropping the old one (rollback) and takes --restart; pending human_only approvals survive a daemon restart.</li>

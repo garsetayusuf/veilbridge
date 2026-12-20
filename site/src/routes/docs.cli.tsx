@@ -9,7 +9,15 @@ export const Route = createFileRoute('/docs/cli')({
   head: () => ({ meta: [{ title: 'CLI reference - Veilbridge' }, { name: 'description', content: 'Every Veilbridge command, agent ids and exit codes.' }] }),
 })
 
-const AGENTS = ['claude-code', 'codex', 'gemini-cli', 'copilot-cli', 'opencode', 'omp', 'cursor'] as const
+const AGENTS = [
+  { name: 'Claude Code', id: 'claude-code', aliases: 'claude' },
+  { name: 'Codex', id: 'codex', aliases: 'none' },
+  { name: 'Gemini CLI', id: 'gemini-cli', aliases: 'gemini' },
+  { name: 'Copilot CLI', id: 'copilot-cli', aliases: 'copilot' },
+  { name: 'Cursor', id: 'cursor', aliases: 'cursor-agent' },
+  { name: 'OpenCode', id: 'opencode', aliases: 'none' },
+  { name: 'oh-my-pi', id: 'omp', aliases: 'none' },
+] as const
 
 const GROUPS: { title: string; commands: [command: string, description: string][] }[] = [
   {
@@ -23,15 +31,15 @@ const GROUPS: { title: string; commands: [command: string, description: string][
         'veilbridge serve dashboard',
         'The local web console and its API, bound to 127.0.0.1 only. --port N (default 8666); --no-open keeps it from opening a browser. veilbridge run starts one per run.',
       ],
-      ['veilbridge status [--json]', 'A fast, read-only snapshot: daemon, boot service, dashboard, vault counts, sessions, policy, approvals, refusals and each agent\u2019s hooks. --json prints one stable object (schema 1). Status reports; doctor fixes.'],
+      ['veilbridge status [--json]', 'A fast, read-only snapshot: daemon, boot service, dashboard, vault counts, sessions, policy, approvals, refusals and each agent\u2019s hooks. --json prints one object (schema 1). Status reports; doctor fixes.'],
     ],
   },
   {
     title: 'Secrets',
     commands: [
       [
-        'veilbridge secret add NAME',
-        'Add a secret. The value is read from standard input, never from the command line, so it stays out of your shell history and the process list.',
+        'veilbridge secret add NAME [--class C]',
+        'Add a secret. The value is read from standard input, never from the command line, so it stays out of your shell history and the process list. --class is use_only (default), reversible or redact.',
       ],
       [
         'veilbridge secret import FILE...',
@@ -77,9 +85,12 @@ const GROUPS: { title: string; commands: [command: string, description: string][
       ],
       [
         'veilbridge run AGENT [-- ARGS]',
-        'Start the agent with secrets taken out of its environment, after checking its hooks, and keep checking while it runs. After the agent exits, scrub registered secrets from recent plain-text transcript files in the agent\u2019s known folders (at-exit cleanup only; database-backed stores, files over 16 MiB and unregistered secrets are not covered). Flags are grouped by purpose in --help (Environment, Protection, Services, Locations, Tuning); -h shows the everyday ones only. --strict is the same as strict = "required" for this run.',
+        'Start the agent with secrets taken out of its environment, after checking its hooks, with a gateway, egress proxy and dashboard for the run where the agent supports them, and keep checking while it runs. After the agent exits, scrub registered secrets from recent plain-text transcript files in the agent\u2019s known folders (at-exit cleanup only; database-backed stores, files over 16 MiB and unregistered secrets are not covered). Flags shared with shell are grouped by purpose in --help: Environment (--keep, --remove, --dry-run), Protection (--strict, --allow-unprotected, --require-managed, --require-seal, --no-landlock), Services (--no-gateway, --no-dashboard, --egress-allow, --keep-daemon), Locations (--config-dir, --system-dir, --managed-dir) and Tuning (--check-secs); -h shows the everyday ones only. --strict is the same as strict = "required" for this run.',
       ],
-      ['veilbridge shell', 'The same for a shell, for agents Veilbridge has no hooks for.'],
+      [
+        'veilbridge shell',
+        'The same for a shell, for agents Veilbridge has no hooks for. --no-gateway and --no-dashboard turn off those siblings; the egress proxy stays on except for Cursor.',
+      ],
       [
         'veilbridge hook AGENT [EVENT]',
         'What an agent runs for each event. You do not call it yourself. Every refusal is appended to denials.log in the home folder (agent, event, reason by kind, never a value).',
@@ -91,12 +102,14 @@ const GROUPS: { title: string; commands: [command: string, description: string][
     commands: [
       [
         'veilbridge mcp install AGENT',
-        'Register the MCP server with an agent (all seven; mcp remove AGENT undoes it). Also takes claude-desktop and vscode.',
+        'Register the MCP server with an agent (all seven). Also takes claude-desktop and vscode, whose apps are unmeasured.',
       ],
+      ['veilbridge mcp remove AGENT', 'Remove the MCP registration from an agent\u2019s file, leaving everything else in it.'],
       [
         'veilbridge skill install AGENT',
         'Tell an agent to use the MCP tool for files that may hold credentials (a skill for Claude Code, a rule for Cursor, a marked block for the others). AGENT may also be agents or all.',
       ],
+      ['veilbridge skill remove AGENT', 'Remove those standing instructions (AGENT may also be agents or all).'],
       ['veilbridge serve mcp', 'The MCP server itself: read_file, list_secrets and exec. The agent starts it.'],
     ],
   },
@@ -138,7 +151,7 @@ const GROUPS: { title: string; commands: [command: string, description: string][
       ],
       [
         'veilbridge update [--check] [--version TAG] [--base-url URL] [--dest PATH] [--restart]',
-        'Replace this program with a published GitHub release binary, verified against the release\u2019s SHASUMS256.txt, without reinstalling through install.sh. Linux only (x86_64/aarch64). --check downloads and verifies the release, prints the available version and changes nothing; --version pins a tag (pre-releases must be named; VEILBRIDGE_VERSION is honored when absent); --base-url (or VEILBRIDGE_BASE_URL) selects a mirror; --dest PATH installs elsewhere. A running daemon or dashboard keeps the old version until it is restarted.',
+        'Replace this program with a published GitHub release binary, verified against the release\u2019s SHASUMS256.txt, without reinstalling through install.sh. Linux only (x86_64/aarch64). --check downloads and verifies the release, prints the available version and changes nothing; --version pins a tag (pre-releases must be named; VEILBRIDGE_VERSION is honored when absent); --base-url (or VEILBRIDGE_BASE_URL) selects a mirror; --dest PATH installs elsewhere (it compares against the destination\u2019s own version when that holds a runnable binary). The new binary is proven to run in place before the old one is dropped, so a bad release is rolled back; --restart restarts the installed daemon service after updating. A running daemon or dashboard keeps the old version until it is restarted.',
       ],
     ],
   },
@@ -191,23 +204,47 @@ function CliReference() {
         )
       })}
 
-      <DocH2>Agent ids</DocH2>
+      <DocH2>Supported agents and aliases</DocH2>
       <DocP>
-        <InlineCode>AGENT</InlineCode> is one of:
+        <InlineCode>run</InlineCode>, <InlineCode>hooks</InlineCode>, <InlineCode>mcp</InlineCode> and{' '}
+        <InlineCode>skill</InlineCode> share one resolver, so an alias means the same agent in all of them (the
+        resolved name is printed when an alias is used).
       </DocP>
-      <ul className="mt-3 flex flex-wrap gap-2">
-        {AGENTS.map((agent) => (
-          <li key={agent}>
-            <InlineCode>{agent}</InlineCode>
-          </li>
-        ))}
-      </ul>
+      <Table containerLabel="Supported agents" className="mt-4 min-w-[420px]">
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
+              Agent
+            </TableHead>
+            <TableHead className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
+              Canonical id
+            </TableHead>
+            <TableHead className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
+              Aliases
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {AGENTS.map((agent) => (
+            <TableRow key={agent.id}>
+              <TableCell className="whitespace-normal text-sm text-foreground">{agent.name}</TableCell>
+              <TableCell className="whitespace-normal font-mono text-[13px] text-muted-foreground">
+                {agent.id}
+              </TableCell>
+              <TableCell className="whitespace-normal font-mono text-[13px] text-muted-foreground">
+                {agent.aliases}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
       <DocP>
-        Aliases <InlineCode>claude</InlineCode>, <InlineCode>gemini</InlineCode>, <InlineCode>copilot</InlineCode>{' '}
-        and <InlineCode>cursor-agent</InlineCode> resolve to those ids.{' '}
-        <InlineCode>run</InlineCode> also takes any other program, whose environment it scrubs but whose hooks it
-        cannot check.{' '}
-        <InlineCode>--managed</InlineCode> works for all seven agents.
+        <InlineCode>mcp install</InlineCode> and <InlineCode>mcp remove</InlineCode> also take{' '}
+        <InlineCode>claude-desktop</InlineCode> and <InlineCode>vscode</InlineCode>;{' '}
+        <InlineCode>skill install</InlineCode> and <InlineCode>skill remove</InlineCode> also take{' '}
+        <InlineCode>agents</InlineCode> (the shared <InlineCode>~/.agents</InlineCode> folder) and{' '}
+        <InlineCode>all</InlineCode>. <InlineCode>run</InlineCode> also takes any other program, whose environment it
+        scrubs but whose hooks it cannot check. <InlineCode>--managed</InlineCode> works for all seven agents.
       </DocP>
 
       <DocH2>Exit codes</DocH2>

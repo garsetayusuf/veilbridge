@@ -122,8 +122,9 @@ function DocsOverview() {
         socket in the daemon&apos;s home folder (<InlineCode>~/.veilbridge</InlineCode> by default).
       </DocP>
       <DocP>
-        Docker is for development and the canary harness, not for running a release: the installer gives you the
-        binary, and building from source needs the repository and a Rust toolchain.
+        Docker is for development and the canary harness; for a release, the installer gives you the binary.
+        Building from source needs the repository, and the workspace builds and tests in Docker, so no local Rust
+        toolchain is required.
       </DocP>
 
       <Callout title="For a setup the agent cannot undo" tone="info">

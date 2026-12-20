@@ -38,7 +38,7 @@ export const DOCS_PAGES = [
     label: 'Configuration',
     title: 'Configuration',
     group: 'Guides',
-    snippet: 'Home directory, hook installs, MCP and skills, environment.',
+    snippet: 'Home directory, hooks, MCP and skills, environment, policy, approvals, updates and status.',
     headings: [
       'Home directory',
       'Hook installs: user-level and managed',
@@ -47,6 +47,9 @@ export const DOCS_PAGES = [
       'Transcript scrubbing',
       'Display-only restoration',
       'Policy layers',
+      'Approvals',
+      'Updating',
+      'Status and diagnostics',
     ],
   },
   {
@@ -54,7 +57,7 @@ export const DOCS_PAGES = [
     label: 'CLI reference',
     title: 'CLI reference',
     group: 'Reference',
-    snippet: 'Every command, agent ids and exit codes.',
+    snippet: 'Every command, agent ids, aliases and exit codes.',
     headings: [
       'Daemon and status',
       'Secrets',
@@ -63,7 +66,7 @@ export const DOCS_PAGES = [
       'MCP and skills',
       'Gateway, broker and egress',
       'Service and diagnostics',
-      'Agent ids',
+      'Supported agents and aliases',
       'Exit codes',
     ],
   },

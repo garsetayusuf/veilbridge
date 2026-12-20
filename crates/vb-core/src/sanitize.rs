@@ -32,6 +32,12 @@ impl Core {
         let mut spans: Vec<Span> = Vec::new();
         let rules = self.rule_policy();
         for d in self.engine.scan(text.as_bytes()) {
+            // A personal-data hit below the sensitivity threshold is not acted on.
+            if let DetectionKind::Pii { kind, .. } = &d.kind
+                && d.confidence < crate::pii::min_confidence(kind, policy.pii_sensitivity)
+            {
+                continue;
+            }
             // A report-only hit is shown by `scan --explain`, never replaced, unless
             // its rule is enforced.
             if d.report_only && !rules.enforces(&d.kind.rule_id()) {
@@ -60,7 +66,10 @@ impl Core {
                     start,
                     end,
                     priority: 0,
-                    class: ValueClass::Redact,
+                    // Names and addresses are use-only (an agent must read and edit
+                    // them; the broker restores them inside a command), identity data
+                    // is redacted.
+                    class: if vb_detect::pii::is_use_only(kind) { ValueClass::UseOnly } else { ValueClass::Redact },
                     entity: format!("pii_{kind}"),
                     value: Zeroizing::new(text[start..end].to_string()),
                 },

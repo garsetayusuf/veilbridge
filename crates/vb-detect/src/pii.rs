@@ -1850,6 +1850,13 @@ fn encoded_run(data: &[u8], from: usize) -> Option<(usize, usize)> {
     (i - start >= 12).then_some((start, i))
 }
 
+/// The default value class of a personal-data kind when it is enforced: a name or an
+/// address is `use_only` (an agent must read and edit it, and the broker restores it
+/// inside a command), identity data is `redact`.
+pub fn is_use_only(kind: &str) -> bool {
+    matches!(kind, "name" | "address")
+}
+
 /// A person-name value at `from`: one to four capitalized tokens (letters, with
 /// `'`, `’`, `-` and `.` inside), at most 64 bytes, and plausible as a name.
 fn name_value(data: &[u8], from: usize) -> Option<(usize, usize)> {
@@ -2652,6 +2659,12 @@ mod tests {
             assert_eq!(whole, set.find_passports(data), "{}", String::from_utf8_lossy(data));
         }
         assert!(found > 0, "the generated corpus never exercised a passport hit");
+    }
+
+    #[test]
+    fn names_and_addresses_are_use_only_when_enforced() {
+        assert!(is_use_only("name") && is_use_only("address"));
+        assert!(!is_use_only("email") && !is_use_only("iban"));
     }
 
     #[test]

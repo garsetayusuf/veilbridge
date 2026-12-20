@@ -112,9 +112,8 @@ impl Restore {
     }
 }
 
-/// How sensitive personal-data detection is. Accepted from the user and managed
-/// layers only; nothing reads it yet, it is reserved so a managed file written for a
-/// later release does not fail an older one.
+/// How sensitive personal-data detection is: it selects per-kind confidence
+/// thresholds (see [`crate::pii`]). Accepted from the user and managed layers only.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PiiSensitivity {
     Low,

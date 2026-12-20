@@ -501,7 +501,13 @@ impl Core {
 
     fn scan_views(&self, text: &str) -> Vec<DetectionView> {
         let rules = self.rule_policy();
-        let detections = self.engine.scan(text.as_bytes());
+        let sensitivity = self.enforced_policy().map(|p| p.pii_sensitivity).unwrap_or_default();
+        let mut detections = self.engine.scan(text.as_bytes());
+        // A personal-data hit below the sensitivity threshold is not shown or counted.
+        detections.retain(|d| match &d.kind {
+            DetectionKind::Pii { kind, .. } => d.confidence >= crate::pii::min_confidence(kind, sensitivity),
+            _ => true,
+        });
         // A report-only hit stays report-only unless its rule is enforced. Counts are
         // per rule id, and a value is never part of them.
         {

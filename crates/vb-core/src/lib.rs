@@ -8,6 +8,7 @@ mod core;
 mod display;
 mod error;
 mod keyfile;
+pub mod pii;
 pub mod policy;
 mod sanitize;
 mod sessions;

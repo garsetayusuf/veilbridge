@@ -166,6 +166,33 @@ fn shadow_pii_kinds_are_counted_in_status_and_never_replaced() {
     assert_eq!(counts.get("pii:name"), Some(&2), "one from the scan, one from the sanitize");
 }
 
+#[test]
+fn pii_sensitivity_selects_the_confidence_threshold() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    core.enable_pii();
+    let policy = dir.path().join("home").join("policy.toml");
+
+    // Standard (the default) keeps the weak context name (confidence 0.55).
+    let text = "Dear Jane Doe,\n";
+    let found = scan(&mut core, text).detections;
+    assert!(found.iter().any(|d| d.rule == "pii:name"), "{found:?}");
+
+    // Low keeps only the calibrated high-precision end: that hit is dropped.
+    std::fs::write(&policy, "pii_sensitivity = \"low\"\n").unwrap();
+    let found = scan(&mut core, text).detections;
+    assert!(!found.iter().any(|d| d.rule == "pii:name"), "{found:?}");
+
+    // A structured key hit (0.7) still clears the low threshold.
+    let found = scan(&mut core, "Customer: Jane Doe\n").detections;
+    assert!(found.iter().any(|d| d.rule == "pii:name"), "{found:?}");
+
+    // A broken policy keeps the standard threshold (the callers fail closed elsewhere).
+    std::fs::write(&policy, "pii_sensitivity = \"paranoid\"\n").unwrap();
+    let found = scan(&mut core, text).detections;
+    assert!(found.iter().any(|d| d.rule == "pii:name"), "{found:?}");
+}
+
 /// The approval capability from the daemon's sealed home, as the dashboard (or the CLI
 /// in a terminal) reads it.
 fn capability(home: &Path) -> String {

@@ -159,7 +159,10 @@ impl Engine {
         }
         if let Some(pii_hits) = pii_hits {
             for h in pii_hits {
-                all.push(Detection { start: h.start, end: h.end, kind: DetectionKind::Pii { kind: h.kind, region: h.region }, confidence: h.confidence, report_only: false });
+                // Track B kinds are shadow until their measured gate passes: detected,
+                // counted and shown, never replaced or blocked by default.
+                let report_only = crate::pii::SHADOW_KINDS.contains(&h.kind);
+                all.push(Detection { start: h.start, end: h.end, kind: DetectionKind::Pii { kind: h.kind, region: h.region }, confidence: h.confidence, report_only });
             }
         }
         resolve(all)

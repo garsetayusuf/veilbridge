@@ -123,8 +123,7 @@ fn err_code(o: Outcome) -> String {
 }
 
 #[test]
-fn report_only_hits_are_counted_in_status_and_never_replaced() {
-    let dir = tempfile::tempdir().unwrap();
+fn report_only_hits_are_counted_in_status_and_never_replaced() {    let dir = tempfile::tempdir().unwrap();
     let mut core = open(dir.path());
 
     // A keyword assignment too short for the entropy rule: reported, not enforced.
@@ -143,6 +142,28 @@ fn report_only_hits_are_counted_in_status_and_never_replaced() {
     assert!(!format!("{status:?}").contains("hunter2hunt"), "status carries counts only");
     let counts = status.report_only.expect("counters are reported");
     assert_eq!(counts.get("keyword:password"), Some(&1));
+}
+
+#[test]
+fn shadow_pii_kinds_are_counted_in_status_and_never_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    core.enable_pii();
+
+    // A human parent key and a person's name: shadow until its measured gate passes.
+    let text = "Customer: Jane Doe\n";
+    let found = scan(&mut core, text).detections;
+    assert!(found.iter().any(|d| d.rule == "pii:name" && d.report_only), "{found:?}");
+    // Nothing is replaced.
+    let s = sanitize(&mut core, "s1", text);
+    assert_eq!(s.text, text);
+    assert!(s.replacements.is_empty());
+
+    // Status carries counts per rule id, never a value; real traffic counts too.
+    let status: StatusData = core.handle(Body::Status).into_data().unwrap();
+    assert!(!format!("{status:?}").contains("Jane Doe"), "status carries counts only");
+    let counts = status.report_only.expect("counters are reported");
+    assert_eq!(counts.get("pii:name"), Some(&2), "one from the scan, one from the sanitize");
 }
 
 /// The approval capability from the daemon's sealed home, as the dashboard (or the CLI

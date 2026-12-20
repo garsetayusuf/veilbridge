@@ -35,6 +35,8 @@ impl Rng {
 /// One generated text and what should be found in it. A negative has no spans.
 struct Sample {
     lang: &'static str,
+    /// What generated it: the kind for a positive, the text category for a negative.
+    cat: &'static str,
     text: String,
     /// (kind, start, end): the kind that must cover the span.
     spans: Vec<(&'static str, usize, usize)>,
@@ -43,11 +45,11 @@ struct Sample {
 fn positive(kind: &'static str, lang: &'static str, template: &str, value: &str) -> Sample {
     let text = template.replace("{}", value);
     let at = text.find(value).expect("the template holds the value");
-    Sample { lang, text, spans: vec![(kind, at, at + value.len())] }
+    Sample { lang, cat: kind, text, spans: vec![(kind, at, at + value.len())] }
 }
 
-fn negative(lang: &'static str, text: String) -> Sample {
-    Sample { lang, text, spans: Vec::new() }
+fn negative(lang: &'static str, cat: &'static str, text: String) -> Sample {
+    Sample { lang, cat, text, spans: Vec::new() }
 }
 
 // ---------------------------------------------------------------- names
@@ -118,8 +120,8 @@ const NAME_TEMPLATES: &[&str] = &[
     "Herr {}\n",
     "Bapak {}\n",
     "Ibu {}\n",
-    "Nama: {}\n",
-    "Name: {}\n",
+    "Nama pelanggan: {}\n",
+    "Customer name: {}\n",
     "Kontakt: {}\n",
     "Ansprechpartner: {}\n",
     "From: {} <person@acme-corp.io>\n",
@@ -296,15 +298,15 @@ fn negatives(per_lang: usize) -> Vec<Sample> {
     let mut out = Vec::new();
     for lang in LANGS {
         for i in 0..per_lang {
-            let text = match i % 6 {
-                0 => code_negative(&mut r),
-                1 => config_negative(&mut r),
-                2 => log_negative(&mut r, lang),
-                3 => ticket_negative(&mut r, lang),
-                4 => commit_negative(&mut r),
-                _ => manifest_negative(&mut r),
+            let (cat, text) = match i % 6 {
+                0 => ("code", code_negative(&mut r)),
+                1 => ("config", config_negative(&mut r)),
+                2 => ("log", log_negative(&mut r, lang)),
+                3 => ("ticket", ticket_negative(&mut r, lang)),
+                4 => ("commit", commit_negative(&mut r)),
+                _ => ("manifest", manifest_negative(&mut r)),
             };
-            out.push(negative(lang, text));
+            out.push(negative(lang, cat, text));
         }
     }
     out
@@ -361,6 +363,8 @@ fn overlaps(a: (usize, usize), b: (usize, usize)) -> bool {
 fn score(samples: &[Sample]) -> BTreeMap<(&'static str, &'static str), Counts> {
     let set = PiiSet::new();
     let mut by: BTreeMap<(&'static str, &'static str), Counts> = BTreeMap::new();
+    // The first false positives of each cell, printed so a number can be traced to a text.
+    let mut shown: BTreeMap<(&'static str, &'static str), usize> = BTreeMap::new();
     for s in samples {
         let hits = set.scan(s.text.as_bytes());
         // Every kind this sample could be scored for: the kinds it holds spans of, and
@@ -383,6 +387,11 @@ fn score(samples: &[Sample]) -> BTreeMap<(&'static str, &'static str), Counts> {
             for f in &found {
                 if !gold.iter().any(|g| overlaps(*f, *g)) {
                     c.fp += 1;
+                    let n = shown.entry((kind, s.lang)).or_default();
+                    if *n < 3 {
+                        *n += 1;
+                        eprintln!("FP {kind}/{}: {:?} in {:?}", s.lang, &s.text[f.0..f.1], s.text);
+                    }
                 }
             }
         }
@@ -412,6 +421,18 @@ fn the_corpus_has_at_least_200_positives_and_1000_negatives_per_kind_and_languag
             assert!(a < b && *b <= s.text.len(), "span {a}..{b} in {} bytes", s.text.len());
             assert!(s.text.is_char_boundary(*a) && s.text.is_char_boundary(*b));
         }
+    }
+}
+
+#[test]
+fn a_package_manifest_never_yields_a_name_or_an_address() {
+    let set = PiiSet::new();
+    let samples = corpus();
+    let manifests: Vec<&Sample> = samples.iter().filter(|s| s.cat == "manifest").collect();
+    assert!(manifests.len() >= 100, "only {} manifests", manifests.len());
+    for s in manifests {
+        let hits = set.scan(s.text.as_bytes());
+        assert!(!hits.iter().any(|h| h.kind == "name" || h.kind == "address"), "{:?} -> {hits:?}", s.text);
     }
 }
 

@@ -35,6 +35,11 @@ impl Core {
             // A report-only hit is shown by `scan --explain`, never replaced, unless
             // its rule is enforced.
             if d.report_only && !rules.enforces(&d.kind.rule_id()) {
+                // A shadow PII kind is counted from real traffic too (not only from an
+                // explicit scan), so `veilbridge status` shows what was seen.
+                if matches!(d.kind, DetectionKind::Pii { .. }) {
+                    *self.report_only.borrow_mut().entry(d.kind.rule_id()).or_default() += 1;
+                }
                 continue;
             }
             let (start, end) = char_boundaries(text, d.start, d.end);

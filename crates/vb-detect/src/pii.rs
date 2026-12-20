@@ -66,9 +66,15 @@ pub const KINDS: &[(&str, &str, &str)] = &[
     ("nhs", "GB", "ten digits, weighted mod 11 check digit"),
     ("btc_address", "--", "Bitcoin base58 address: version byte and double-SHA-256 checksum"),
     ("passport", "--", "a passport number shape only beside a passport keyword"),
-    ("address", "--", "a numbered street address with a capitalized street suffix"),
-    ("name", "--", "a name only after an honorific or an explicit name label"),
+    ("address", "--", "a numbered street address with a capitalized street suffix, a country format, or a mailing-context key (address, billing, shipping, Anschrift, Alamat) with an address-shaped value; never an IP or hex value"),
+    ("name", "--", "a name after an honorific, an explicit name label, or a human parent key (author, customer, contact, owner, patient, Nama pelanggan, ...); a bare `name:` is not matched"),
 ];
+
+/// Kinds that are detected and counted but not acted on until their measured gate
+/// passes (Track B). Their entity class when enforced is `use_only`, not `redact`:
+/// an agent must read and edit names and addresses, and the broker restores them
+/// inside a command.
+pub const SHADOW_KINDS: &[&str] = &["name", "address"];
 
 fn digits(s: &[u8]) -> Vec<u32> {
     s.iter().filter(|b| b.is_ascii_digit()).map(|b| u32::from(b - b'0')).collect()
@@ -801,12 +807,21 @@ fn sa_id_ok(d: &[u32]) -> bool {
     d.len() == 13 && luhn(d) && valid_date(2000, d[2] * 10 + d[3], d[4] * 10 + d[5])
 }
 
-/// A labelled name whose value is only a type or placeholder word (`first_name: String`)
-/// is code, not a person.
-fn name_is_a_type(hit: &str) -> bool {
-    const TYPE_WORDS: [&str; 18] = ["String", "Vec", "Option", "Result", "HashMap", "BTreeMap", "Boolean", "Integer", "Object", "Array", "Date", "Path", "Text", "Error", "Type", "Value", "Number", "Record"];
-    let value = hit.rsplit([':', '=']).next().unwrap_or(hit).trim().trim_matches(['"', '\'']);
+/// A value that is only type words (`String`, `Option String`) is code, not a person.
+fn value_is_a_type(value: &str) -> bool {
+    const TYPE_WORDS: &[&str] = &[
+        "String", "Vec", "Option", "Result", "HashMap", "BTreeMap", "Boolean", "Integer", "Object", "Array", "Date", "Path",
+        "Text", "Error", "Type", "Value", "Number", "Record", "Uuid", "Url", "Json", "Yaml", "Toml", "Config", "Builder",
+        "Factory", "Request", "Response", "Data", "Info", "Item", "Entry", "Node", "State", "Status", "Mode", "Kind", "Level",
+        "Event", "Message", "Id", "Key", "List", "Map", "Set", "Tree", "Queue", "Stack", "Pool", "Handle", "Ref", "Ptr", "Cell",
+    ];
     !value.is_empty() && value.split_whitespace().all(|word| TYPE_WORDS.contains(&word))
+}
+
+/// A labelled name whose value is only a type word (`first_name: String`) is code,
+/// not a person.
+fn name_is_a_type(hit: &str) -> bool {
+    value_is_a_type(hit.rsplit([':', '=']).next().unwrap_or(hit).trim().trim_matches(['"', '\'']))
 }
 
 /// One capitalized name token: a word, an initial with its period, or a hyphenated or
@@ -1328,8 +1343,7 @@ impl PiiSet {
                     push("btc_address", "--", start, i, 0.9);
                 }
                 _ => {}
-            }
-        }
+            }        }
     }
 
     fn hits_2(&self, data: &[u8]) -> Vec<PiiHit> {
@@ -1375,8 +1389,279 @@ impl PiiSet {
                 push("name", "--", m.start(), m.end(), 0.75);
             }
         }
+        for h in find_structured(data) {
+            push(h.kind, h.region, h.start, h.end, h.confidence);
+        }
         hits
     }
+}
+
+// ---------------------------------------------------------------- structured keys
+
+/// Keys (ASCII, matched case-insensitively) that make the value after them a
+/// person's name and/or an address. `name` is not one: it needs a parent
+/// (`customer_name`) and a bare `name:` is not a person.
+fn key_flags(word: &[u8]) -> Option<(bool, bool)> {
+    if word.is_empty() || word.len() > 24 {
+        return None;
+    }
+    let mut low = [0u8; 24];
+    let low = &mut low[..word.len()];
+    low.copy_from_slice(word);
+    low.make_ascii_lowercase();
+    let low: &[u8] = low;
+    Some(match low {
+        b"author" | b"ansprechpartner" | b"kunde" | b"pelanggan" | b"pemilik" | b"pasien" => (true, false),
+        b"customer" | b"contact" | b"owner" | b"patient" | b"client" | b"employee" | b"recipient" | b"guardian" | b"spouse" | b"witness" | b"tenant" | b"landlord" | b"buyer" | b"seller" | b"kontakt" => (true, true),
+        b"billing" | b"shipping" | b"delivery" | b"mailing" | b"postal" | b"address" | b"addr" | b"anschrift" | b"adresse" | b"alamat" | b"lieferadresse" | b"rechnungsadresse" | b"wohnadresse" => (false, true),
+        b"full" | b"first" | b"last" | b"legal" | b"middle" | b"surname" | b"vorname" | b"nachname" => (true, false),
+        _ => return None,
+    })
+}
+
+/// The word ending at `end`, skipping spaces before it.
+fn word_before(data: &[u8], mut end: usize) -> Option<(usize, usize)> {
+    while end > 0 && matches!(data[end - 1], b' ' | b'\t') {
+        end -= 1;
+    }
+    let stop = end;
+    while end > 0 && is_word(data[end - 1]) {
+        end -= 1;
+    }
+    (end < stop).then_some((end, stop))
+}
+
+/// The longest valid UTF-8 prefix of `b`.
+fn utf8_prefix(b: &[u8]) -> &str {
+    match std::str::from_utf8(b) {
+        Ok(s) => s,
+        Err(e) => std::str::from_utf8(&b[..e.valid_up_to()]).unwrap_or(""),
+    }
+}
+
+/// The flags of the key ending at `w1`: a key word, or a value word decided by its
+/// parent (`customer_name`, `Ship to`).
+fn key_context(data: &[u8], w1: (usize, usize)) -> Option<(bool, bool)> {
+    let word = &data[w1.0..w1.1];
+    if word.eq_ignore_ascii_case(b"name") || word.eq_ignore_ascii_case(b"nama") {
+        // A bare `name:` is not a person: the parent decides.
+        let parent = word_before(data, w1.0)?;
+        return key_flags(&data[parent.0..parent.1]).map(|(n, _)| (n, false));
+    }
+    if word.eq_ignore_ascii_case(b"to") || word.eq_ignore_ascii_case(b"ke") {
+        // "Ship to:", "Kirim ke:" are mailing keys.
+        let parent = word_before(data, w1.0)?;
+        let p = &data[parent.0..parent.1];
+        let mailing = p.eq_ignore_ascii_case(b"ship")
+            || p.eq_ignore_ascii_case(b"send")
+            || p.eq_ignore_ascii_case(b"deliver")
+            || p.eq_ignore_ascii_case(b"kirim")
+            || p.eq_ignore_ascii_case(b"mail");
+        return mailing.then_some((false, true));
+    }
+    key_flags(word)
+}
+
+/// A person-name value at `from`: one to four capitalized tokens (letters, with
+/// `'`, `’`, `-` and `.` inside), at most 64 bytes, and plausible as a name.
+fn name_value(data: &[u8], from: usize) -> Option<(usize, usize)> {
+    let mut i = from;
+    while i < data.len() && matches!(data[i], b' ' | b'\t') {
+        i += 1;
+    }
+    if matches!(data.get(i), Some(b'"' | b'\'')) {
+        i += 1;
+    }
+    let start = i;
+    let s = utf8_prefix(&data[start..(start + 160).min(data.len())]);
+    let mut tokens: Vec<(usize, usize)> = Vec::new();
+    let mut chars = s.char_indices().peekable();
+    loop {
+        while chars.peek().is_some_and(|&(_, c)| c == ' ' || c == '\t') {
+            chars.next();
+        }
+        let Some(&(off, c)) = chars.peek() else { break };
+        if !c.is_uppercase() || tokens.len() == 4 {
+            break;
+        }
+        let mut end = off + c.len_utf8();
+        chars.next();
+        while let Some(&(o, c)) = chars.peek() {
+            if c.is_alphabetic() || matches!(c, '\'' | '’' | '-' | '.') {
+                end = o + c.len_utf8();
+                chars.next();
+            } else {
+                break;
+            }
+        }
+        while end > off + 1 && matches!(s.as_bytes()[end - 1], b'.' | b'-') {
+            end -= 1;
+        }
+        tokens.push((off, end));
+    }
+    let first = tokens.first()?.0;
+    let last = tokens.last()?.1;
+    let value = &s[first..last];
+    // A call, path or field right after the value is code, not prose:
+    // `author: Foo(`, `Owner = Jones::new`, `Shipping.new`.
+    let code_after = match data.get(start + last) {
+        Some(b'(' | b'[' | b':' | b'_') => true,
+        Some(b'.') => data.get(start + last + 1).is_some_and(u8::is_ascii_alphanumeric),
+        _ => false,
+    };
+    if !plausible_name(value) || code_after {
+        return None;
+    }
+    Some((start + first, start + last))
+}
+
+/// Whether a capitalized token run reads as a person's name rather than a type, a
+/// log level, a placeholder or an acronym.
+fn plausible_name(v: &str) -> bool {
+    if v.is_empty() || v.len() > 64 || value_is_a_type(v) {
+        return false;
+    }
+    // Words that are never part of a person's name.
+    const STOP: &[&str] = &[
+        "error", "warning", "warn", "info", "debug", "trace", "true", "false", "null", "none", "nil", "ok", "err", "some", "panic",
+        "fatal", "note", "todo", "tbd", "fixme", "unknown", "example", "the", "this", "that", "if", "else", "for", "while", "match",
+        "use", "impl", "struct", "enum", "trait", "fn", "main", "default", "new", "read", "write", "open", "close", "start", "stop",
+        "enabled", "disabled", "active", "inactive", "pending", "success", "failed", "request", "response", "http", "https", "json",
+        "yaml", "toml", "utf", "ascii", "url", "api", "db", "sql", "cpu", "gpu", "usb", "tcp", "udp", "ip", "uuid", "sha", "md5",
+        "aes", "rsa", "jwt", "html", "css", "xml", "pdf", "csv", "log", "env", "src", "lib", "bin", "tmp", "var", "etc", "opt",
+        "home", "root", "admin", "user", "foo", "bar", "baz", "test", "localhost", "server", "client", "worker", "queue", "cache",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march", "april",
+        "may", "june", "july", "august", "september", "october", "november", "december",
+    ];
+    if v.split_whitespace().any(|t| STOP.contains(&t.to_ascii_lowercase().as_str())) {
+        return false;
+    }
+    // Acronyms and shouted words ("API GATEWAY", "JOHN DOE") carry no lowercase.
+    v.chars().any(|c| c.is_lowercase())
+}
+
+/// An address value at `from`: the rest of the line (at most 160 bytes), at least
+/// 8 bytes, with a letter and a digit, never an IP, hex or URL, and an address
+/// signal (a street suffix, a postal code or a house-number marker).
+fn address_value(data: &[u8], from: usize) -> Option<(usize, usize)> {
+    let mut i = from;
+    while i < data.len() && matches!(data[i], b' ' | b'\t') {
+        i += 1;
+    }
+    if matches!(data.get(i), Some(b'"' | b'\'')) {
+        i += 1;
+    }
+    let start = i;
+    let end = (start + 160).min(data.len());
+    let line_end = data[start..end].iter().position(|&b| b == b'\n' || b == b'\r').map_or(end, |p| start + p);
+    let mut stop = line_end;
+    while stop > start && matches!(data[stop - 1], b' ' | b'\t' | b'"' | b'\'' | b',' | b';') {
+        stop -= 1;
+    }
+    let v = &data[start..stop];
+    address_like(v).then_some((start, stop))
+}
+
+fn address_like(v: &[u8]) -> bool {
+    if v.len() < 8 || !v.iter().any(u8::is_ascii_digit) || !v.iter().any(u8::is_ascii_alphabetic) {
+        return false;
+    }
+    let lower = String::from_utf8_lossy(v).to_lowercase();
+    if lower.starts_with("0x") || lower.contains("://") || lower.starts_with("http") {
+        return false;
+    }
+    // A dotted run of digits (an IP or a version) and a colon-hex run are not addresses.
+    if v.iter().all(|&b| b.is_ascii_digit() || matches!(b, b'.' | b' ' | b'-')) {
+        return false;
+    }
+    if v.iter().all(|&b| b.is_ascii_hexdigit() || matches!(b, b':' | b'.' | b'-')) {
+        return false;
+    }
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    const SUFFIX: &[&str] = &[
+        "street", "st", "avenue", "ave", "road", "rd", "boulevard", "blvd", "lane", "ln", "drive", "dr", "court", "ct", "way",
+        "place", "pl", "terrace", "ter", "parkway", "pkwy", "circle", "cir", "highway", "hwy", "square", "sq", "loop", "trail",
+        "trl", "straße", "strasse", "str", "weg", "allee", "platz", "gasse", "ring", "damm", "jl", "jalan",
+    ];
+    if words.iter().any(|w| SUFFIX.contains(w)) {
+        return true;
+    }
+    // A postal code (five digits alone, a US state plus ZIP, a UK postcode) or a
+    // house-number marker ("No. 12", "Nr. 4").
+    if words.iter().any(|w| w.len() == 5 && w.bytes().all(|b| b.is_ascii_digit())) {
+        return true;
+    }
+    if words.windows(2).any(|p| p[0].len() == 2 && p[1].len() == 5 && p[0].bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_lowercase()) && p[1].bytes().all(|b| b.is_ascii_digit())) {
+        return true;
+    }
+    if words.windows(2).any(|p| matches!(p[0], "no" | "nr") && p[1].bytes().all(|b| b.is_ascii_digit())) {
+        return true;
+    }
+    // A UK postcode split at its space: SW1A 2AA.
+    words.windows(2).any(|p| {
+        let a = p[0].as_bytes();
+        let b = p[1].as_bytes();
+        a.len() >= 2 && a.len() <= 4 && a[0].is_ascii_alphabetic() && a.iter().all(u8::is_ascii_alphanumeric)
+            && b.len() == 3 && b[0].is_ascii_digit() && b[1..].iter().all(u8::is_ascii_alphabetic)
+    })
+}
+
+/// Whether the document is a package manifest, read from its content (a scan has no
+/// file name). A structured `author`/`owner` there is project metadata, not a
+/// person's private data.
+fn manifest_like(data: &[u8]) -> bool {
+    const MARKERS: &[&[u8]] = &[
+        b"\"dependencies\"",
+        b"\"devDependencies\"",
+        b"\"peerDependencies\"",
+        b"[package]",
+        b"[dependencies]",
+        b"[project]",
+        b"[tool.",
+        b"lockfileVersion",
+        b"\"require\"",
+        b"\"autoload\"",
+        b"[[package]]",
+        b"source \"https://rubygems.org\"",
+        b"\ngo 1.",
+    ];
+    MARKERS.iter().any(|m| memchr::memmem::find(data, m).is_some())
+}
+
+/// Name and address values behind a human or mailing key: `author: Jane Doe`,
+/// `billing_address: 123 Main St`, `Anschrift: Hauptstraße 12, 10115 Berlin`.
+fn find_structured(data: &[u8]) -> Vec<PiiHit> {
+    let mut hits = Vec::new();
+    let mut manifest: Option<bool> = None;
+    for pos in memchr::memchr2_iter(b':', b'=', data) {
+        let Some((w1s, w1e)) = word_before(data, pos) else { continue };
+        let Some((name_ok, addr_ok)) = key_context(data, (w1s, w1e)) else { continue };
+        let in_manifest = match manifest {
+            Some(v) => v,
+            None => {
+                let v = manifest_like(data);
+                manifest = Some(v);
+                v
+            }
+        };
+        if in_manifest {
+            continue;
+        }
+        let mut found = false;
+        if name_ok
+            && let Some((a, b)) = name_value(data, pos + 1)
+        {
+            hits.push(PiiHit { kind: "name", region: "--", start: a, end: b, confidence: 0.7 });
+            found = true;
+        }
+        if !found
+            && addr_ok
+            && let Some((a, b)) = address_value(data, pos + 1)
+        {
+            hits.push(PiiHit { kind: "address", region: "--", start: a, end: b, confidence: 0.7 });
+        }
+    }
+    hits
 }
 
 /// Where two hits overlap, keep the one with the higher confidence (then the longer).
@@ -1498,6 +1783,42 @@ mod tests {
         }
         for text in ["name: foo", "filename: main.rs", r#"customer_name = """#, "the quick brown fox", "Name: x", "first_name: String", "last_name: Option"] {
             assert!(!kinds(text).contains(&"name"), "{text} -> {:?}", kinds(text));
+        }
+    }
+
+    #[test]
+    fn structured_keys_need_a_human_parent_and_skip_manifests() {
+        for (text, kind) in [
+            ("Customer: Jane Doe\n", "name"),
+            ("author: Jane Doe\n", "name"),
+            ("customer_name = \"Jane Doe\"\n", "name"),
+            ("Nama pelanggan: Budi Santoso\n", "name"),
+            ("Kontakt: Jürgen Müller\n", "name"),
+            ("Anschrift: Hauptstraße 12, 10115 Berlin\n", "address"),
+            ("billing_address: 123 Main Street, Springfield, IL 62704\n", "address"),
+            ("Alamat: Jl. Sudirman No. 45, Jakarta 10310\n", "address"),
+            ("contact: Grace Hopper\n", "name"),
+        ] {
+            assert!(kinds(text).contains(&kind), "{text:?} -> {:?}", kinds(text));
+        }
+        for text in [
+            // A bare `name:` is not a person.
+            "name: Jane Doe\n",
+            "name = \"Jane Doe\"\n",
+            "first_name: String\n",
+            "address: 0x7ffd5e3a\n",
+            "address: 127.0.0.1\n",
+            "address: 2001:db8::1\n",
+            "address: https://example.com/x\n",
+            "author: TODO\n",
+            "owner: platform-team\n",
+            "contact = customer.name\n",
+            "owner: None\n",
+            // A package manifest's author is project metadata, not a person's data.
+            "{\"name\": \"widget\", \"author\": \"Jane Doe\", \"dependencies\": {\"left-pad\": \"1\"}}\n",
+            "[package]\nname = \"widget\"\nauthors = [\"Jane Doe <jane@example.com>\"]\n[dependencies]\nserde = \"1\"\n",
+        ] {
+            assert!(!kinds(text).contains(&"name") && !kinds(text).contains(&"address"), "{text:?} -> {:?}", kinds(text));
         }
     }
 

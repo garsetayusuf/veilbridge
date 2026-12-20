@@ -6,6 +6,10 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ## [Unreleased]
 
+### Changed
+
+- **Names and addresses are shadow kinds:** they are still detected, but they are counted (`veilbridge status`, per rule id) and shown (`scan --explain`) instead of being replaced or blocked, until their measured precision gate passes. Structured keys with a human parent (`author:`, `Customer:`, `Kontakt:`, `Nama pelanggan:`) and mailing keys (`billing_address:`, `Anschrift:`, `Alamat:`, `Ship to:`, `Kirim ke:`) now feed them; package manifests are excluded and a bare `name:` is still not matched. The default class when enforced is `use_only` for names and addresses (an agent must read and edit them), `redact` for identity-style personal data.
+
 ### Added
 
 - **`veilbridge scan --explain`** names the rule behind each detection (`provider-format:github-token`, `entropy`, `known-value`, `pii:iban`, ...): kinds, offsets and rule ids only, never a value, and never a known secret's name. The JSON scan view carries the rule too.

@@ -870,12 +870,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Approvals(ApprovalsCommand::Approve { id }) => {
-            let d: vb_ipc::ApprovalData = call(&home, Body::ApprovalDecide { approval_id: id, approve: true })?;
+            // Approving restores a secret, so it must be the human's act: a terminal (the
+            // agent has none) and the daemon's sealed key. The dashboard is the other way.
+            if !std::io::stdin().is_terminal() {
+                bail!("approving needs an interactive terminal: run it yourself in one, or use the dashboard's Approvals page");
+            }
+            let capability = std::fs::read_to_string(home.join(vb_core::APPROVAL_KEY_FILE)).context("the daemon's approval key is missing; is the daemon running?")?;
+            let d: vb_ipc::ApprovalData = call(&home, Body::ApprovalDecide { approval_id: id, approve: true, capability: capability.trim().to_string() })?;
             println!("approval request {} is {}", d.id, d.status);
             Ok(ExitCode::SUCCESS)
         }
         Command::Approvals(ApprovalsCommand::Deny { id }) => {
-            let d: vb_ipc::ApprovalData = call(&home, Body::ApprovalDecide { approval_id: id, approve: false })?;
+            // Denying restores nothing: no terminal or key is needed.
+            let d: vb_ipc::ApprovalData = call(&home, Body::ApprovalDecide { approval_id: id, approve: false, capability: String::new() })?;
             println!("approval request {} is {}", d.id, d.status);
             Ok(ExitCode::SUCCESS)
         }
@@ -1103,7 +1110,7 @@ pub(crate) fn sh_quote(p: &Path) -> String {
 
 fn protected_files(home: &Path) -> Vec<PathBuf> {
     let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
-    ["root.key", "vault.db", "vault.db-wal", "vault.db-shm", vb_core::APPROVALS_FILE, vb_core::DISPLAY_POLICY_FILE, vb_core::policy::USER_POLICY_FILE, dashboard::ACCOUNT_FILE]
+    ["root.key", "vault.db", "vault.db-wal", "vault.db-shm", vb_core::APPROVALS_FILE, vb_core::APPROVAL_KEY_FILE, vb_core::DISPLAY_POLICY_FILE, vb_core::policy::USER_POLICY_FILE, dashboard::ACCOUNT_FILE]
         .iter()
         .map(|n| home.join(n))
         .collect()

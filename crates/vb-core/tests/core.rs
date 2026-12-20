@@ -33,6 +33,12 @@ fn err_code(o: Outcome) -> String {
     }
 }
 
+/// The approval capability from the daemon's sealed home, as the dashboard (or the CLI
+/// in a terminal) reads it.
+fn capability(home: &Path) -> String {
+    std::fs::read_to_string(home.join(vb_core::APPROVAL_KEY_FILE)).unwrap().trim().to_string()
+}
+
 fn display(core: &mut Core, project: &str, session: &str, text: &str) -> vb_ipc::DisplayData {
     core.handle(Body::Display { project: project.into(), session: session.into(), text: text.into() }).into_data().unwrap()
 }
@@ -693,7 +699,7 @@ fn human_only_mode_refuses_alias_restoration_but_runs_plain_commands() {
     assert!(req.command.contains("<S1>") && !req.command.contains(KEY), "{}", req.command);
     assert!(req.env.is_empty());
     // Deny it: the second attempt needs a fresh request.
-    let decided: vb_ipc::ApprovalData = core.handle(Body::ApprovalDecide { approval_id: id, approve: false }).into_data().unwrap();
+    let decided: vb_ipc::ApprovalData = core.handle(Body::ApprovalDecide { approval_id: id, approve: false, capability: String::new() }).into_data().unwrap();
     assert_eq!(decided.status, "denied");
     assert_eq!(
         err_code(core.handle(Body::ExecApproved { approval_id: id, project: p.into(), session: "s1".into(), cwd: String::new(), argv: vec!["/bin/echo".into(), "<S1>".into()], env: vec![] })),
@@ -702,7 +708,7 @@ fn human_only_mode_refuses_alias_restoration_but_runs_plain_commands() {
     // Approve a fresh request: ExecApproved runs once and output is sanitized.
     assert_eq!(err_code(exec(&mut core, p, "s1", &["/bin/echo", "<S1>"])), code::APPROVAL_REQUIRED);
     let id2 = core.handle(Body::ApprovalList).into_data::<vb_ipc::ApprovalListData>().unwrap().approvals.last().unwrap().id;
-    let ok: vb_ipc::ApprovalData = core.handle(Body::ApprovalDecide { approval_id: id2, approve: true }).into_data().unwrap();
+    let ok: vb_ipc::ApprovalData = core.handle(Body::ApprovalDecide { approval_id: id2, approve: true, capability: capability(&home) }).into_data().unwrap();
     assert_eq!(ok.status, "approved");
     let ran = core
         .handle(Body::ExecApproved { approval_id: id2, project: p.into(), session: "s1".into(), cwd: String::new(), argv: vec!["/bin/echo".into(), "<S1>".into()], env: vec![] })
@@ -726,6 +732,42 @@ fn human_only_mode_refuses_alias_restoration_but_runs_plain_commands() {
     // A broken policy fails closed for restoration too.
     std::fs::write(home.join("policy.toml"), "mode = \"bogus\"\n").unwrap();
     assert_eq!(err_code(exec(&mut core, p, "s1", &["/bin/echo", "<S1>"])), code::INTERNAL);
+}
+
+#[test]
+fn a_socket_client_cannot_self_approve_a_human_only_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let p = project.to_str().unwrap();
+    let mut core = Core::open(&home).unwrap();
+    add(&mut core, "KEY", KEY, "use_only");
+    let clean = core.handle(Body::Sanitize { project: p.into(), session: "s1".into(), text: format!("k {KEY}") }).into_data::<SanitizeData>().unwrap().text;
+    let alias = clean.trim_start_matches("k ").to_string();
+    std::fs::write(home.join("policy.toml"), "mode = \"human_only\"\n").unwrap();
+    assert_eq!(err_code(exec(&mut core, p, "s1", &["/bin/echo", &alias])), code::APPROVAL_REQUIRED);
+    let id = core.handle(Body::ApprovalList).into_data::<vb_ipc::ApprovalListData>().unwrap().approvals.last().unwrap().id;
+
+    // The agent speaks the same socket: a missing or guessed key is refused...
+    for capability in [String::new(), "0".repeat(64)] {
+        assert_eq!(err_code(core.handle(Body::ApprovalDecide { approval_id: id, approve: true, capability })), code::NOT_PERMITTED);
+    }
+    // ...so the request stays pending and ExecApproved refuses it.
+    let approved = |core: &mut Core, id: u64| {
+        err_code(core.handle(Body::ExecApproved { approval_id: id, project: p.into(), session: "s1".into(), cwd: String::new(), argv: vec!["/bin/echo".into(), alias.clone()], env: vec![] }))
+    };
+    assert_eq!(approved(&mut core, id), code::NOT_PERMITTED);
+
+    // The human-driven channel reads the sealed key and approves.
+    let decided: vb_ipc::ApprovalData = core.handle(Body::ApprovalDecide { approval_id: id, approve: true, capability: capability(&home) }).into_data().unwrap();
+    assert_eq!(decided.status, "approved");
+
+    // Denying needs no key: it only takes the request away.
+    assert_eq!(err_code(exec(&mut core, p, "s1", &["/bin/echo", &alias])), code::APPROVAL_REQUIRED);
+    let id = core.handle(Body::ApprovalList).into_data::<vb_ipc::ApprovalListData>().unwrap().approvals.last().unwrap().id;
+    let denied: vb_ipc::ApprovalData = core.handle(Body::ApprovalDecide { approval_id: id, approve: false, capability: String::new() }).into_data().unwrap();
+    assert_eq!(denied.status, "denied");
 }
 
 #[test]
@@ -860,7 +902,7 @@ fn approvals_survive_a_daemon_restart_and_ids_continue() {
     assert_eq!((list.approvals[0].id, list.approvals[0].status.as_str()), (id, "pending"));
 
     // A decision persists too.
-    let decided: vb_ipc::ApprovalData = core.handle(Body::ApprovalDecide { approval_id: id, approve: true }).into_data().unwrap();
+    let decided: vb_ipc::ApprovalData = core.handle(Body::ApprovalDecide { approval_id: id, approve: true, capability: capability(&home) }).into_data().unwrap();
     assert_eq!(decided.status, "approved");
     drop(core);
     let mut core = Core::open(&home).unwrap();

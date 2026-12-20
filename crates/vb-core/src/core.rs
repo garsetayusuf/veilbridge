@@ -74,6 +74,10 @@ fn rss_bytes() -> u64 {
 /// The file in the daemon home where pending approvals survive a daemon restart.
 pub const APPROVALS_FILE: &str = "approvals.json";
 
+/// The capability an approval must present: a random key only the daemon writes, in the
+/// sealed home. The agent's sandbox cannot read it, so the agent cannot approve itself.
+pub const APPROVAL_KEY_FILE: &str = "approvals.key";
+
 /// One pending human-only restore request; keeps no secret values (argv/env hold
 /// placeholders and environment names only, as the caller sent them).
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -115,6 +119,8 @@ pub struct Core {
     /// Human-only restore requests awaiting a user decision (bounded, in memory).
     pub(crate) approvals: std::cell::RefCell<Vec<PendingApproval>>,
     next_approval: std::cell::Cell<u64>,
+    /// The capability a human-driven channel presents to approve (see [`APPROVAL_KEY_FILE`]).
+    approval_key: zeroize::Zeroizing<String>,
 }
 
 impl Core {
@@ -128,6 +134,7 @@ impl Core {
         ensure_private_file(&home.join(crate::display::DISPLAY_POLICY_FILE))?;
         // Approvals outlive a daemon restart; the file is private and sealed like the policy.
         ensure_private_file(&home.join(APPROVALS_FILE))?;
+        let approval_key = load_or_create_approval_key(home)?;
         let (approvals, next_approval) = load_approvals(home);
         let key = load_or_create_root_key(&home.join("root.key"))?;
         let mut raw = *key;
@@ -152,6 +159,7 @@ impl Core {
             load_failed: report.failed,
             approvals: std::cell::RefCell::new(approvals),
             next_approval: std::cell::Cell::new(next_approval),
+            approval_key,
         };
         core.reindex();
         Ok(core)
@@ -332,9 +340,9 @@ impl Core {
                 Some(d) => Outcome::ok(&d),
                 None => Outcome::err(code::NOT_FOUND, format!("no approval request {approval_id}")),
             },
-            Body::ApprovalDecide { approval_id, approve } => match self.approval_decide(approval_id, approve) {
-                Some(d) => Outcome::ok(&d),
-                None => Outcome::err(code::NOT_FOUND, format!("no approval request {approval_id}")),
+            Body::ApprovalDecide { approval_id, approve, capability } => match self.approval_decide(approval_id, approve, &capability) {
+                Ok(d) => Outcome::ok(&d),
+                Err(outcome) => outcome,
             },
             Body::Discover { root, home } => {
                 let found = candidates(Path::new(&root), home.as_deref().map(Path::new));
@@ -428,17 +436,28 @@ impl Core {
         self.approvals.borrow().iter().find(|a| a.id == id).map(|a| vb_ipc::ApprovalData { id: a.id, status: a.status.clone() })
     }
 
-    pub(crate) fn approval_decide(&self, id: u64, approve: bool) -> Option<vb_ipc::ApprovalData> {
+    pub(crate) fn approval_decide(&self, id: u64, approve: bool, capability: &str) -> Result<vb_ipc::ApprovalData, Outcome> {
         self.expire_approvals();
+        // Approving is the human's act. The key is in the sealed home, so a plain socket
+        // client (the agent, or a command it runs) has no way to present it. Denying is
+        // always allowed: it only takes the request away.
+        if approve && !same_key(capability, &self.approval_key) {
+            return Err(Outcome::err(
+                code::NOT_PERMITTED,
+                "an approval must come from the dashboard or from `veilbridge approvals approve` in a terminal",
+            ));
+        }
         let mut approvals = self.approvals.borrow_mut();
-        let a = approvals.iter_mut().find(|a| a.id == id)?;
+        let Some(a) = approvals.iter_mut().find(|a| a.id == id) else {
+            return Err(Outcome::err(code::NOT_FOUND, format!("no approval request {id}")));
+        };
         if a.status == "pending" {
             a.status = if approve { "approved" } else { "denied" }.to_string();
         }
         let data = vb_ipc::ApprovalData { id: a.id, status: a.status.clone() };
         drop(approvals);
         self.save_approvals();
-        Some(data)
+        Ok(data)
     }
 
     /// An approval is single-use and bound to the exact request it was shown for.
@@ -603,6 +622,36 @@ fn ensure_private_file(path: &Path) -> std::io::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
         Err(e) => Err(e),
     }
+}
+
+/// Compare two capabilities without an early exit on the first differing byte.
+fn same_key(given: &str, expected: &str) -> bool {
+    given.len() == expected.len() && given.bytes().zip(expected.bytes()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
+}
+
+/// The approval capability: read it, or mint one (32 random bytes as hex) on first start.
+/// Private like the key file; the agent's seal keeps it out of the agent's reach.
+fn load_or_create_approval_key(home: &Path) -> std::io::Result<zeroize::Zeroizing<String>> {
+    let path = home.join(APPROVAL_KEY_FILE);
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        let text = text.trim().to_string();
+        if text.len() >= 32 {
+            return Ok(zeroize::Zeroizing::new(text));
+        }
+    }
+    let mut raw = [0u8; 32];
+    getrandom::fill(&mut raw).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let key: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    use std::io::Write as _;
+    opts.open(&path)?.write_all(key.as_bytes())?;
+    Ok(zeroize::Zeroizing::new(key))
 }
 
 /// The saved approvals and the next id, which continues after the highest stored one.

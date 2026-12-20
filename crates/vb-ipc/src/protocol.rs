@@ -83,8 +83,10 @@ pub enum Body {
     ApprovalList,
     /// The status of one approval request.
     ApprovalStatus { approval_id: u64 },
-    /// Approve or deny one pending human-only restore.
-    ApprovalDecide { approval_id: u64, approve: bool },
+    /// Approve or deny one pending human-only restore. `capability` is the daemon's
+    /// approval key, held in its sealed home: only a channel a human drives (the
+    /// dashboard, or the CLI in a terminal) can read it and approve. Denying needs none.
+    ApprovalDecide { approval_id: u64, approve: bool, capability: String },
 }
 
 impl fmt::Debug for Body {
@@ -113,7 +115,7 @@ impl fmt::Debug for Body {
             Body::ExecApproved { argv, env, .. } => write!(f, "ExecApproved {{ argv: {} items, env: {} items }}", argv.len(), env.len()),
             Body::ApprovalList => write!(f, "ApprovalList"),
             Body::ApprovalStatus { approval_id } => write!(f, "ApprovalStatus {{ approval_id: {approval_id} }}"),
-            Body::ApprovalDecide { approval_id, approve } => write!(f, "ApprovalDecide {{ approval_id: {approval_id}, approve: {approve} }}"),
+            Body::ApprovalDecide { approval_id, approve, .. } => write!(f, "ApprovalDecide {{ approval_id: {approval_id}, approve: {approve} }}"),
             Body::Discover { root, .. } => write!(f, "Discover {{ root: {root:?} }}"),
         }
     }

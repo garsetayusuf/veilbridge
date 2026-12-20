@@ -13,6 +13,7 @@ mod sanitize;
 mod sessions;
 
 pub use core::Core;
+pub use core::APPROVAL_KEY_FILE;
 pub use core::APPROVALS_FILE;
 pub use display::DISPLAY_POLICY_FILE;
 pub use error::CoreError;

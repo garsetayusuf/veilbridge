@@ -171,16 +171,21 @@ fn fake_daemon(home: &Path) -> vb_ipc::Server {
                 Some(a) => vb_ipc::Outcome::ok(&vb_ipc::ApprovalData { id: a.id, status: a.status.clone() }),
                 None => vb_ipc::Outcome::err("not_found", format!("no approval request {id}")),
             },
-            vb_ipc::Body::ApprovalDecide { approval_id: id, approve } => {
-                let mut list = approval_store.lock().unwrap();
-                match list.iter_mut().find(|a| a.id == id) {
-                    Some(a) => {
-                        if a.status == "pending" {
-                            a.status = if approve { "approved".into() } else { "denied".into() };
+            vb_ipc::Body::ApprovalDecide { approval_id: id, approve, capability } => {
+                // Like the real daemon: an approval needs the key from the sealed home.
+                if approve && capability != "dashboard-test-capability" {
+                    vb_ipc::Outcome::err("not_permitted", "an approval must come from the dashboard or from `veilbridge approvals approve` in a terminal")
+                } else {
+                    let mut list = approval_store.lock().unwrap();
+                    match list.iter_mut().find(|a| a.id == id) {
+                        Some(a) => {
+                            if a.status == "pending" {
+                                a.status = if approve { "approved".into() } else { "denied".into() };
+                            }
+                            vb_ipc::Outcome::ok(&vb_ipc::ApprovalData { id: a.id, status: a.status.clone() })
                         }
-                        vb_ipc::Outcome::ok(&vb_ipc::ApprovalData { id: a.id, status: a.status.clone() })
+                        None => vb_ipc::Outcome::err("not_found", format!("no approval request {id}")),
                     }
-                    None => vb_ipc::Outcome::err("not_found", format!("no approval request {id}")),
                 }
             }
             _ => vb_ipc::Outcome::err("not_supported", "the dashboard only asks for status, the secret list and the token list"),
@@ -1506,6 +1511,8 @@ fn approvals_are_listed_and_decided_through_the_dashboard_api() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let _daemon = fake_daemon(&home);
+    // The key the daemon writes into its sealed home; the dashboard reads it to approve.
+    std::fs::write(home.join("approvals.key"), "dashboard-test-capability").unwrap();
     let dashboard = start_dashboard(&home);
     let auth = bearer(&dashboard.token);
 

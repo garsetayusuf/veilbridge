@@ -923,7 +923,10 @@ async fn api_approval_decide(State(state): State<Arc<AppState>>, headers: Header
         return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
     }
     let Ok(req) = serde_json::from_slice::<ApprovalDecideRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
-    proxy::<vb_ipc::ApprovalData>(state, IpcBody::ApprovalDecide { approval_id: req.id, approve: req.approve }).await
+    // The daemon accepts an approval only with the key from its sealed home. The
+    // dashboard is a human-driven channel that can read it; the sandboxed agent cannot.
+    let capability = std::fs::read_to_string(state.home.join(vb_core::APPROVAL_KEY_FILE)).unwrap_or_default().trim().to_string();
+    proxy::<vb_ipc::ApprovalData>(state, IpcBody::ApprovalDecide { approval_id: req.id, approve: req.approve, capability }).await
 }
 
 /// Find secrets in text and describe them. Only the daemon's value-free views come back.

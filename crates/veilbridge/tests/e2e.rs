@@ -382,10 +382,16 @@ fn human_only_exec_waits_for_an_approval_and_then_runs_once() {
         assert!(Instant::now() < deadline, "no pending approval appeared: {listing}");
         std::thread::sleep(Duration::from_millis(100));
     };
-    // Approve it from the CLI; the waiting exec resumes and runs once.
+    // Approve it from a human channel (what the dashboard or a terminal CLI does): the
+    // daemon's sealed key, presented over its socket. The waiting exec then runs once.
+    let capability = std::fs::read_to_string(home.join("approvals.key")).unwrap().trim().to_string();
+    let mut client = vb_ipc::Client::connect(&home.join("daemon.sock")).unwrap();
+    let decided = client.call(vb_ipc::Body::ApprovalDecide { approval_id: id, approve: true, capability }).unwrap();
+    assert!(matches!(decided, vb_ipc::Outcome::Ok { .. }), "{decided:?}");
+    // The CLI itself only approves from an interactive terminal, which an agent has not.
     let o = cli(&home, &["approvals", "approve", &id.to_string()], "");
-    assert_eq!(code(&o), 0, "{}", err(&o));
-    assert!(out(&o).contains("approved"), "{}", out(&o));
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    assert!(err(&o).contains("interactive terminal"), "{}", err(&o));
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
     let stdout = String::from_utf8_lossy(&output.stdout);

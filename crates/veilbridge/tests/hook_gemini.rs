@@ -139,6 +139,17 @@ fn a_failure_answers_in_geminis_own_block_shape_not_a_bare_exit_2() {
 }
 
 #[test]
+fn a_secret_in_a_request_key_is_denied() {
+    let (_d, home, _daemon) = setup();
+    let event = with(base("BeforeModel"), json!({"llm_request": {(KEY): "x", "model": "m"}}));
+    let (out, code) = hook(&home, &event);
+    assert_eq!(code, 0);
+    let out = out.expect("a decision");
+    assert_eq!(out["decision"], "deny", "{out}");
+    assert!(!out.to_string().contains(KEY), "{out}");
+}
+
+#[test]
 fn install_writes_four_events_into_the_gemini_settings_and_uninstall_removes_only_ours() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");

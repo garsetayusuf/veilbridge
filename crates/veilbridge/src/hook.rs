@@ -387,6 +387,15 @@ fn on_pre_tool(agent: Agent, input: &Value, tool: &str, project: &str, session: 
 }
 
 fn on_post_tool(agent: Agent, mut response: Value, tool: &str, project: &str, session: &str, daemon: &mut dyn Daemon) -> HookResult {
+    // A key cannot be rewritten, so a detection in one withholds the whole result.
+    if let Err(why) = check_keys(&response, project, daemon) {
+        let reason = format!("Veilbridge withheld this {tool} output because {why}");
+        return if agent.replaces_result_with_text() {
+            HookResult::json(json!({ "decision": if agent == Agent::Gemini { "deny" } else { "block" }, "reason": reason }))
+        } else {
+            HookResult::json(json!({ "hookSpecificOutput": { "hookEventName": "PostToolUse", "updatedToolOutput": reason } }))
+        };
+    }
     let mut replaced = 0usize;
     let mut failure: Option<String> = None;
     for s in strings_mut(&mut response) {
@@ -574,6 +583,9 @@ fn handle_cursor(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon, shim: 
                 Value::String(s) => serde_json::from_str(s).unwrap_or_else(|_| out.clone()),
                 other => other.clone(),
             };
+            if let Err(why) = check_keys(&value, &project, daemon) {
+                return HookResult::json(json!({ "updated_mcp_tool_output": { "withheld": format!("Veilbridge withheld this {tool} output because {why}") } }));
+            }
             let mut replaced = 0usize;
             for s in strings_mut(&mut value) {
                 if s.len() < MIN_CHECKED {
@@ -646,6 +658,7 @@ fn apply_long_strings(v: &mut Value, clean: &[String], i: &mut usize) {
 /// Sanitize every long string inside `value`, batched into one daemon call. Err when a
 /// check failed; the caller withholds rather than showing unchecled text.
 fn sanitize_value(value: &mut Value, project: &str, session: &str, daemon: &mut dyn Daemon) -> Result<usize, String> {
+    check_keys(value, project, daemon)?;
     let mut texts = Vec::new();
     collect_long_strings(value, &mut texts);
     if texts.is_empty() {
@@ -800,6 +813,9 @@ fn handle_copilot(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> Ho
                 // A result with no toolResult has nothing to check.
                 return HookResult::approve();
             };
+            if let Err(why) = check_keys(&result, &project, daemon) {
+                return closed(agent, event, &why);
+            }
             // Every string in the result reaches the model, not just the LLM-facing text.
             let mut replaced = 0usize;
             for s in strings_mut(&mut result) {
@@ -835,6 +851,9 @@ fn on_before_model(mut request: Value, project: &str, session: &str, daemon: &mu
     let deny = |why: String| HookResult::json(json!({ "decision": "deny", "reason": format!("Veilbridge could not check this request for secrets ({why}), so it was not sent.") }));
     if !request.is_object() {
         return deny("the request was not a JSON object".into());
+    }
+    if let Err(why) = check_keys(&request, project, daemon) {
+        return HookResult::json(json!({ "decision": "deny", "reason": format!("Veilbridge denied this request: {why}, so it was not sent.") }));
     }
     let mut replaced = 0usize;
     for s in strings_mut(&mut request) {
@@ -911,6 +930,38 @@ fn strings_mut(v: &mut Value) -> Vec<&mut String> {
     out
 }
 
+/// Every map key in a JSON document, in order.
+fn keys(v: &Value) -> Vec<&str> {
+    let mut out = Vec::new();
+    fn walk<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+        match v {
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            Value::Object(m) => {
+                for (k, x) in m {
+                    out.push(k);
+                    walk(x, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(v, &mut out);
+    out
+}
+
+/// Check the map keys inside `value`. A key cannot be rewritten to a placeholder like a
+/// value can, so a firm detection in one fails the whole check and the caller withholds
+/// the object instead of returning it with the secret still in a key.
+fn check_keys(v: &Value, project: &str, daemon: &mut dyn Daemon) -> Result<(), String> {
+    let text: String = keys(v).into_iter().filter(|k| k.len() >= MIN_CHECKED).collect::<Vec<_>>().join("\n");
+    if text.is_empty() {
+        return Ok(());
+    }
+    let found = scan(&text, project, daemon)?;
+    let firm: Vec<DetectionView> = found.into_iter().filter(|d| d.kind != "high_entropy" && d.kind != "pii").collect();
+    if firm.is_empty() { Ok(()) } else { Err(format!("its field names contain {}", describe(&firm))) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -927,6 +978,7 @@ mod tests {
     fn strings_walk_nested_json_in_order_and_mutably() {
         let mut v = json!({"a": "x", "b": [1, "y", {"c": "z"}], "d": null, "e": 3});
         assert_eq!(strings(&v), vec!["x", "y", "z"]);
+        assert_eq!(keys(&v), vec!["a", "b", "c", "d", "e"], "keys are walked too, in order");
         for s in strings_mut(&mut v) {
             s.push('!');
         }

@@ -124,6 +124,23 @@ fn a_placeholder_shell_call_is_rewritten_through_the_broker() {
 }
 
 #[test]
+fn a_secret_in_a_json_key_withholds_the_whole_value() {
+    let (_d, home, _daemon) = setup();
+    // A key cannot be rewritten to a placeholder, so nothing of the value may come back.
+    let scrub = with(base(), json!({"tool": "read", "value": {(KEY): "x"}}));
+    let (out, code) = hook(&home, "scrub", &scrub);
+    assert_eq!(code, 0);
+    let out = out.expect("an answer");
+    assert!(!out.to_string().contains(KEY), "the secret key came back: {out}");
+    assert!(out["value"].as_str().unwrap().contains("withheld"), "{out}");
+    let context = with(base(), json!({"messages": [{"role": "user", (KEY): "x"}]}));
+    let (out, _) = hook(&home, "context", &context);
+    let out = out.expect("an answer");
+    assert!(!out.to_string().contains(KEY), "the secret key came back: {out}");
+    assert!(out["messages"].to_string().contains("withheld"), "{out}");
+}
+
+#[test]
 fn with_the_daemon_down_every_event_fails_closed() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("none");

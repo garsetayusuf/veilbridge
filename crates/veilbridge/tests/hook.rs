@@ -229,6 +229,17 @@ fn a_large_but_allowed_output_is_sanitized() {
 
 
 #[test]
+fn a_secret_in_a_result_key_is_withheld_not_passed_through() {
+    let (_d, home, _daemon) = setup();
+    let response = json!({(KEY): "x", "stdout": "an ordinary long string that holds nothing secret"});
+    let (out, _, code) = hook(&home, &post("s", "Bash", json!({}), response));
+    let out = out.expect("an answer");
+    assert_eq!(code, 0);
+    assert!(!out.to_string().contains(KEY), "the secret key came back: {out}");
+    assert!(out.to_string().contains("withheld"), "{out}");
+}
+
+#[test]
 fn a_hook_invocation_answers_quickly() {
     let (_d, home, _daemon) = setup();
     let event = post("s", "Bash", json!({"command": "cat .env"}), bash_response(&format!("A=1\nOPENAI_API_KEY={KEY}\nB=2\n"))).to_string();

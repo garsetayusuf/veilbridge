@@ -59,6 +59,8 @@ flowchart LR
     E --> N["Other hosts"]
 ```
 
+At a glance - **stops** prompts, mentioned files and tool calls that hold a secret; **rewrites** tool results and whole model requests to placeholders; **fails closed** when the daemon is down.
+
 - **Stops** a prompt, an `@`-mentioned file or a tool call that holds a secret; **rewrites** a tool result to `<S1>`, or withholds it where the agent cannot rewrite one.
 - The **gateway** sanitizes every string in a whole model request (pasted prompts, attachments, compacted history) before forwarding it; the **egress proxy** allows only listed hosts and scans plain-HTTP bodies.
 - **Scrubs the agent's environment** before launch, and the agent's own settings and Veilbridge's key are off limits to it.

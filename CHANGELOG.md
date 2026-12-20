@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.7.5] - 2026-12-20
+
+Faster, leaner and more robust detection, and a quicker daemon.
+
+### Changed
+
+- **PII detection is faster:** the fixed-length digit detectors share one scan over digit runs instead of 11 regex passes over the whole payload (each kind keeps its own validators), and separator-shaped kinds run only on digit/separator chains. Measured: 5.67 -> 3.33 ms per 100 KB on the dependency corpus with the same 765 hits, and 6.16 -> 4.18 ms on a 55.8 MB corpus. PII now runs in the parallel path with known-value and pattern detection on large payloads.
+- **Known-value matching skips work when the vault is empty:** `normalize` and the scan return early when no secrets are indexed (0.21 -> 0.00 ms per 100 KB).
+- **The daemon batches vault writes:** tokenize, an in-place class reclassification and the alias are one SQLite transaction with cached statements (core bench p99 18.35 -> 1.51 ms, p50 1.74 -> 1.12 ms for 60 secrets in 4 KB).
+- **Overlap resolution is O(n log n):** the engine, pattern dedupe and PII resolve no longer compare every hit with every kept one, which removes an algorithmic DoS on large payloads. Output is identical (checked on 20,000 random inputs), and a 100k-hit test bounds the time.
+- **The PII detectors are fuzzed too** (the fuzz target previously built the engine without them).
+- **Docs corrected from fresh measurements:** the 10,000-secret latency tail no longer reproduces (p99 about 0.92 ms), and the PII speed line says 3.33 ms per 100 KB.
+
 ## [0.7.4] - 2026-12-20
 
 Two dashboard fixes found in the box UI walk.
@@ -227,7 +240,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.4...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.5...HEAD
+[0.7.5]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.5
 [0.7.4]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.4
 [0.7.3]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.3
 [0.7.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.2

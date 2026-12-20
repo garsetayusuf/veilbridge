@@ -74,9 +74,22 @@ fn digits(s: &[u8]) -> Vec<u32> {
     s.iter().filter(|b| b.is_ascii_digit()).map(|b| u32::from(b - b'0')).collect()
 }
 
-/// The ASCII word class the regex `\b` uses.
+/// The ASCII word class the regex `\b` uses, as a table: the scan checks every byte.
+const WORD: [bool; 256] = {
+    let mut t = [false; 256];
+    let mut i = 0;
+    while i < 256 {
+        t[i] = (i >= b'0' as usize && i <= b'9' as usize)
+            || (i >= b'A' as usize && i <= b'Z' as usize)
+            || (i >= b'a' as usize && i <= b'z' as usize)
+            || i == b'_' as usize;
+        i += 1;
+    }
+    t
+};
+
 fn is_word(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
+    WORD[b as usize]
 }
 
 /// The matched bytes as text, or empty when they are not UTF-8.
@@ -90,11 +103,24 @@ fn chain_byte(b: u8) -> bool {
     b.is_ascii_digit() || matches!(b, b' ' | b'-' | b'+')
 }
 
-/// Call `f` for every maximal chain of digits and separators, with the chain plus one
+/// The chain alphabet of the national-number shapes: digits and every separator or
+/// check letter they allow (a whitespace may be a tab or a line break, `cpf`/`cnpj`
+/// use `.` and `/`, `rut` ends in K, `nir` can carry an A or B department).
+fn id_chain_byte(b: u8) -> bool {
+    b.is_ascii_digit() || matches!(b, b' ' | b'-' | b'+' | b'.' | b'/' | b'A' | b'B' | b'K' | b'k' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+}
+
+/// Bytes an IPv6 address is written with: hex digits and colons.
+fn ipv6_chain_byte(b: u8) -> bool {
+    b.is_ascii_hexdigit() || b == b':'
+}
+
+/// Call `f` for every maximal chain of `in_chain` bytes, with the chain plus one
 /// byte of context on each side (so `\b` sees the same neighbours as in `data`) and
-/// the index of the slice's first byte in `data`. Every separator-shape match lies
-/// inside one chain, so matching per chain finds exactly what matching `data` finds.
-fn for_each_chain(data: &[u8], mut f: impl FnMut(&[u8], usize)) {
+/// the index of the slice's first byte in `data`. Every match made only of chain
+/// bytes lies inside one chain, so matching per chain finds exactly what matching
+/// `data` finds.
+fn for_each_chain(data: &[u8], in_chain: impl Fn(u8) -> bool, mut f: impl FnMut(&[u8], usize)) {
     let mut c = 0;
     while c < data.len() {
         if !data[c].is_ascii_digit() {
@@ -102,11 +128,11 @@ fn for_each_chain(data: &[u8], mut f: impl FnMut(&[u8], usize)) {
             continue;
         }
         let mut start = c;
-        while start > 0 && chain_byte(data[start - 1]) {
+        while start > 0 && in_chain(data[start - 1]) {
             start -= 1;
         }
         let mut end = c;
-        while end < data.len() && chain_byte(data[end]) {
+        while end < data.len() && in_chain(data[end]) {
             end += 1;
         }
         c = end;
@@ -257,6 +283,103 @@ fn ssn_ok(d: &[u32]) -> bool {
     let group = d[3] * 10 + d[4];
     let serial = d[5] * 1000 + d[6] * 100 + d[7] * 10 + d[8];
     area != 0 && area != 666 && area < 900 && group != 0 && serial != 0 && !(area == 78 && group == 5 && serial == 1120) && !(area == 219 && group == 9 && serial == 9999)
+}
+
+/// The spans of `\b[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D]\b`: a fixed shape, walked
+/// from uppercase-led candidates instead of searched for over the whole payload.
+fn find_nino(data: &[u8]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < data.len() {
+        if !data[i].is_ascii_uppercase() || (i > 0 && is_word(data[i - 1])) || !data.get(i + 1).is_some_and(u8::is_ascii_uppercase) {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 2;
+        let mut shape = true;
+        for _ in 0..3 {
+            if data.get(j) == Some(&b' ') {
+                j += 1;
+            }
+            if !(data.get(j).is_some_and(u8::is_ascii_digit) && data.get(j + 1).is_some_and(u8::is_ascii_digit)) {
+                shape = false;
+                break;
+            }
+            j += 2;
+        }
+        if data.get(j) == Some(&b' ') {
+            j += 1;
+        }
+        if shape && data.get(j).is_some_and(|b| matches!(b, b'A'..=b'D')) && data.get(j + 1).is_none_or(|&b| !is_word(b)) {
+            out.push((i, j + 1));
+            i = j + 1;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The spans of `\b\d{6}[+\-A-FU-Y]\d{3}[0-9A-Y]\b`, walked from digit runs.
+fn find_hetu(data: &[u8]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < data.len() {
+        if !data[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < data.len() && data[i].is_ascii_digit() {
+            i += 1;
+        }
+        if (start > 0 && is_word(data[start - 1])) || i - start < 6 {
+            continue;
+        }
+        let Some(&sep) = data.get(start + 6) else { continue };
+        if !matches!(sep, b'+' | b'-' | b'A'..=b'F' | b'U'..=b'Y') {
+            continue;
+        }
+        let tail = &data[start + 7..];
+        if tail.len() < 4 || !tail[..3].iter().all(u8::is_ascii_digit) || !matches!(tail[3], b'0'..=b'9' | b'A'..=b'Y') {
+            continue;
+        }
+        let end = start + 11;
+        if data.get(end).is_some_and(|&b| is_word(b)) {
+            continue;
+        }
+        out.push((start, end));
+        i = end;
+    }
+    out
+}
+
+/// The spans of `(?-u:\b)[A-Za-z]{2}\d{2}[ A-Za-z0-9]{8,}`: two letters, two digits
+/// and a greedy tail, walked instead of searched for over the whole payload.
+fn find_iban(data: &[u8]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < data.len() {
+        let bounded = i == 0 || !is_word(data[i - 1]);
+        if bounded
+            && data[i].is_ascii_alphabetic()
+            && data.get(i + 1).is_some_and(u8::is_ascii_alphabetic)
+            && data.get(i + 2).is_some_and(u8::is_ascii_digit)
+            && data.get(i + 3).is_some_and(u8::is_ascii_digit)
+        {
+            let mut end = i + 4;
+            while end < data.len() && (data[end].is_ascii_alphanumeric() || data[end] == b' ') {
+                end += 1;
+            }
+            if end - i - 4 >= 8 {
+                out.push((i, end));
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
 }
 
 fn nino_ok(s: &str) -> bool {
@@ -702,12 +825,10 @@ pub struct PiiSet {
     passport_context: Regex,
     email: Regex,
     card: Regex,
-    iban: Regex,
     phone: Regex,
     ipv4: Regex,
     ipv6: Regex,
     ssn: Regex,
-    nino: Regex,
     sin_spaced: Regex,
     nhs: Regex,
     btc: Regex,
@@ -723,14 +844,14 @@ pub struct PiiSet {
     nir: Regex,
     cf: Regex,
     nric: Regex,
-    hetu: Regex,
     rut: Regex,
     curp: Regex,
     rrn: Regex,
     personnummer: Regex,
     passport: Regex,
     address: Regex,
-    name: Regex,
+    honorific_name: Regex,
+    labelled_name: Regex,
 }
 
 impl Default for PiiSet {
@@ -749,12 +870,10 @@ impl PiiSet {
             context: re(r"(?i)(?:ssn|\bsin\b|social|insurance|national|\btax|\btin\b|citizen|identity|identification|passport|aadhaar|\bcpf|cnpj|\bbsn|\btfn|pesel|\brrn|nric|hetu|curp|\brut\b|kimlik|personnummer|steuer|fiscal|codice|resident|my.?number|\bnir\b|\bfnr\b|\bnik\b|\bnif\b|\bahv\b|\btdc\b|thai|israel|belgian|id[_ -]?(?:number|no|num)|card|credit|debit|visa|mastercard|amex|payment|\bpan\b|\bcc\b)"),
             email: re(r"(?-u:\b)[A-Za-z0-9._%+\-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}(?-u:\b)"),
             card: re(r"(?-u:\b)\d(?:[ \-]?\d){12,18}(?-u:\b)"),
-            iban: re(r"(?-u:\b)[A-Za-z]{2}\d{2}[ A-Za-z0-9]{8,}"),
             phone: re(r"\+[1-9](?:[ .\-()]{0,2}\d){7,14}"),
             ipv4: re(r"(?-u:\b)(?:\d{1,3}\.){3}\d{1,3}(?-u:\b)"),
             ipv6: re(r"(?i)(?-u:\b)(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{1,4}(?-u:\b)|(?i)(?-u:\b)(?:[0-9a-f]{1,4}:){1,7}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?"),
             ssn: re(r"(?-u:\b)\d{3}-\d{2}-\d{4}(?-u:\b)"),
-            nino: re(r"(?-u:\b)[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D](?-u:\b)"),
             sin_spaced: re(r"(?-u:\b)\d{3}[ \-]\d{3}[ \-]\d{3}(?-u:\b)"),
             nhs: re(r"(?-u:\b)\d{3}[ -]\d{3}[ -]\d{4}(?-u:\b)"),
             btc: re(r"(?-u:\b)[13][1-9A-HJ-NP-Za-km-z]{25,34}(?-u:\b)"),
@@ -770,7 +889,6 @@ impl PiiSet {
             nir: re(r"(?-u:\b)[12] ?\d{2} ?\d{2} ?(?:\d{2}|2[AB]) ?\d{3} ?\d{3} ?\d{2}(?-u:\b)"),
             cf: re(r"(?-u:\b)[A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z](?-u:\b)"),
             nric: re(r"(?-u:\b)[STFGM]\d{7}[A-Z](?-u:\b)"),
-            hetu: re(r"(?-u:\b)\d{6}[+\-A-FU-Y]\d{3}[0-9A-Y](?-u:\b)"),
             rut: re(r"(?-u:\b)\d{1,2}\.?\d{3}\.?\d{3}-[\dKk](?-u:\b)"),
             curp: re(r"(?-u:\b)[A-Z]{4}\d{6}[HM][A-Z]{2}[B-DF-HJ-NP-TV-Z]{3}[A-Z0-9]\d(?-u:\b)"),
             rrn: re(r"(?-u:\b)\d{6}-?[1-8]\d{6}(?-u:\b)"),
@@ -779,8 +897,11 @@ impl PiiSet {
             // Letters + digits, or digits with at most one separator; the digit count is checked in scan.
             passport: re(r"(?-u:\b)(?:[A-Z]{1,2}[ -]?\d{6,9}|\d{1,8}[ -]\d{1,8}|\d{6,9})(?-u:\b)"),
             address: re(r"(?-u:\b)\d{1,5} (?:[A-Z][a-zA-Z]* ){1,4}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Court|Ct|Way|Place|Pl|Terrace|Ter|Parkway|Pkwy|Circle|Cir|Highway|Hwy|Square|Sq|Loop|Trail|Trl)(?: (?:NE|NW|SE|SW|[NSEW])(?-u:\b))?(?:[, ]+(?:Apt|Suite|Ste|Unit)\.? ?[A-Za-z0-9-]+| ?# ?[A-Za-z0-9-]+)?(?-u:\b)"),
-            name: re(&format!(
-                r#"(?-u:\b)(?:(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Mx)\.? {t}(?: {t}){{0,2}}|(?i:(?:full|legal|first|last|patient|customer|client|employee|holder|emergency[ _]contact)[ _]name)\s*[:=]\s*["']?{t}(?: {t}){{0,2}}["']?)(?-u:\b)"#,
+            // The two alternatives of one name rule, apart so each keeps a literal prefix
+            // the regex engine can prefilter on.
+            honorific_name: re(&format!(r"(?-u:\b)(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Mx)\.? {t}(?: {t}){{0,2}}(?-u:\b)", t = NAME_TOKEN)),
+            labelled_name: re(&format!(
+                r#"(?-u:\b)(?i:(?:full|legal|first|last|patient|customer|client|employee|holder|emergency[ _]contact)[ _]name)\s*[:=]\s*["']?{t}(?: {t}){{0,2}}["']?(?-u:\b)"#,
                 t = NAME_TOKEN
             )),
         }
@@ -822,7 +943,6 @@ impl PiiSet {
 
     fn hits_0(&self, data: &[u8]) -> Vec<PiiHit> {
         let mut hits = Vec::new();
-        let mut extra = Vec::new();
         let mut push = |kind: &'static str, region: &'static str, start: usize, end: usize, confidence: f32| {
             hits.push(PiiHit { kind, region, start, end, confidence });
         };
@@ -836,52 +956,138 @@ impl PiiSet {
         }
         // Card and the separator shapes are digits joined by separators, so each
         // regex runs on chains of those bytes instead of over the whole payload.
-        for_each_chain(data, |slice, from| {
-            for m in self.card.find_iter(slice) {
-                let separated = m.as_bytes().iter().any(|b| matches!(b, b' ' | b'-'));
-                if card_ok(&digits(m.as_bytes())) && (separated || self.labelled(data, from + m.start())) {
-                    push("card", "--", from + m.start(), from + m.end(), 0.95);
+        for_each_chain(data, chain_byte, |slice, from| {
+            // A match is at most the slice, so a slice shorter than the pattern's
+            // shortest shape cannot hold one; this keeps short chains from paying
+            // a regex call each.
+            let n = slice.len();
+            if n >= 13 {
+                for m in self.card.find_iter(slice) {
+                    let separated = m.as_bytes().iter().any(|b| matches!(b, b' ' | b'-'));
+                    if card_ok(&digits(m.as_bytes())) && (separated || self.labelled(data, from + m.start())) {
+                        push("card", "--", from + m.start(), from + m.end(), 0.95);
+                    }
                 }
             }
-            for m in self.ssn.find_iter(slice) {
-                if ssn_ok(&digits(m.as_bytes())) {
-                    push("ssn", "US", from + m.start(), from + m.end(), 0.85);
+            if n >= 11 {
+                for m in self.ssn.find_iter(slice) {
+                    if ssn_ok(&digits(m.as_bytes())) {
+                        push("ssn", "US", from + m.start(), from + m.end(), 0.85);
+                    }
+                }
+                for m in self.sin_spaced.find_iter(slice) {
+                    let d = digits(m.as_bytes());
+                    if self.labelled(data, from + m.start()) && d[0] != 0 && d[0] != 8 && luhn(&d) {
+                        push("sin", "CA", from + m.start(), from + m.end(), 0.8);
+                    }
                 }
             }
-            for m in self.sin_spaced.find_iter(slice) {
-                let d = digits(m.as_bytes());
-                if self.labelled(data, from + m.start()) && d[0] != 0 && d[0] != 8 && luhn(&d) {
-                    push("sin", "CA", from + m.start(), from + m.end(), 0.8);
+            if n >= 12 {
+                for m in self.nhs.find_iter(slice) {
+                    if nhs_ok(&digits(m.as_bytes())) {
+                        push("nhs", "GB", from + m.start(), from + m.end(), 0.85);
+                    }
+                }
+                for m in self.aadhaar.find_iter(slice) {
+                    let d = digits(m.as_bytes());
+                    if d.len() == 12 && verhoeff(&d) && m.as_bytes().iter().any(|b| matches!(b, b' ' | b'-')) {
+                        push("aadhaar", "IN", from + m.start(), from + m.end(), 0.85);
+                    }
                 }
             }
-            for m in self.nhs.find_iter(slice) {
-                if nhs_ok(&digits(m.as_bytes())) {
-                    push("nhs", "GB", from + m.start(), from + m.end(), 0.85);
+            if n >= 10 {
+                for m in self.personnummer.find_iter(slice) {
+                    let d = digits(m.as_bytes());
+                    if d.len() == 10 && personnummer_ok(&d) && m.as_bytes().iter().any(|b| matches!(b, b'-' | b'+')) {
+                        push("personnummer", "SE", from + m.start(), from + m.end(), 0.85);
+                    }
                 }
             }
-            for m in self.personnummer.find_iter(slice) {
-                let d = digits(m.as_bytes());
-                if d.len() == 10 && personnummer_ok(&d) && m.as_bytes().iter().any(|b| matches!(b, b'-' | b'+')) {
-                    push("personnummer", "SE", from + m.start(), from + m.end(), 0.85);
-                }
-            }
-            for m in self.aadhaar.find_iter(slice) {
-                let d = digits(m.as_bytes());
-                if d.len() == 12 && verhoeff(&d) && m.as_bytes().iter().any(|b| matches!(b, b' ' | b'-')) {
-                    push("aadhaar", "IN", from + m.start(), from + m.end(), 0.85);
-                }
-            }
-            for m in self.rrn.find_iter(slice) {
-                let d = digits(m.as_bytes());
-                if d.len() == 13 && rrn_ok(&d) && m.as_bytes().contains(&b'-') {
-                    push("rrn", "KR", from + m.start(), from + m.end(), 0.85);
+            if n >= 13 {
+                for m in self.rrn.find_iter(slice) {
+                    let d = digits(m.as_bytes());
+                    if d.len() == 13 && rrn_ok(&d) && m.as_bytes().contains(&b'-') {
+                        push("rrn", "KR", from + m.start(), from + m.end(), 0.85);
+                    }
                 }
             }
         });
+        // The national numbers with a check letter or dotted separators, same idea.
+        for_each_chain(data, id_chain_byte, |slice, from| {
+            let n = slice.len();
+            if n >= 13 {
+                for m in self.ahv.find_iter(slice) {
+                    if ahv_ok(&digits(m.as_bytes())) {
+                        push("ahv", "CH", from + m.start(), from + m.end(), 0.85);
+                    }
+                }
+                for m in self.nir.find_iter(slice) {
+                    let compact: String = text(&m).chars().filter(|c| *c != ' ').collect();
+                    if compact.len() == 15 && nir_ok(&compact) && m.as_bytes().contains(&b' ') {
+                        push("nir", "FR", from + m.start(), from + m.end(), 0.8);
+                    }
+                }
+            }
+            if n >= 15 {
+                for m in self.belgian.find_iter(slice) {
+                    if belgian_ok(&digits(m.as_bytes())) {
+                        push("national_number", "BE", from + m.start(), from + m.end(), 0.85);
+                    }
+                }
+            }
+            if n >= 14 {
+                for m in self.cpf.find_iter(slice) {
+                    if cpf_ok(&digits(m.as_bytes())) {
+                        push("cpf", "BR", from + m.start(), from + m.end(), 0.9);
+                    }
+                }
+            }
+            if n >= 18 {
+                for m in self.cnpj.find_iter(slice) {
+                    if cnpj_ok(&digits(m.as_bytes())) {
+                        push("cnpj", "BR", from + m.start(), from + m.end(), 0.9);
+                    }
+                }
+            }
+            if n >= 9 {
+                for m in self.rut.find_iter(slice) {
+                    if rut_ok(&text(&m)) {
+                        push("rut", "CL", from + m.start(), from + m.end(), 0.7);
+                    }
+                }
+            }
+            if n >= 7 {
+                for m in self.ipv4.find_iter(slice) {
+                    let abs = from + m.start();
+                    // Part of a longer dotted number (an OID, a version) is not an address.
+                    let glued = abs > 0 && (data[abs - 1] == b'.' || data[abs - 1].is_ascii_digit()) || data.get(from + m.end()).is_some_and(|c| *c == b'.' && data.get(from + m.end() + 1).is_some_and(u8::is_ascii_digit));
+                    if !glued && ipv4_public(&text(&m)) {
+                        push("ipv4", "--", abs, from + m.end(), 0.6);
+                    }
+                }
+            }
+        });
+        // Every address the validator keeps starts in 2000::/3, so it holds a
+        // digit and its chain is found by the digit-start scan.
+        for_each_chain(data, ipv6_chain_byte, |slice, from| {
+            for m in self.ipv6.find_iter(slice) {
+                if ipv6_global(&text(&m)) {
+                    push("ipv6", "--", from + m.start(), from + m.end(), 0.6);
+                }
+            }
+        });
+        hits
+    }
+
+    fn hits_1(&self, data: &[u8]) -> Vec<PiiHit> {
+        let mut hits = Vec::new();
+        let mut push = |kind: &'static str, region: &'static str, start: usize, end: usize, confidence: f32| {
+            hits.push(PiiHit { kind, region, start, end, confidence });
+        };
         // An IBAN is written in groups of four with single spaces, so it is read from its country
         // code for exactly the length that country uses.
-        for m in self.iban.find_iter(data) {
-            let b = m.as_bytes();
+        for (start, stop) in find_iban(data) {
+            let b = &data[start..stop];
             let cc = std::str::from_utf8(&b[..2]).unwrap_or("").to_ascii_uppercase();
             let Some((_, want)) = IBAN_LEN.iter().find(|(c, _)| *c == cc) else { continue };
             let (mut compact, mut end) = (Vec::new(), 0);
@@ -896,43 +1102,15 @@ impl PiiSet {
                     break;
                 }
             }
-            let after_ok = data.get(m.start() + end).is_none_or(|c| !c.is_ascii_alphanumeric());
+            let after_ok = data.get(start + end).is_none_or(|c| !c.is_ascii_alphanumeric());
             if end > 0 && after_ok && iban_ok(&compact) {
-                extra.push(PiiHit { kind: "iban", region: "--", start: m.start(), end: m.start() + end, confidence: 0.97 });
+                push("iban", "--", start, start + end, 0.97);
             }
         }
-        for m in self.phone.find_iter(data) {
-            let d = digits(m.as_bytes());
-            if (8..=15).contains(&d.len()) && calling_code_ok(&d) {
-                // The explicit "+" and a real calling code are a stronger sign than a card-shaped run of digits.
-                push("phone", "--", m.start(), m.end(), 0.97);
-            }
-        }
-        for m in self.ipv4.find_iter(data) {
-            // Part of a longer dotted number (an OID, a version) is not an address.
-            let glued = m.start() > 0 && (data[m.start() - 1] == b'.' || data[m.start() - 1].is_ascii_digit()) || data.get(m.end()).is_some_and(|c| *c == b'.' && data.get(m.end() + 1).is_some_and(u8::is_ascii_digit));
-            if !glued && ipv4_public(&text(&m)) {
-                push("ipv4", "--", m.start(), m.end(), 0.6);
-            }
-        }
-        for m in self.ipv6.find_iter(data) {
-            if ipv6_global(&text(&m)) {
-                push("ipv6", "--", m.start(), m.end(), 0.6);
-            }
-        }
-        hits.extend(extra);
-        hits
-    }
-
-    fn hits_1(&self, data: &[u8]) -> Vec<PiiHit> {
-        let mut hits = Vec::new();
-        let mut push = |kind: &'static str, region: &'static str, start: usize, end: usize, confidence: f32| {
-            hits.push(PiiHit { kind, region, start, end, confidence });
-        };
-        for m in self.nino.find_iter(data) {
-            let compact: String = text(&m).chars().filter(|c| *c != ' ').collect();
+        for (start, end) in find_nino(data) {
+            let compact: String = data[start..end].iter().filter(|b| **b != b' ').map(|&b| b as char).collect();
             if nino_ok(&compact) {
-                push("nino", "GB", m.start(), m.end(), 0.85);
+                push("nino", "GB", start, end, 0.85);
             }
         }
         // Runs of digits of a fixed length: one pass serves every length, and each
@@ -1052,37 +1230,106 @@ impl PiiSet {
                 _ => {}
             }
         }
-        for m in self.btc.find_iter(data) {
-            if btc_ok(&text(&m)) {
-                push("btc_address", "--", m.start(), m.end(), 0.9);
-            }
-        }
-        for m in self.ahv.find_iter(data) {
-            if ahv_ok(&digits(m.as_bytes())) {
-                push("ahv", "CH", m.start(), m.end(), 0.85);
-            }
-        }
-        for m in self.belgian.find_iter(data) {
-            if belgian_ok(&digits(m.as_bytes())) {
-                push("national_number", "BE", m.start(), m.end(), 0.85);
-            }
-        }
-        for m in self.tdc.find_iter(data) {
-            let b = m.as_bytes();
-            if tdc_ok(b[0], &digits(&b[1..])) {
-                push("tdc", "TW", m.start(), m.end(), 0.8);
-            }
-        }
-        for m in self.nir.find_iter(data) {
-            let compact: String = text(&m).chars().filter(|c| *c != ' ').collect();
-            if compact.len() == 15 && nir_ok(&compact) && m.as_bytes().contains(&b' ') {
-                push("nir", "FR", m.start(), m.end(), 0.8);
-            }
-        }
-        for m in self.pan.find_iter(data) {
-            push("pan", "IN", m.start(), m.end(), 0.6);
-        }
         hits
+    }
+
+    /// Passport-shaped spans that a passport word sits just before or just after. Only
+    /// windows around those words are searched: a shape is at most 17 bytes and the
+    /// window is wider than the 40/20-byte context rules, so every qualifying match is
+    /// inside one.
+    fn find_passports(&self, data: &[u8]) -> Vec<(usize, usize)> {
+        let mut spans = Vec::new();
+        for c in self.passport_context.find_iter(data) {
+            let from = c.start().saturating_sub(41);
+            let to = (c.end() + 61).min(data.len());
+            for m in self.passport.find_iter(&data[from..to]) {
+                let (start, end) = (from + m.start(), from + m.end());
+                if (start == from && from > 0) || (end == to && to < data.len()) {
+                    continue;
+                }
+                let ndigits = m.as_bytes().iter().filter(|b| b.is_ascii_digit()).count();
+                let before = self.passport_context.is_match(&data[start.saturating_sub(40)..start]);
+                let after = self.passport_context.is_match(&data[end..(end + 20).min(data.len())]);
+                if (6..=9).contains(&ndigits) && (before || after) {
+                    spans.push((start, end));
+                }
+            }
+        }
+        spans.sort_unstable();
+        spans.dedup();
+        spans
+    }
+
+    /// Shapes that are exactly one ASCII word run between two `\b`s: a match can only be
+    /// the whole run, so one pass over runs replaces each pattern's whole-payload search.
+    /// The gate in each arm is only a superset of its pattern's shape and the pattern's
+    /// own regex still decides, so the match set cannot change.
+    fn hits_word_shapes(&self, data: &[u8], push: &mut impl FnMut(&'static str, &'static str, usize, usize, f32)) {
+        let mut i = 0;
+        while i < data.len() {
+            if !is_word(data[i]) {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < data.len() && is_word(data[i]) {
+                i += 1;
+            }
+            let b = &data[start..i];
+            let s = || std::str::from_utf8(b).unwrap_or("");
+            match b.len() {
+                // \d{8}[A-Z], [XYZ]\d{7}[A-Z], [STFGM]\d{7}[A-Z]
+                9 if b[8].is_ascii_uppercase() && b[1..8].iter().all(u8::is_ascii_digit) => {
+                    if b[0].is_ascii_digit() {
+                        if self.dni.is_match(b) && dni_ok(s()) {
+                            push("dni", "ES", start, i, 0.6);
+                        }
+                    } else if matches!(b[0], b'X' | b'Y' | b'Z') {
+                        if self.nie.is_match(b) && nie_ok(s()) {
+                            push("nie", "ES", start, i, 0.8);
+                        }
+                    } else if matches!(b[0], b'S' | b'T' | b'F' | b'G' | b'M') && self.nric.is_match(b) && nric_ok(s()) {
+                        push("nric", "SG", start, i, 0.7);
+                    }
+                }
+                // [A-Z]\d{9} and [A-Z]{3}[ABCFGHLJPT][A-Z]\d{4}[A-Z]
+                10 if b[0].is_ascii_uppercase() && b[1..].iter().all(u8::is_ascii_digit) => {
+                    if self.tdc.is_match(b) && tdc_ok(b[0], &digits(&b[1..])) {
+                        push("tdc", "TW", start, i, 0.8);
+                    }
+                }
+                10 if b[..3].iter().all(u8::is_ascii_uppercase) && b[4].is_ascii_uppercase() && b[5..9].iter().all(u8::is_ascii_digit) && b[9].is_ascii_uppercase() => {
+                    if self.pan.is_match(b) {
+                        push("pan", "IN", start, i, 0.6);
+                    }
+                }
+                // [A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z]
+                16 if b[0].is_ascii_uppercase()
+                    && b[6].is_ascii_digit()
+                    && b[7].is_ascii_digit()
+                    && b[9].is_ascii_digit()
+                    && b[10].is_ascii_digit()
+                    && b[11].is_ascii_uppercase()
+                    && b[12..15].iter().all(u8::is_ascii_digit)
+                    && b[15].is_ascii_uppercase() =>
+                {
+                    if self.cf.is_match(b) && codice_fiscale_ok(s()) {
+                        push("codice_fiscale", "IT", start, i, 0.9);
+                    }
+                }
+                // [A-Z]{4}\d{6}[HM][A-Z]{2}[B-DF-HJ-NP-TV-Z]{3}[A-Z0-9]\d
+                18 if b[0].is_ascii_uppercase() && b[17].is_ascii_digit() => {
+                    if self.curp.is_match(b) && curp_ok(s()) {
+                        push("curp", "MX", start, i, 0.9);
+                    }
+                }
+                // [13][1-9A-HJ-NP-Za-km-z]{25,34}
+                26..=35 if matches!(b[0], b'1' | b'3') && B58.contains(&b[b.len() - 1]) && self.btc.is_match(b) && btc_ok(s()) => {
+                    push("btc_address", "--", start, i, 0.9);
+                }
+                _ => {}
+            }
+        }
     }
 
     fn hits_2(&self, data: &[u8]) -> Vec<PiiHit> {
@@ -1090,34 +1337,21 @@ impl PiiSet {
         let mut push = |kind: &'static str, region: &'static str, start: usize, end: usize, confidence: f32| {
             hits.push(PiiHit { kind, region, start, end, confidence });
         };
-        for m in self.cpf.find_iter(data) {
-            if cpf_ok(&digits(m.as_bytes())) {
-                push("cpf", "BR", m.start(), m.end(), 0.9);
+        for m in self.phone.find_iter(data) {
+            let d = digits(m.as_bytes());
+            if (8..=15).contains(&d.len()) && calling_code_ok(&d) {
+                // The explicit "+" and a real calling code are a stronger sign than a card-shaped run of digits.
+                push("phone", "--", m.start(), m.end(), 0.97);
             }
         }
-        for m in self.cnpj.find_iter(data) {
-            if cnpj_ok(&digits(m.as_bytes())) {
-                push("cnpj", "BR", m.start(), m.end(), 0.9);
-            }
+        self.hits_word_shapes(data, &mut push);
+        for (start, end) in self.find_passports(data) {
+            push("passport", "--", start, end, 0.8);
         }
-        for m in self.dni.find_iter(data) {
-            if dni_ok(&text(&m)) {
-                push("dni", "ES", m.start(), m.end(), 0.6);
-            }
-        }
-        for m in self.nie.find_iter(data) {
-            if nie_ok(&text(&m)) {
-                push("nie", "ES", m.start(), m.end(), 0.8);
-            }
-        }
-        for m in self.cf.find_iter(data) {
-            if codice_fiscale_ok(&text(&m)) {
-                push("codice_fiscale", "IT", m.start(), m.end(), 0.9);
-            }
-        }
-        for m in self.nric.find_iter(data) {
-            if nric_ok(&text(&m)) {
-                push("nric", "SG", m.start(), m.end(), 0.7);
+        for m in self.labelled_name.find_iter(data) {
+            // `first_name: String` is code, not a person.
+            if !name_is_a_type(&text(&m)) {
+                push("name", "--", m.start(), m.end(), 0.75);
             }
         }
         hits
@@ -1128,36 +1362,15 @@ impl PiiSet {
         let mut push = |kind: &'static str, region: &'static str, start: usize, end: usize, confidence: f32| {
             hits.push(PiiHit { kind, region, start, end, confidence });
         };
-        for m in self.hetu.find_iter(data) {
-            if hetu_ok(&text(&m)) {
-                push("hetu", "FI", m.start(), m.end(), 0.9);
-            }
-        }
-        for m in self.rut.find_iter(data) {
-            if rut_ok(&text(&m)) {
-                push("rut", "CL", m.start(), m.end(), 0.7);
-            }
-        }
-        for m in self.curp.find_iter(data) {
-            if curp_ok(&text(&m)) {
-                push("curp", "MX", m.start(), m.end(), 0.9);
-            }
-        }
-        for m in self.passport.find_iter(data) {
-            // A passport-shaped run of digits is an ordinary number unless a passport word
-            // sits just before it or just after it.
-            let ndigits = m.as_bytes().iter().filter(|b| b.is_ascii_digit()).count();
-            let before = self.passport_context.is_match(&data[m.start().saturating_sub(40)..m.start()]);
-            let after = self.passport_context.is_match(&data[m.end()..(m.end() + 20).min(data.len())]);
-            if (6..=9).contains(&ndigits) && (before || after) {
-                push("passport", "--", m.start(), m.end(), 0.8);
+        for (start, end) in find_hetu(data) {
+            if hetu_ok(std::str::from_utf8(&data[start..end]).unwrap_or("")) {
+                push("hetu", "FI", start, end, 0.9);
             }
         }
         for m in self.address.find_iter(data) {
             push("address", "--", m.start(), m.end(), 0.75);
         }
-        for m in self.name.find_iter(data) {
-            // `first_name: String` is code, not a person.
+        for m in self.honorific_name.find_iter(data) {
             if !name_is_a_type(&text(&m)) {
                 push("name", "--", m.start(), m.end(), 0.75);
             }
@@ -1292,8 +1505,9 @@ mod tests {
     fn chain_scan_finds_exactly_what_a_whole_payload_scan_finds() {
         let set = PiiSet::new();
         let shapes = [&set.card, &set.ssn, &set.sin_spaced, &set.nhs, &set.personnummer, &set.aadhaar, &set.rrn];
+        let id_shapes = [&set.ahv, &set.belgian, &set.nir, &set.cpf, &set.cnpj, &set.rut];
         // Digits, every separator, word characters, and bytes outside ASCII.
-        let alphabet = b"0123456789 -+aX_.\n\x80";
+        let alphabet = b"0123456789 -+aX_.\n\t/ABKk\x80";
         let mut state = 0x9E37_79B9_7F4A_7C15u64;
         let mut next = move || {
             state ^= state << 13;
@@ -1304,13 +1518,156 @@ mod tests {
         for _ in 0..300 {
             let len = (next() % 300) as usize;
             let data: Vec<u8> = (0..len).map(|_| alphabet[(next() % alphabet.len() as u64) as usize]).collect();
-            for re in shapes {
-                let whole: Vec<(usize, usize)> = re.find_iter(&data).map(|m| (m.start(), m.end())).collect();
-                let mut chained = Vec::new();
-                for_each_chain(&data, |slice, base| chained.extend(re.find_iter(slice).map(|m| (base + m.start(), base + m.end()))));
-                assert_eq!(whole, chained, "{}", String::from_utf8_lossy(&data));
+            for (in_chain, shapes) in [(chain_byte as fn(u8) -> bool, &shapes[..]), (id_chain_byte, &id_shapes[..])] {
+                for re in shapes {
+                    let whole: Vec<(usize, usize)> = re.find_iter(&data).map(|m| (m.start(), m.end())).collect();
+                    let mut chained = Vec::new();
+                    for_each_chain(&data, in_chain, |slice, base| chained.extend(re.find_iter(slice).map(|m| (base + m.start(), base + m.end()))));
+                    assert_eq!(whole, chained, "{}", String::from_utf8_lossy(&data));
+                }
             }
         }
+    }
+
+    // The word-run scan must decide exactly what the whole-payload regexes decided:
+    // same hits, same spans, no extra.
+    #[test]
+    fn word_run_scan_finds_exactly_what_the_patterns_find() {
+        let set = PiiSet::new();
+        let pattern_hits = |data: &[u8]| -> Vec<(&'static str, usize, usize)> {
+            let mut v = Vec::new();
+            for m in set.dni.find_iter(data) {
+                if dni_ok(&text(&m)) {
+                    v.push(("dni", m.start(), m.end()));
+                }
+            }
+            for m in set.nie.find_iter(data) {
+                if nie_ok(&text(&m)) {
+                    v.push(("nie", m.start(), m.end()));
+                }
+            }
+            for m in set.cf.find_iter(data) {
+                if codice_fiscale_ok(&text(&m)) {
+                    v.push(("codice_fiscale", m.start(), m.end()));
+                }
+            }
+            for m in set.nric.find_iter(data) {
+                if nric_ok(&text(&m)) {
+                    v.push(("nric", m.start(), m.end()));
+                }
+            }
+            for m in set.tdc.find_iter(data) {
+                let b = m.as_bytes();
+                if tdc_ok(b[0], &digits(&b[1..])) {
+                    v.push(("tdc", m.start(), m.end()));
+                }
+            }
+            for m in set.pan.find_iter(data) {
+                v.push(("pan", m.start(), m.end()));
+            }
+            for m in set.curp.find_iter(data) {
+                if curp_ok(&text(&m)) {
+                    v.push(("curp", m.start(), m.end()));
+                }
+            }
+            for m in set.btc.find_iter(data) {
+                if btc_ok(&text(&m)) {
+                    v.push(("btc_address", m.start(), m.end()));
+                }
+            }
+            v.sort();
+            v
+        };
+        let fused_hits = |data: &[u8]| -> Vec<(&'static str, usize, usize)> {
+            let mut v = Vec::new();
+            set.hits_word_shapes(data, &mut |kind, _, start, end, _| v.push((kind, start, end)));
+            v.sort();
+            v
+        };
+        let alphabet = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_ -./";
+        let mut state = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut cases: Vec<Vec<u8>> = Vec::new();
+        for _ in 0..400 {
+            let len = (next() % 200) as usize;
+            cases.push((0..len).map(|_| alphabet[(next() % alphabet.len() as u64) as usize]).collect());
+        }
+        // Shape-conforming strings (the validators still decide), next to word noise.
+        for s in ["12345678Z", "X1234567L", "S1234567D", "A123456789", "ABCPQ1234Z", "ABCDE12A34A567B", "AAAA001234HBBBBB01", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2", "x 12345678Z_ X1234567L S1234567D"] {
+            cases.push(s.as_bytes().to_vec());
+        }
+        for data in &cases {
+            assert_eq!(pattern_hits(data), fused_hits(data), "{}", String::from_utf8_lossy(data));
+        }
+    }
+
+    // The walked shapes must be exactly the spans their regexes matched.
+    #[test]
+    fn walked_letter_shapes_find_exactly_what_the_patterns_find() {
+        let nino = re(r"(?-u:\b)[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D](?-u:\b)");
+        let hetu = re(r"(?-u:\b)\d{6}[+\-A-FU-Y]\d{3}[0-9A-Y](?-u:\b)");
+        let iban = re(r"(?-u:\b)[A-Za-z]{2}\d{2}[ A-Za-z0-9]{8,}");
+        let alphabet = b"0123456789ABCDFGUXYZ +-_.\n";
+        let mut state = 0x1234_5678_9ABC_DEF1u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..600 {
+            let len = (next() % 140) as usize;
+            let data: Vec<u8> = (0..len).map(|_| alphabet[(next() % alphabet.len() as u64) as usize]).collect();
+            let spans = |re: &Regex| -> Vec<(usize, usize)> { re.find_iter(&data).map(|m| (m.start(), m.end())).collect() };
+            assert_eq!(spans(&nino), find_nino(&data), "{}", String::from_utf8_lossy(&data));
+            assert_eq!(spans(&hetu), find_hetu(&data), "{}", String::from_utf8_lossy(&data));
+            assert_eq!(spans(&iban), find_iban(&data), "{}", String::from_utf8_lossy(&data));
+        }
+    }
+
+    // Searching windows around passport words must give the same spans as the
+    // whole-payload pass with the same before/after rule.
+    #[test]
+    fn passport_windows_find_exactly_what_the_whole_payload_pass_finds() {
+        let set = PiiSet::new();
+        let alphabet = b"passport PASSPORT 123456789-AB\n";
+        let mut state = 0xDEAD_BEEF_CAFE_F00Du64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut cases: Vec<Vec<u8>> = ["passport AB1234567", "123456789 passport", "Passport No: 1234567", "xpassport 123456789", "passport: 123456789 and 987654321"]
+            .iter()
+            .map(|s| s.as_bytes().to_vec())
+            .collect();
+        for _ in 0..400 {
+            let len = (next() % 300) as usize;
+            cases.push((0..len).map(|_| alphabet[(next() % alphabet.len() as u64) as usize]).collect());
+        }
+        let mut found = 0;
+        for data in &cases {
+            let data = data.as_slice();
+            let whole: Vec<(usize, usize)> = set
+                .passport
+                .find_iter(data)
+                .filter_map(|m| {
+                    let ndigits = m.as_bytes().iter().filter(|b| b.is_ascii_digit()).count();
+                    let before = set.passport_context.is_match(&data[m.start().saturating_sub(40)..m.start()]);
+                    let after = set.passport_context.is_match(&data[m.end()..(m.end() + 20).min(data.len())]);
+                    ((6..=9).contains(&ndigits) && (before || after)).then_some((m.start(), m.end()))
+                })
+                .collect();
+            found += whole.len();
+            assert_eq!(whole, set.find_passports(data), "{}", String::from_utf8_lossy(data));
+        }
+        assert!(found > 0, "the generated corpus never exercised a passport hit");
     }
 
     #[test]

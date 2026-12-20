@@ -79,6 +79,11 @@ fn is_word(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
+/// The matched bytes as text, or empty when they are not UTF-8.
+fn text(m: &regex::bytes::Match<'_>) -> String {
+    std::str::from_utf8(m.as_bytes()).unwrap_or("").to_string()
+}
+
 /// Bytes a separator-shape match can be made of: digits and every separator those
 /// shapes allow between them.
 fn chain_byte(b: u8) -> bool {
@@ -685,6 +690,10 @@ fn name_is_a_type(hit: &str) -> bool {
 /// apostrophe compound (`Jean-Luc`, `O'Brien`).
 const NAME_TOKEN: &str = r"(?:[A-Z]\.|[A-Z][a-zA-Z]*(?:['-][A-Z][a-zA-Z]*)*)";
 
+/// Payloads at least this large scan the detector groups on threads; below it the
+/// spawn cost is more than the scan it saves.
+const PARALLEL_MIN_BYTES: usize = 8 * 1024;
+
 /// All the detectors, compiled once.
 pub struct PiiSet {
     /// Words that mark a run of digits as an identity or card number.
@@ -786,13 +795,37 @@ impl PiiSet {
 
     /// Every hit in `data`, sorted by start, overlaps resolved in favour of the more specific kind.
     pub fn scan(&self, data: &[u8]) -> Vec<PiiHit> {
+        // The groups below are independent, so a large payload runs them on
+        // threads. Below the threshold a thread costs more than it saves.
+        let hits = if data.len() >= PARALLEL_MIN_BYTES {
+            std::thread::scope(|s| {
+                let jobs = [s.spawn(|| self.hits_0(data)), s.spawn(|| self.hits_1(data)), s.spawn(|| self.hits_2(data)), s.spawn(|| self.hits_3(data))];
+                let mut hits = Vec::new();
+                for job in jobs {
+                    hits.extend(job.join().expect("pii scan does not panic"));
+                }
+                hits
+            })
+        } else {
+            let mut hits = self.hits_0(data);
+            hits.extend(self.hits_1(data));
+            hits.extend(self.hits_2(data));
+            hits.extend(self.hits_3(data));
+            hits
+        };
+        resolve(hits)
+    }
+
+    // Detector groups, split for parallel scanning (see `scan`). They are ranges of
+    // the one original sequence, so merging them in order keeps the hit order that
+    // `resolve` breaks ties by; the split balances each group's measured cost.
+
+    fn hits_0(&self, data: &[u8]) -> Vec<PiiHit> {
         let mut hits = Vec::new();
         let mut extra = Vec::new();
         let mut push = |kind: &'static str, region: &'static str, start: usize, end: usize, confidence: f32| {
             hits.push(PiiHit { kind, region, start, end, confidence });
         };
-        let text = |m: &regex::bytes::Match<'_>| std::str::from_utf8(m.as_bytes()).unwrap_or("").to_string();
-
         for m in self.email.find_iter(data) {
             let s = text(&m).to_ascii_lowercase();
             let domain = s.rsplit('@').next().unwrap_or("");
@@ -887,6 +920,15 @@ impl PiiSet {
                 push("ipv6", "--", m.start(), m.end(), 0.6);
             }
         }
+        hits.extend(extra);
+        hits
+    }
+
+    fn hits_1(&self, data: &[u8]) -> Vec<PiiHit> {
+        let mut hits = Vec::new();
+        let mut push = |kind: &'static str, region: &'static str, start: usize, end: usize, confidence: f32| {
+            hits.push(PiiHit { kind, region, start, end, confidence });
+        };
         for m in self.nino.find_iter(data) {
             let compact: String = text(&m).chars().filter(|c| *c != ' ').collect();
             if nino_ok(&compact) {
@@ -1040,6 +1082,14 @@ impl PiiSet {
         for m in self.pan.find_iter(data) {
             push("pan", "IN", m.start(), m.end(), 0.6);
         }
+        hits
+    }
+
+    fn hits_2(&self, data: &[u8]) -> Vec<PiiHit> {
+        let mut hits = Vec::new();
+        let mut push = |kind: &'static str, region: &'static str, start: usize, end: usize, confidence: f32| {
+            hits.push(PiiHit { kind, region, start, end, confidence });
+        };
         for m in self.cpf.find_iter(data) {
             if cpf_ok(&digits(m.as_bytes())) {
                 push("cpf", "BR", m.start(), m.end(), 0.9);
@@ -1070,6 +1120,14 @@ impl PiiSet {
                 push("nric", "SG", m.start(), m.end(), 0.7);
             }
         }
+        hits
+    }
+
+    fn hits_3(&self, data: &[u8]) -> Vec<PiiHit> {
+        let mut hits = Vec::new();
+        let mut push = |kind: &'static str, region: &'static str, start: usize, end: usize, confidence: f32| {
+            hits.push(PiiHit { kind, region, start, end, confidence });
+        };
         for m in self.hetu.find_iter(data) {
             if hetu_ok(&text(&m)) {
                 push("hetu", "FI", m.start(), m.end(), 0.9);
@@ -1104,8 +1162,7 @@ impl PiiSet {
                 push("name", "--", m.start(), m.end(), 0.75);
             }
         }
-        hits.extend(extra);
-        resolve(hits)
+        hits
     }
 }
 
@@ -1134,6 +1191,25 @@ mod tests {
 
     fn kinds(text: &str) -> Vec<&'static str> {
         PiiSet::new().scan(text.as_bytes()).into_iter().map(|h| h.kind).collect()
+    }
+
+    // A payload over the parallel threshold is split across threads: it must find
+    // exactly what the same groups find run one after another.
+    #[test]
+    fn the_parallel_scan_equals_the_serial_groups() {
+        let set = PiiSet::new();
+        let unit = "tax id number: 123-45-6789; mail bob@acme-corp.io; card 4111 1111 1111 1111; +44 20 7946 0958; 10.1.2.3; 2001:db8::8a2e:370:7334\n";
+        let data = unit.repeat(PARALLEL_MIN_BYTES / unit.len() + 1);
+        assert!(data.len() > PARALLEL_MIN_BYTES);
+        let parallel = set.scan(data.as_bytes());
+        let mut serial = set.hits_0(data.as_bytes());
+        serial.extend(set.hits_1(data.as_bytes()));
+        serial.extend(set.hits_2(data.as_bytes()));
+        serial.extend(set.hits_3(data.as_bytes()));
+        let serial = resolve(serial);
+        assert!(!parallel.is_empty());
+        assert_eq!(parallel.len(), serial.len());
+        assert!(parallel.iter().zip(&serial).all(|(a, b)| a.kind == b.kind && a.region == b.region && a.start == b.start && a.end == b.end && a.confidence == b.confidence));
     }
 
     // Published example numbers: the standard's own test vectors, not generated here.

@@ -74,6 +74,42 @@ fn digits(s: &[u8]) -> Vec<u32> {
     s.iter().filter(|b| b.is_ascii_digit()).map(|b| u32::from(b - b'0')).collect()
 }
 
+/// The ASCII word class the regex `\b` uses.
+fn is_word(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// Bytes a separator-shape match can be made of: digits and every separator those
+/// shapes allow between them.
+fn chain_byte(b: u8) -> bool {
+    b.is_ascii_digit() || matches!(b, b' ' | b'-' | b'+')
+}
+
+/// Call `f` for every maximal chain of digits and separators, with the chain plus one
+/// byte of context on each side (so `\b` sees the same neighbours as in `data`) and
+/// the index of the slice's first byte in `data`. Every separator-shape match lies
+/// inside one chain, so matching per chain finds exactly what matching `data` finds.
+fn for_each_chain(data: &[u8], mut f: impl FnMut(&[u8], usize)) {
+    let mut c = 0;
+    while c < data.len() {
+        if !data[c].is_ascii_digit() {
+            c += 1;
+            continue;
+        }
+        let mut start = c;
+        while start > 0 && chain_byte(data[start - 1]) {
+            start -= 1;
+        }
+        let mut end = c;
+        while end < data.len() && chain_byte(data[end]) {
+            end += 1;
+        }
+        c = end;
+        let from = start.saturating_sub(1);
+        f(&data[from..(end + 1).min(data.len())], from);
+    }
+}
+
 fn luhn(d: &[u32]) -> bool {
     if d.is_empty() {
         return false;
@@ -664,15 +700,6 @@ pub struct PiiSet {
     ssn: Regex,
     nino: Regex,
     sin_spaced: Regex,
-    digits9: Regex,
-    digits10: Regex,
-    digits11: Regex,
-    digits12: Regex,
-    digits13: Regex,
-    digits14: Regex,
-    digits15: Regex,
-    digits18: Regex,
-    nik: Regex,
     nhs: Regex,
     btc: Regex,
     ahv: Regex,
@@ -686,7 +713,6 @@ pub struct PiiSet {
     nie: Regex,
     nir: Regex,
     cf: Regex,
-    resident: Regex,
     nric: Regex,
     hetu: Regex,
     rut: Regex,
@@ -710,7 +736,6 @@ fn re(p: &str) -> Regex {
 
 impl PiiSet {
     pub fn new() -> Self {
-        let n = |k: usize| re(&format!(r"(?-u:\b)(\d{{{k}}})(?-u:\b)"));
         PiiSet {
             context: re(r"(?i)(?:ssn|\bsin\b|social|insurance|national|\btax|\btin\b|citizen|identity|identification|passport|aadhaar|\bcpf|cnpj|\bbsn|\btfn|pesel|\brrn|nric|hetu|curp|\brut\b|kimlik|personnummer|steuer|fiscal|codice|resident|my.?number|\bnir\b|\bfnr\b|\bnik\b|\bnif\b|\bahv\b|\btdc\b|thai|israel|belgian|id[_ -]?(?:number|no|num)|card|credit|debit|visa|mastercard|amex|payment|\bpan\b|\bcc\b)"),
             email: re(r"(?-u:\b)[A-Za-z0-9._%+\-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}(?-u:\b)"),
@@ -722,15 +747,6 @@ impl PiiSet {
             ssn: re(r"(?-u:\b)\d{3}-\d{2}-\d{4}(?-u:\b)"),
             nino: re(r"(?-u:\b)[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D](?-u:\b)"),
             sin_spaced: re(r"(?-u:\b)\d{3}[ \-]\d{3}[ \-]\d{3}(?-u:\b)"),
-            digits9: n(9),
-            digits10: n(10),
-            digits11: n(11),
-            digits12: n(12),
-            digits13: n(13),
-            digits14: n(14),
-            digits15: n(15),
-            digits18: re(r"(?-u:\b)\d{17}[\dXx](?-u:\b)"),
-            nik: n(16),
             nhs: re(r"(?-u:\b)\d{3}[ -]\d{3}[ -]\d{4}(?-u:\b)"),
             btc: re(r"(?-u:\b)[13][1-9A-HJ-NP-Za-km-z]{25,34}(?-u:\b)"),
             ahv: re(r"(?-u:\b)756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2}(?-u:\b)"),
@@ -744,7 +760,6 @@ impl PiiSet {
             nie: re(r"(?-u:\b)[XYZ]\d{7}[A-Z](?-u:\b)"),
             nir: re(r"(?-u:\b)[12] ?\d{2} ?\d{2} ?(?:\d{2}|2[AB]) ?\d{3} ?\d{3} ?\d{2}(?-u:\b)"),
             cf: re(r"(?-u:\b)[A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z](?-u:\b)"),
-            resident: re(r"(?-u:\b)\d{17}[\dXx](?-u:\b)"),
             nric: re(r"(?-u:\b)[STFGM]\d{7}[A-Z](?-u:\b)"),
             hetu: re(r"(?-u:\b)\d{6}[+\-A-FU-Y]\d{3}[0-9A-Y](?-u:\b)"),
             rut: re(r"(?-u:\b)\d{1,2}\.?\d{3}\.?\d{3}-[\dKk](?-u:\b)"),
@@ -773,8 +788,8 @@ impl PiiSet {
     pub fn scan(&self, data: &[u8]) -> Vec<PiiHit> {
         let mut hits = Vec::new();
         let mut extra = Vec::new();
-        let mut push = |kind: &'static str, region: &'static str, m: regex::bytes::Match<'_>, confidence: f32| {
-            hits.push(PiiHit { kind, region, start: m.start(), end: m.end(), confidence });
+        let mut push = |kind: &'static str, region: &'static str, start: usize, end: usize, confidence: f32| {
+            hits.push(PiiHit { kind, region, start, end, confidence });
         };
         let text = |m: &regex::bytes::Match<'_>| std::str::from_utf8(m.as_bytes()).unwrap_or("").to_string();
 
@@ -783,15 +798,53 @@ impl PiiSet {
             let domain = s.rsplit('@').next().unwrap_or("");
             let reserved = domain == "example.com" || domain == "example.org" || domain == "example.net" || domain.ends_with(".example") || domain.ends_with(".test") || domain.ends_with(".invalid") || domain.ends_with(".localhost") || domain.ends_with(".example.com") || domain.ends_with(".example.org");
             if !reserved {
-                push("email", "--", m, 0.9);
+                push("email", "--", m.start(), m.end(), 0.9);
             }
         }
-        for m in self.card.find_iter(data) {
-            let separated = m.as_bytes().iter().any(|b| matches!(b, b' ' | b'-'));
-            if card_ok(&digits(m.as_bytes())) && (separated || self.labelled(data, m.start())) {
-                push("card", "--", m, 0.95);
+        // Card and the separator shapes are digits joined by separators, so each
+        // regex runs on chains of those bytes instead of over the whole payload.
+        for_each_chain(data, |slice, from| {
+            for m in self.card.find_iter(slice) {
+                let separated = m.as_bytes().iter().any(|b| matches!(b, b' ' | b'-'));
+                if card_ok(&digits(m.as_bytes())) && (separated || self.labelled(data, from + m.start())) {
+                    push("card", "--", from + m.start(), from + m.end(), 0.95);
+                }
             }
-        }
+            for m in self.ssn.find_iter(slice) {
+                if ssn_ok(&digits(m.as_bytes())) {
+                    push("ssn", "US", from + m.start(), from + m.end(), 0.85);
+                }
+            }
+            for m in self.sin_spaced.find_iter(slice) {
+                let d = digits(m.as_bytes());
+                if self.labelled(data, from + m.start()) && d[0] != 0 && d[0] != 8 && luhn(&d) {
+                    push("sin", "CA", from + m.start(), from + m.end(), 0.8);
+                }
+            }
+            for m in self.nhs.find_iter(slice) {
+                if nhs_ok(&digits(m.as_bytes())) {
+                    push("nhs", "GB", from + m.start(), from + m.end(), 0.85);
+                }
+            }
+            for m in self.personnummer.find_iter(slice) {
+                let d = digits(m.as_bytes());
+                if d.len() == 10 && personnummer_ok(&d) && m.as_bytes().iter().any(|b| matches!(b, b'-' | b'+')) {
+                    push("personnummer", "SE", from + m.start(), from + m.end(), 0.85);
+                }
+            }
+            for m in self.aadhaar.find_iter(slice) {
+                let d = digits(m.as_bytes());
+                if d.len() == 12 && verhoeff(&d) && m.as_bytes().iter().any(|b| matches!(b, b' ' | b'-')) {
+                    push("aadhaar", "IN", from + m.start(), from + m.end(), 0.85);
+                }
+            }
+            for m in self.rrn.find_iter(slice) {
+                let d = digits(m.as_bytes());
+                if d.len() == 13 && rrn_ok(&d) && m.as_bytes().contains(&b'-') {
+                    push("rrn", "KR", from + m.start(), from + m.end(), 0.85);
+                }
+            }
+        });
         // An IBAN is written in groups of four with single spaces, so it is read from its country
         // code for exactly the length that country uses.
         for m in self.iban.find_iter(data) {
@@ -819,222 +872,217 @@ impl PiiSet {
             let d = digits(m.as_bytes());
             if (8..=15).contains(&d.len()) && calling_code_ok(&d) {
                 // The explicit "+" and a real calling code are a stronger sign than a card-shaped run of digits.
-                push("phone", "--", m, 0.97);
+                push("phone", "--", m.start(), m.end(), 0.97);
             }
         }
         for m in self.ipv4.find_iter(data) {
             // Part of a longer dotted number (an OID, a version) is not an address.
             let glued = m.start() > 0 && (data[m.start() - 1] == b'.' || data[m.start() - 1].is_ascii_digit()) || data.get(m.end()).is_some_and(|c| *c == b'.' && data.get(m.end() + 1).is_some_and(u8::is_ascii_digit));
             if !glued && ipv4_public(&text(&m)) {
-                push("ipv4", "--", m, 0.6);
+                push("ipv4", "--", m.start(), m.end(), 0.6);
             }
         }
         for m in self.ipv6.find_iter(data) {
             if ipv6_global(&text(&m)) {
-                push("ipv6", "--", m, 0.6);
-            }
-        }
-        for m in self.ssn.find_iter(data) {
-            if ssn_ok(&digits(m.as_bytes())) {
-                push("ssn", "US", m, 0.85);
+                push("ipv6", "--", m.start(), m.end(), 0.6);
             }
         }
         for m in self.nino.find_iter(data) {
             let compact: String = text(&m).chars().filter(|c| *c != ' ').collect();
             if nino_ok(&compact) {
-                push("nino", "GB", m, 0.85);
+                push("nino", "GB", m.start(), m.end(), 0.85);
             }
         }
-        for m in self.sin_spaced.find_iter(data) {
-            let d = digits(m.as_bytes());
-            if self.labelled(data, m.start()) && d[0] != 0 && d[0] != 8 && luhn(&d) {
-                push("sin", "CA", m, 0.8);
-            }
-        }
-        // Runs of digits of a fixed length: each length can be several kinds of number.
-        for m in self.digits9.find_iter(data) {
-            if !self.labelled(data, m.start()) {
+        // Runs of digits of a fixed length: one pass serves every length, and each
+        // length keeps its own validators.
+        let mut i = 0;
+        while i < data.len() {
+            if !data[i].is_ascii_digit() {
+                i += 1;
                 continue;
             }
-            let d = digits(m.as_bytes());
-            if d[0] != 0 && d[0] != 8 && luhn(&d) {
-                push("sin", "CA", m, 0.6);
-            } else if bsn_ok(&d) {
-                push("bsn", "NL", m, 0.55);
-            } else if tfn_ok(&d) {
-                push("tfn", "AU", m, 0.5);
-            } else if pt_nif_ok(&d) {
-                push("nif", "PT", m, 0.5);
-            } else if luhn(&d) {
-                push("israel_id", "IL", m, 0.5);
+            let start = i;
+            while i < data.len() && data[i].is_ascii_digit() {
+                i += 1;
             }
-        }
-        for m in self.nhs.find_iter(data) {
-            if nhs_ok(&digits(m.as_bytes())) {
-                push("nhs", "GB", m, 0.85);
+            let end = i;
+            let bytes = &data[start..end];
+            let before_ok = start == 0 || !is_word(data[start - 1]);
+            // \d{17}[\dXx] with a boundary after the X: a 17-digit run closed by X/x.
+            if bytes.len() == 17 && before_ok && matches!(data.get(end), Some(b'X' | b'x')) && data.get(end + 1).is_none_or(|&b| !is_word(b)) {
+                let s = std::str::from_utf8(&data[start..end + 1]).unwrap_or("");
+                if resident_id_ok(&s.to_ascii_uppercase()) {
+                    push("resident_id", "CN", start, end + 1, 0.9);
+                }
+            }
+            if !before_ok || data.get(end).is_some_and(|&b| is_word(b)) {
+                continue;
+            }
+            match bytes.len() {
+                9 => {
+                    if !self.labelled(data, start) {
+                        continue;
+                    }
+                    let d = digits(bytes);
+                    if d[0] != 0 && d[0] != 8 && luhn(&d) {
+                        push("sin", "CA", start, end, 0.6);
+                    } else if bsn_ok(&d) {
+                        push("bsn", "NL", start, end, 0.55);
+                    } else if tfn_ok(&d) {
+                        push("tfn", "AU", start, end, 0.5);
+                    } else if pt_nif_ok(&d) {
+                        push("nif", "PT", start, end, 0.5);
+                    } else if luhn(&d) {
+                        push("israel_id", "IL", start, end, 0.5);
+                    }
+                }
+                10 => {
+                    if !self.labelled(data, start) {
+                        continue;
+                    }
+                    let d = digits(bytes);
+                    if personnummer_ok(&d) {
+                        push("personnummer", "SE", start, end, 0.55);
+                    } else if nhs_ok(&d) {
+                        push("nhs", "GB", start, end, 0.5);
+                    }
+                }
+                11 => {
+                    if !self.labelled(data, start) {
+                        continue;
+                    }
+                    let d = digits(bytes);
+                    if pesel_ok(&d) {
+                        push("pesel", "PL", start, end, 0.5);
+                    } else if steuer_id_ok(&d) {
+                        push("steuer_id", "DE", start, end, 0.5);
+                    } else if fnr_ok(&d) {
+                        push("fnr", "NO", start, end, 0.5);
+                    } else if tc_kimlik_ok(&d) {
+                        push("tc_kimlik", "TR", start, end, 0.5);
+                    }
+                }
+                12 => {
+                    if !self.labelled(data, start) {
+                        continue;
+                    }
+                    let d = digits(bytes);
+                    if d[0] >= 2 && verhoeff(&d) {
+                        push("aadhaar", "IN", start, end, 0.6);
+                    } else if my_number_ok(&d) {
+                        push("my_number", "JP", start, end, 0.5);
+                    }
+                }
+                13 => {
+                    if !self.labelled(data, start) {
+                        continue;
+                    }
+                    let d = digits(bytes);
+                    if rrn_ok(&d) {
+                        push("rrn", "KR", start, end, 0.6);
+                    } else if sa_id_ok(&d) {
+                        push("sa_id", "ZA", start, end, 0.55);
+                    } else if thai_id_ok(&d) {
+                        push("thai_id", "TH", start, end, 0.55);
+                    }
+                }
+                14 => {
+                    if self.labelled(data, start) && cnpj_ok(&digits(bytes)) {
+                        push("cnpj", "BR", start, end, 0.6);
+                    }
+                }
+                15 => {
+                    if self.labelled(data, start) && nir_ok(std::str::from_utf8(bytes).unwrap_or("")) {
+                        push("nir", "FR", start, end, 0.5);
+                    }
+                }
+                16 => {
+                    if self.labelled(data, start) && nik_ok(&digits(bytes)) {
+                        push("nik", "ID", start, end, 0.6);
+                    }
+                }
+                18 => {
+                    let s = std::str::from_utf8(bytes).unwrap_or("");
+                    if resident_id_ok(&s.to_ascii_uppercase()) {
+                        push("resident_id", "CN", start, end, 0.9);
+                    }
+                }
+                _ => {}
             }
         }
         for m in self.btc.find_iter(data) {
             if btc_ok(&text(&m)) {
-                push("btc_address", "--", m, 0.9);
+                push("btc_address", "--", m.start(), m.end(), 0.9);
             }
         }
         for m in self.ahv.find_iter(data) {
             if ahv_ok(&digits(m.as_bytes())) {
-                push("ahv", "CH", m, 0.85);
+                push("ahv", "CH", m.start(), m.end(), 0.85);
             }
         }
         for m in self.belgian.find_iter(data) {
             if belgian_ok(&digits(m.as_bytes())) {
-                push("national_number", "BE", m, 0.85);
+                push("national_number", "BE", m.start(), m.end(), 0.85);
             }
         }
         for m in self.tdc.find_iter(data) {
             let b = m.as_bytes();
             if tdc_ok(b[0], &digits(&b[1..])) {
-                push("tdc", "TW", m, 0.8);
-            }
-        }
-        for m in self.digits10.find_iter(data) {
-            if !self.labelled(data, m.start()) {
-                continue;
-            }
-            let d = digits(m.as_bytes());
-            if personnummer_ok(&d) {
-                push("personnummer", "SE", m, 0.55);
-            } else if nhs_ok(&d) {
-                push("nhs", "GB", m, 0.5);
-            }
-        }
-        for m in self.personnummer.find_iter(data) {
-            let d = digits(m.as_bytes());
-            if d.len() == 10 && personnummer_ok(&d) && m.as_bytes().iter().any(|b| matches!(b, b'-' | b'+')) {
-                push("personnummer", "SE", m, 0.85);
-            }
-        }
-        for m in self.digits11.find_iter(data) {
-            if !self.labelled(data, m.start()) {
-                continue;
-            }
-            let d = digits(m.as_bytes());
-            if pesel_ok(&d) {
-                push("pesel", "PL", m, 0.5);
-            } else if steuer_id_ok(&d) {
-                push("steuer_id", "DE", m, 0.5);
-            } else if fnr_ok(&d) {
-                push("fnr", "NO", m, 0.5);
-            } else if tc_kimlik_ok(&d) {
-                push("tc_kimlik", "TR", m, 0.5);
-            }
-        }
-        for m in self.digits12.find_iter(data) {
-            if !self.labelled(data, m.start()) {
-                continue;
-            }
-            let d = digits(m.as_bytes());
-            if d[0] >= 2 && verhoeff(&d) {
-                push("aadhaar", "IN", m, 0.6);
-            } else if my_number_ok(&d) {
-                push("my_number", "JP", m, 0.5);
-            }
-        }
-        for m in self.aadhaar.find_iter(data) {
-            let d = digits(m.as_bytes());
-            if d.len() == 12 && verhoeff(&d) && m.as_bytes().iter().any(|b| matches!(b, b' ' | b'-')) {
-                push("aadhaar", "IN", m, 0.85);
-            }
-        }
-        for m in self.digits13.find_iter(data) {
-            if !self.labelled(data, m.start()) {
-                continue;
-            }
-            let d = digits(m.as_bytes());
-            if rrn_ok(&d) {
-                push("rrn", "KR", m, 0.6);
-            } else if sa_id_ok(&d) {
-                push("sa_id", "ZA", m, 0.55);
-            } else if thai_id_ok(&d) {
-                push("thai_id", "TH", m, 0.55);
-            }
-        }
-        for m in self.rrn.find_iter(data) {
-            let d = digits(m.as_bytes());
-            if d.len() == 13 && rrn_ok(&d) && m.as_bytes().contains(&b'-') {
-                push("rrn", "KR", m, 0.85);
-            }
-        }
-        for m in self.digits14.find_iter(data) {
-            if self.labelled(data, m.start()) && cnpj_ok(&digits(m.as_bytes())) {
-                push("cnpj", "BR", m, 0.6);
-            }
-        }
-        for m in self.digits15.find_iter(data) {
-            if self.labelled(data, m.start()) && nir_ok(&text(&m)) {
-                push("nir", "FR", m, 0.5);
-            }
-        }
-        for m in self.nik.find_iter(data) {
-            if self.labelled(data, m.start()) && nik_ok(&digits(m.as_bytes())) {
-                push("nik", "ID", m, 0.6);
+                push("tdc", "TW", m.start(), m.end(), 0.8);
             }
         }
         for m in self.nir.find_iter(data) {
             let compact: String = text(&m).chars().filter(|c| *c != ' ').collect();
             if compact.len() == 15 && nir_ok(&compact) && m.as_bytes().contains(&b' ') {
-                push("nir", "FR", m, 0.8);
-            }
-        }
-        for m in self.digits18.find_iter(data).chain(self.resident.find_iter(data)) {
-            if resident_id_ok(&text(&m).to_ascii_uppercase()) {
-                push("resident_id", "CN", m, 0.9);
+                push("nir", "FR", m.start(), m.end(), 0.8);
             }
         }
         for m in self.pan.find_iter(data) {
-            push("pan", "IN", m, 0.6);
+            push("pan", "IN", m.start(), m.end(), 0.6);
         }
         for m in self.cpf.find_iter(data) {
             if cpf_ok(&digits(m.as_bytes())) {
-                push("cpf", "BR", m, 0.9);
+                push("cpf", "BR", m.start(), m.end(), 0.9);
             }
         }
         for m in self.cnpj.find_iter(data) {
             if cnpj_ok(&digits(m.as_bytes())) {
-                push("cnpj", "BR", m, 0.9);
+                push("cnpj", "BR", m.start(), m.end(), 0.9);
             }
         }
         for m in self.dni.find_iter(data) {
             if dni_ok(&text(&m)) {
-                push("dni", "ES", m, 0.6);
+                push("dni", "ES", m.start(), m.end(), 0.6);
             }
         }
         for m in self.nie.find_iter(data) {
             if nie_ok(&text(&m)) {
-                push("nie", "ES", m, 0.8);
+                push("nie", "ES", m.start(), m.end(), 0.8);
             }
         }
         for m in self.cf.find_iter(data) {
             if codice_fiscale_ok(&text(&m)) {
-                push("codice_fiscale", "IT", m, 0.9);
+                push("codice_fiscale", "IT", m.start(), m.end(), 0.9);
             }
         }
         for m in self.nric.find_iter(data) {
             if nric_ok(&text(&m)) {
-                push("nric", "SG", m, 0.7);
+                push("nric", "SG", m.start(), m.end(), 0.7);
             }
         }
         for m in self.hetu.find_iter(data) {
             if hetu_ok(&text(&m)) {
-                push("hetu", "FI", m, 0.9);
+                push("hetu", "FI", m.start(), m.end(), 0.9);
             }
         }
         for m in self.rut.find_iter(data) {
             if rut_ok(&text(&m)) {
-                push("rut", "CL", m, 0.7);
+                push("rut", "CL", m.start(), m.end(), 0.7);
             }
         }
         for m in self.curp.find_iter(data) {
             if curp_ok(&text(&m)) {
-                push("curp", "MX", m, 0.9);
+                push("curp", "MX", m.start(), m.end(), 0.9);
             }
         }
         for m in self.passport.find_iter(data) {
@@ -1044,16 +1092,16 @@ impl PiiSet {
             let before = self.passport_context.is_match(&data[m.start().saturating_sub(40)..m.start()]);
             let after = self.passport_context.is_match(&data[m.end()..(m.end() + 20).min(data.len())]);
             if (6..=9).contains(&ndigits) && (before || after) {
-                push("passport", "--", m, 0.8);
+                push("passport", "--", m.start(), m.end(), 0.8);
             }
         }
         for m in self.address.find_iter(data) {
-            push("address", "--", m, 0.75);
+            push("address", "--", m.start(), m.end(), 0.75);
         }
         for m in self.name.find_iter(data) {
             // `first_name: String` is code, not a person.
             if !name_is_a_type(&text(&m)) {
-                push("name", "--", m, 0.75);
+                push("name", "--", m.start(), m.end(), 0.75);
             }
         }
         hits.extend(extra);
@@ -1155,6 +1203,31 @@ mod tests {
         }
         for text in ["name: foo", "filename: main.rs", r#"customer_name = """#, "the quick brown fox", "Name: x", "first_name: String", "last_name: Option"] {
             assert!(!kinds(text).contains(&"name"), "{text} -> {:?}", kinds(text));
+        }
+    }
+
+    #[test]
+    fn chain_scan_finds_exactly_what_a_whole_payload_scan_finds() {
+        let set = PiiSet::new();
+        let shapes = [&set.card, &set.ssn, &set.sin_spaced, &set.nhs, &set.personnummer, &set.aadhaar, &set.rrn];
+        // Digits, every separator, word characters, and bytes outside ASCII.
+        let alphabet = b"0123456789 -+aX_.\n\x80";
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..300 {
+            let len = (next() % 300) as usize;
+            let data: Vec<u8> = (0..len).map(|_| alphabet[(next() % alphabet.len() as u64) as usize]).collect();
+            for re in shapes {
+                let whole: Vec<(usize, usize)> = re.find_iter(&data).map(|m| (m.start(), m.end())).collect();
+                let mut chained = Vec::new();
+                for_each_chain(&data, |slice, base| chained.extend(re.find_iter(slice).map(|m| (base + m.start(), base + m.end()))));
+                assert_eq!(whole, chained, "{}", String::from_utf8_lossy(&data));
+            }
         }
     }
 

@@ -113,16 +113,35 @@ fn resolve(mut all: Vec<Detection>) -> Vec<Detection> {
             .then((b.end - b.start).cmp(&(a.end - a.start)))
             .then(a.start.cmp(&b.start))
     });
-    let mut kept: Vec<Detection> = Vec::new();
+    // Every kept detection has a priority at least as high as the rest (the sort), so
+    // "is d contained in a kept one" is just "does one start at or before d.start and
+    // end at or after d.end": a prefix maximum of ends over compressed starts, which a
+    // Fenwick tree answers in O(log n). Kept detections are still all reported: a
+    // later, higher-range detection does not remove an earlier contained one.
+    let mut starts: Vec<usize> = all.iter().map(|d| d.start).collect();
+    starts.sort_unstable();
+    starts.dedup();
+    let mut tree = vec![0usize; starts.len() + 1];
+    let mut kept = Vec::new();
     for d in all {
-        let covered = kept
-            .iter()
-            .any(|k| k.start <= d.start && d.end <= k.end && k.kind.priority() >= d.kind.priority());
-        if !covered {
-            kept.push(d);
+        let i = starts.binary_search(&d.start).expect("d.start was collected") + 1;
+        let mut best = 0;
+        let mut j = i;
+        while j > 0 {
+            best = best.max(tree[j]);
+            j &= j - 1;
         }
+        if best >= d.end {
+            continue;
+        }
+        let mut j = i;
+        while j < tree.len() {
+            tree[j] = tree[j].max(d.end);
+            j += j.isolate_lowest_one();
+        }
+        kept.push(d);
     }
-    kept.sort_by_key(|d| (d.start, d.end));
+    kept.sort_by_key(|d: &Detection| (d.start, d.end));
     kept
 }
 
@@ -164,6 +183,19 @@ mod tests {
         ]);
         assert_eq!(d.len(), 2);
         assert_eq!((d[0].start, d[0].end, d[1].start, d[1].end), (0, 40, 30, 60));
+    }
+
+    #[test]
+    fn many_non_overlapping_detections_resolve_quickly() {
+        let all: Vec<Detection> = (0..100_000)
+            .map(|i| Detection { start: i * 20, end: i * 20 + 10, kind: DetectionKind::HighEntropy, confidence: 0.5 })
+            .collect();
+        let started = std::time::Instant::now();
+        let kept = resolve(all);
+        let elapsed = started.elapsed();
+        assert_eq!(kept.len(), 100_000);
+        assert!(kept.windows(2).all(|w| w[0].end <= w[1].start), "kept hits are sorted and disjoint");
+        assert!(elapsed < std::time::Duration::from_millis(100), "resolve took {elapsed:?}");
     }
 
     #[test]

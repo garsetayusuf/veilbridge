@@ -223,19 +223,32 @@ fn is_join_gap(gap: &[u8]) -> bool {
 /// one), so one secret matched by two patterns, such as an Anthropic key that also
 /// fits the loose OpenAI format, is reported once.
 fn dedupe(hits: Vec<PatternHit>) -> Vec<PatternHit> {
-    let keep: Vec<bool> = hits
-        .iter()
-        .enumerate()
-        .map(|(i, h)| {
-            !hits.iter().enumerate().any(|(j, o)| {
-                j != i
-                    && o.start <= h.start
-                    && h.end <= o.end
-                    && (o.confidence > h.confidence
-                        || (o.confidence == h.confidence && ((o.end - o.start) > (h.end - h.start) || j < i)))
-            })
-        })
-        .collect();
+    // A hit is dropped exactly when one earlier in this order contains it: the kept
+    // set never contains another, so its starts and ends both increase and a
+    // containment query is one predecessor lookup.
+    let mut order: Vec<usize> = (0..hits.len()).collect();
+    order.sort_by(|&i, &j| {
+        hits[j]
+            .confidence
+            .partial_cmp(&hits[i].confidence)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then((hits[j].end - hits[j].start).cmp(&(hits[i].end - hits[i].start)))
+            .then(i.cmp(&j))
+    });
+    let mut kept: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    let mut keep = vec![false; hits.len()];
+    for i in order {
+        let h = &hits[i];
+        if kept.range(..=h.start).next_back().is_some_and(|(_, &end)| h.end <= end) {
+            continue;
+        }
+        let inside: Vec<usize> = kept.range(h.start..).take_while(|(_, end)| **end <= h.end).map(|(&s, _)| s).collect();
+        for s in inside {
+            kept.remove(&s);
+        }
+        kept.insert(h.start, h.end);
+        keep[i] = true;
+    }
     hits.into_iter().zip(keep).filter_map(|(h, k)| k.then_some(h)).collect()
 }
 

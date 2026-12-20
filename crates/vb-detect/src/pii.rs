@@ -1112,14 +1112,20 @@ impl PiiSet {
 /// Where two hits overlap, keep the one with the higher confidence (then the longer).
 fn resolve(mut hits: Vec<PiiHit>) -> Vec<PiiHit> {
     hits.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap_or(std::cmp::Ordering::Equal).then((b.end - b.start).cmp(&(a.end - a.start))).then(a.start.cmp(&b.start)));
-    let mut kept: Vec<PiiHit> = Vec::new();
+    // Kept hits never overlap, so they are disjoint intervals keyed by start: an
+    // overlap query is one predecessor and one successor lookup.
+    let mut kept: std::collections::BTreeMap<usize, PiiHit> = std::collections::BTreeMap::new();
     for h in hits {
-        if !kept.iter().any(|k| h.start < k.end && k.start < h.end) {
-            kept.push(h);
+        let overlaps = kept.range(..=h.start).next_back().is_some_and(|(_, k)| h.start < k.end)
+            || kept
+                .range((std::ops::Bound::Excluded(h.start), std::ops::Bound::Unbounded))
+                .next()
+                .is_some_and(|(_, k)| k.start < h.end);
+        if !overlaps {
+            kept.insert(h.start, h);
         }
     }
-    kept.sort_by_key(|h| (h.start, h.end));
-    kept
+    kept.into_values().collect()
 }
 
 #[cfg(test)]

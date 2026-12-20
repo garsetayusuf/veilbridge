@@ -81,9 +81,12 @@ impl PatternSet {
             // Case-sensitive: a real token is lowercase hex.
             p("databricks-token", r"\bdapi[0-9a-f]{32}\b", 0, None, 0.9),
         ];
-        // Group 1 is the opening quote (if any), group 2 the value.
+        // Group 1 is the opening quote (if any), group 2 the value. Matched against a
+        // lowercased copy of the data: `(?i)` costs 0.17 ms per 100 KB because it loses
+        // the literal prefilter, while lowercasing costs ~0.01 ms and the same pattern
+        // case-sensitively costs 0.011 ms. ASCII folding only; see `scan`.
         let keyword = Regex::new(
-            r#"(?i)(?:key|token|secret|passw(?:or)?d|pwd|auth|credential)[a-z0-9_]*["']?(?:\\.|\s)*[:=](?:\\.|\s)*(\\?["']?)([A-Za-z0-9_+/=.\-]{16,})"#,
+            r#"(?:key|token|secret|passw(?:or)?d|pwd|auth|credential)[a-z0-9_]*["']?(?:\\.|\s)*[:=](?:\\.|\s)*(\\?["']?)([A-Za-z0-9_+/=.\-]{16,})"#,
         )
         .expect("keyword pattern compiles");
         let literal = Regex::new(r#"(?:\\?")([A-Za-z0-9_+/=.\-]{2,})(?:\\?")|(?:\\?')([A-Za-z0-9_+/=.\-]{2,})(?:\\?')"#)
@@ -112,7 +115,11 @@ impl PatternSet {
                 hits.push(PatternHit { id: pat.id, start: m.start(), end: m.end(), confidence: pat.confidence });
             }
         }
-        for caps in self.keyword.captures_iter(data) {
+        // The keyword regex runs on a lowercased copy: offsets are identical (ASCII
+        // lowercasing is one byte to one), so every check below uses the original data.
+        // `(?i)` would fold Unicode too (a Kelvin sign matches `k`); ASCII folding does not.
+        let lower = data.to_ascii_lowercase();
+        for caps in self.keyword.captures_iter(&lower) {
             let (Some(whole), Some(quote), Some(m)) = (caps.get(0), caps.get(1), caps.get(2)) else { continue };
             let q = quote.as_bytes();
             if !q.is_empty() {
@@ -131,7 +138,7 @@ impl PatternSet {
                 // never in code such as `let poly_key = derive_poly1305_key(...)`.
                 continue;
             }
-            let value = m.as_bytes();
+            let value = &data[m.start()..m.end()];
             let entropy = shannon_entropy(value);
             // Random secrets of this length contain a digit with near certainty;
             // identifiers and header names such as `Authorization-Header-Name` do not.

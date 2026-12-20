@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use tokio::io::AsyncBufReadExt;
 use tokio::process::Command;
 use vb_canary::scratch::EXPORTED_ENV_VAR;
 use vb_canary::{Finding, Placement, ScratchProject, Signatures};
@@ -350,7 +351,7 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
 
     // The gateway (if asked) sits between the agent and the capture endpoint, which
     // becomes its upstream; the agent's base URL then points at the gateway instead.
-    let mut gateway_child: Option<std::process::Child> = None;
+    let mut gateway_child: Option<tokio::process::Child> = None;
     let mut gateway_addr: Option<String> = None;
     // With --launch the launcher starts its own gateway; the upstream overrides
     // below point that gateway at the capture endpoint instead of the providers.
@@ -358,9 +359,9 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         if opts.launch.is_some() {
             // fall through: no harness-side gateway in launch mode
         } else {
-        use std::io::BufRead;
         let capture_base = capture.base_url();
-        let mut child = std::process::Command::new(bin)
+        // kill_on_drop: an error before the child is stored must not leave it running.
+        let mut child = Command::new(bin)
             .arg("--home")
             .arg(&p.home)
             .args([
@@ -375,13 +376,17 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
                 "--upstream-google",
                 &format!("{capture_base}/google"),
             ])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
             .spawn()
             .context("starting the gateway")?;
         let mut line = String::new();
-        std::io::BufReader::new(child.stdout.take().expect("gateway stdout was piped")).read_line(&mut line).context("the gateway did not start")?;
+        tokio::io::BufReader::new(child.stdout.take().expect("gateway stdout was piped"))
+            .read_line(&mut line)
+            .await
+            .context("the gateway did not start")?;
         let port: u16 = line.rsplit(':').next().and_then(|v| v.trim().parse().ok()).context("the gateway did not report a port")?;
         gateway_child = Some(child);
         gateway_addr = Some(format!("http://127.0.0.1:{port}"));
@@ -618,8 +623,8 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
     }
     capture.stop();
     if let Some(mut child) = gateway_child.take() {
-        let _ = child.kill();
-        let _ = child.wait();
+        let _ = child.kill().await;
+        let _ = child.wait().await;
     }
     egress.stop();
 
@@ -742,7 +747,15 @@ async fn start_front(dir: &Path, name: &str, argv: &[String], port: u16) -> Resu
         .with_context(|| format!("starting the {name}"))?;
     for _ in 0..40 {
         if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
-            return Ok(child);
+            // The port was picked by binding and releasing it, so another process can
+            // take it first. Something accepting is not enough: the listener must be
+            // ours, so a child that already exited means a squatter owns the port.
+            // Give a doomed child (bind failed) a moment to exit before asking.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if child.try_wait()?.is_none() {
+                return Ok(child);
+            }
+            anyhow::bail!("the {name} exited while starting, so another process owns port {port}");
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }

@@ -29,9 +29,25 @@ const isUtf8 = require("buffer").isUtf8 || ((b) => {
 const MAX_TEXT = 3 * 1024 * 1024;
 // One Connect message, before gunzip; and a cap on what gunzip may produce.
 const MAX_ENVELOPE = 16 * 1024 * 1024;
+// While the daemon is slow, pause the client stream once this much is buffered.
+const MAX_BUFFERED = 2 * MAX_ENVELOPE;
 const MAX_DEPTH = 64;
 // Headers that belong to one connection and must not be forwarded.
-const HOP = new Set(["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "te", "trailer", "host"]);
+const HOP = new Set(["connection", "keep-alive", "proxy-connection", "proxy-authorization", "transfer-encoding", "upgrade", "te", "trailer", "host"]);
+
+// The hop-by-hop set for one message: HOP plus every name its Connection header lists
+// (RFC 9110 section 7.6.1), so `Connection: x-secret` also drops x-secret.
+function hopHeaders(headers) {
+  const hop = new Set(HOP);
+  const connection = headers.connection;
+  if (connection) {
+    for (const name of String(connection).split(",")) {
+      const n = name.trim().toLowerCase();
+      if (n) hop.add(n);
+    }
+  }
+  return hop;
+}
 
 // ---- protobuf, by hand ----
 
@@ -106,9 +122,10 @@ const PRINTABLE = (s) => {
 //
 // A length-delimited payload is text when it is valid UTF-8 and looks like text
 // (printable, or not parseable as a message at all); otherwise it is walked as a
-// nested message. Varint and fixed fields are copied byte for byte, as are payloads
-// that are neither text nor a message. Length prefixes are rebuilt from the new
-// payloads. `sanitizeText` is async and must return the sanitized text.
+// nested message. Length prefixes are rebuilt from the new payloads. It fails
+// closed: a payload that is neither text nor a well-formed message is an error
+// (the caller resets the stream), because text could be hiding in bytes the daemon
+// never sees. `sanitizeText` is async and must return the sanitized text.
 async function walkMessage(buf, sanitizeText, stats = {}, depth = 0) {
   if (depth > MAX_DEPTH) throw new Error("protobuf nesting is too deep");
   if (buf.length === 0) return buf;
@@ -129,12 +146,20 @@ async function walkMessage(buf, sanitizeText, stats = {}, depth = 0) {
           out.push(f.tag, writeVarint(clean.length), clean);
           continue;
         }
+      } else if (f.wire === 1 || f.wire === 5) {
+        // Fixed-width fields are numbers upstream, but their 4 or 8 bytes are
+        // arbitrary: a printable payload is text hidden in a number. (A varint,
+        // wire 0, is safe: every byte but the last has the high bit set, so at most
+        // one ASCII byte fits, and it is read as an integer, never as text.)
+        if (isUtf8(f.payload) && PRINTABLE(f.payload.toString("utf8"))) {
+          throw new Error("a text payload is hidden in a fixed-width protobuf field");
+        }
       }
       out.push(buf.subarray(f.start, f.end));
     }
     return changed ? Buffer.concat(out) : buf;
   }
-  if (text === null) return buf; // binary that is not a message: leave it alone
+  if (text === null) throw new Error("a protobuf payload is neither text nor a message");
   if (Buffer.byteLength(text, "utf8") > MAX_TEXT) throw new Error("a text field is over the daemon's message limit");
   stats.texts = (stats.texts || 0) + 1;
   const clean = await sanitizeText(text);
@@ -217,10 +242,11 @@ function parseUpstream(arg) {
 }
 
 function requestHeaders(headers, upstream) {
+  const hop = hopHeaders(headers);
   const out = {};
   for (const [k, v] of Object.entries(headers)) {
     const lk = k.toLowerCase();
-    if (lk === ":authority" || lk === ":scheme" || lk === "content-length" || HOP.has(lk)) continue;
+    if (lk === ":authority" || lk === ":scheme" || lk === "content-length" || hop.has(lk)) continue;
     out[lk] = v;
   }
   out[":authority"] = upstream.authority;
@@ -229,26 +255,29 @@ function requestHeaders(headers, upstream) {
 }
 
 function responseHeaders(headers) {
+  const hop = hopHeaders(headers);
   const out = {};
   for (const [k, v] of Object.entries(headers)) {
     const lk = k.toLowerCase();
-    if (lk !== ":status" && HOP.has(lk)) continue;
+    if (lk !== ":status" && hop.has(lk)) continue;
     out[lk] = v;
   }
   return out;
 }
 
 function h1Headers(headers, authority) {
+  const hop = hopHeaders(headers);
   const out = {};
   for (const [k, v] of Object.entries(headers)) {
-    if (!HOP.has(k.toLowerCase())) out[k] = v;
+    if (!hop.has(k.toLowerCase())) out[k] = v;
   }
   if (authority) out.host = authority;
   return out;
 }
 
 // `application/connect+proto` and gRPC are envelope-framed; unary protobuf is one
-// message; anything else (JSON) is forwarded untouched.
+// message; anything else (JSON, unknown) is "raw". Only the HTTP/1.1 startup calls may
+// pass raw: on the agent stream a raw body is refused before anything is forwarded.
 function bodyKind(contentType) {
   const ct = String(contentType || "").toLowerCase();
   if (ct.includes("connect+proto") || ct.includes("grpc")) return "envelope";
@@ -257,7 +286,7 @@ function bodyKind(contentType) {
 }
 
 const summary = (path, s) =>
-  `[gateway] h2 ${path} frames=${s.frames} fields=${s.fields} texts=${s.texts} replaced=${s.replaced} in=${s.bytesIn} out=${s.bytesOut}`;
+  `[gateway] h2 ${path} frames=${s.frames} fields=${s.fields} texts=${s.texts} replaced=${s.replaced} in=${s.bytesIn} out=${s.bytesOut} maxBuffered=${s.buffered || 0}`;
 
 const listenOn = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 
@@ -294,6 +323,8 @@ async function createGateway({ upstream: upstreamArg, daemonSocket, log = consol
   const h2 = http2.createServer();
   h2.on("stream", (stream, headers) => {
     const path = String(headers[":path"] || "");
+    // Logs never carry the query string: it can hold tokens.
+    const logPath = path.split("?")[0];
     const kind = bodyKind(headers["content-type"]);
     const stats = { frames: 0, fields: 0, texts: 0, replaced: 0, bytesIn: 0, bytesOut: 0 };
     let upstreamSession = null;
@@ -303,7 +334,7 @@ async function createGateway({ upstream: upstreamArg, daemonSocket, log = consol
     const fail = (err) => {
       if (failed) return;
       failed = true;
-      log.error(`[gateway] fail-closed ${path}: ${err.message}`);
+      log.error(`[gateway] fail-closed ${logPath}: ${err.message}`);
       if (request) request.destroy();
       if (upstreamSession) upstreamSession.destroy();
       if (!stream.closed) stream.close(http2.constants.NGHTTP2_INTERNAL_ERROR);
@@ -342,8 +373,16 @@ async function createGateway({ upstream: upstreamArg, daemonSocket, log = consol
     stream.on("close", () => {
       if (request) request.destroy();
       if (upstreamSession) upstreamSession.close();
-      log.info(summary(path, stats));
+      log.info(summary(logPath, stats));
     });
+
+    // The agent stream is protobuf-only. A JSON or unknown content type there is not
+    // forwarded raw: the daemon would never see its text. The HTTP/1.1 startup calls
+    // on the h1 listener are the JSON endpoints and still pass through untouched.
+    if (kind === "raw" && path.startsWith("/agent.v1.AgentService/")) {
+      fail(new Error("a non-protobuf content type on the agent stream"));
+      return;
+    }
 
     if (kind === "raw") {
       stream.pipe(ensure());
@@ -352,8 +391,15 @@ async function createGateway({ upstream: upstreamArg, daemonSocket, log = consol
 
     if (kind === "message") {
       const chunks = [];
-      stream.on("data", (c) => { stats.bytesIn += c.length; chunks.push(c); });
+      let total = 0;
+      stream.on("data", (c) => {
+        stats.bytesIn += c.length;
+        total += c.length;
+        if (total > MAX_ENVELOPE) return fail(new Error("a protobuf body is too large"));
+        chunks.push(c);
+      });
       stream.on("end", () => {
+        if (failed) return;
         (async () => {
           const clean = await walkMessage(Buffer.concat(chunks), sanitizeText, stats);
           ensure().end(clean);
@@ -363,8 +409,10 @@ async function createGateway({ upstream: upstreamArg, daemonSocket, log = consol
     }
 
     // Envelope-framed: sanitize and forward one message at a time, so the client's
-    // request/response turns keep flowing.
+    // request/response turns keep flowing. While the daemon is slow the client stream
+    // is paused once the buffer passes the cap, so it cannot grow without bound.
     let buf = Buffer.alloc(0);
+    let paused = false;
     let chain = Promise.resolve();
     const drain = async () => {
       while (!failed) {
@@ -379,10 +427,21 @@ async function createGateway({ upstream: upstreamArg, daemonSocket, log = consol
         // accepts uncompressed messages even when the client compressed some).
         ensure().write(encodeEnvelope(env.flags & 2, clean));
       }
+      // The leftover is at most one incomplete envelope, so this always resumes; the
+      // cap is the guard against resuming while still over it.
+      if (paused && !failed && buf.length < MAX_BUFFERED) {
+        paused = false;
+        stream.resume();
+      }
     };
     stream.on("data", (c) => {
       stats.bytesIn += c.length;
       buf = Buffer.concat([buf, c]);
+      stats.buffered = Math.max(stats.buffered || 0, buf.length);
+      if (!paused && buf.length > MAX_BUFFERED) {
+        paused = true;
+        stream.pause();
+      }
       chain = chain.then(drain).catch(fail);
     });
     stream.on("end", () => {

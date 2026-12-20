@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.7.7] - 2026-12-20
+
+Cursor traffic is sanitized by the launcher, and the known-value scan is faster.
+
+### Added
+
+- **The launcher sanitizes Cursor's traffic:** `veilbridge run cursor` starts a local Cursor gateway (`veilbridge serve cursor-gateway`) that multiplexes the CLI's HTTP/1.1 JSON and HTTP/2 Connect-RPC traffic, walks every protobuf message, sends each text field through the daemon, rebuilds the lengths and forwards upstream - failing closed (nothing forwarded) when the daemon cannot answer. The CLI is pointed at it with `--endpoint` and the Cursor endpoint variables, a user endpoint becomes the upstream, auth headers are forwarded, and the gateway stops with the run. `--no-gateway` keeps the old path and says the traffic is not sanitized. This covers the interactive pasted prompt that hooks cannot. Tests use a real daemon and a fake Connect-RPC backend; the real CLI through it is a box step. The walker is shape-based (no schema), so exotic protobuf shapes fail closed rather than pass.
+
+### Changed
+
+- **Known-value matching is faster:** a table-driven `normalize` and a branchless no-hit path (the offset map is built only when a normalized hit needs it) take the 10k-secrets 100 KB scan from 0.35 to 0.25 ms, with an unchanged hit dump over the dependency tree.
+
 ## [0.7.6] - 2026-12-20
 
 Security fixes from an independent review, a hardened Cursor gateway, and faster PII scanning.
@@ -261,7 +273,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.6...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.7...HEAD
+[0.7.7]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.7
 [0.7.6]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.6
 [0.7.5]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.5
 [0.7.4]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.4

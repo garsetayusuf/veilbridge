@@ -21,9 +21,15 @@ pub fn abi() -> Option<u32> {
 /// In the forked child, before exec: deny reads under `protected` to this process
 /// tree. `Err` is reported by the launcher; the caller decides whether to go on.
 pub fn seal(protected: &[std::path::PathBuf]) -> std::io::Result<()> {
-    match prepare(protected)? {
+    seal_prepared(prepare(protected)?)
+}
+
+/// Apply a prepared ruleset, or report that there was none: a seal that could not be
+/// built must never look like one that was applied.
+fn seal_prepared(prepared: Option<Prepared>) -> std::io::Result<()> {
+    match prepared {
         Some(prepared) => prepared.apply(),
-        None => Ok(()),
+        None => Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "Landlock is not available on this kernel")),
     }
 }
 
@@ -79,6 +85,7 @@ pub fn seal_command(cmd: &mut std::process::Command, prepared: &std::sync::Arc<P
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use std::collections::HashSet;
     use std::ffi::CString;
     use std::io;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -189,21 +196,37 @@ mod linux {
         Ok(())
     }
 
+    /// `path` with every symlink resolved. A missing final component keeps its name
+    /// under its resolved parent: a protected file may not exist yet.
+    fn resolve(path: &Path) -> PathBuf {
+        if let Ok(resolved) = std::fs::canonicalize(path) {
+            return resolved;
+        }
+        match (path.parent().and_then(|parent| std::fs::canonicalize(parent).ok()), path.file_name()) {
+            (Some(parent), Some(name)) => parent.join(name),
+            _ => path.to_path_buf(),
+        }
+    }
+
     /// Allow `path` (a file, or a directory and everything under it) unless it is
     /// protected or holds a protected path below it. Only those ancestor branches are
-    /// walked; every other entry is granted whole, so the walk stays tiny.
-    fn allow_entry(ruleset: &OwnedFd, path: &Path, allowed: u64, protected: &[PathBuf]) {
-        if protected.iter().any(|p| p == path) {
+    /// walked; every other entry is granted whole, so the walk stays tiny. Paths are
+    /// compared resolved, because the rules are added on O_PATH descriptors, which
+    /// follow symlinks: a literal comparison would grant a symlinked alias wholesale.
+    fn allow_entry(ruleset: &OwnedFd, path: &Path, allowed: u64, protected: &[PathBuf], seen: &mut HashSet<PathBuf>) {
+        let resolved = resolve(path);
+        if protected.iter().any(|p| p == &resolved) {
             return;
         }
-        if protected.iter().any(|p| p.starts_with(path)) {
+        if protected.iter().any(|p| p.starts_with(&resolved)) {
             // An ancestor: traverse and create, but no read, write, remove or refer,
             // so the protected files cannot be read, replaced or deleted through it.
             let ancestor = ACCESS_EXECUTE | ACCESS_MAKE_REG | ACCESS_MAKE_DIR | ACCESS_MAKE_SOCK | ACCESS_MAKE_FIFO | ACCESS_MAKE_SYM;
             let _ = add_rule(ruleset, path, ancestor & allowed);
-            if let Ok(entries) = std::fs::read_dir(path) {
+            // Each resolved directory once: a symlink cycle must not recurse forever.
+            if seen.insert(resolved) && let Ok(entries) = std::fs::read_dir(path) {
                 for e in entries.flatten() {
-                    allow_entry(ruleset, &e.path(), allowed, protected);
+                    allow_entry(ruleset, &e.path(), allowed, protected, seen);
                 }
             }
             return;
@@ -215,6 +238,9 @@ mod linux {
     #[allow(unsafe_code)]
     pub fn prepare(protected: &[PathBuf]) -> io::Result<Option<OwnedFd>> {
         let Some(abi) = abi() else { return Ok(None) };
+        // The walk opens with O_PATH, which follows symlinks, so compare against
+        // resolved protected paths too.
+        let protected: Vec<PathBuf> = protected.iter().map(|p| resolve(p)).collect();
         let handled = handled_for(abi);
         let attr = RulesetAttr { handled_access_fs: handled, handled_access_net: 0, scoped: 0 };
         // SAFETY: attr is initialized and sized correctly.
@@ -230,8 +256,9 @@ mod linux {
         let allow = handled & !ACCESS_IOCTL_DEV;
         add_rule(&ruleset, Path::new("/"), ACCESS_EXECUTE | ACCESS_MAKE_REG | ACCESS_MAKE_DIR)?;
         let entries = std::fs::read_dir("/")?;
+        let mut seen = HashSet::new();
         for e in entries.flatten() {
-            allow_entry(&ruleset, &e.path(), allow, protected);
+            allow_entry(&ruleset, &e.path(), allow, &protected, &mut seen);
         }
         Ok(Some(ruleset))
     }
@@ -257,8 +284,45 @@ mod linux {
     mod tests {
         #[test]
         fn the_kernel_has_landlock() {
-            // The harness kernel (Linux 7.x) supports it; if not, sealing is a no-op, not a failure.
+            // The harness kernel (Linux 7.x) supports it; where it does not, seal
+            // reports the failure instead of pretending.
             eprintln!("landlock ABI: {:?}", super::abi());
         }
+
+        #[test]
+        fn a_protected_file_through_a_symlinked_directory_is_denied() {
+            if super::abi().is_none() {
+                // No Landlock on this kernel: there is no seal to check.
+                eprintln!("no Landlock on this kernel; skipping the seal check");
+                return;
+            }
+            let root = tempfile::tempdir().unwrap();
+            let real = root.path().join("real");
+            std::fs::create_dir(&real).unwrap();
+            let secret = real.join("secret.txt");
+            std::fs::write(&secret, "canary").unwrap();
+            let public = root.path().join("public.txt");
+            std::fs::write(&public, "public").unwrap();
+            // A sibling alias of the protected directory: opened with O_PATH it is the
+            // same directory, so a literal comparison would grant it whole.
+            std::os::unix::fs::symlink(&real, root.path().join("link")).unwrap();
+            let protected = vec![std::fs::canonicalize(&secret).unwrap()];
+            let prepared = std::sync::Arc::new(super::super::prepare(&protected).unwrap().expect("Landlock is available"));
+            let mut cmd = std::process::Command::new("sh");
+            cmd.arg("-c").arg("cat \"$1\" && { cat \"$2\" 2>/dev/null || echo DENIED; }").arg("sh").arg(&public).arg(&secret);
+            super::super::seal_command(&mut cmd, &prepared);
+            let out = cmd.output().unwrap();
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(stdout.contains("public"), "the seal must not deny everything: {stdout}");
+            assert!(stdout.contains("DENIED") && !stdout.contains("canary"), "the protected file was readable through the symlinked directory: {stdout}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_missing_ruleset_is_an_error_not_a_silent_seal() {
+        assert!(super::seal_prepared(None).is_err());
     }
 }

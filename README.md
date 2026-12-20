@@ -13,7 +13,7 @@ Swap secrets for placeholders before they reach the model.
 > **Early development - `v0.7.6`. Do not rely on it with real secrets yet.**
 > **Shown:** on the command-line versions of seven coding agents, on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran ([evidence matrix](harness/README.md#evidence-matrix)).
 > **Not shown:** the desktop apps, macOS and Windows runtime baselines, a live model choosing its own tools, and secrets in forms the tests did not plant.
-> One known hole: a secret pasted into an interactive Cursor prompt (its hooks run after the backend has it). Every limit: [Limits](#limits).
+> One known hole: a secret pasted into an interactive Cursor prompt when Cursor runs outside `veilbridge run` or with `--no-gateway` (its hooks run after the backend has it). Every limit: [Limits](#limits).
 
 ## Before and after
 
@@ -151,8 +151,8 @@ This is a statement about these tests, not a guarantee. Full details: [docs/agen
 ## Limits
 
 - **Egress protection is proxy- and rule-based, not OS-level:** a process that ignores proxy variables, uses a raw IP or tunnels DNS bypasses it, and an upload hidden in a script is not caught. ([all ten limits](docs/limits.md))
-- **Policy limits:** the project policy file is never enforced, approvals expire, and `strict = "required"` refuses gateway-less targets such as Cursor.
-- **Cursor's pasted prompt:** without the launcher, a secret typed into an interactive prompt reaches Cursor's backend before any hook; `veilbridge run cursor` blocks a command-line prompt (S01).
+- **Policy limits:** the project policy file is never enforced, approvals expire, and `strict = "required"` refuses gateway-less targets such as Cursor with `--no-gateway`.
+- **Cursor's pasted prompt:** outside the launcher, or with `--no-gateway`, a secret typed into an interactive prompt reaches Cursor's backend before any hook; `veilbridge run cursor` blocks a command-line prompt (S01) and sanitizes the CLI's backend traffic through its own gateway.
 - **Desktop apps, macOS and Windows runtime are untested:** the code builds for Windows, but the daemon and hooks do not run there yet.
 - **Only registered or recognizable secrets:** an unknown secret that looks like nothing in particular may pass; the strong-context detectors are heuristics and can false-positive. NER is not built.
 

@@ -8,9 +8,11 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 argon2 = "0.5"
-axum.workspace = true
+# http2: Cursor's CLI multiplexes HTTP/2 and HTTP/1.1 on one endpoint.
+axum = { workspace = true, features = ["http2"] }
 flate2 = "1"
-reqwest.workspace = true
+futures-util = "0.3"
+reqwest = { workspace = true, features = ["http2"] }
 sha2.workspace = true
 tokio.workspace = true
 clap.workspace = true

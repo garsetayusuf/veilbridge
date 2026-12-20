@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 
 pub mod agents;
 pub mod codex_trust;
+pub mod cursor_gateway;
 pub mod dashboard;
 pub mod egress;
 pub mod gateway;
@@ -332,6 +333,16 @@ enum ServeCommand {
         #[arg(long)]
         upstream_google: Option<String>,
     },
+    /// Run the Cursor gateway: Cursor's Connect-RPC traffic is sanitized, then
+    /// forwarded to its endpoint. `veilbridge run cursor` starts one per run.
+    CursorGateway {
+        /// Port to listen on (0 = ephemeral; the chosen port is printed).
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// The Cursor endpoint to forward to (the CLI's own `--endpoint`).
+        #[arg(long)]
+        upstream: String,
+    },
     /// Run the egress proxy: only allowlisted hosts may be reached directly, and
     /// plain-HTTP bodies are scanned for secrets. `veilbridge run` starts one per run.
     Egress {
@@ -632,6 +643,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Serve(ServeCommand::CursorGateway { port, upstream }) => cursor_gateway::run(cursor_gateway::CursorGatewayConfig { port, home, upstream }).map(|_| ExitCode::SUCCESS),
         Command::Serve(ServeCommand::Egress { port, allow }) => egress::run(egress::EgressConfig { port, home, allow }).map(|_| ExitCode::SUCCESS),
         Command::Serve(ServeCommand::Dashboard { port, no_open }) => dashboard::run(dashboard::DashboardConfig { port, home, open: !no_open }).map(|_| ExitCode::SUCCESS),
         Command::Serve(ServeCommand::Mcp) => {

@@ -193,18 +193,65 @@ fn flags_that_strip_the_veilbridge_plugin_are_refused() {
 }
 
 #[test]
-fn gateway_is_not_started_for_cursor() {    let d = tempfile::tempdir().unwrap();
-    let bin = fake_agent(d.path(), "cursor-agent", "echo base=[$ANTHROPIC_BASE_URL]");
-    let o = vb(&d.path().join("h"))
-        .args(["run", "--allow-unprotected", "cursor"])
-        .env("PATH", path_with(&bin))
-        .env_remove("ANTHROPIC_BASE_URL")
-        .output()
-        .unwrap();
-    let out = String::from_utf8_lossy(&o.stdout).to_string();
+fn the_cursor_gateway_fronts_the_cli_and_its_endpoint() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = fake_agent(d.path(), "cursor-agent", "echo args=[$@] api=[$CURSOR_API_ENDPOINT] base=[$CURSOR_API_BASE_URL] backend=[$CURSOR_BACKEND_URL]");
+    let run = |launcher: &[&str], agent: &[&str]| {
+        vb(&d.path().join("h"))
+            .args(["run", "--allow-unprotected"])
+            .args(launcher)
+            .arg("cursor")
+            .arg("--")
+            .args(agent)
+            .env("PATH", path_with(&bin))
+            .env_remove("CURSOR_API_ENDPOINT")
+            .env_remove("CURSOR_API_BASE_URL")
+            .env_remove("CURSOR_BACKEND_URL")
+            .output()
+            .unwrap()
+    };
+    // The launcher starts the gateway and points the CLI at it, all three ways.
+    let o = run(&[], &["-p", "hi"]);
     assert!(o.status.success(), "{}", text(&o));
-    assert!(out.contains("base=[]"), "{out}");
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(out.contains("--endpoint http://127.0.0.1:") && out.contains("-p hi"), "{out}");
+    assert!(out.contains("api=[http://127.0.0.1:") && out.contains("base=[http://127.0.0.1:") && out.contains("backend=[http://127.0.0.1:"), "{out}");
+    assert!(text(&o).contains("gateway http://127.0.0.1:"), "{}", text(&o));
+    // The gateway is stopped with the run: its port no longer answers.
+    let port: u16 = out.split("--endpoint http://127.0.0.1:").nth(1).unwrap().split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+        assert!(Instant::now() < deadline, "the Cursor gateway was left running on {port}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // --no-gateway: nothing is injected, and the run says the traffic is not sanitized.
+    let o = run(&["--no-gateway"], &["-p", "hi"]);
+    assert!(o.status.success(), "{}", text(&o));
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(!out.contains("--endpoint") && !out.contains("api=[http"), "{out}");
     assert!(!text(&o).contains("gateway http://"), "{}", text(&o));
+    assert!(text(&o).contains("not sanitized"), "{}", text(&o));
+
+    // A user endpoint becomes the gateway's upstream: the CLI sees exactly one
+    // endpoint, and it is the local gateway, not the one that was passed.
+    let o = run(&[], &["--endpoint", "http://127.0.0.1:9", "-p", "hi"]);
+    assert!(o.status.success(), "{}", text(&o));
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert_eq!(out.matches("--endpoint").count(), 1, "{out}");
+    assert!(!out.contains("--endpoint http://127.0.0.1:9"), "{out}");
+    assert!(out.contains("--endpoint http://127.0.0.1:"), "{out}");
+}
+
+#[test]
+fn a_secret_in_a_cursor_prompt_stops_the_launch() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = fake_agent(d.path(), "cursor-agent", "echo started");
+    let o = vb(&d.path().join("h")).args(["run", "--allow-unprotected", "cursor", "--", "-p"]).arg(format!("read this {GH}")).env("PATH", path_with(&bin)).output().unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+    assert!(!String::from_utf8_lossy(&o.stdout).contains("started"));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("arguments contain") && !err.contains(GH), "{err}");
 }
 
 #[test]
@@ -597,8 +644,11 @@ fn strict_required_refuses_opt_out_flags_and_targets_without_a_gateway() {
         assert_eq!(o.status.code(), Some(2), "{}", text(&o));
         assert!(text(&o).contains(expect), "{}", text(&o));
     }
-    // Cursor cannot use the gateway, so strict = required refuses it.
+    // Cursor has a gateway now, so strict = required does not refuse it for that
+    // reason (it still refuses --no-gateway).
     let o = vb(&home).args(["run", "cursor", "--", "-p", "hi"]).env("PATH", path_with(&bin)).output().unwrap();
+    assert!(!text(&o).contains("needs a gateway-mediated run"), "{}", text(&o));
+    let o = vb(&home).args(["run", "--no-gateway", "cursor", "--", "-p", "hi"]).env("PATH", path_with(&bin)).output().unwrap();
     assert_eq!(o.status.code(), Some(2), "{}", text(&o));
     assert!(text(&o).contains("strict = required") && text(&o).contains("gateway"), "{}", text(&o));
     // Without strict, --no-gateway still works.

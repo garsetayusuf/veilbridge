@@ -285,6 +285,70 @@ fn start_gateway(home: &Path, anthropic_upstream: Option<&str>) -> Result<(std::
     Ok((child, port))
 }
 
+/// The Cursor CLI's production endpoint: the default of its `--endpoint` flag
+/// (`https://api2.cursor.sh`, from its bundled `service-urls` code).
+const CURSOR_DEFAULT_ENDPOINT: &str = "https://api2.cursor.sh";
+
+/// Remove the Cursor CLI's endpoint flags from `args`, returning the rest and the
+/// endpoint the user chose (the last one wins, as the CLI's own parser does).
+fn take_endpoint_args(args: Vec<String>) -> (Vec<String>, Option<String>) {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut endpoint = None;
+    let mut it = args.into_iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--endpoint" | "-e" => endpoint = it.next().or(endpoint),
+            _ => {
+                if let Some(v) = arg.strip_prefix("--endpoint=").or_else(|| arg.strip_prefix("-e=")) {
+                    endpoint = Some(v.to_string());
+                } else if let Some(v) = arg.strip_prefix("-e") {
+                    // shortcut: -e is the Cursor CLI's only short option starting with
+                    // "e" (2026.12.10); revisit if another one appears.
+                    endpoint = Some(v.to_string());
+                } else {
+                    rest.push(arg);
+                }
+            }
+        }
+    }
+    (rest, endpoint)
+}
+
+fn env_value(env: &[(String, String)], name: &str) -> Option<String> {
+    env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).filter(|v| !v.trim().is_empty())
+}
+
+/// The endpoint the Cursor CLI would use without our override, by the CLI's own
+/// precedence: its `--endpoint` flag (already taken from the args), then
+/// `CURSOR_API_ENDPOINT`, then the base-URL variables its calls read, then the
+/// production default.
+fn cursor_endpoint(flag: Option<String>, env: &[(String, String)]) -> String {
+    flag.or_else(|| env_value(env, "CURSOR_API_ENDPOINT"))
+        .or_else(|| env_value(env, "CURSOR_API_BASE_URL"))
+        .or_else(|| env_value(env, "CURSOR_BACKEND_URL"))
+        .unwrap_or_else(|| CURSOR_DEFAULT_ENDPOINT.to_string())
+}
+
+/// Start the Cursor gateway sibling process in front of `upstream`; its first stdout
+/// line names the chosen port.
+fn start_cursor_gateway(home: &Path, upstream: &str) -> Result<(std::process::Child, u16)> {
+    // Checked here so a bad endpoint is a clear launch error, not a child that exits
+    // before printing a port. The value itself is not echoed: a URL may carry a token.
+    match reqwest::Url::parse(upstream) {
+        Ok(url) if matches!(url.scheme(), "http" | "https") => {}
+        _ => bail!("the Cursor endpoint is not an http or https URL"),
+    }
+    let exe = std::env::current_exe().context("cannot find this program's own path")?;
+    let mut cmd = Command::new(exe);
+    cmd.arg("--home").arg(home).args(["serve", "cursor-gateway", "--port", "0", "--upstream", upstream]);
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().context("cannot start the Cursor gateway")?;
+    let mut reader = BufReader::new(child.stdout.take().expect("stdout was piped"));
+    let mut line = String::new();
+    reader.read_line(&mut line).context("the Cursor gateway did not start")?;
+    let port: u16 = line.rsplit(':').next().and_then(|p| p.trim().parse().ok()).context("the Cursor gateway did not report a port")?;
+    Ok((child, port))
+}
+
 fn start_egress(home: &Path, allow: &[String]) -> Result<(std::process::Child, u16)> {
     let exe = std::env::current_exe().context("cannot find this program's own path")?;
     let mut cmd = Command::new(exe);
@@ -355,9 +419,9 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     // Copilot CLI in bring-your-own-key mode also has a base URL that the gateway can
     // front, like the other agents' provider settings.
     let copilot_byok: Option<String> = (t.agent == Some("copilot-cli")).then(|| std::env::var("COPILOT_PROVIDER_BASE_URL").ok().filter(|u| !u.trim().is_empty())).flatten();
-    // The gateway only applies to agents with a base-URL setting that reaches a
-    // standard-format provider; Cursor's private backend and unknown programs skip it.
-    let gateway_wanted = opts.gateway && (matches!(t.agent, Some("claude-code" | "codex" | "gemini-cli" | "opencode" | "omp")) || copilot_byok.is_some());
+    // The gateway applies to agents with a base-URL setting that reaches a standard
+    // provider, and to Cursor through its own endpoint flag; unknown programs skip it.
+    let gateway_wanted = opts.gateway && (matches!(t.agent, Some("claude-code" | "codex" | "gemini-cli" | "opencode" | "omp" | "cursor")) || copilot_byok.is_some());
     if strict == Strict::Required && !gateway_wanted {
         eprintln!("veilbridge: not starting {}: strict = required needs a gateway-mediated run, and this target has none.", opts.target);
         return Ok(ExitCode::from(2));
@@ -414,9 +478,24 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     }
     let plan = plan_env(&env, t.keep, &opts.keep, opts.remove_only, &project, &session, daemon)?;
     let egress_wanted = t.agent != Some("cursor");
+    // Cursor: the endpoint the CLI would use without us becomes the gateway's
+    // upstream, and the CLI is pointed at the gateway instead (its endpoint flags are
+    // taken out of its arguments).
+    let mut agent_args = opts.args.clone();
+    let cursor_upstream: Option<String> = if t.agent == Some("cursor") && gateway_wanted {
+        let (rest, flag) = take_endpoint_args(std::mem::take(&mut agent_args));
+        agent_args = rest;
+        Some(cursor_endpoint(flag, &env))
+    } else {
+        None
+    };
     let mut gateway_child: Option<std::process::Child> = None;
     let gateway_port: Option<u16> = if gateway_wanted {
-        match start_gateway(&opts.home, copilot_byok.as_deref()) {
+        let gateway_started = match &cursor_upstream {
+            Some(upstream) => start_cursor_gateway(&opts.home, upstream),
+            None => start_gateway(&opts.home, copilot_byok.as_deref()),
+        };
+        match gateway_started {
             Ok((child, port)) => {
                 gateway_child = Some(child);
                 Some(port)
@@ -429,6 +508,9 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     } else {
         None
     };
+    if t.agent == Some("cursor") && gateway_port.is_none() && !opts.dry_run {
+        eprintln!("veilbridge: the gateway is off, so Cursor's traffic is not sanitized: a secret pasted into a prompt reaches its backend (see the Cursor limits).");
+    }
     let mut egress_child: Option<std::process::Child> = None;
     let egress_port: Option<u16> = if egress_wanted {
         let byok_host = copilot_byok.as_deref().and_then(host_of);
@@ -484,11 +566,17 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
 
     // 3. Start the agent, and watch the hooks while it runs.
     let mut agent_argv: Vec<String> = Vec::new();
+    if let (Some(port), Some("cursor")) = (gateway_port, t.agent) {
+        // First, before any subcommand or `--` of the user's: a root option there
+        // is only understood in front. The user's own endpoint flags were taken out.
+        agent_argv.push("--endpoint".into());
+        agent_argv.push(format!("http://127.0.0.1:{port}"));
+    }
     if let (Some(port), Some("codex")) = (gateway_port, t.agent) {
         agent_argv.push("-c".into());
         agent_argv.push(format!("openai_base_url=\"http://127.0.0.1:{port}/openai/v1\""));
     }
-    agent_argv.extend(opts.args.iter().cloned());
+    agent_argv.extend(agent_args);
     // File sealing (key and vault unreadable even if hooks are bypassed) is applied
     // by a single-threaded helper that then execs, not between fork and exec here.
     let seal = seal_opts.landlock && crate::landlock::abi().is_some();
@@ -548,6 +636,14 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
             }
             Some("copilot-cli") if copilot_byok.is_some() => {
                 cmd.env("COPILOT_PROVIDER_BASE_URL", format!("{base}/anthropic"));
+            }
+            Some("cursor") => {
+                // The CLI reads these besides --endpoint (its service URLs fall
+                // back to them), so all of them name the gateway: nothing may
+                // still point at the backend directly.
+                for k in ["CURSOR_API_ENDPOINT", "CURSOR_API_BASE_URL", "CURSOR_BACKEND_URL"] {
+                    cmd.env(k, &base);
+                }
             }
             _ => {}
         }
@@ -957,6 +1053,28 @@ mod tests {
         assert!(err.contains("--allow-unprotected"), "{err}");
         let err = apply_strict(Strict::Required, &strict_run_opts(false, false, false, false)).unwrap_err();
         assert!(err.contains("--no-landlock"), "{err}");
+    }
+
+    #[test]
+    fn the_cursor_endpoint_is_taken_from_the_args_then_the_environment() {
+        // Every form the CLI's parser accepts, the last one winning.
+        let args: Vec<String> = ["-p", "hi", "--endpoint", "http://a.example:1", "-e", "http://b.example:2"].map(String::from).to_vec();
+        let (rest, flag) = take_endpoint_args(args);
+        assert_eq!(rest, ["-p", "hi"]);
+        assert_eq!(flag.as_deref(), Some("http://b.example:2"));
+        let (rest, flag) = take_endpoint_args(["--endpoint=http://c.example:3", "-e=http://d.example:4", "-ehttp://e.example:5"].map(String::from).to_vec());
+        assert!(rest.is_empty(), "{rest:?}");
+        assert_eq!(flag.as_deref(), Some("http://e.example:5"));
+        // No flag: the environment, in the CLI's own order, then the default.
+        let env = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>();
+        assert_eq!(cursor_endpoint(None, &env(&[("CURSOR_API_ENDPOINT", "http://env.example:1"), ("CURSOR_API_BASE_URL", "http://base.example:2")])), "http://env.example:1");
+        assert_eq!(cursor_endpoint(None, &env(&[("CURSOR_API_BASE_URL", "http://base.example:2")])), "http://base.example:2");
+        assert_eq!(cursor_endpoint(None, &env(&[("CURSOR_BACKEND_URL", "http://backend.example:3")])), "http://backend.example:3");
+        assert_eq!(cursor_endpoint(None, &[]), CURSOR_DEFAULT_ENDPOINT);
+        // An empty value is not an endpoint.
+        assert_eq!(cursor_endpoint(None, &env(&[("CURSOR_API_ENDPOINT", "")])), CURSOR_DEFAULT_ENDPOINT);
+        // The flag beats the environment.
+        assert_eq!(cursor_endpoint(Some("http://flag.example:4".into()), &env(&[("CURSOR_API_ENDPOINT", "http://env.example:1")])), "http://flag.example:4");
     }
 
     #[test]

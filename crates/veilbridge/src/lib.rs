@@ -920,7 +920,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     if explain {
                         // Kind, offsets and rule only: a known secret's name is not a
                         // rule id, so it is left out here on purpose.
-                        println!("  {:>8}..{:<8} {:<13} confidence {:.2}  {}", d.start, d.end, d.kind, d.confidence, d.rule);
+                        println!(
+                            "  {:>8}..{:<8} {:<13} confidence {:.2}  {}{}",
+                            d.start,
+                            d.end,
+                            d.kind,
+                            d.confidence,
+                            d.rule,
+                            if d.report_only { " (report only)" } else { "" }
+                        );
                     } else {
                         println!("  {:>8}..{:<8} {:<13} {:<28} confidence {:.2}", d.start, d.end, d.kind, d.detail, d.confidence);
                     }

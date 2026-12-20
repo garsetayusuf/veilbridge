@@ -33,6 +33,29 @@ fn err_code(o: Outcome) -> String {
     }
 }
 
+#[test]
+fn report_only_hits_are_counted_in_status_and_never_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+
+    // A keyword assignment too short for the entropy rule: reported, not enforced.
+    let text = "PASSWORD=hunter2hunt";
+    let found = scan(&mut core, text).detections;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].rule.as_str(), found[0].report_only), ("keyword:password", true));
+
+    // Nothing is replaced.
+    let s = sanitize(&mut core, "s1", text);
+    assert_eq!(s.text, text);
+    assert!(s.replacements.is_empty());
+
+    // Status carries counts per rule id, never a value.
+    let status: StatusData = core.handle(Body::Status).into_data().unwrap();
+    assert!(!format!("{status:?}").contains("hunter2hunt"), "status carries counts only");
+    let counts = status.report_only.expect("counters are reported");
+    assert_eq!(counts.get("keyword:password"), Some(&1));
+}
+
 /// The approval capability from the daemon's sealed home, as the dashboard (or the CLI
 /// in a terminal) reads it.
 fn capability(home: &Path) -> String {

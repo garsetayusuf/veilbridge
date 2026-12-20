@@ -6,6 +6,7 @@
 //! operation and sizes. Replies do not carry secret values: `display` is the one operation
 //! that returns originals, and only reversible values, for a user-facing display path.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -206,6 +207,9 @@ pub struct StatusData {
     /// `human_only` restore requests still waiting for a decision.
     #[serde(default)]
     pub approvals_pending: Option<u64>,
+    /// Report-only detections since the daemon started, by rule id: counts only.
+    #[serde(default)]
+    pub report_only: Option<BTreeMap<String, u64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -223,6 +227,9 @@ pub struct DetectionView {
     /// `pii:iban`, ...). Empty from a daemon older than the field.
     #[serde(default)]
     pub rule: String,
+    /// A weak structure or keyword hit: shown and counted, never replaced or blocked.
+    #[serde(default)]
+    pub report_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -502,6 +509,7 @@ mod tests {
             policy_strict: Some("preferred".into()),
             policy_errors: Some(0),
             approvals_pending: Some(0),
+            report_only: None,
         });
         assert_eq!(o.into_data::<StatusData>().unwrap().secrets, 2);
         assert_eq!(Outcome::err("x", "boom").into_data::<StatusData>().unwrap_err(), ("x".into(), "boom".into()));

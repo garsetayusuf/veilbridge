@@ -23,7 +23,13 @@ impl DetectionKind {
             DetectionKind::Known { .. } => "known-value".into(),
             DetectionKind::HighEntropy => "entropy".into(),
             DetectionKind::Pii { kind, .. } => format!("pii:{kind}"),
-            DetectionKind::Pattern { id } => format!("provider-format:{id}"),
+            DetectionKind::Pattern { id } => {
+                if id.contains(':') {
+                    (*id).into()
+                } else {
+                    format!("provider-format:{id}")
+                }
+            }
         }
     }
 
@@ -44,6 +50,8 @@ pub struct Detection {
     pub end: usize,
     pub kind: DetectionKind,
     pub confidence: f32,
+    /// A weak structure or keyword hit: shown and counted, never replaced or blocked.
+    pub report_only: bool,
 }
 
 /// Payloads at least this large are scanned by both detectors in parallel.
@@ -95,6 +103,7 @@ impl Engine {
                 end: h.end,
                 kind: DetectionKind::Known { secret: h.secret, encoding: h.encoding },
                 confidence,
+                report_only: false,
             });
         }
         for h in pattern_hits {
@@ -103,11 +112,11 @@ impl Engine {
             } else {
                 DetectionKind::Pattern { id: h.id }
             };
-            all.push(Detection { start: h.start, end: h.end, kind, confidence: h.confidence });
+            all.push(Detection { start: h.start, end: h.end, kind, confidence: h.confidence, report_only: h.report_only });
         }
         if let Some(pii_hits) = pii_hits {
             for h in pii_hits {
-                all.push(Detection { start: h.start, end: h.end, kind: DetectionKind::Pii { kind: h.kind, region: h.region }, confidence: h.confidence });
+                all.push(Detection { start: h.start, end: h.end, kind: DetectionKind::Pii { kind: h.kind, region: h.region }, confidence: h.confidence, report_only: false });
             }
         }
         resolve(all)
@@ -188,9 +197,9 @@ mod tests {
     #[test]
     fn a_pattern_inside_a_known_value_is_dropped_but_a_partial_overlap_is_kept() {
         let d = resolve(vec![
-            Detection { start: 0, end: 40, kind: DetectionKind::Known { secret: 0, encoding: Encoding::Raw }, confidence: 1.0 },
-            Detection { start: 5, end: 20, kind: DetectionKind::HighEntropy, confidence: 0.6 },
-            Detection { start: 30, end: 60, kind: DetectionKind::Pattern { id: "jwt" }, confidence: 0.8 },
+            Detection { start: 0, end: 40, kind: DetectionKind::Known { secret: 0, encoding: Encoding::Raw }, confidence: 1.0, report_only: false },
+            Detection { start: 5, end: 20, kind: DetectionKind::HighEntropy, confidence: 0.6, report_only: false },
+            Detection { start: 30, end: 60, kind: DetectionKind::Pattern { id: "jwt" }, confidence: 0.8, report_only: false },
         ]);
         assert_eq!(d.len(), 2);
         assert_eq!((d[0].start, d[0].end, d[1].start, d[1].end), (0, 40, 30, 60));
@@ -199,7 +208,7 @@ mod tests {
     #[test]
     fn many_non_overlapping_detections_resolve_quickly() {
         let all: Vec<Detection> = (0..100_000)
-            .map(|i| Detection { start: i * 20, end: i * 20 + 10, kind: DetectionKind::HighEntropy, confidence: 0.5 })
+            .map(|i| Detection { start: i * 20, end: i * 20 + 10, kind: DetectionKind::HighEntropy, confidence: 0.5, report_only: false })
             .collect();
         let started = std::time::Instant::now();
         let kept = resolve(all);

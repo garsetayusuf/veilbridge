@@ -102,7 +102,7 @@ pub fn plan_env(env: &[(String, String)], keep: &[&str], extra_keep: &[String], 
                 .map_err(|e| anyhow::anyhow!("cannot check {name} for secrets: {e}"))?
                 .into_data::<ScanData>()
                 .map_err(|(c, m)| anyhow::anyhow!("the daemon refused to check {name}: {c} {m}"))?;
-            found.detections.iter().any(|d| d.kind != "high_entropy").then_some("its value is a known or recognizable secret")
+            found.detections.iter().any(|d| !d.report_only && d.kind != "high_entropy").then_some("its value is a known or recognizable secret")
         } else {
             None
         };
@@ -466,7 +466,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
             .map_err(|e| anyhow::anyhow!("cannot check the arguments for secrets: {e}"))?
             .into_data::<ScanData>()
             .map_err(|(c, m)| anyhow::anyhow!("the daemon refused to check the arguments: {c} {m}"))?;
-        let firm: Vec<_> = found.detections.iter().filter(|d| d.kind != "high_entropy").collect();
+        let firm: Vec<_> = found.detections.iter().filter(|d| !d.report_only && d.kind != "high_entropy").collect();
         if !firm.is_empty() {
             let mut names: Vec<String> = firm.iter().map(|d| if d.kind == "known" { d.detail.clone() } else { format!("a {}", d.detail.replace('_', "-")) }).collect();
             names.sort();

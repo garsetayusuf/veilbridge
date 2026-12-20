@@ -352,7 +352,7 @@ fn on_pre_tool(agent: Agent, input: &Value, tool: &str, project: &str, session: 
         // Only a known value or a provider-format key is grounds to deny a call. A loose
         // "random string next to a name" would refuse ordinary code edits.
         Ok(found) => {
-            let firm: Vec<DetectionView> = found.into_iter().filter(|d| d.kind != "high_entropy" && d.kind != "pii").collect();
+            let firm: Vec<DetectionView> = found.into_iter().filter(|d| d.kind != "high_entropy" && d.kind != "pii" && !d.report_only).collect();
             (!firm.is_empty()).then(|| format!("Veilbridge denied this {tool} call: its input contains {}. Use a placeholder such as <S1> or the variable name instead of the value.", describe(&firm)))
         }
     };
@@ -958,7 +958,7 @@ fn check_keys(v: &Value, project: &str, daemon: &mut dyn Daemon) -> Result<(), S
         return Ok(());
     }
     let found = scan(&text, project, daemon)?;
-    let firm: Vec<DetectionView> = found.into_iter().filter(|d| d.kind != "high_entropy" && d.kind != "pii").collect();
+    let firm: Vec<DetectionView> = found.into_iter().filter(|d| d.kind != "high_entropy" && d.kind != "pii" && !d.report_only).collect();
     if firm.is_empty() { Ok(()) } else { Err(format!("its field names contain {}", describe(&firm))) }
 }
 
@@ -987,7 +987,7 @@ mod tests {
 
     #[test]
     fn describe_names_secrets_and_never_shows_values() {
-        let d = |kind: &str, detail: &str| DetectionView { start: 0, end: 5, kind: kind.into(), detail: detail.into(), confidence: 1.0, region: "--".into(), rule: String::new() };
+        let d = |kind: &str, detail: &str| DetectionView { start: 0, end: 5, kind: kind.into(), detail: detail.into(), confidence: 1.0, region: "--".into(), rule: String::new(), report_only: false };
         assert_eq!(describe(&[d("known", "OPENAI_API_KEY"), d("pattern", "github-token"), d("known", "OPENAI_API_KEY")]), "3 secrets (OPENAI_API_KEY, a github-token)");
         assert_eq!(describe(&[d("pattern", "private-key-block")]), "1 secret (a private-key-block)");
     }

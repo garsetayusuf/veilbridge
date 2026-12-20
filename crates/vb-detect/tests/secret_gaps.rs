@@ -36,9 +36,9 @@ fn provider_formats_and_strong_shapes_are_caught() {
 
 #[test]
 fn the_known_gaps_still_pass() {
-    // A Basic header is never decoded.
+    // A Basic header is not decoded (A3); A2 reports the header value, report-only.
     let basic = ["Authorization: Basic ", "dXNlcjpwYXNzd29yZA=="].concat();
-    assert!(ids(&basic).is_empty(), "{basic:?}");
+    assert_eq!(ids(&basic), vec!["header:authorization"], "{basic:?}");
     // A password flag is not a keyword assignment.
     let flag = ["curl --pas", "sword hunter2"].concat();
     assert!(ids(&flag).is_empty(), "{flag:?}");
@@ -65,5 +65,58 @@ fn the_known_gaps_still_pass() {
 fn placeholders_and_references_are_not_secrets() {
     for text in ["changeme", "your_password_here", "password=${VAR}", "token=$VAR", "api_key=process.env.X", r#"secret = "****""#] {
         assert!(ids(text).is_empty(), "{text:?} -> {:?}", ids(text));
+    }
+}
+
+/// (rule id, report-only) per detection, for the A2 fixtures.
+fn rules(text: &str) -> Vec<(&'static str, bool)> {
+    Engine::default()
+        .scan(text.as_bytes())
+        .iter()
+        .map(|d| {
+            let id = match &d.kind {
+                DetectionKind::Pattern { id } => *id,
+                DetectionKind::HighEntropy => "high-entropy-near-keyword",
+                DetectionKind::Known { .. } => "known",
+                DetectionKind::Pii { kind, .. } => kind,
+            };
+            (id, d.report_only)
+        })
+        .collect()
+}
+
+#[test]
+fn a2_keyword_and_header_rules_report_only_and_their_exclusions_stay_clean() {
+    // Positives: a report-only hit with its rule id, never an enforceable one.
+    for (text, rule) in [
+        ("PASSWORD=hunter2hunt", "keyword:password"),
+        ("export API_KEY=abc123def456", "keyword:api_key"),
+        ("{\"token\": \"abcdefgh1234\"}", "keyword:token"),
+        ("secret: abcdefgh1234", "keyword:secret"),
+        ("passwd = abcdefgh1234", "keyword:passwd"),
+        ("Authorization: Bearer abcdefgh123456", "header:authorization"),
+    ] {
+        assert_eq!(rules(text), vec![(rule, true)], "{text:?}");
+    }
+    // Exclusions: structure and references, never secrets.
+    let git_sha = format!("token={}", "0123456789abcdef0123456789abcdef01234567");
+    for text in [
+        git_sha.as_str(),
+        // A UUID.
+        "token = \"123e4567-e89b-12d3-a456-426614174000\"",
+        // A lockfile integrity digest, beside its keyword.
+        "token = \"sha512-Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo=\"",
+        "password=changeme",
+        "password=example123",
+        "password=your_password_here",
+        "password=${VAR}",
+        "token=$VAR",
+        "api_key=process.env.SOME_LONG_NAME",
+        "token=os.getenv(\"SOME_LONG_NAME\")",
+        "token=os.environ[\"SOME_LONG_NAME\"]",
+        "password=<password>",
+        "secret = \"****\"",
+    ] {
+        assert!(rules(text).is_empty(), "{text:?} -> {:?}", rules(text));
     }
 }

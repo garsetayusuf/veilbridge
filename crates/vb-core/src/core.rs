@@ -119,6 +119,8 @@ pub struct Core {
     /// Human-only restore requests awaiting a user decision (bounded, in memory).
     pub(crate) approvals: std::cell::RefCell<Vec<PendingApproval>>,
     next_approval: std::cell::Cell<u64>,
+    /// Report-only detections seen, by rule id: counts only, never values.
+    pub(crate) report_only: std::cell::RefCell<std::collections::BTreeMap<String, u64>>,
     /// The capability a human-driven channel presents to approve (see [`APPROVAL_KEY_FILE`]).
     approval_key: zeroize::Zeroizing<String>,
 }
@@ -159,6 +161,7 @@ impl Core {
             load_failed: report.failed,
             approvals: std::cell::RefCell::new(approvals),
             next_approval: std::cell::Cell::new(next_approval),
+            report_only: std::cell::RefCell::new(std::collections::BTreeMap::new()),
             approval_key,
         };
         core.reindex();
@@ -259,6 +262,7 @@ impl Core {
                     policy_strict,
                     policy_errors,
                     approvals_pending: Some(approvals_pending),
+                    report_only: Some(self.report_only.borrow().clone()),
                 })
             }
             Body::Scan { project, text } => {
@@ -479,8 +483,14 @@ impl Core {
     }
 
     fn scan_views(&self, text: &str) -> Vec<DetectionView> {
-        self.engine
-            .scan(text.as_bytes())
+        let detections = self.engine.scan(text.as_bytes());
+        {
+            let mut counts = self.report_only.borrow_mut();
+            for d in detections.iter().filter(|d| d.report_only) {
+                *counts.entry(d.kind.rule_id()).or_default() += 1;
+            }
+        }
+        detections
             .into_iter()
             .map(|d| {
                 let (kind, detail, region) = match &d.kind {
@@ -489,7 +499,16 @@ impl Core {
                     DetectionKind::HighEntropy => ("high_entropy", "high_entropy_near_keyword".to_string(), "--"),
                     DetectionKind::Pii { kind, region } => ("pii", format!("{kind} ({region})"), *region),
                 };
-                DetectionView { start: d.start, end: d.end, kind: kind.to_string(), detail, confidence: d.confidence, region: region.to_string(), rule: d.kind.rule_id() }
+                DetectionView {
+                    start: d.start,
+                    end: d.end,
+                    kind: kind.to_string(),
+                    detail,
+                    confidence: d.confidence,
+                    region: region.to_string(),
+                    rule: d.kind.rule_id(),
+                    report_only: d.report_only,
+                }
             })
             .collect()
     }

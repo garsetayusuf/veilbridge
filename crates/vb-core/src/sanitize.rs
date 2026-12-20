@@ -31,6 +31,10 @@ impl Core {
             .map_err(|e| Outcome::err(code::INTERNAL, format!("the policy has errors, so nothing was returned: {e}")))?;
         let mut spans: Vec<Span> = Vec::new();
         for d in self.engine.scan(text.as_bytes()) {
+            // A report-only hit is shown by `scan --explain`, never replaced.
+            if d.report_only {
+                continue;
+            }
             let (start, end) = char_boundaries(text, d.start, d.end);
             let span = match &d.kind {
                 DetectionKind::Known { secret, .. } => {

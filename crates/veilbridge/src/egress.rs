@@ -356,7 +356,7 @@ fn scan_body(st: &State, text: &str) -> Result<Option<String>, String> {
 fn scan_reason_for(detections: &[vb_ipc::DetectionView], text: &str) -> Option<String> {
     let firm: Vec<_> = detections
         .iter()
-        .filter(|d| d.kind != "high_entropy")
+        .filter(|d| !d.report_only && d.kind != "high_entropy")
         .filter(|d| {
             let slice = &text[d.start..d.end];
             let placeholder = slice.starts_with("<S") && slice.ends_with('>') && slice[2..slice.len().saturating_sub(1)].chars().all(|c| c.is_ascii_digit());

@@ -10,6 +10,7 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 - **`veilbridge scan --explain`** names the rule behind each detection (`provider-format:github-token`, `entropy`, `known-value`, `pii:iban`, ...): kinds, offsets and rule ids only, never a value, and never a known secret's name. The JSON scan view carries the rule too.
 - **The `pii_sensitivity` policy key** (`low`, `standard`, `high`, default `standard`) is accepted from the user and managed policy layers, and rejected in the project layer like every other control. Nothing reads it yet: it is reserved so a managed file written for a later release does not trip this release's unknown-key check.
+- **Report-only structure and keyword rules:** a keyword assignment (`password`, `passwd`, `secret`, `token`, `api_key`) of 8 or more characters in `.env`, JSON, YAML or TOML style, and `Authorization:`/`Bearer` header values, are detected and counted - shown by `scan --explain` and in `veilbridge status` - but never replaced or blocked. Git SHAs, UUIDs, lockfile integrity digests and placeholders/references (`${VAR}`, `process.env.X`, `os.getenv(...)`, `<password>`, `****`, ...) are excluded. Measured on the dependency source tree: 0 false positives.
 
 ## [0.7.8] - 2026-12-20
 

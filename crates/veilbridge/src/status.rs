@@ -196,9 +196,16 @@ fn render(s: &Snapshot) -> String {
             };
             row("Policy", format!("mode {mode} · strict {strict} · {errors}"));
             row("Approvals", d.approvals_pending.map(|n| format!("{n} pending")).unwrap_or_else(|| "-".into()));
+            // Counts per rule id only: a report-only hit is never acted on.
+            let report = match &d.report_only {
+                Some(m) if !m.is_empty() => m.iter().map(|(k, n)| format!("{k} {n}")).collect::<Vec<_>>().join(", "),
+                Some(_) => "none".into(),
+                None => "-".into(),
+            };
+            row("Report-only", report);
         }
         None => {
-            for label in ["Vault", "Sessions", "Approvals"] {
+            for label in ["Vault", "Sessions", "Approvals", "Report-only"] {
                 row(label, "-".into());
             }
             row("Policy", "unknown".into());
@@ -236,6 +243,7 @@ fn to_json(s: &Snapshot) -> serde_json::Value {
                 "sessions": d.sessions,
                 "policy": { "mode": d.policy_mode, "strict": d.policy_strict, "errors": d.policy_errors },
                 "approvals_pending": d.approvals_pending,
+                "report_only": d.report_only,
                 "secrets": d.secrets,
                 "tokens": d.tokens,
             }),

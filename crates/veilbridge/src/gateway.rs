@@ -241,7 +241,7 @@ fn scan_extra_blocking(client: &mut vb_ipc::Client, texts: &[String]) -> Result<
     for t in texts {
         let outcome = client.call(Body::Scan { project: "gateway".into(), text: t.clone() }).map_err(|e| format!("could not check this request for secrets ({e})"))?;
         let data = outcome.into_data::<ScanData>().map_err(|(code, _)| format!("could not check this request for secrets ({code})"))?;
-        if let Some(d) = data.detections.iter().find(|d| d.kind == "known" || d.kind == "pattern") {
+        if let Some(d) = data.detections.iter().find(|d| !d.report_only && (d.kind == "known" || d.kind == "pattern")) {
             return Ok(Some(format!("a header or the query string contains {}", d.detail)));
         }
     }

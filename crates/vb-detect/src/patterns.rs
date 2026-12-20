@@ -13,6 +13,8 @@ pub struct PatternHit {
     pub start: usize,
     pub end: usize,
     pub confidence: f32,
+    /// A weak structure or keyword hit: counted and shown, never replaced or blocked.
+    pub report_only: bool,
 }
 
 struct Pattern {
@@ -23,6 +25,8 @@ struct Pattern {
     /// Minimum Shannon entropy in bits per character, for formats that are loose.
     min_entropy: Option<f64>,
     confidence: f32,
+    /// Report-only rules never block or replace; they are counted and shown.
+    report_only: bool,
 }
 
 pub struct PatternSet {
@@ -47,6 +51,18 @@ impl PatternSet {
             group,
             min_entropy,
             confidence,
+            report_only: false,
+        };
+        // Weak rules: structure and keyword shapes that are reported and counted but
+        // never block or replace. Their confidence is low on purpose, so a strong
+        // detector covering the same bytes wins the dedupe.
+        let weak = |id: &'static str, re: &str, group: usize| Pattern {
+            id,
+            re: Regex::new(re).unwrap_or_else(|e| panic!("bad pattern {id}: {e}")),
+            group,
+            min_entropy: None,
+            confidence: 0.4,
+            report_only: true,
         };
         let patterns = vec![
             p("aws-access-key-id", r"\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA)[0-9A-Z]{16}\b", 0, None, 0.9),
@@ -80,13 +96,17 @@ impl PatternSet {
             p("slack-webhook", r"\bhttps://hooks\.slack\.com/services/T[A-Z0-9]{8,}/B[A-Z0-9]{8,}/[A-Za-z0-9]{20,}\b", 0, None, 0.95),
             // Case-sensitive: a real token is lowercase hex.
             p("databricks-token", r"\bdapi[0-9a-f]{32}\b", 0, None, 0.9),
+            // A2: header credentials, reported only. The value is the credential, not
+            // the scheme word; Basic pairs are decoded in A3.
+            weak("header:authorization", r"(?i)\bauthorization\s*[:=]\s*(?:bearer|basic|token|digest)?\s*([A-Za-z0-9._~+/=-]{8,})", 1),
+            weak("header:authorization", r"(?i)\bbearer\s+([A-Za-z0-9._~+/=-]{8,})", 1),
         ];
         // Group 1 is the opening quote (if any), group 2 the value. Matched against a
         // lowercased copy of the data: `(?i)` costs 0.17 ms per 100 KB because it loses
         // the literal prefilter, while lowercasing costs ~0.01 ms and the same pattern
         // case-sensitively costs 0.011 ms. ASCII folding only; see `scan`.
         let keyword = Regex::new(
-            r#"(?:key|token|secret|passw(?:or)?d|pwd|auth|credential)[a-z0-9_]*["']?(?:\\.|\s)*[:=](?:\\.|\s)*(\\?["']?)([A-Za-z0-9_+/=.\-]{16,})"#,
+            r#"(?:key|token|secret|passw(?:or)?d|pwd|auth|credential)[a-z0-9_]*["']?(?:\\.|\s)*[:=](?:\\.|\s)*(\\?["']?)([A-Za-z0-9_+/=.\-]{8,})"#,
         )
         .expect("keyword pattern compiles");
         let literal = Regex::new(r#"(?:\\?")([A-Za-z0-9_+/=.\-]{2,})(?:\\?")|(?:\\?')([A-Za-z0-9_+/=.\-]{2,})(?:\\?')"#)
@@ -112,7 +132,7 @@ impl PatternSet {
                 if pat.id == "connection-string-password" && is_placeholder_password(m.as_bytes()) {
                     continue;
                 }
-                hits.push(PatternHit { id: pat.id, start: m.start(), end: m.end(), confidence: pat.confidence });
+                hits.push(PatternHit { id: pat.id, start: m.start(), end: m.end(), confidence: pat.confidence, report_only: pat.report_only });
             }
         }
         // The keyword regex runs on a lowercased copy: offsets are identical (ASCII
@@ -142,13 +162,32 @@ impl PatternSet {
             let entropy = shannon_entropy(value);
             // Random secrets of this length contain a digit with near certainty;
             // identifiers and header names such as `Authorization-Header-Name` do not.
-            if entropy >= entropy_floor(value) && value.iter().any(u8::is_ascii_digit) && !looks_like_placeholder(value) {
+            if value.len() >= 16
+                && entropy >= entropy_floor(value)
+                && value.iter().any(u8::is_ascii_digit)
+                && !looks_like_placeholder(value)
+                && !is_reference(value)
+                && !is_hash_like(value)
+            {
                 hits.push(PatternHit {
                     id: "high-entropy-near-keyword",
                     start: m.start(),
                     end: m.end(),
                     confidence: (0.5 + (entropy as f32 - 3.5) * 0.15).clamp(0.5, 0.8),
+                    report_only: false,
                 });
+            } else if value.len() >= 8
+                && !looks_like_placeholder(value)
+                && !is_reference(value)
+                && !is_hash_like(value)
+                // A quoted value still needs its assignment context: `let mut tokens =
+                // "tuple.0.0"` is code, `token = "..."` in JSON, YAML, TOML or .env is not.
+                && (q.is_empty() || is_config_assignment(data, whole.start(), m.end()))
+                && let Some(id) = weak_keyword_id(&lower[name_start(&lower, whole.start())..m.start()])
+            {
+                // A2: a keyword assignment too short or too plain for the entropy
+                // rule. Reported and counted; never replaced or blocked.
+                hits.push(PatternHit { id, start: m.start(), end: m.end(), confidence: 0.35, report_only: true });
             }
         }
         self.joined_literals(data, &mut hits);
@@ -195,7 +234,7 @@ impl PatternSet {
         for pat in self.patterns.iter().filter(|p| p.id != "private-key-block" && p.id != "connection-string-password") {
             for m in pat.re.find_iter(&joined) {
                 if m.start() < first_len && m.end() > first_len || (m.start() >= first_len && chain.len() > 2) {
-                    hits.push(PatternHit { id: pat.id, start: chain[0].0, end: last, confidence: pat.confidence });
+                    hits.push(PatternHit { id: pat.id, start: chain[0].0, end: last, confidence: pat.confidence, report_only: pat.report_only });
                 }
             }
         }
@@ -326,6 +365,59 @@ fn is_config_assignment(data: &[u8], keyword_start: usize, value_end: usize) -> 
     // In JSON-encoded text the value is followed by its closing quote (`\"` or `"`).
     let suffix_ok = rest.is_empty() || rest.starts_with('#') || rest.starts_with('"') || rest.starts_with("\\\"");
     prefix_ok && suffix_ok
+}
+
+/// Values that are structure, not secrets: a git object id (40 or 64 hex), a UUID, or a
+/// lockfile integrity digest (`sha512-...`). They only reach this check next to a
+/// keyword, which is exactly where a lockfile digest would otherwise look like one.
+fn is_hash_like(value: &[u8]) -> bool {
+    if matches!(value.len(), 40 | 64) && value.iter().all(u8::is_ascii_hexdigit) {
+        return true;
+    }
+    let uuid = value.len() == 36
+        && value.iter().enumerate().all(|(i, &b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() });
+    if uuid {
+        return true;
+    }
+    let head: Vec<u8> = value.iter().take(7).map(u8::to_ascii_lowercase).collect();
+    head.starts_with(b"sha512-") || head.starts_with(b"sha256-") || head.starts_with(b"sha1-")
+}
+
+/// A reference to a value that lives elsewhere (`process.env.X`, `os.getenv(...)`),
+/// never the value itself.
+fn is_reference(value: &[u8]) -> bool {
+    const PREFIXES: [&[u8]; 5] = [b"process.env", b"os.getenv", b"os.environ", b"env.", b"ENV."];
+    PREFIXES.iter().any(|p| value.starts_with(p))
+}
+
+/// The start of the assignment name that ends at `at`: `API_KEY` in `export API_KEY=`,
+/// not just the `key` the keyword regex matched.
+fn name_start(data: &[u8], at: usize) -> usize {
+    let mut start = at;
+    while start > 0 && (data[start - 1].is_ascii_alphanumeric() || matches!(data[start - 1], b'_' | b'.' | b'-')) {
+        start -= 1;
+    }
+    start
+}
+
+/// The rule id for a weak keyword hit, from the assignment's name: only the names the
+/// plan lists report, so `KEY=value` stays quiet.
+fn weak_keyword_id(name: &[u8]) -> Option<&'static str> {
+    let name = std::str::from_utf8(name).ok()?;
+    let name = name.split([':', '=']).next().unwrap_or(name);
+    if name.contains("password") {
+        Some("keyword:password")
+    } else if name.contains("passwd") {
+        Some("keyword:passwd")
+    } else if name.contains("secret") {
+        Some("keyword:secret")
+    } else if name.contains("token") {
+        Some("keyword:token")
+    } else if name.contains("api_key") || name.contains("apikey") {
+        Some("keyword:api_key")
+    } else {
+        None
+    }
 }
 
 /// Shannon entropy in bits per byte.

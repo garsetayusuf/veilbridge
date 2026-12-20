@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.7.8] - 2026-12-20
+
+The pattern scanner is about twice as fast.
+
+### Changed
+
+- **Keyword matching runs on a lowercased copy** instead of a case-insensitive regex, which keeps the literal prefilter: 0.172 to 0.013 ms per 100 KB. Offsets are preserved, so every check still reads the original bytes. The fold is ASCII-only now, so an exotic Unicode case-fold input (a Kelvin sign for `k`) would no longer match a keyword.
+- **Joined literals are streamed** and gaps checked without allocating: 0.117 to 0.047 ms. Measured end-to-end with 10,000 known secrets: p99 0.56 to 0.37-0.38 ms (target under 0.5), p50 0.43 to 0.27-0.29, with an identical hit dump.
+
 ## [0.7.7] - 2026-12-20
 
 Cursor traffic is sanitized by the launcher, and the known-value scan is faster.
@@ -273,7 +282,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.7...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.8...HEAD
+[0.7.8]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.8
 [0.7.7]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.7
 [0.7.6]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.6
 [0.7.5]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.5

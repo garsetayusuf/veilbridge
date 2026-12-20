@@ -229,7 +229,7 @@ This is a statement about these tests, not a guarantee. Full details: [docs/agen
 | [`vb-harness`](harness/README.md), `vb-canary` | Runs real agents against planted fake secrets and reports what reached the model |
 | [`web`](web/README.md) | The dashboard console (Vite + React + TypeScript), built into `web/dist` and embedded in the binary |
 
-Speed, in a release build on one Linux container: the detection engine scans 100 KB in 0.43 ms at p99 and finds every known secret in every encoding it checks; a hook process costs about 6.6 ms at p50 and 21.6 ms at p99; the daemon sanitizes a 7 KB text in 87 µs at p50.
+Speed, in a release build on one aarch64 Linux container (2026-12-20): the detection engine scans 100 KB in 0.6-1.0 ms at p99 with 50 to 10,000 known secrets, and in 5.2 ms at p99 with personal-data detection on (50 secrets), as the daemon runs it; it finds every known secret in every encoding it checks. A hook process costs 0.7-1.1 ms at p50 and 2.3-5.0 ms at p99; the daemon sanitizes a 7 KB text in about 0.27 ms at p50 (p99 0.3-0.5 ms).
 
 ## Development and testing
 

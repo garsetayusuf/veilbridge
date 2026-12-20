@@ -62,14 +62,14 @@ println!("{} indexed, {} too short to index", report.indexed, report.unindexable
 
 ## Performance
 
-Release build, one Linux aarch64 container, 300 `.env` files with 12,000 entries:
+Release build, one Linux aarch64 container, two runs, 300 `.env` files with 12,000 entries:
 
 | Step | Time |
 | --- | --- |
-| Create a registry (compiles the patterns, once) | 26 ms |
-| List candidate files | 1.6 ms |
-| Parse and classify 12,000 entries | 30 ms (2.5 µs each) |
-| Index 9,000 secrets into the detection engine | 34 ms |
+| Create a registry (compiles the patterns, once) | 21-23 ms |
+| List candidate files | 1.1-2.0 ms |
+| Parse and classify 12,000 entries | 41-45 ms (3.4-3.7 µs each) |
+| Index 9,000 secrets into the detection engine | 134 ms |
 
 ```bash
 docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm cargo bench -q -p vb-registry --bench registry_bench

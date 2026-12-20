@@ -39,11 +39,11 @@ There is no operation that returns a secret's value. `Debug` output for requests
 
 ## Performance
 
-Release build, one Linux aarch64 container, over a real socket:
+Release build, one Linux aarch64 container, over a real socket (two runs):
 
 | | p50 | p99 |
 | --- | --- | --- |
-| `ping` round trip | 3 µs | 7.5 µs |
+| `ping` round trip | ≈3 µs | 7-15 µs |
 
 ## Limits
 

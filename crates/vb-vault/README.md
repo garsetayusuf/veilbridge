@@ -24,15 +24,15 @@ resolve_alias(session, project, "<S1>")             ──> the original, after 
 
 ## Performance
 
-Release build on one Linux aarch64 container (file-backed vault, 5,000 values).
+Release build on one Linux aarch64 container (file-backed vault, 5,000 values, two runs).
 
 | Operation | Time | Per second |
 | --- | --- | --- |
-| Tokenize an existing value | 7.5 µs | 133,000 |
-| Existing alias | 5.6 µs | 178,000 |
-| Resolve an alias | 8.5 µs | 117,000 |
-| Tokenize a new value (seal, insert, commit) | 62 µs | 16,000 |
-| New alias | 75 µs | 13,000 |
+| Tokenize an existing value | 4.1-4.4 µs | 230,000-245,000 |
+| Existing alias | 3.0-3.2 µs | 312,000-335,000 |
+| Resolve an alias | 8.0-8.5 µs | 117,000-125,000 |
+| Tokenize a new value (seal, insert, commit) | 51-63 µs | 16,000-20,000 |
+| New alias | 58-61 µs | 16,000-17,000 |
 
 The reads that every request does are single-digit microseconds. The first version took 160 µs for a new alias and slowed as a session grew, because it numbered aliases by counting the session's existing ones. A per-session counter made it constant, and a test numbers 3,000 aliases in one session.
 

@@ -60,16 +60,21 @@ impl Engine {
     /// contained in another of equal or higher precedence. A partial overlap is
     /// kept, so a caller that redacts both ranges covers the union.
     pub fn scan(&self, data: &[u8]) -> Vec<Detection> {
-        // The two detectors share nothing, so a large payload scans them side by side.
+        // The detectors share nothing, so a large payload scans them side by side.
         // Below the threshold a thread costs more than it saves.
-        let (known_hits, pattern_hits) = if data.len() >= PARALLEL_MIN_BYTES {
+        let (known_hits, pattern_hits, pii_hits) = if data.len() >= PARALLEL_MIN_BYTES {
             std::thread::scope(|s| {
                 let patterns = s.spawn(|| self.patterns.scan(data));
+                let pii = self.pii.as_ref().map(|p| s.spawn(|| p.scan(data)));
                 let known = self.known.scan(data);
-                (known, patterns.join().expect("pattern scan does not panic"))
+                (
+                    known,
+                    patterns.join().expect("pattern scan does not panic"),
+                    pii.map(|h| h.join().expect("pii scan does not panic")),
+                )
             })
         } else {
-            (self.known.scan(data), self.patterns.scan(data))
+            (self.known.scan(data), self.patterns.scan(data), self.pii.as_ref().map(|p| p.scan(data)))
         };
         let mut all: Vec<Detection> = Vec::new();
         for h in known_hits {
@@ -89,8 +94,8 @@ impl Engine {
             };
             all.push(Detection { start: h.start, end: h.end, kind, confidence: h.confidence });
         }
-        if let Some(pii) = &self.pii {
-            for h in pii.scan(data) {
+        if let Some(pii_hits) = pii_hits {
+            for h in pii_hits {
                 all.push(Detection { start: h.start, end: h.end, kind: DetectionKind::Pii { kind: h.kind, region: h.region }, confidence: h.confidence });
             }
         }

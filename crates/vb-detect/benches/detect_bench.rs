@@ -1,6 +1,6 @@
 //! Quality targets on a source tree: under 1 false positive per 10,000 lines, and
 //! under 5 ms at p99 for a 100 KB payload. Usage:
-//! `cargo bench -p vb-detect --bench detect_bench -- <dir> [--show N]`.
+//! `cargo bench -p vb-detect --bench detect_bench -- <dir> [--show N] [--secrets N] [--pii]`.
 //! Every detection is printed (up to N) so a human can judge it: a real key in the
 //! corpus is not a false positive.
 
@@ -20,10 +20,14 @@ fn main() {
     let mut show = 12usize;
     // Known secrets indexed. Each becomes about 15 encoded variants.
     let mut secrets = 50usize;
+    // Personal-data detection is off by default; with it on, the latency line covers
+    // what the daemon actually runs.
+    let mut pii = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--show" => show = args.next().and_then(|v| v.parse().ok()).unwrap_or(show),
             "--secrets" => secrets = args.next().and_then(|v| v.parse().ok()).unwrap_or(secrets),
+            "--pii" => pii = true,
             _ => {}
         }
     }
@@ -38,7 +42,10 @@ fn main() {
     for i in 0..secrets {
         known.add(&format!("SECRET_{i}"), "bench", &random_secret(i)).expect("long enough");
     }
-    let engine = Engine::new(known);
+    let mut engine = Engine::new(known);
+    if pii {
+        engine.enable_pii();
+    }
 
     let mut lines = 0usize;
     let mut bytes = 0usize;

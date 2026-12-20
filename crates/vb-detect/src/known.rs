@@ -243,20 +243,25 @@ impl KnownSecrets {
         let mut hits = self.scan_once(data);
 
         // A value split across lines or string literals matches only once the noise
-        // between its pieces is gone.
-        let (normalized, map) = normalize(data);
+        // between its pieces is gone. The offset map costs 4 bytes per input byte, and
+        // only a raw hit in the normalized pass ever reads it, so it is built on demand.
+        let (normalized, _) = normalize_impl::<false>(data);
         if normalized.len() != data.len() {
-            for h in self.scan_once(&normalized) {
-                if h.encoding != Encoding::Raw {
-                    continue;
-                }
-                let start = map[h.start] as usize;
-                let end = map[h.end - 1] as usize + 1;
-                let already = hits
-                    .iter()
-                    .any(|e| e.secret == h.secret && !e.encoding.is_partial() && e.start <= start && end <= e.end);
-                if !already {
-                    hits.push(KnownHit { secret: h.secret, encoding: Encoding::Normalized, start, end });
+            let found = self.scan_once(&normalized);
+            if found.iter().any(|h| h.encoding == Encoding::Raw) {
+                let (_, map) = normalize_impl::<true>(data);
+                for h in found {
+                    if h.encoding != Encoding::Raw {
+                        continue;
+                    }
+                    let start = map[h.start] as usize;
+                    let end = map[h.end - 1] as usize + 1;
+                    let already = hits
+                        .iter()
+                        .any(|e| e.secret == h.secret && !e.encoding.is_partial() && e.start <= start && end <= e.end);
+                    if !already {
+                        hits.push(KnownHit { secret: h.secret, encoding: Encoding::Normalized, start, end });
+                    }
                 }
             }
         }
@@ -305,11 +310,24 @@ impl KnownSecrets {
     }
 }
 
+/// Bytes `normalize` drops: ASCII whitespace, quotes, backtick and `+`. A `\`
+/// is dropped only as the start of an escape, which the loop checks first.
+static NOISE: [bool; 256] = {
+    let mut t = [false; 256];
+    let mut i = 0;
+    while i < 256 {
+        let b = i as u8;
+        t[i] = b.is_ascii_whitespace() || matches!(b, b'"' | b'\'' | b'`' | b'+');
+        i += 1;
+    }
+    t
+};
+
 /// Remove whitespace, quotes, backticks and `+`, and the escapes `\n \r \t \" \' \\`.
-/// Returns the result and, for each output byte, its index in the input.
-pub fn normalize(data: &[u8]) -> (Vec<u8>, Vec<u32>) {
+/// With `MAP`, also record for each output byte its index in the input.
+fn normalize_impl<const MAP: bool>(data: &[u8]) -> (Vec<u8>, Vec<u32>) {
     let mut out = Vec::with_capacity(data.len());
-    let mut map = Vec::with_capacity(data.len());
+    let mut map = Vec::with_capacity(if MAP { data.len() } else { 0 });
     let mut i = 0;
     while i < data.len() {
         let b = data[i];
@@ -317,13 +335,21 @@ pub fn normalize(data: &[u8]) -> (Vec<u8>, Vec<u32>) {
             i += 2;
             continue;
         }
-        if !(b.is_ascii_whitespace() || matches!(b, b'"' | b'\'' | b'`' | b'+')) {
+        if !NOISE[b as usize] {
             out.push(b);
-            map.push(i as u32);
+            if MAP {
+                map.push(i as u32);
+            }
         }
         i += 1;
     }
     (out, map)
+}
+
+/// Remove whitespace, quotes, backticks and `+`, and the escapes `\n \r \t \" \' \\`.
+/// Returns the result and, for each output byte, its index in the input.
+pub fn normalize(data: &[u8]) -> (Vec<u8>, Vec<u32>) {
+    normalize_impl::<true>(data)
 }
 
 /// All encoded forms of a value, each in a buffer that is wiped when dropped.

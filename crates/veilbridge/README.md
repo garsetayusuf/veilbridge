@@ -2,7 +2,7 @@
 
 The daemon and its command line. `veilbridge serve daemon` runs the long-lived process that holds your secrets; every other command is a client that talks to it over a private local socket.
 
-> Early release (`v0.7.3`). With hooks installed it keeps registered secrets out of prompts and tool output for seven coding agents, and a launcher keeps them out of the agent's environment. The numbers below were measured in Docker with scripted tool calls. A provider gateway sanitizes whole model requests, and `veilbridge run` also starts an egress proxy: an allowlist of hosts plus plain-HTTP body scanning apply, and hooks deny a shell command that visibly posts a credential file. On Linux, Landlock file sealing keeps the daemon's key, vault and policy files unreadable to the launched agent. Cursor cannot use the gateway or egress wiring at all (private backend protocol) and was explicitly skipped for this release. See Limits.
+> Early release (`v0.7.4`). With hooks installed it keeps registered secrets out of prompts and tool output for seven coding agents, and a launcher keeps them out of the agent's environment. The numbers below were measured in Docker with scripted tool calls. A provider gateway sanitizes whole model requests, and `veilbridge run` also starts an egress proxy: an allowlist of hosts plus plain-HTTP body scanning apply, and hooks deny a shell command that visibly posts a credential file. On Linux, Landlock file sealing keeps the daemon's key, vault and policy files unreadable to the launched agent. Cursor cannot use the gateway or egress wiring at all (private backend protocol) and was explicitly skipped for this release. See Limits.
 
 ## Commands
 
@@ -195,7 +195,7 @@ The hooks are what enforce, and they work whether or not the agent cooperates. `
 
 ## Installing
 
-The current stable release is `v0.7.3` (Linux x86_64 and aarch64); `v0.1.0-alpha.1` was the first public pre-release. The repository's installer verifies the download's SHA-256 checksum against the release's `SHASUMS256.txt` and puts `veilbridge` in `~/.local/bin` (`VEILBRIDGE_PREFIX` overrides the folder). Once a stable release exists, the latest can be installed with:
+The current stable release is `v0.7.4` (Linux x86_64 and aarch64); `v0.1.0-alpha.1` was the first public pre-release. The repository's installer verifies the download's SHA-256 checksum against the release's `SHASUMS256.txt` and puts `veilbridge` in `~/.local/bin` (`VEILBRIDGE_PREFIX` overrides the folder). Once a stable release exists, the latest can be installed with:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh

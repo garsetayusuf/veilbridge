@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.7.4] - 2026-12-20
+
+Two dashboard fixes found in the box UI walk.
+
+### Fixed
+
+- **The Overview's Requests card** showed the raw key `OVERVIEW.REQUESTS`: the label was missing from every locale. All eight locales now have it, and the locale parity test covers it.
+- **The JSON expand icon on Activity and Audit rows** wrapped to the bottom right of a long payload. It is now pinned to the top right of the row, which reserves space for it with right padding.
+
 ## [0.7.3] - 2026-12-20
 
 ### Changed
@@ -218,7 +227,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.4
 [0.7.3]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.3
 [0.7.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.2
 [0.7.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.1

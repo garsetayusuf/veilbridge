@@ -9,6 +9,7 @@ export const Route = createFileRoute('/changelog')({
 })
 
 const VERSION_071 = 'v0.7.1'
+const VERSION_074 = 'v0.7.4'
 const VERSION_073 = 'v0.7.3'
 const VERSION_072 = 'v0.7.2'
 const VERSION_070 = 'v0.7.0'
@@ -139,13 +140,34 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
+        <section aria-labelledby="v0-7-4" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-7-4" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_074}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Latest
+            </Badge>
+            <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
+              2026-12-20
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            Two dashboard fixes found in the box UI walk.
+          </p>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            <li>The Overview Requests card showed the raw key OVERVIEW.REQUESTS; the label now exists in all eight locales.</li>
+            <li>The JSON expand icon on Activity and Audit rows is pinned to the top right instead of wrapping to the bottom right.</li>
+          </ul>
+        </section>
+
         <section aria-labelledby="v0-7-3" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="v0-7-3" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION_073}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
-              Latest
+              Stable
             </Badge>
             <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
               2026-12-20

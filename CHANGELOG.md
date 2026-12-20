@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [Unreleased]
+
 ## [0.7.8] - 2026-12-20
 
 The pattern scanner is about twice as fast.
@@ -282,27 +284,6 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.8...HEAD
-[0.7.8]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.8
-[0.7.7]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.7
-[0.7.6]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.6
-[0.7.5]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.5
-[0.7.4]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.4
-[0.7.3]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.3
-[0.7.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.2
-[0.7.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.1
-[0.7.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.0
-[0.6.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.6.0
-[0.5.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.5.0
-[0.4.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.4.0
-[0.3.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.3.0
-[0.2.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.2
-[0.2.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.1
-[0.2.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.2.0
-[0.1.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0
-[0.1.0-beta.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-beta.1
-[0.1.0-alpha.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-alpha.2
-[0.1.0-alpha.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.1.0-alpha.1
 
 
 - **PII scanning runs its detector groups in parallel:** above 8 KB the independent groups scan on threads, with hit order preserved, so results are identical (a unit test compares the parallel scan with the serial groups; the PII corpus and the full hit dump over the dependency tree are unchanged). Measured on the reference Docker corpus: 3.28 → 1.47 ms per 100 KB; with 10,000 secrets and PII the 100 KB probe went from p50 3.48 / p99 5.46 ms to p50 1.07 / p99 2.90 ms.
@@ -544,7 +525,10 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.5...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.7.8...HEAD
+[0.7.8]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.8
+[0.7.7]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.7
+[0.7.6]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.6
 [0.7.5]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.5
 [0.7.4]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.4
 [0.7.3]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.3

@@ -98,7 +98,35 @@ All seven have hooks and a system-wide install. Counts are scenarios that ran: a
 | `mcp install\|remove AGENT` | Register the MCP server (also `claude-desktop`, `vscode`) |
 | `skill install\|remove AGENT` | Standing instructions to use the MCP tool (also `agents`, `all`) |
 
-The text tools (`scan`, `sanitize`, `scrub`, `display`), the broker (`exec`, `approvals`), the processes (`serve`, `service`, `dashboard`) and `update` are documented in [docs/commands.md](docs/commands.md). Exit codes: 0 success; 1 `scan` found secrets or a check found a problem; 2 any error; 3 `run` stopped the agent because its hooks changed.
+| Text tools | What it is for |
+| --- | --- |
+| `scan [FILE]` | Find secrets in a file or standard input. Exits 1 if any are found, so it works in CI. `--json` for machine output; `--scope` and `--countries` filter regional personal data |
+| `sanitize [FILE]` | Print the text with every secret replaced by a placeholder such as `<S1>`. `--session NAME` picks the session |
+| `scrub [--project P] [--session S] [FILE]` | Replace only registered secret values (raw and known encodings) with placeholders; pattern and personal-data detectors do not run, so ordinary text is untouched |
+| `display [--project P] --session S [FILE]` | Display-only restoration: show reversible session aliases as originals, only when the display policy is `display_only`. Secrets and redactions are never restored. Never feed its output back into an agent; there is no restore command |
+
+| Broker | What it is for |
+| --- | --- |
+| `exec [--session S] [--env NAME=VALUE]... -- CMD...` | Run a command whose placeholder arguments (`<S1>`, `$VB{<S1>}`) are resolved to the real secret only inside that child process; output returns sanitized. Under `mode = "human_only"` it asks for approval and waits up to `VEILBRIDGE_APPROVAL_TIMEOUT_SECS` (default 120 s); timeout, deny or expiry runs nothing |
+| `approvals list\|approve ID\|deny ID` | List `human_only` requests and decide them. Shows the command as submitted and environment variable names only, never secret values |
+
+| Processes and upkeep | What it is for |
+| --- | --- |
+| `serve daemon` | The long-lived process that holds your secrets and finds personal data. Stop it with Ctrl-C |
+| `serve dashboard [--port N] [--no-open]` | The local web console (default port 8666); prints a one-time launch link |
+| `dashboard reset-password` | Reset the dashboard password (read twice from standard input) |
+| `serve gateway`, `serve egress`, `serve mcp` | The provider gateway, egress proxy and MCP server. `run` starts them for you |
+| `service install\|uninstall\|status` | Start the daemon at login or boot (systemd user service on Linux, launchd agent on macOS) |
+| `update [--check] [--version TAG] [--base-url URL] [--dest PATH] [--restart]` | Replace the binary with a checksum-verified release (Linux only). `--check` only reports the available version; the old binary is kept until the new one runs, so a bad release rolls back |
+
+| Exit code | Meaning |
+| :---: | --- |
+| `0` | Success |
+| `1` | `scan` found secrets, or `hooks check` or `doctor` found a problem |
+| `2` | Any error, including `run` refusing to start (hooks missing, or a secret in the agent's arguments) |
+| `3` | `run` stopped the agent because its hooks changed |
+
+Every flag, the `run` options and the environment variables are in [docs/commands.md](docs/commands.md).
 
 ## Dashboard
 

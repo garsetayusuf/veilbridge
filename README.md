@@ -233,6 +233,8 @@ A loopback-only console on `http://127.0.0.1:8666` (`veilbridge serve dashboard`
 
 `--home DIR` (or `$VEILBRIDGE_HOME`, default `~/.veilbridge`, private 0700) holds the daemon's state.
 
+**Files**
+
 | Path | What it is |
 | --- | --- |
 | `~/.veilbridge/root.key` | Vault root key (0600); a file, not the OS keychain, sealed from a launched agent on Linux |
@@ -246,6 +248,8 @@ A loopback-only console on `http://127.0.0.1:8666` (`veilbridge serve dashboard`
 | `~/.veilbridge/dashboard-account.json` | Dashboard account (Argon2 hash, 0600) |
 
 Environment: `VEILBRIDGE_HOME`, `VEILBRIDGE_SESSION`, `VEILBRIDGE_APPROVAL_TIMEOUT_SECS` (default 120 s), and for the installer `VEILBRIDGE_VERSION`, `VEILBRIDGE_PREFIX`, `VEILBRIDGE_BASE_URL` (also read by `veilbridge update`).
+
+**Policy keys**
 
 | Policy key | Values | Effect |
 | --- | --- | --- |

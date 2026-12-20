@@ -17,7 +17,17 @@ struct Daemon {
 
 impl Daemon {
     fn start(home: &Path) -> Daemon {
-        let child = Command::new(BIN).arg("--home").arg(home).args(["serve", "daemon"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        Daemon::start_with(home, &[])
+    }
+
+    /// Start the daemon with extra environment variables (the rule kill switch).
+    fn start_with(home: &Path, env: &[(&str, &str)]) -> Daemon {
+        let mut cmd = Command::new(BIN);
+        cmd.arg("--home").arg(home).args(["serve", "daemon"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        let child = cmd.spawn().unwrap();
         let d = Daemon { child, home: home.to_path_buf() };
         let deadline = Instant::now() + Duration::from_secs(10);
         while !home.join("daemon.sock").exists() {
@@ -200,6 +210,28 @@ fn hooks_install_registers_credential_files_only_when_asked_and_never_prints_val
     let list = out(&cli(&home, &["secret", "list"], ""));
     assert!(list.contains("OPENAI_API_KEY"), "{list}");
     assert!(!list.contains("PORT") && !list.contains("NODE_ENV") && !list.contains("DEBUG"), "ordinary values registered: {list}");
+}
+
+#[test]
+fn the_rule_kill_switch_works_from_the_environment() {
+    let (_d, home) = setup();
+    // One enforced rule turned off at daemon start; the others keep enforcing.
+    let _daemon = Daemon::start_with(&home, &[("VEILBRIDGE_RULES_REPORT_ONLY", "header:basic-auth")]);
+    use base64::Engine as _;
+    let pair = base64::engine::general_purpose::STANDARD.encode(format!("deploy:{}", "Zq7Lm2Xv9Rb4"));
+    let header = format!("Authorization: Basic {pair}");
+    let o = cli(&home, &["scan", "--explain"], &header);
+    assert!(out(&o).contains("header:basic-auth (report only)"), "{}", out(&o));
+    let o = cli(&home, &["sanitize"], &header);
+    assert_eq!(out(&o), header, "a killed rule replaces nothing");
+
+    // The AWS proximity rule was not killed: still actionable.
+    let aws = ["wJalrXUtnFEMI/", "K7MDENG/bPxRfiCYEXAMPLEKEY"].concat();
+    let akia = ["AKIA", "IOSFODNN7EXAMPLE"].concat();
+    let o = cli(&home, &["scan", "--json"], &format!("{akia}\n{aws}"));
+    let v: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    let aws_hit = v["detections"].as_array().unwrap().iter().find(|d| d["rule"] == "provider-format:aws-secret-access-key").expect("the AWS rule matched");
+    assert_eq!(aws_hit["report_only"], false);
 }
 
 #[test]

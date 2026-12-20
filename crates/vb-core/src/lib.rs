@@ -18,3 +18,4 @@ pub use core::APPROVALS_FILE;
 pub use display::DISPLAY_POLICY_FILE;
 pub use error::CoreError;
 pub use keyfile::load_or_create_root_key;
+pub use vb_detect::RulePolicy;

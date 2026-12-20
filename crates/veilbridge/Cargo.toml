@@ -25,6 +25,7 @@ vb-core = { path = "../vb-core" }
 vb-ipc = { path = "../vb-ipc" }
 
 [dev-dependencies]
+base64.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 

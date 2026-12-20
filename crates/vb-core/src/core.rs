@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use vb_detect::{DetectionKind, Engine, KnownSecrets};
+use vb_detect::{DetectionKind, Engine, KnownSecrets, RulePolicy};
 use vb_ipc::{
     Body, CandidateView, DetectionView, DiscoverData, Outcome, RegisterData, ScanData, SecretAddData, SecretImportData, SecretListData, SecretRemoveData, SecretView,
     SessionListData, StatusData, TokenListData, TokenView, code,
@@ -121,6 +121,8 @@ pub struct Core {
     next_approval: std::cell::Cell<u64>,
     /// Report-only detections seen, by rule id: counts only, never values.
     pub(crate) report_only: std::cell::RefCell<std::collections::BTreeMap<String, u64>>,
+    /// A test override of the rule policy; `None` reads the environment per request.
+    rules: Option<RulePolicy>,
     /// The capability a human-driven channel presents to approve (see [`APPROVAL_KEY_FILE`]).
     approval_key: zeroize::Zeroizing<String>,
 }
@@ -162,6 +164,7 @@ impl Core {
             approvals: std::cell::RefCell::new(approvals),
             next_approval: std::cell::Cell::new(next_approval),
             report_only: std::cell::RefCell::new(std::collections::BTreeMap::new()),
+            rules: None,
             approval_key,
         };
         core.reindex();
@@ -193,6 +196,18 @@ impl Core {
     #[doc(hidden)]
     pub fn vault(&self) -> &Vault {
         &self.vault
+    }
+
+    /// Override the rule policy (tests). `None` reads `VEILBRIDGE_RULES_REPORT_ONLY`
+    /// from the environment on every request.
+    #[doc(hidden)]
+    pub fn set_rule_policy(&mut self, policy: Option<RulePolicy>) {
+        self.rules = policy;
+    }
+
+    /// The rule policy for this request: the test override, else the environment.
+    pub(crate) fn rule_policy(&self) -> RulePolicy {
+        self.rules.clone().unwrap_or_else(RulePolicy::from_env)
     }
 
     /// Rebuild the detection index from the registry, whole and with a fresh key, after
@@ -485,10 +500,13 @@ impl Core {
     }
 
     fn scan_views(&self, text: &str) -> Vec<DetectionView> {
+        let rules = self.rule_policy();
         let detections = self.engine.scan(text.as_bytes());
+        // A report-only hit stays report-only unless its rule is enforced. Counts are
+        // per rule id, and a value is never part of them.
         {
             let mut counts = self.report_only.borrow_mut();
-            for d in detections.iter().filter(|d| d.report_only) {
+            for d in detections.iter().filter(|d| d.report_only && !rules.enforces(&d.kind.rule_id())) {
                 *counts.entry(d.kind.rule_id()).or_default() += 1;
             }
         }
@@ -501,6 +519,8 @@ impl Core {
                     DetectionKind::HighEntropy => ("high_entropy", "high_entropy_near_keyword".to_string(), "--"),
                     DetectionKind::Pii { kind, region } => ("pii", format!("{kind} ({region})"), *region),
                 };
+                let rule = d.kind.rule_id();
+                let report_only = d.report_only && !rules.enforces(&rule);
                 DetectionView {
                     start: d.start,
                     end: d.end,
@@ -508,8 +528,8 @@ impl Core {
                     detail,
                     confidence: d.confidence,
                     region: region.to_string(),
-                    rule: d.kind.rule_id(),
-                    report_only: d.report_only,
+                    rule,
+                    report_only,
                 }
             })
             .collect()

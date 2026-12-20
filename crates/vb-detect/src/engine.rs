@@ -44,6 +44,49 @@ impl DetectionKind {
     }
 }
 
+/// Rule ids enforced by default: each met the numeric gate recorded in
+/// `docs/team/secrets/01-audit.md` (zero false positives on the dependency tree, the
+/// fixtures and the near-miss corpus) and has a structural or contextual
+/// confirmation. Weaker shapes stay report-only.
+pub const ENFORCED_RULES: &[&str] = &["header:basic-auth", "flag:password", "provider-format:aws-secret-access-key"];
+
+/// Which report-only rules count as actionable, after the runtime kill switch.
+///
+/// `VEILBRIDGE_RULES_REPORT_ONLY` is a comma-separated list of rule ids (or `all`)
+/// read from the environment, so a rule can be turned off without a new release.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RulePolicy {
+    /// Rule ids forced back to report-only.
+    disabled: Vec<String>,
+}
+
+impl RulePolicy {
+    /// The policy from the environment: `VEILBRIDGE_RULES_REPORT_ONLY`.
+    pub fn from_env() -> Self {
+        let spec = std::env::var("VEILBRIDGE_RULES_REPORT_ONLY").ok();
+        Self::from_spec(spec.as_deref())
+    }
+
+    /// The policy from a raw spec (the environment variable's value), for tests.
+    pub fn from_spec(spec: Option<&str>) -> Self {
+        let disabled = spec
+            .map(|s| s.split(',').map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect())
+            .unwrap_or_default();
+        RulePolicy { disabled }
+    }
+
+    /// Whether `rule` is enforced: in the measured default set and not disabled.
+    pub fn enforces(&self, rule: &str) -> bool {
+        ENFORCED_RULES.contains(&rule) && !self.disabled.iter().any(|d| d == "all" || d == rule)
+    }
+
+    /// Whether a detection may be acted on (blocked or replaced): a strong one
+    /// always, a report-only one only when its rule is enforced.
+    pub fn actionable(&self, report_only: bool, rule: &str) -> bool {
+        !report_only || self.enforces(rule)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Detection {
     pub start: usize,
@@ -226,6 +269,29 @@ mod tests {
         assert_eq!(DetectionKind::Pattern { id: "github-token" }.rule_id(), "provider-format:github-token");
         let d = engine().scan(format!("OPENAI_API_KEY={KEY}").as_bytes());
         assert!(!d[0].kind.rule_id().contains(KEY), "the rule carries no value");
+    }
+
+    #[test]
+    fn the_kill_switch_disables_rules_one_by_one_or_all() {
+        let default = RulePolicy::from_spec(None);
+        assert!(default.enforces("header:basic-auth"));
+        assert!(default.enforces("provider-format:aws-secret-access-key"));
+        assert!(default.enforces("flag:password"));
+        assert!(!default.enforces("header:authorization"), "near-miss false positives keep it report-only");
+        assert!(!default.enforces("keyword:token"), "weak shapes stay report-only");
+        assert!(default.actionable(false, "keyword:token"), "a strong detection is always actionable");
+        assert!(!default.actionable(true, "keyword:token"));
+
+        let one = RulePolicy::from_spec(Some("header:basic-auth"));
+        assert!(!one.enforces("header:basic-auth"));
+        assert!(one.enforces("provider-format:aws-secret-access-key"), "other rules are untouched");
+
+        let all = RulePolicy::from_spec(Some(" all "));
+        assert!(!all.enforces("provider-format:aws-secret-access-key"));
+        assert!(!all.actionable(true, "header:basic-auth"));
+
+        // Unknown ids are harmless; empty entries are ignored.
+        assert!(RulePolicy::from_spec(Some("nonsense,, ")).enforces("header:basic-auth"));
     }
 
     #[test]

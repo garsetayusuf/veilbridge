@@ -8,7 +8,7 @@ pub mod known;
 pub mod patterns;
 pub mod pii;
 
-pub use engine::{Detection, DetectionKind, Engine};
+pub use engine::{Detection, DetectionKind, Engine, RulePolicy};
 pub use pii::{PiiHit, PiiSet};
 pub use known::{AddError, Encoding, KnownHit, KnownSecrets};
 pub use patterns::{PatternSet, looks_like_placeholder, shannon_entropy};

@@ -3,7 +3,7 @@ use std::path::Path;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use vb_canary::{Placement, ScratchProject, Signatures};
-use vb_core::Core;
+use vb_core::{Core, RulePolicy};
 use vb_ipc::{Body, DiscoverData, Outcome, PolicyData, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData, SecretRemoveData, SessionListData, StatusData, TokenListData, code};
 use vb_vault::ValueClass;
 
@@ -73,6 +73,30 @@ fn the_home_folder_is_registered_only_when_named() {
     assert_eq!(with_home.files.len(), 1);
     assert!(with_home.names.iter().any(|n| n.contains("authToken")), "{with_home:?}");
     assert!(!format!("{with_home:?}").contains(&token));
+}
+
+#[test]
+fn enforced_kinds_are_replaced_and_the_kill_switch_makes_them_report_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let pair = STANDARD.encode(format!("deploy:{}", "Zq7Lm2Xv9Rb4"));
+    let text = format!("Authorization: Basic {pair}");
+
+    let found = scan(&mut core, &text).detections;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].rule, "header:basic-auth");
+    assert!(!found[0].report_only, "an enforced rule is actionable");
+    let s = sanitize(&mut core, "s1", &text);
+    assert_ne!(s.text, text, "an enforced hit is replaced");
+    assert!(s.text.contains("<S1>"), "{}", s.text);
+
+    // The kill switch takes it back to report-only: shown and counted, never replaced.
+    core.set_rule_policy(Some(RulePolicy::from_spec(Some("header:basic-auth"))));
+    let found = scan(&mut core, &text).detections;
+    assert!(found[0].report_only, "{found:?}");
+    let s = sanitize(&mut core, "s2", &text);
+    assert_eq!(s.text, text);
+    assert!(s.replacements.is_empty());
 }
 
 fn open(dir: &Path) -> Core {

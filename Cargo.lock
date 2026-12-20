@@ -2337,6 +2337,7 @@ dependencies = [
  "anyhow",
  "argon2",
  "axum",
+ "base64",
  "clap",
  "ctrlc",
  "flate2",

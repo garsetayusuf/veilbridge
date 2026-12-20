@@ -30,9 +30,11 @@ impl Core {
             .enforced_policy()
             .map_err(|e| Outcome::err(code::INTERNAL, format!("the policy has errors, so nothing was returned: {e}")))?;
         let mut spans: Vec<Span> = Vec::new();
+        let rules = self.rule_policy();
         for d in self.engine.scan(text.as_bytes()) {
-            // A report-only hit is shown by `scan --explain`, never replaced.
-            if d.report_only {
+            // A report-only hit is shown by `scan --explain`, never replaced, unless
+            // its rule is enforced.
+            if d.report_only && !rules.enforces(&d.kind.rule_id()) {
                 continue;
             }
             let (start, end) = char_boundaries(text, d.start, d.end);

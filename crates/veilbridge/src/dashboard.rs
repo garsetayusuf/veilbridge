@@ -1074,7 +1074,7 @@ async fn api_hooks_uninstall(headers: HeaderMap, body: Bytes) -> Response {
     if let Some(response) = managed_overrides(&req.agent) {
         return response;
     }
-    match crate::agent_settings(&req.agent, None).and_then(|settings| crate::install::uninstall_for(&req.agent, &settings)) {
+    match crate::agent_settings(&req.agent, None).and_then(|settings| crate::install::uninstall_for(&req.agent, &settings, true)) {
         Ok(n) => Json(serde_json::json!({ "removed": n })).into_response(),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}")),
     }
@@ -1091,7 +1091,7 @@ async fn api_hooks_repair(State(state): State<Arc<AppState>>, headers: HeaderMap
     }
     let result = (|| -> Result<usize> {
         let settings = crate::agent_settings(&req.agent, None)?;
-        crate::install::uninstall_for(&req.agent, &settings)?;
+        crate::install::uninstall_for(&req.agent, &settings, true)?;
         let exe = std::env::current_exe().context("cannot find this program's own path")?;
         let home = std::fs::canonicalize(&state.home).unwrap_or_else(|_| state.home.clone());
         crate::install::install_for(&req.agent, &settings, &exe, &home)

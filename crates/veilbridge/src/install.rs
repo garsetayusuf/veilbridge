@@ -115,7 +115,7 @@ pub fn merge_cursor_hooks(file: &Path, commands: &[(&str, String)], ours: &str) 
     Ok(commands.len())
 }
 
-pub fn remove_cursor_hooks(file: &Path, ours: &str) -> Result<usize> {
+pub fn remove_cursor_hooks(file: &Path, ours: &str, cleanup: bool) -> Result<usize> {
     if !file.exists() {
         return Ok(0);
     }
@@ -128,6 +128,18 @@ pub fn remove_cursor_hooks(file: &Path, ours: &str) -> Result<usize> {
             removed += before - list.len();
         }
         hooks.retain(|_, v| v.as_array().is_none_or(|a| !a.is_empty()));
+    }
+    if removed > 0 && cleanup {
+        if let Some(root) = root.as_object_mut() {
+            // Tidy up: an empty hooks object, and the version-only shell the install made, go.
+            if root.get("hooks").and_then(Value::as_object).is_some_and(|h| h.is_empty()) {
+                root.remove("hooks");
+            }
+            if root.is_empty() || (root.len() == 1 && root.contains_key("version")) {
+                std::fs::remove_file(file)?;
+                return Ok(removed);
+            }
+        }
     }
     write_settings(file, &root)?;
     Ok(removed)
@@ -175,12 +187,12 @@ pub fn opencode_v2_path(agent: &str, file: &Path) -> Option<std::path::PathBuf> 
 /// Remove Veilbridge's hook entries, leaving everything else. Returns how many were removed.
 #[cfg(test)]
 pub fn uninstall(settings: &Path) -> Result<usize> {
-    uninstall_for("claude-code", settings)
+    uninstall_for("claude-code", settings, true)
 }
 
-pub fn uninstall_for(agent: &str, settings: &Path) -> Result<usize> {
+pub fn uninstall_for(agent: &str, settings: &Path, cleanup: bool) -> Result<usize> {
     if agent == "cursor" {
-        return remove_cursor_hooks(settings, "hook cursor ");
+        return remove_cursor_hooks(settings, "hook cursor ", cleanup);
     }
     if let Some(v2) = opencode_v2_path(agent, settings) {
         let _ = std::fs::remove_file(v2);
@@ -209,7 +221,18 @@ pub fn uninstall_for(agent: &str, settings: &Path) -> Result<usize> {
     if root.get("hooks").and_then(Value::as_object).is_some_and(|h| h.is_empty()) {
         root.as_object_mut().expect("object").remove("hooks");
     }
-    write_settings(settings, &root)?;
+    if removed > 0 && cleanup {
+        if root.as_object().is_some_and(|m| m.is_empty()) {
+            // Nothing of the user's was in the file, so there is nothing left to keep.
+            std::fs::remove_file(settings)?;
+        } else {
+            write_settings(settings, &root)?;
+        }
+        // The backup exists only for our edits; with them gone it is our leftover too.
+        let _ = std::fs::remove_file(settings.with_extension("json.veilbridge-backup"));
+    } else {
+        write_settings(settings, &root)?;
+    }
     Ok(removed)
 }
 
@@ -274,9 +297,28 @@ pub fn uninstall_mcp_json(file: &Path, path: &[&str]) -> Result<bool> {
     }
     let removed = node.and_then(Value::as_object_mut).is_some_and(|m| m.remove(MCP_NAME).is_some());
     if removed {
-        write_settings(file, &root)?;
+        prune_empty_maps(&mut root, path);
+        if root.as_object().is_some_and(|m| m.is_empty()) {
+            // The install created this file; with its last server gone there is nothing to keep.
+            std::fs::remove_file(file)?;
+        } else {
+            write_settings(file, &root)?;
+        }
     }
     Ok(removed)
+}
+
+/// Drop the parent maps along `path` once they are empty, so removing the last server
+/// leaves no `{"mcp": {}}` behind.
+fn prune_empty_maps(root: &mut Value, path: &[&str]) {
+    let Some((first, rest)) = path.split_first() else { return };
+    let Some(obj) = root.as_object_mut() else { return };
+    if let Some(child) = obj.get_mut(*first) {
+        prune_empty_maps(child, rest);
+    }
+    if obj.get(*first).is_some_and(|c| c.as_object().is_some_and(|m| m.is_empty())) {
+        obj.remove(*first);
+    }
 }
 
 /// Where in a JSON config file the server map lives for `agent` (OpenCode's layout
@@ -348,7 +390,13 @@ pub fn uninstall_mcp_claude(file: &Path) -> Result<bool> {
     let mut root = read_settings(file)?;
     let removed = root.get_mut("mcpServers").and_then(Value::as_object_mut).is_some_and(|s| s.remove(MCP_NAME).is_some());
     if removed {
-        write_settings(file, &root)?;
+        prune_empty_maps(&mut root, &["mcpServers"]);
+        if root.as_object().is_some_and(|m| m.is_empty()) {
+            // The install created this file; with its last server gone there is nothing to keep.
+            std::fs::remove_file(file)?;
+        } else {
+            write_settings(file, &root)?;
+        }
     }
     Ok(removed)
 }
@@ -453,6 +501,35 @@ mod tests {
     }
 
     #[test]
+    fn uninstall_removes_the_backup_it_made() {
+        let (_d, settings) = paths();
+        std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        std::fs::write(&settings, r#"{"model":"original"}"#).unwrap();
+        install(&settings, Path::new("/v"), Path::new("/h")).unwrap();
+        let backup = settings.with_extension("json.veilbridge-backup");
+        assert!(backup.exists());
+        uninstall(&settings).unwrap();
+        assert!(settings.exists(), "the user's content stays");
+        assert!(!backup.exists(), "the backup goes with the uninstall");
+    }
+
+    #[test]
+    fn cursor_uninstall_takes_the_shell_it_created_with_it() {
+        let (_d, file) = paths();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        merge_cursor_hooks(&file, &[("beforeShellExecution", "vb cursor-hook beforeShellExecution".to_string())], "cursor-hook ").unwrap();
+        assert!(file.exists());
+        assert!(remove_cursor_hooks(&file, "cursor-hook ", true).unwrap() > 0);
+        assert!(!file.exists(), "the version-only file the install made is removed");
+        // A user's own hooks stay, and so does the file.
+        std::fs::write(&file, r#"{"hooks":{"beforeShellExecution":[{"command":"/my/lint.sh"}]},"version":1}"#).unwrap();
+        merge_cursor_hooks(&file, &[("beforeShellExecution", "vb cursor-hook beforeShellExecution".to_string())], "cursor-hook ").unwrap();
+        assert!(remove_cursor_hooks(&file, "cursor-hook ", true).unwrap() > 0);
+        assert!(file.exists());
+        assert_eq!(read(&file)["hooks"]["beforeShellExecution"][0]["command"], "/my/lint.sh");
+    }
+
+    #[test]
     fn uninstall_removes_only_our_entries_and_tidies_up() {
         let (_d, settings) = paths();
         std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
@@ -465,11 +542,12 @@ mod tests {
         assert!(v["hooks"].get("UserPromptSubmit").is_none() && v["hooks"].get("PostToolUse").is_none() && v["hooks"].get("MessageDisplay").is_none());
         assert_eq!(v["model"], "x");
 
-        // With nothing else hooked, the whole hooks object goes.
+        // With nothing else hooked, the whole hooks object goes - and the file, since
+        // nothing of the user's was in it.
         let (_d2, s2) = paths();
         install(&s2, Path::new("/v"), Path::new("/h")).unwrap();
         uninstall(&s2).unwrap();
-        assert_eq!(read(&s2), json!({}));
+        assert!(!s2.exists(), "the install-created file goes with its last hook");
         assert_eq!(uninstall(&s2).unwrap(), 0);
         assert_eq!(uninstall(Path::new("/no/such/file.json")).unwrap(), 0);
     }
@@ -485,6 +563,37 @@ mod tests {
         }
         std::fs::write(&settings, r#"{"hooks":{"PreToolUse":"oops"}}"#).unwrap();
         assert!(install(&settings, Path::new("/v"), Path::new("/h")).is_err());
+    }
+
+    #[test]
+    fn claude_mcp_removal_leaves_no_empty_map_or_file() {
+        let (_d, file) = paths();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        install_mcp_claude(&file, Path::new("/v"), Path::new("/h")).unwrap();
+        assert!(uninstall_mcp_claude(&file).unwrap());
+        assert!(!file.exists(), "the file is removed with its last server");
+        // A file with other servers keeps them, and loses the empty map only.
+        write_settings(&file, &json!({"mcpServers":{"other":{"command":"/x"}},"projects":{"/p":{}}})).unwrap();
+        assert!(!uninstall_mcp_claude(&file).unwrap());
+        assert_eq!(read(&file), json!({"mcpServers":{"other":{"command":"/x"}},"projects":{"/p":{}}}));
+        install_mcp_claude(&file, Path::new("/v"), Path::new("/h")).unwrap();
+        assert!(uninstall_mcp_claude(&file).unwrap());
+        assert_eq!(read(&file), json!({"mcpServers":{"other":{"command":"/x"}},"projects":{"/p":{}}}));
+    }
+
+    #[test]
+    fn removing_the_last_mcp_server_leaves_the_file_as_it_was() {
+        let (_d, file) = paths();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        // A server beside ours: only ours goes, and the parent map stays.
+        write_settings(&file, &json!({"mcp":{"veilbridge":{"command":"/v"},"other":{"command":"/x"}},"model":"y"})).unwrap();
+        assert!(uninstall_mcp_json(&file, &["mcp"]).unwrap());
+        assert_eq!(read(&file), json!({"mcp":{"other":{"command":"/x"}},"model":"y"}));
+        // The last server: the empty maps go, and so does the file the install created.
+        write_settings(&file, &json!({"mcp":{"veilbridge":{"command":"/v"}}})).unwrap();
+        assert!(uninstall_mcp_json(&file, &["mcp"]).unwrap());
+        assert!(!file.exists(), "the file is removed with its last server");
+        assert!(!uninstall_mcp_json(&file, &["mcp"]).unwrap());
     }
 
     #[test]

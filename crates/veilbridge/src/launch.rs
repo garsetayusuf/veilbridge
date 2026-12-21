@@ -170,6 +170,8 @@ pub struct RunOptions {
     pub args: Vec<String>,
     pub home: PathBuf,
     pub where_: Where,
+    /// `--config-dir` as given: also exported to the agent, so it reads the folder the hooks were checked in.
+    pub config_dir: Option<PathBuf>,
     pub keep: Vec<String>,
     pub remove_only: bool,
     pub allow_unprotected: bool,
@@ -704,6 +706,13 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     for (n, v) in &plan.set {
         cmd.env(n, v);
     }
+    if let Some(dir) = &opts.config_dir
+        && let Some(agent) = t.agent
+        && let Some((var, value)) = crate::agent_config_env_dir(agent, dir)
+    {
+        // The hooks were checked in this folder, so the agent must read it too.
+        cmd.env(var, value);
+    }
     cmd.env("VEILBRIDGE_SESSION", &session).env("VEILBRIDGE_HOME", &opts.home);
     if let Some(port) = gateway_port {
         let base = format!("http://127.0.0.1:{port}");
@@ -1112,6 +1121,7 @@ mod tests {
                 paths: crate::managed::Paths { system_dir: PathBuf::from("/tmp/vb-sys"), managed_dir: PathBuf::from("/tmp/vb-managed") },
                 project: PathBuf::from("/tmp/vb-proj"),
             },
+            config_dir: None,
             keep: vec![],
             remove_only: false,
             allow_unprotected,

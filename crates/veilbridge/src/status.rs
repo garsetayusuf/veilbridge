@@ -57,7 +57,8 @@ pub fn run(home: &Path, as_json: bool) -> Result<ExitCode> {
         print!("{}", render(&snapshot));
     }
     // Unchanged: 0 when the daemon answers, 2 when it does not.
-    Ok(if snapshot.daemon.is_some() { ExitCode::SUCCESS } else { ExitCode::from(2) })
+    // 1, not 2: the snapshot was printed, so it worked and found something (the daemon is down).
+    Ok(if snapshot.daemon.is_some() { ExitCode::SUCCESS } else { ExitCode::from(1) })
 }
 
 fn gather(home: &Path) -> Result<Snapshot> {

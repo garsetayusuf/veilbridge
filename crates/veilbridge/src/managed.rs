@@ -304,7 +304,7 @@ pub fn install_cursor(paths: &Paths, exe: &Path) -> Result<usize> {
 }
 
 pub fn uninstall_cursor(paths: &Paths) -> Result<usize> {
-    let removed = crate::install::remove_cursor_hooks(&paths.system_dir.join("hooks.json"), "cursor-hook ")?;
+    let removed = crate::install::remove_cursor_hooks(&paths.system_dir.join("hooks.json"), "cursor-hook ", true)?;
     remove_program(paths, "cursor");
     Ok(removed)
 }

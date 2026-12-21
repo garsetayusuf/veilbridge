@@ -668,7 +668,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let agent = agents::resolve_for("hooks", &agent, &[])?;
             let managed = managed_hooks_active(&agent, system_dir, &managed_dir);
             let settings = agent_settings(&agent, config_dir)?;
-            println!("removed {} hook entries from {}", install::uninstall_for(&agent, &settings)?, settings.display());
+            println!("removed {} hook entries from {}", install::uninstall_for(&agent, &settings, !keep_settings(&settings)?)?, settings.display());
             if managed {
                 println!("{agent} still has system-wide (managed) hooks installed; user-level commands cannot remove them.");
                 println!("To remove them as root: sudo veilbridge hooks uninstall {agent} --managed");
@@ -1288,7 +1288,7 @@ pub(crate) fn doctor_lines(home: &Path, managed_dir: &Path) -> Result<Vec<doctor
 #[cfg(unix)]
 fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -> Result<ExitCode> {
     let agent = launch::target(&target).agent.unwrap_or("none");
-    let where_ = where_for(agent, l.config_dir, l.system_dir, l.managed_dir)?;
+    let where_ = where_for(agent, l.config_dir.clone(), l.system_dir, l.managed_dir)?;
     let socket = socket_path(home);
     let mut daemon = IpcDaemon { socket: socket.clone(), client: None };
     launch::run(
@@ -1297,6 +1297,7 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
             args,
             home: std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf()),
             where_,
+            config_dir: l.config_dir.clone(),
             keep: l.keep,
             remove_only: l.remove,
             allow_unprotected: l.allow_unprotected,
@@ -1317,6 +1318,23 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
         &mut daemon,
         &socket,
     )
+}
+
+/// Whether a typed answer keeps the settings: Enter or yes keeps, anything else deletes.
+fn kept(answer: &str) -> bool {
+    matches!(answer.trim().to_ascii_lowercase().as_str(), "" | "y" | "yes")
+}
+
+/// Asks whether to keep the settings file and backup the uninstall would delete.
+/// Only a person at the terminal is asked; scripts and the dashboard get the cleanup.
+fn keep_settings(settings: &Path) -> Result<bool> {
+    if !std::io::stdin().is_terminal() || !settings.exists() {
+        return Ok(false);
+    }
+    eprint!("Keep the settings file and backup for {}? [Y/n] ", settings.display());
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    Ok(kept(&answer))
 }
 
 /// The folder an agent keeps its own files in.
@@ -1422,10 +1440,43 @@ fn agent_settings(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
         None => match std::env::var_os(env_var) {
             Some(d) if agent == "gemini-cli" => PathBuf::from(d).join(".gemini"),
             Some(d) => PathBuf::from(d),
-            None => PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).context("cannot find your home folder; pass --config-dir")?).join(folder),
+            None => {
+                let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).context("cannot find your home folder; pass --config-dir")?;
+                default_config_dir(agent, folder, &home, std::env::var_os("XDG_CONFIG_HOME").as_deref())
+            }
         },
     };
     Ok(dir.join(file))
+}
+
+/// The variable each agent reads its config folder from, and the value that makes it read `dir`.
+pub fn agent_config_env_dir(agent: &str, dir: &Path) -> Option<(&'static str, PathBuf)> {
+    let var = match agent {
+        "claude-code" => "CLAUDE_CONFIG_DIR",
+        "codex" => "CODEX_HOME",
+        "gemini-cli" => "GEMINI_CLI_HOME",
+        "copilot-cli" => "COPILOT_HOME",
+        "opencode" => "OPENCODE_CONFIG_DIR",
+        "omp" => "PI_CODING_AGENT_DIR",
+        "cursor" => "CURSOR_CONFIG_DIR",
+        _ => return None,
+    };
+    // Gemini CLI's variable names the folder that holds `.gemini`, not `.gemini` itself.
+    let value = if agent == "gemini-cli" && dir.file_name().is_some_and(|n| n == ".gemini") {
+        dir.parent().unwrap_or(dir).to_path_buf()
+    } else {
+        dir.to_path_buf()
+    };
+    Some((var, value))
+}
+
+/// The agent's config folder under the home folder - except OpenCode, which follows
+/// `XDG_CONFIG_HOME` when it is set, since its folder lives under it.
+fn default_config_dir(agent: &str, folder: &str, home: &std::ffi::OsStr, xdg: Option<&std::ffi::OsStr>) -> PathBuf {
+    match (agent, xdg) {
+        ("opencode", Some(xdg)) => PathBuf::from(xdg).join("opencode"),
+        _ => PathBuf::from(home).join(folder),
+    }
 }
 
 /// The `.claude.json` file that holds Claude Code's user-scope MCP servers, exactly where
@@ -1625,6 +1676,35 @@ mod tests {
     use super::{IpcDaemon, parse_opencode_major};
     use crate::hook::Daemon;
     use vb_ipc::{Body, Outcome, Response, SecretListData, ServeConfig, Server, PROTOCOL_VERSION};
+
+    #[test]
+    fn enter_or_yes_keeps_the_settings() {
+        for keep in ["\n", "y", "Y", "yes", " YES \n"] {
+            assert!(super::kept(keep), "{keep:?}");
+        }
+        for delete in ["n", "no", "yeah"] {
+            assert!(!super::kept(delete), "{delete:?}");
+        }
+    }
+
+    #[test]
+    fn config_dir_is_exported_to_the_agent_that_reads_it() {
+        use std::path::Path;
+        assert_eq!(super::agent_config_env_dir("opencode", Path::new("/c")), Some(("OPENCODE_CONFIG_DIR", std::path::PathBuf::from("/c"))));
+        assert_eq!(super::agent_config_env_dir("gemini-cli", Path::new("/h/.gemini")), Some(("GEMINI_CLI_HOME", std::path::PathBuf::from("/h"))));
+        assert_eq!(super::agent_config_env_dir("claude-code", Path::new("/c")), Some(("CLAUDE_CONFIG_DIR", std::path::PathBuf::from("/c"))));
+        assert_eq!(super::agent_config_env_dir("not-an-agent", Path::new("/c")), None);
+    }
+
+    #[test]
+    fn opencode_follows_xdg_config_home_and_the_others_do_not() {
+        use std::ffi::OsStr;
+        let home = OsStr::new("/home/u");
+        let xdg = OsStr::new("/xdg");
+        assert_eq!(super::default_config_dir("opencode", ".config/opencode", home, Some(xdg)), std::path::PathBuf::from("/xdg/opencode"));
+        assert_eq!(super::default_config_dir("opencode", ".config/opencode", home, None), std::path::PathBuf::from("/home/u/.config/opencode"));
+        assert_eq!(super::default_config_dir("claude-code", ".claude", home, Some(xdg)), std::path::PathBuf::from("/home/u/.claude"));
+    }
 
     #[test]
     fn every_launch_flag_still_parses() {

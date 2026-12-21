@@ -276,7 +276,7 @@ This is a statement about these tests, not a guarantee. Full details: [docs/agen
 - **Egress protection is proxy- and rule-based, not OS-level:** a process that ignores proxy variables, uses a raw IP or tunnels DNS bypasses it, and an upload hidden in a script is not caught. ([all ten limits](docs/limits.md))
 - **Policy limits:** the project policy file is never enforced, approvals expire, and `strict = "required"` refuses gateway-less targets such as Cursor with `--no-gateway`.
 - **Cursor's pasted prompt:** outside the launcher, or with `--no-gateway`, a secret typed into an interactive prompt reaches Cursor's backend before any hook; `veilbridge run cursor` blocks a command-line prompt (S01) and sanitizes the CLI's backend traffic through its own gateway.
-- **Desktop apps, macOS and Windows runtime are untested:** the code builds for Windows, but the daemon and hooks do not run there yet.
+- **Desktop apps and Windows runtime are untested:** the code builds for Windows, but the daemon and hooks do not run there yet. macOS runs the CLI, daemon, hooks and dashboard (tested 2026-12-21 on aarch64), but there is no measured agent baseline for it.
 - **Only registered or recognizable secrets:** an unknown secret that looks like nothing in particular may pass; the strong-context detectors are heuristics and can false-positive. NER is not built.
 
 The full text, including user-level hooks being switchable, display-only restoration being narrow, transcripts on disk, same-user trust and the single-account dashboard, is in [docs/limits.md](docs/limits.md).

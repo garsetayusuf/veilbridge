@@ -205,14 +205,14 @@ There is no `restore` command for agents, on purpose.
 
 ### Exit codes
 
-| Code | Meaning |
-| :---: | --- |
-| `0` | Success |
-| `1` | `scan` found secrets, or `hooks check` or `doctor` found a problem |
-| `2` | Any error, including `run` refusing to start (hooks missing, or a secret in the agent's arguments) |
-| `3` | `run` stopped the agent because its hooks changed |
+Every command ends by saying what happened, and scripts can branch on it:
 
-The `hook` command answers in each agent's own protocol: an allow, or a block by JSON decision or exit 2, depending on the agent.
+- **`0`, it worked.** Nothing to do.
+- **`1`, it worked but found something.** `scan` found secrets, or `hooks check`/`doctor` found a problem to fix.
+- **`2`, it did not work.** Bad input, the daemon is not running, or `run` refused to start (missing hooks, or a secret in the agent's arguments). The message on stderr names the cause.
+- **`3`, `run` stopped the agent on purpose**, because its hooks changed while it ran.
+
+`veilbridge hook` is not for humans: it answers in each agent's own protocol, an allow or a block (a JSON decision or exit 2, depending on the agent).
 
 ### Environment variables
 

@@ -248,21 +248,27 @@ function CliReference() {
       </DocP>
 
       <DocH2>Exit codes</DocH2>
+      <DocP>Every command ends by saying what happened, and scripts can branch on it:</DocP>
       <DocUl>
         <li>
-          <InlineCode>0</InlineCode> success.
+          <InlineCode>0</InlineCode>: it worked.
         </li>
         <li>
-          <InlineCode>1</InlineCode> scan found secrets, or hooks check / doctor found a problem.
+          <InlineCode>1</InlineCode>: it worked but found something. scan found secrets, or hooks check / doctor found
+          a problem to fix.
         </li>
         <li>
-          <InlineCode>2</InlineCode> any error, including run refusing to start (hooks missing, or a secret in the
-          agent&apos;s arguments).
+          <InlineCode>2</InlineCode>: it did not work. Bad input, the daemon is not running, or run refused to start
+          (hooks missing, or a secret in the agent&apos;s arguments). The message on stderr names the cause.
         </li>
         <li>
-          <InlineCode>3</InlineCode> run stopped the agent because its hooks changed.
+          <InlineCode>3</InlineCode>: run stopped the agent on purpose, because its hooks changed while it ran.
         </li>
       </DocUl>
+      <DocP>
+        <InlineCode>veilbridge hook</InlineCode> is not for humans: it answers in each agent&apos;s own protocol, an
+        allow or a block (a JSON decision or exit 2, depending on the agent).
+      </DocP>
     </article>
   )
 }

@@ -46,7 +46,7 @@ The daemon and its command line. `veilbridge serve daemon` runs the long-lived p
 
 `AGENT` is `claude-code`, `codex`, `gemini-cli`, `copilot-cli`, `opencode`, `omp` or `cursor` for `hooks install`, `hooks uninstall`, `hooks check`, `mcp install`, `mcp remove`, `skill install` and `skill remove` (`mcp install`/`mcp remove` also take `claude-desktop` and `vscode`, whose MCP registration is written but whose apps are unmeasured); aliases `claude`, `gemini`, `copilot` and `cursor-agent` resolve to those ids. `run` resolves the same ids and aliases, and also takes any other program, whose environment it scrubs but whose hooks it cannot check. `--managed` (system-wide) works for all seven agents; for `omp` it installs a wrapper instead of a policy layer (see below).
 
-Exit codes: 0 success; 1 `scan` found secrets, or `hooks check` or `doctor` found a problem; 2 any error, including `run` refusing to start (hooks missing, or a secret in the agent's arguments); 3 `run` stopped the agent because its hooks changed. The `hook` command is not in this table: it answers in each agent's own protocol (an allow, or a block by JSON decision or exit 2 depending on the agent).
+Exit codes, with what each one tells you: **0** it worked; **1** it worked but found something (`scan` found secrets, or `hooks check`/`doctor` found a problem); **2** it did not work (bad input, the daemon is not running, or `run` refused to start because hooks are missing or a secret was in the agent's arguments - stderr names the cause); **3** `run` stopped the agent on purpose because its hooks changed. The `hook` command is not for humans: it answers in each agent's own protocol, an allow or a block (a JSON decision or exit 2, depending on the agent).
 
 ## Example
 

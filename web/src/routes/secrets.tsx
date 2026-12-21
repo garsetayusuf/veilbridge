@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent, type FormEvent } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileUp, KeyRound, Plus, Search, Trash2 } from 'lucide-react'
+import { FileUp, KeyRound, MoreHorizontal, Plus, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { PageHeader } from '@/components/page-header'
@@ -13,6 +13,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Dialog } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Field } from '@/components/ui/field'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -252,15 +253,26 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
                         {secret.sources.length > 0 ? secret.sources.join(', ') : i18n.t('common.none')}
                       </TableCell>
                       <TableCell className="px-4">
-                        <Button
-                          variant="destructive"
-                          size="icon"
-                          aria-label={i18n.t('secrets.removeSecretNamed', { name: secret.name })}
-                          title={i18n.t('secrets.removeSecret')}
-                          onClick={() => setRemoveTarget(secret)}
-                        >
-                          <Trash2 aria-hidden="true" />
-                        </Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label={i18n.t('secrets.removeSecretNamed', { name: secret.name })}
+                            >
+                              <MoreHorizontal aria-hidden="true" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                              className="text-danger focus:text-danger"
+                              onSelect={() => setRemoveTarget(secret)}
+                            >
+                              <Trash2 aria-hidden="true" />
+                              {i18n.t('secrets.remove')}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </TableCell>
                     </TableRow>
                   ))}

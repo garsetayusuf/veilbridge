@@ -3,8 +3,8 @@
 //! `veilbridge serve daemon` runs the long-lived process that holds the secrets. Every
 //! other command is a client that connects to it over a private local socket.
 //!
-//! Exit codes: 0 on success, 1 when `scan` finds secrets, 2 on any error (the launcher also uses 3
-//! when it stops an agent whose hooks changed).
+//! Exit codes: 0 when it worked, 1 when it worked but found something, 2 when it did not work (the
+//! message says why), and 3 when the launcher stopped an agent whose hooks changed.
 
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
@@ -64,10 +64,10 @@ Commands (each has its own --help; `veilbridge help <command>` prints it):
   Processes:    serve, service, dashboard
   Maintenance:  update
 
-Exit codes:
-  0  success
-  1  scan found secrets, or hooks check/doctor found a problem
-  2  any error (including run refusing to start)
+Exit codes (what happened):
+  0  it worked
+  1  it worked but found something (scan found secrets, or a check found a problem)
+  2  it did not work; the message above says why
   3  run stopped the agent because its hooks changed";
 
 /// Keep secrets and personal data on this machine while using AI coding agents.

@@ -22,10 +22,10 @@ Commands (each has its own --help; `veilbridge help <command>` prints it):
   Processes:    serve, service, dashboard
   Maintenance:  update
 
-Exit codes:
-  0  success
-  1  scan found secrets, or hooks check/doctor found a problem
-  2  any error (including run refusing to start)
+Exit codes (what happened):
+  0  it worked
+  1  it worked but found something (scan found secrets, or a check found a problem)
+  2  it did not work; the message above says why
   3  run stopped the agent because its hooks changed
 
 ### serve

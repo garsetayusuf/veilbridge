@@ -133,7 +133,7 @@ function DoctorRow({ line }: { line: DoctorLine }) {
         {line.what}
       </TableCell>
       <TableCell className="max-w-80 px-4 align-top text-[13px] whitespace-normal text-muted-foreground">
-        {line.detail || '—'}
+        {line.detail || '-'}
       </TableCell>
       <TableCell className="px-4 align-top">{line.fix ? <FixChip fix={line.fix} /> : null}</TableCell>
     </TableRow>

@@ -57,6 +57,8 @@ interface HistoryEntry {
   mode: Mode
   summary: string
   at: number
+  /** Absent on entries saved before the text was stored. */
+  text?: string
 }
 
 interface Snippet {
@@ -87,10 +89,11 @@ function PlaygroundPage() {
   const scan = useMutation({
     mutationFn: (text: string) => scanText(text),
     gcTime: 0,
-    onSuccess: (data) => {
+    onSuccess: (data, input) => {
       record({
         mode: 'scan',
         summary: `${data.detections.length} detection${data.detections.length === 1 ? '' : 's'}`,
+        text: input,
       })
     },
     onError: (error, input) => toastError(error, () => scan.mutate(input)),
@@ -99,10 +102,11 @@ function PlaygroundPage() {
   const sanitize = useMutation({
     mutationFn: (input: { text: string; session: string }) => sanitizeText(input.text, input.session),
     gcTime: 0,
-    onSuccess: (data) => {
+    onSuccess: (data, input) => {
       record({
         mode: 'sanitize',
         summary: `${data.replacements.length} replacement${data.replacements.length === 1 ? '' : 's'}`,
+        text: input.text,
       })
     },
     onError: (error, input) => toastError(error, () => sanitize.mutate(input)),
@@ -125,6 +129,7 @@ function PlaygroundPage() {
 
   const restore = (entry: HistoryEntry) => {
     setMode(entry.mode)
+    if (entry.text !== undefined) setText(entry.text)
     setView('output')
     scan.reset()
     sanitize.reset()

@@ -66,10 +66,10 @@ function StatusPage() {
         <CardContent className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <ConnectionBadge />
-            <span className="font-mono text-[13px] text-muted-foreground">{data ? `v${data.version}` : 'v—'}</span>
+            <span className="font-mono text-[13px] text-muted-foreground">{data ? `v${data.version}` : 'v-'}</span>
             <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
               <Clock className="size-3.5 text-faint" aria-hidden="true" />
-              {data ? formatUptime(data.uptime_secs) : '—'}
+              {data ? formatUptime(data.uptime_secs) : '-'}
             </span>
           </div>
           <p className="text-xs text-faint">{t('status.refreshNote')}</p>
@@ -144,7 +144,7 @@ function Metric({
         {loading ? (
           <Skeleton className="h-8 w-20" />
         ) : (
-          <p className="font-mono text-[28px] leading-8 font-semibold tabular-nums">{value ?? '—'}</p>
+          <p className="font-mono text-[28px] leading-8 font-semibold tabular-nums">{value ?? '-'}</p>
         )}
         {children}
       </CardContent>
@@ -302,7 +302,7 @@ function AgentsCard({
                   </TableCell>
                   <TableCell className="px-4">
                     {agent.mcp === undefined ? (
-                      <span className="text-[13px] text-muted-foreground">—</span>
+                      <span className="text-[13px] text-muted-foreground">-</span>
                     ) : agent.mcp ? (
                       <StatusBadge tone="success">{t('status.registered')}</StatusBadge>
                     ) : (
@@ -325,14 +325,14 @@ function AgentsCard({
 }
 
 function formatBytes(bytes?: number): string {
-  if (bytes === undefined) return '—'
+  if (bytes === undefined) return '-'
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 function formatMemory(bytes?: number): string {
-  if (bytes === undefined) return '—'
+  if (bytes === undefined) return '-'
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 

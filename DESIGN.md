@@ -535,7 +535,7 @@ Local console at `127.0.0.1`. Desktop-first, still usable at 768px. Shell:
 
 1. **Overview**
    - Four stat cards: Daemon (Running + uptime / Offline), Secrets known (count, "names only"), Vault tokens (count), Agents protected (n of 7).
-   - Daemon offline: stat values show an em dash `-` (unknown is not zero), and a `danger` alert with `veilbridge serve daemon` + copy.
+   - Daemon offline: stat values show a hyphen `-` (unknown is not zero), and a `danger` alert with `veilbridge serve daemon` + copy.
    - Recent activity table (8 rows): time, agent, event, decision badge (Protected / Blocked / Withheld). Kinds and counts only - never a value or a matched string.
    - Setup card: three checklist rows (hooks installed, system-wide or user-level, boot service) each with a badge, plus a "Run doctor" outline button.
    - Quick actions: "Add secret", "Import .env", "Install hooks" (ghost/list rows).

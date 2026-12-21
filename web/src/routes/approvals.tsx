@@ -106,19 +106,19 @@ function ApprovalRow({ approval }: { approval: ApprovalView }) {
         </StatusBadge>
       </TableCell>
       <TableCell className="max-w-72 truncate px-4 font-mono text-[13px]" title={approval.command}>
-        {approval.command || '—'}
+        {approval.command || '-'}
       </TableCell>
       <TableCell
         className="max-w-56 truncate px-4 font-mono text-[13px] text-muted-foreground"
         title={approval.session}
       >
-        {approval.session || '—'}
+        {approval.session || '-'}
       </TableCell>
       <TableCell className="max-w-48 truncate px-4 font-mono text-xs text-muted-foreground" title={approval.env.join(', ')}>
-        {approval.env.length > 0 ? approval.env.join(', ') : '—'}
+        {approval.env.length > 0 ? approval.env.join(', ') : '-'}
       </TableCell>
       <TableCell className="px-4 text-[13px] text-muted-foreground" title={created ? created.toLocaleString() : undefined}>
-        {created ? relative(created, i18n.language, t('common.now')) : '—'}
+        {created ? relative(created, i18n.language, t('common.now')) : '-'}
       </TableCell>
       <TableCell className="px-4 text-right">
         {pending ? (
@@ -144,7 +144,7 @@ function ApprovalRow({ approval }: { approval: ApprovalView }) {
             </Button>
           </span>
         ) : (
-          <span className="text-xs text-faint">—</span>
+          <span className="text-xs text-faint">-</span>
         )}
       </TableCell>
     </TableRow>

@@ -141,19 +141,19 @@ function SecurityPage() {
         </li>
         <li>
           <span className="font-medium text-foreground">
-            Cursor&apos;s pasted prompt — skipped for this release.
+            Cursor&apos;s pasted prompt - sanitized by the launcher gateway; no egress proxy.
           </span>{' '}
-          Cursor was explicitly skipped for this release: no gateway or egress wiring was added, and the gap is
-          unchanged. A secret typed into an interactive Cursor prompt reaches its backend before any hook runs;
-          Cursor also cannot use the gateway. A sanitizing Cursor gateway spike exists in the harness, as{' '}
-          <InlineCode>harness/cursor/gateway.js</InlineCode>: a local hop that accepts the CLI&apos;s mixed HTTP/1.1
-          and HTTP/2 Connect-RPC traffic, walks each protobuf message, sends every text field through the daemon,
-          rebuilds the lengths and forwards upstream, failing closed when the daemon is unreachable or refuses; it logs
-          counts only, never bodies. It was exercised in the harness against the stand-in, and the real CLI is run on
-          the box as part of the release check. It is not wired into <InlineCode>veilbridge run</InlineCode>, and its
-          walker is shape-based (no schema), so exotic protobuf shapes remain its documented limit. A prompt passed in
-          the arguments is covered: <InlineCode>veilbridge run cursor -- -p &quot;...&quot;</InlineCode> reads the
-          arguments first and refuses to start (prompts read from stdin or a script are not scanned).
+          Cursor traffic is sanitized by the launcher-started gateway: <InlineCode>veilbridge run cursor</InlineCode>{' '}
+          starts <InlineCode>veilbridge serve cursor-gateway</InlineCode>, a local hop that accepts the CLI&apos;s
+          mixed HTTP/1.1 and HTTP/2 Connect-RPC traffic, walks each protobuf message, sends every text field through
+          the daemon, rebuilds the lengths and forwards upstream, failing closed when the daemon is unreachable or
+          refuses; it logs counts only, never bodies. An interactive prompt typed into a live session is covered by
+          that gateway. Without the launcher (or with <InlineCode>--no-gateway</InlineCode>) a pasted prompt can
+          still reach Cursor&apos;s backend before any hook runs. Cursor has no egress proxy: its private backend
+          protocol cannot use the HTTP egress proxy, so traffic to other hosts is not pinned. The walker is
+          shape-based (no schema), so exotic protobuf shapes fail closed rather than pass. A command-line prompt is
+          covered too: <InlineCode>veilbridge run cursor -- -p &quot;...&quot;</InlineCode> reads the arguments first
+          and refuses to start (prompts read from stdin or a script are not scanned).
         </li>
         <li>
           <span className="font-medium text-foreground">Copilot CLI is not wired to the gateway by the launcher,</span>{' '}

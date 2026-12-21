@@ -332,7 +332,7 @@ function EffectiveConfig() {
             <dt className="text-muted-foreground">fail_closed</dt>
             <dd>{i18n.t('policies.lockedOn')}</dd>
             <dt className="text-muted-foreground">restore_in_responses</dt>
-            <dd>{query.data?.restore_in_responses ?? '—'}</dd>
+            <dd>{query.data?.restore_in_responses ?? '-'}</dd>
           </dl>
         </CardContent>
       </Card>

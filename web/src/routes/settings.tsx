@@ -38,7 +38,7 @@ function SettingsPage() {
       <Section icon={UserRound} title={i18n.t('settings.account')}>
         <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-2 text-[13px]">
           <dt className="text-muted-foreground">{i18n.t('settings.name')}</dt>
-          <dd>{session.data?.name ?? '—'}</dd>
+          <dd>{session.data?.name ?? '-'}</dd>
           <dt className="text-muted-foreground">{i18n.t('settings.email')}</dt>
           <dd className="font-mono">{session.data?.email ?? i18n.t('settings.notReported')}</dd>
         </dl>
@@ -74,7 +74,7 @@ function SettingsPage() {
               </Button>
             </dd>
             <dt className="text-muted-foreground">{i18n.t('settings.daemonVersion')}</dt>
-            <dd className="font-mono text-xs">{settings.data.version ? `v${settings.data.version}` : '—'}</dd>
+            <dd className="font-mono text-xs">{settings.data.version ? `v${settings.data.version}` : '-'}</dd>
           </dl>
         ) : (
           <ErrorState error={settings.error} subject="settings" onRetry={() => void settings.refetch()} />

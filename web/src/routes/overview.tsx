@@ -51,12 +51,12 @@ function OverviewPage() {
 
       <section aria-label={i18n.t('overview.daemon')} className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <DaemonCard state={state} status={status} />
-        <StatCard label={i18n.t('overview.secretsKnown')} loading={waiting} value={status?.secrets ?? '—'} hint={i18n.t('overview.namesOnly')} />
-        <StatCard label={i18n.t('overview.vaultTokens')} loading={waiting} value={status?.tokens ?? '—'} hint={i18n.t('overview.vaultTokensHint')} />
+        <StatCard label={i18n.t('overview.secretsKnown')} loading={waiting} value={status?.secrets ?? '-'} hint={i18n.t('overview.namesOnly')} />
+        <StatCard label={i18n.t('overview.vaultTokens')} loading={waiting} value={status?.tokens ?? '-'} hint={i18n.t('overview.vaultTokensHint')} />
         <StatCard
           label={i18n.t('overview.agentsProtected')}
           loading={agents.isPending}
-          value={protectedCount !== undefined && agentList?.length ? i18n.t('overview.agentsOf', { done: protectedCount, total: agentList.length }) : '—'}
+          value={protectedCount !== undefined && agentList?.length ? i18n.t('overview.agentsOf', { done: protectedCount, total: agentList.length }) : '-'}
           hint={i18n.t('overview.hooksHint')}
         />
       </section>
@@ -146,7 +146,7 @@ function DaemonCard({
             </p>
             {offline ? null : (
               <p className="text-[13px] whitespace-nowrap text-muted-foreground">
-                {status ? i18n.t('overview.uptimeLine', { uptime: formatUptimeCompact(status.uptime_secs) }) : '—'}
+                {status ? i18n.t('overview.uptimeLine', { uptime: formatUptimeCompact(status.uptime_secs) }) : '-'}
               </p>
             )}
             {status ? <p className="font-mono text-xs text-faint">v{status.version}</p> : null}
@@ -175,7 +175,7 @@ function RequestsCard({
             {loading ? (
               <Skeleton className="h-10 w-20" />
             ) : (
-              <p className="font-mono text-[32px] leading-10 font-semibold tabular-nums">{status?.requests ?? '—'}</p>
+              <p className="font-mono text-[32px] leading-10 font-semibold tabular-nums">{status?.requests ?? '-'}</p>
             )}
           </div>
           <p className="text-[13px] text-muted-foreground">{i18n.t('overview.requestSeries')}</p>
@@ -317,7 +317,7 @@ function StatCard({
         {loading ? (
           <Skeleton className="h-10 w-24" />
         ) : (
-          <p className="font-mono text-[32px] leading-10 font-semibold tabular-nums">{value ?? '—'}</p>
+          <p className="font-mono text-[32px] leading-10 font-semibold tabular-nums">{value ?? '-'}</p>
         )}
         {badge}
         {extra}
@@ -379,8 +379,8 @@ function RecentActivity({
               return (
                 <TableRow key={`${index}-${line}`} className="h-12 hover:bg-surface-raised">
                   <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-xs text-faint">{entry.time}</TableCell>
-                  <TableCell className="px-4 font-mono text-[13px]">{entry.agent ?? '—'}</TableCell>
-                  <TableCell className="px-4 text-[13px] text-muted-foreground">{entry.event ?? '—'}</TableCell>
+                  <TableCell className="px-4 font-mono text-[13px]">{entry.agent ?? '-'}</TableCell>
+                  <TableCell className="px-4 text-[13px] text-muted-foreground">{entry.event ?? '-'}</TableCell>
                   <TableCell className="px-4">
                     {decision ? (
                       <StatusBadge tone={decision.tone}>{i18n.t(decision.labelKey)}</StatusBadge>
@@ -519,7 +519,7 @@ function useRequestSeries(value?: number): Sample[] {
 
 function parseLine(line: string): { time: string; agent: string | null; event: string | null } {
   const [unix, agent, event] = line.trim().split(/\s+/)
-  if (!/^\d+$/.test(unix ?? '')) return { time: '—', agent: null, event: null }
+  if (!/^\d+$/.test(unix ?? '')) return { time: '-', agent: null, event: null }
   return {
     time: new Date(Number(unix) * 1000).toLocaleTimeString(),
     agent: agent ?? null,

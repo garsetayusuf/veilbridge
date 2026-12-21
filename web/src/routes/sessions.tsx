@@ -107,14 +107,14 @@ function SessionRow({ session, onInspect }: { session: SessionEntry; onInspect: 
         {session.session}
       </TableCell>
       <TableCell className="max-w-56 truncate px-4 font-mono text-[13px] text-muted-foreground" title={session.project}>
-        {session.project || '—'}
+        {session.project || '-'}
       </TableCell>
-      <TableCell className="px-4 font-mono text-xs text-muted-foreground">{first ? first.toLocaleString() : '—'}</TableCell>
+      <TableCell className="px-4 font-mono text-xs text-muted-foreground">{first ? first.toLocaleString() : '-'}</TableCell>
       <TableCell
         className="px-4 text-[13px] text-muted-foreground"
         title={last ? last.toLocaleString() : undefined}
       >
-        {last ? relative(last, i18n.language, t('common.now')) : '—'}
+        {last ? relative(last, i18n.language, t('common.now')) : '-'}
       </TableCell>
       <TableCell className="px-4 text-right font-mono text-[13px] tabular-nums">{session.requests}</TableCell>
     </TableRow>

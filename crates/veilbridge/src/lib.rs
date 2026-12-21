@@ -61,7 +61,7 @@ Commands (each has its own --help; `veilbridge help <command>` prints it):
   Text tools:   scan, sanitize, scrub, display
   Broker:       exec, approvals
   Processes:    serve, service, dashboard
-  Maintenance:  update";
+  Maintenance:  update, uninstall";
 
 /// Keep secrets and personal data on this machine while using AI coding agents.
 #[derive(Parser)]
@@ -259,6 +259,8 @@ enum Command {
         #[arg(long)]
         no_activate: bool,
     },
+    /// Remove Veilbridge from every agent on this machine: its hooks, MCP registration and skill.
+    Uninstall,
 }
 
 #[derive(Subcommand)]
@@ -709,51 +711,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 McpCommand::Remove { agent, config_dir } => (agent, config_dir, true),
             };
             let agent = agents::resolve_for("mcp", &agent, &agents::MCP_EXTRAS)?;
-            let exe = std::env::current_exe().context("cannot find this program's own path")?;
-            let home = std::fs::canonicalize(&home).unwrap_or(home.clone());
-            let report = |file: &Path, removed: Option<bool>| match removed {
-                Some(true) => println!("removed the MCP server from {}", file.display()),
-                Some(false) => println!("no MCP server to remove in {}", file.display()),
-                None => println!("registered the MCP server in {}", file.display()),
-            };
-            match agent.as_str() {
-                "claude-code" => {
-                    let file = claude_mcp_file(config_dir)?;
-                    if remove {
-                        report(&file, Some(install::uninstall_mcp_claude(&file)?));
-                    } else {
-                        install::install_mcp_claude(&file, &exe, &home)?;
-                        report(&file, None);
-                    }
-                }
-                "codex" => {
-                    let file = agent_settings(&agent, config_dir)?.with_file_name("config.toml");
-                    if remove {
-                        report(&file, Some(install::uninstall_mcp_codex(&file)?));
-                    } else {
-                        install::install_mcp_codex(&file, &exe, &home)?;
-                        report(&file, None);
-                    }
-                }
-                other => {
-                    let major = opencode_major();
-                    let Some((path, entry)) = install::mcp_shape(other, major, &exe, &home) else { bail!("no MCP registration for {other:?}") };
-                    let file = mcp_json_file(other, config_dir)?;
-                    // OpenCode 2 ignores the whole file while a server from the 1.x layout lingers under `mcp`.
-                    let legacy = (other == "opencode" && major >= 2).then_some(["mcp"]);
-                    if remove {
-                        let gone = install::uninstall_mcp_json(&file, &path)?;
-                        let old = match legacy { Some(p) => install::uninstall_mcp_json(&file, &p)?, None => false };
-                        report(&file, Some(gone || old));
-                    } else {
-                        if let Some(p) = legacy {
-                            install::uninstall_mcp_json(&file, &p)?;
-                        }
-                        install::install_mcp_json(&file, &path, entry)?;
-                        report(&file, None);
-                    }
-                }
+            mcp_install_or_remove(&agent, config_dir, remove, &home)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Uninstall => {
+            let keep = ask_keep("the agents' settings files and backups")?;
+            for agent in agents::AGENTS {
+                let settings = agent_settings(agent, None)?;
+                let removed = install::uninstall_for(agent, &settings, !keep)?;
+                mcp_install_or_remove(agent, None, true, &home)?;
+                install_skill(agent, None, true)?;
+                println!("{agent}: {removed} hook entries removed from {}", settings.display());
             }
+            println!("The daemon, its boot service and your secrets in {} are left alone.", home.display());
             Ok(ExitCode::SUCCESS)
         }
         Command::Dashboard(DashboardCommand::ResetPassword) => {
@@ -1318,16 +1288,24 @@ fn kept(answer: &str) -> bool {
     matches!(answer.trim().to_ascii_lowercase().as_str(), "" | "y" | "yes")
 }
 
-/// Asks whether to keep the settings file and backup the uninstall would delete.
-/// Only a person at the terminal is asked; scripts and the dashboard get the cleanup.
-fn keep_settings(settings: &Path) -> Result<bool> {
-    if !std::io::stdin().is_terminal() || !settings.exists() {
+/// Asks one yes/no question about keeping something. Only a person at the terminal is
+/// asked; scripts and the dashboard get the default (no, which means the cleanup).
+fn ask_keep(what: &str) -> Result<bool> {
+    if !std::io::stdin().is_terminal() {
         return Ok(false);
     }
-    eprint!("Keep the settings file and backup for {}? [Y/n] ", settings.display());
+    eprint!("Keep {what}? [Y/n] ");
     let mut answer = String::new();
     std::io::stdin().read_line(&mut answer)?;
     Ok(kept(&answer))
+}
+
+/// Asks whether to keep the settings file and backup the uninstall would delete.
+fn keep_settings(settings: &Path) -> Result<bool> {
+    if !settings.exists() {
+        return Ok(false);
+    }
+    ask_keep(&format!("the settings file and backup for {}", settings.display()))
 }
 
 /// The folder an agent keeps its own files in.
@@ -1346,6 +1324,56 @@ fn agent_dir(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
 }
 
 /// Write or remove the instructions for one agent, or (`all`) for every one of them.
+/// Registers or removes the MCP server for one agent.
+fn mcp_install_or_remove(agent: &str, config_dir: Option<PathBuf>, remove: bool, home: &Path) -> Result<()> {
+    let exe = std::env::current_exe().context("cannot find this program's own path")?;
+    let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    let report = |file: &Path, removed: Option<bool>| match removed {
+        Some(true) => println!("removed the MCP server from {}", file.display()),
+        Some(false) => println!("no MCP server to remove in {}", file.display()),
+        None => println!("registered the MCP server in {}", file.display()),
+    };
+    match agent {
+        "claude-code" => {
+            let file = claude_mcp_file(config_dir)?;
+            if remove {
+                report(&file, Some(install::uninstall_mcp_claude(&file)?));
+            } else {
+                install::install_mcp_claude(&file, &exe, &home)?;
+                report(&file, None);
+            }
+        }
+        "codex" => {
+            let file = agent_settings(agent, config_dir)?.with_file_name("config.toml");
+            if remove {
+                report(&file, Some(install::uninstall_mcp_codex(&file)?));
+            } else {
+                install::install_mcp_codex(&file, &exe, &home)?;
+                report(&file, None);
+            }
+        }
+        other => {
+            let major = opencode_major();
+            let Some((path, entry)) = install::mcp_shape(other, major, &exe, &home) else { bail!("no MCP registration for {other:?}") };
+            let file = mcp_json_file(other, config_dir)?;
+            // OpenCode 2 ignores the whole file while a server from the 1.x layout lingers under `mcp`.
+            let legacy = (other == "opencode" && major >= 2).then_some(["mcp"]);
+            if remove {
+                let gone = install::uninstall_mcp_json(&file, &path)?;
+                let old = match legacy { Some(p) => install::uninstall_mcp_json(&file, &p)?, None => false };
+                report(&file, Some(gone || old));
+            } else {
+                if let Some(p) = legacy {
+                    install::uninstall_mcp_json(&file, &p)?;
+                }
+                install::install_mcp_json(&file, &path, entry)?;
+                report(&file, None);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn install_skill(agent: &str, config_dir: Option<PathBuf>, remove: bool) -> Result<()> {
     if agent == "all" {
         for a in ["claude-code", "codex", "gemini-cli", "copilot-cli", "opencode", "omp", "cursor", "agents"] {

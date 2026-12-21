@@ -20,7 +20,7 @@ Commands (each has its own --help; `veilbridge help <command>` prints it):
   Text tools:   scan, sanitize, scrub, display
   Broker:       exec, approvals
   Processes:    serve, service, dashboard
-  Maintenance:  update
+  Maintenance:  update, uninstall
 
 ### serve
 Run one of the long-lived processes: the daemon, the gateway, the egress proxy, the dashboard or the MCP server
@@ -402,6 +402,15 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+
+### uninstall
+Remove Veilbridge from every agent on this machine: its hooks, MCP registration and skill
+
+Usage: veilbridge uninstall [OPTIONS]
+
+Options:
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
 
 ### hook
 Handle one event from a coding agent's hooks. Not run by hand: the agent runs it

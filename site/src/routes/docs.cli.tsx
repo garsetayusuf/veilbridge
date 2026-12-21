@@ -153,6 +153,10 @@ const GROUPS: { title: string; commands: [command: string, description: string][
         'veilbridge update [--check] [--version TAG] [--base-url URL] [--dest PATH] [--restart]',
         'Replace this program with a published GitHub release binary, verified against the release\u2019s SHASUMS256.txt, without reinstalling through install.sh. Linux only (x86_64/aarch64). --check downloads and verifies the release, prints the available version and changes nothing; --version pins a tag (pre-releases must be named; VEILBRIDGE_VERSION is honored when absent); --base-url (or VEILBRIDGE_BASE_URL) selects a mirror; --dest PATH installs elsewhere (it compares against the destination\u2019s own version when that holds a runnable binary). The new binary is proven to run in place before the old one is dropped, so a bad release is rolled back; --restart restarts the installed daemon service after updating. A running daemon or dashboard keeps the old version until it is restarted.',
       ],
+      [
+        'veilbridge uninstall',
+        'Remove Veilbridge from every agent: the hooks, the MCP registration and the skill, asking first on a terminal whether to keep the settings files and backups. The daemon, its boot service and your secrets are left alone.',
+      ],
     ],
   },
 ]

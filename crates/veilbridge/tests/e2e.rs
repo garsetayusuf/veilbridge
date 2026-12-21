@@ -723,6 +723,51 @@ fn every_baseline_help_screen_keeps_its_commands_and_options() {
 }
 
 #[test]
+fn uninstall_cleans_every_agent_from_an_isolated_home() {
+    fn walk(dir: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    found.extend(walk(&p));
+                } else {
+                    found.push(p);
+                }
+            }
+        }
+        found
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("vb-home");
+    let user = dir.path().join("user-home");
+    std::fs::create_dir_all(&user).unwrap();
+    let isolated = |c: &mut Command| {
+        c.env("HOME", &user).env_remove("XDG_CONFIG_HOME");
+        for v in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "COPILOT_HOME", "OPENCODE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "CURSOR_CONFIG_DIR"] {
+            c.env_remove(v);
+        }
+    };
+    for agent in ["opencode", "claude-code"] {
+        for what in [["hooks", "install"], ["mcp", "install"], ["skill", "install"]] {
+            let mut c = Command::new(BIN);
+            c.args(["--home", home.to_str().unwrap(), what[0], what[1], agent]);
+            isolated(&mut c);
+            let o = c.output().unwrap();
+            assert_eq!(code(&o), 0, "{what:?} {agent}: {}", err(&o));
+        }
+    }
+    assert!(walk(&user).iter().any(|p| p.to_string_lossy().contains("veilbridge")), "nothing was installed to clean");
+    let mut c = Command::new(BIN);
+    c.args(["--home", home.to_str().unwrap(), "uninstall"]).stdin(Stdio::null());
+    isolated(&mut c);
+    let o = c.output().unwrap();
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let left: Vec<PathBuf> = walk(&user).into_iter().filter(|p| p.to_string_lossy().contains("veilbridge")).collect();
+    assert!(left.is_empty(), "uninstall left {left:?}");
+}
+
+#[test]
 fn every_agent_alias_resolves_the_same_for_hooks_mcp_skill_and_run() {
     let (_d, home) = setup();
     let _daemon = Daemon::start(&home);

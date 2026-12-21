@@ -21,10 +21,10 @@ function SetupPage() {
 
   useRedirectOnce(session.data?.registered === true, '/')
 
-  if (session.isPending) return <LoadingScreen label="Checking the session" />
+  if (session.isPending) return <LoadingScreen label={t('auth.checkingSession')} />
   if (session.isError && classifyError(session.error) !== 'unauthorized')
     return <SessionError error={session.error} onRetry={() => void session.refetch()} />
-  if (session.data?.registered) return <LoadingScreen label="Redirecting" />
+  if (session.data?.registered) return <LoadingScreen label={t('auth.redirecting')} />
 
   const errors = {
     name: form.name.trim() ? '' : 'auth.requiredName',

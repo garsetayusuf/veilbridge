@@ -144,7 +144,9 @@
     "now": "現在",
     "refresh": "更新",
     "jsonPayload": "JSON ペイロード",
-    "viewJson": "JSON ペイロードを表示"
+    "viewJson": "JSON ペイロードを表示",
+    "countOf": "{{total}} 件中 {{shown}} 件",
+    "none": "なし"
   },
   "errors": {
     "sessionExpired": "セッションの有効期限が切れました。再度サインインしてください。",
@@ -178,7 +180,8 @@
     "exampleLoaded": "例を読み込みました",
     "snippetLoaded": "スニペットを読み込みました",
     "serviceInstalled": "起動サービスをインストールしました。",
-    "serviceRemoved": "起動サービスを削除しました。"
+    "serviceRemoved": "起動サービスを削除しました。",
+    "snippetSaved": "スニペット \"{{name}}\" を保存しました。"
   },
   "settings": {
     "account": "アカウント",
@@ -231,7 +234,15 @@
     "problemOne": "問題 1 件",
     "problemMany": "{{count}} 件の問題",
     "showAll": "{{count}} 件すべて表示",
-    "showFewer": "折りたたむ"
+    "showFewer": "折りたたむ",
+    "subject": "エージェント",
+    "userLevelBody": "代わりにシステム全体にインストールしてください:",
+    "emptyBody": "veilbridge hooks install <agent> でフックをインストールしてください - 各エージェントがフックの存在するレイヤーとともにここに表示されます。",
+    "uninstallTitle": "{{agent}} のフックをアンインストールしますか？",
+    "uninstallBody": "フックを再度インストールするまで、エージェントは Veilbridge に保護されません。",
+    "managedNote": "システム全体のフックはシステムが管理します。ユーザーレベルのインストール、修復、アンインストールでは上書きできません。",
+    "updateAsRoot": "root で更新:",
+    "removeAsRoot": "root で削除:"
   },
   "overview": {
     "agentsProtected": "保護済みエージェント",
@@ -311,7 +322,32 @@
     "snippetWarning": "保存したスニペットはこのマシンに平文で残ります。",
     "showReversible": "可逆値を表示",
     "displayLabel": "画面表示のみ",
-    "displayNote": "これらの元の値は画面表示専用で、エージェントに送信してはいけません。シークレットと秘匿された値は復元されません。"
+    "displayNote": "これらの元の値は画面表示専用で、エージェントに送信してはいけません。シークレットと秘匿された値は復元されません。",
+    "text": "テキスト",
+    "textStats": "{{lines}} 行 · {{chars}} 文字",
+    "mode": "モード",
+    "session": "セッション",
+    "idle": "まだ何もチェックされていません。実行して上のテキストをスキャンまたはサニタイズしてください。",
+    "noDetectionsBody": "シークレットらしきものや個人情報は見つかりませんでした。値は検出の有無にかかわらず表示されません。",
+    "detectionOne": "1 件の検出",
+    "detectionMany": "{{count}} 件の検出",
+    "detectionsNote": "説明のみ - 値は表示されません",
+    "replacementOne": "1 件の置換",
+    "replacementMany": "{{count}} 件の置換",
+    "resultView": "結果表示",
+    "originalMarked": "元のテキスト（置換箇所をマーク）",
+    "sanitized": "サニタイズ済み",
+    "checkedLocally": "デーモンがローカルで確認します - 何もこのマシンから出ません。",
+    "replacedWith": "{{placeholder}} に置換",
+    "secretPlaceholder": "{{placeholder}}、シークレットのプレースホルダー",
+    "clearHistory": "履歴を消去",
+    "historyEmpty": "実行結果がここに表示されます（新しい順）- 最新 20 件がこのマシンに保存されます。",
+    "deleteHistoryEntry": "{{time}} の履歴を削除",
+    "clearLibrary": "ライブラリを消去",
+    "snippetsEmpty": "現在の入力を名前付きでここに保存できます - スニペットはこのマシンに残ります。",
+    "charactersOne": "1 文字",
+    "charactersMany": "{{count}} 文字",
+    "deleteSnippet": "スニペット {{name}} を削除"
   },
   "secrets": {
     "addSecret": "シークレットを追加",
@@ -374,15 +410,37 @@
         "label": "墨塗り",
         "explanation": "常にレスポンスから削除され、復元されません。"
       }
-    }
+    },
+    "subject": "シークレット",
+    "tokensSubject": "保存済みトークン",
+    "listsLabel": "シークレット一覧",
+    "valuesNote": "値は決して表示されません - 名前とメタデータのみです。デーモンに値を返すエンドポイントはありません。",
+    "emptyBody": "1 つ追加するか .env ファイルをインポートしてください - シークレットは名前で表示され、値は表示されません。",
+    "tokensEmptyBody": "エージェントが Veilbridge 経由で実行されるとトークンがここに表示されます - メタデータのみで、値は表示されません。",
+    "tokensLimitNote": "デーモンは最新 10,000 行を保持します。プロジェクトフィルターで絞り込んでください。",
+    "addDescription": "値はローカルボールトに保存され、二度と表示されません。",
+    "value": "値",
+    "valueHint": "一度だけ読み取られ、暗号化して保存されます。二度と表示されません。",
+    "path": "パス",
+    "directory": "ディレクトリ",
+    "discoverHeading": "認証情報ファイルを検出",
+    "noCandidates": "{{dir}} の下に候補の認証情報ファイルはありません。"
   },
   "activity": {
     "searchPlaceholder": "拒否を検索",
     "live": "ライブ",
-    "updated": "{{time}} に更新"
+    "updated": "{{time}} に更新",
+    "subject": "アクティビティ",
+    "listLabel": "最近の拒否",
+    "emptyTitle": "まだ拒否はありません",
+    "emptyBody": "Veilbridge が止めたプロンプト、ファイル、ツール結果がここに表示されます - 名前と理由のみで、値は表示されません。"
   },
   "audit": {
-    "searchPlaceholder": "監査行を検索"
+    "searchPlaceholder": "監査行を検索",
+    "subject": "監査行",
+    "listLabel": "監査行",
+    "emptyTitle": "監査イベントはまだありません",
+    "emptyBody": "認証イベントと拒否がここに表示されます（新しい順）- 名前と理由のみで、値は表示されません。"
   },
   "status": {
     "metrics": "デーモンの指標",

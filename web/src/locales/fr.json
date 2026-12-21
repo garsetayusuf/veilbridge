@@ -144,7 +144,9 @@
     "now": "maintenant",
     "refresh": "Actualiser",
     "jsonPayload": "Charge utile JSON",
-    "viewJson": "Afficher la charge utile JSON"
+    "viewJson": "Afficher la charge utile JSON",
+    "countOf": "{{shown}} sur {{total}}",
+    "none": "aucune"
   },
   "errors": {
     "sessionExpired": "Votre session a expiré. Reconnectez-vous.",
@@ -178,7 +180,8 @@
     "exampleLoaded": "Exemple chargé",
     "snippetLoaded": "Extrait chargé",
     "serviceInstalled": "Service de démarrage installé.",
-    "serviceRemoved": "Service de démarrage retiré."
+    "serviceRemoved": "Service de démarrage retiré.",
+    "snippetSaved": "Extrait \"{{name}}\" enregistré."
   },
   "settings": {
     "account": "Compte",
@@ -231,7 +234,15 @@
     "problemOne": "1 problème",
     "problemMany": "{{count}} problèmes",
     "showAll": "Afficher les {{count}} problèmes",
-    "showFewer": "Afficher moins"
+    "showFewer": "Afficher moins",
+    "subject": "agents",
+    "userLevelBody": "Installez-les à l'échelle du système :",
+    "emptyBody": "Installez les hooks avec veilbridge hooks install <agent> - chaque agent apparaît ici avec la couche où vivent ses hooks.",
+    "uninstallTitle": "Désinstaller les hooks de {{agent}} ?",
+    "uninstallBody": "L'agent n'est plus protégé par Veilbridge tant que les hooks ne sont pas réinstallés.",
+    "managedNote": "Les hooks à l'échelle du système sont gérés par le système ; l'installation, la réparation et la désinstallation au niveau utilisateur ne peuvent pas les remplacer.",
+    "updateAsRoot": "Mettre à jour en tant que root :",
+    "removeAsRoot": "Supprimer en tant que root :"
   },
   "overview": {
     "agentsProtected": "Agents protégés",
@@ -311,7 +322,32 @@
     "snippetWarning": "Les extraits enregistrés restent sur cette machine en clair.",
     "showReversible": "Afficher les valeurs réversibles",
     "displayLabel": "Affiché à l'écran (affichage uniquement)",
-    "displayNote": "Ces valeurs d'origine sont uniquement pour votre écran et ne doivent jamais être envoyées à l'agent ; les secrets et les valeurs masquées ne sont jamais restaurés."
+    "displayNote": "Ces valeurs d'origine sont uniquement pour votre écran et ne doivent jamais être envoyées à l'agent ; les secrets et les valeurs masquées ne sont jamais restaurés.",
+    "text": "Texte",
+    "textStats": "{{lines}} lignes · {{chars}} caractères",
+    "mode": "Mode",
+    "session": "Session",
+    "idle": "Rien n'a encore été vérifié. Lancez pour analyser ou assainir le texte ci-dessus.",
+    "noDetectionsBody": "Rien qui ressemble à un secret ou à une donnée personnelle n'a été trouvé. Les valeurs ne sont jamais affichées - trouvées ou non.",
+    "detectionOne": "1 détection",
+    "detectionMany": "{{count}} détections",
+    "detectionsNote": "descriptions uniquement - jamais une valeur",
+    "replacementOne": "1 remplacement",
+    "replacementMany": "{{count}} remplacements",
+    "resultView": "Vue du résultat",
+    "originalMarked": "Original (passages remplacés marqués)",
+    "sanitized": "Assaini",
+    "checkedLocally": "Vérifié localement par le démon - rien ne quitte cette machine.",
+    "replacedWith": "Remplacé par {{placeholder}}",
+    "secretPlaceholder": "{{placeholder}}, espace réservé de secret",
+    "clearHistory": "Effacer l'historique",
+    "historyEmpty": "Les exécutions apparaissent ici, les plus récentes en premier - les 20 dernières restent sur cette machine.",
+    "deleteHistoryEntry": "Supprimer l'entrée d'historique du {{time}}",
+    "clearLibrary": "Vider la bibliothèque",
+    "snippetsEmpty": "Nommez l'entrée actuelle et enregistrez-la ici - les extraits restent sur cette machine.",
+    "charactersOne": "1 caractère",
+    "charactersMany": "{{count}} caractères",
+    "deleteSnippet": "Supprimer l'extrait {{name}}"
   },
   "secrets": {
     "addSecret": "Ajouter un secret",
@@ -374,15 +410,37 @@
         "label": "masquer",
         "explanation": "Toujours retiré des réponses et jamais restauré."
       }
-    }
+    },
+    "subject": "secrets",
+    "tokensSubject": "jetons stockés",
+    "listsLabel": "Listes de secrets",
+    "valuesNote": "Les valeurs ne sont jamais affichées - uniquement les noms et les métadonnées. Le démon n'a aucun endpoint qui renvoie une valeur.",
+    "emptyBody": "Ajoutez-en un ou importez un fichier .env - les secrets apparaissent ici par leur nom, jamais par leur valeur.",
+    "tokensEmptyBody": "Les jetons apparaissent ici quand un agent passe par Veilbridge - métadonnées uniquement, jamais une valeur.",
+    "tokensLimitNote": "Le démon conserve les 10 000 lignes les plus récentes. Utilisez le filtre de projet pour affiner la liste.",
+    "addDescription": "La valeur va dans le coffre local et n'est plus jamais affichée.",
+    "value": "Valeur",
+    "valueHint": "Lu une seule fois et stocké chiffré. Il n'est plus jamais affiché.",
+    "path": "Chemin",
+    "directory": "Dossier",
+    "discoverHeading": "Découvrir les fichiers d'identifiants",
+    "noCandidates": "Aucun fichier d'identifiants candidat sous {{dir}}."
   },
   "activity": {
     "searchPlaceholder": "Rechercher les refus",
     "live": "En direct",
-    "updated": "Mis à jour {{time}}"
+    "updated": "Mis à jour {{time}}",
+    "subject": "activité",
+    "listLabel": "Refus récents",
+    "emptyTitle": "Rien de refusé pour l'instant",
+    "emptyBody": "Les prompts, fichiers et résultats d'outils que Veilbridge arrête apparaissent ici - noms et raisons uniquement, jamais une valeur."
   },
   "audit": {
-    "searchPlaceholder": "Rechercher les lignes d'audit"
+    "searchPlaceholder": "Rechercher les lignes d'audit",
+    "subject": "lignes d'audit",
+    "listLabel": "Lignes d'audit",
+    "emptyTitle": "Aucun événement d'audit pour l'instant",
+    "emptyBody": "Les événements d'authentification et les refus apparaissent ici, les plus récents en premier - noms et raisons uniquement, jamais une valeur."
   },
   "status": {
     "metrics": "Métriques du démon",

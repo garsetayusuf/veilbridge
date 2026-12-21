@@ -60,11 +60,11 @@ function SecretsPage() {
             <>
               <Button variant="outline" onClick={() => setImportOpen(true)}>
                 <FileUp aria-hidden="true" />
-                Import from file
+                {i18n.t('secrets.importTitle')}
               </Button>
               <Button onClick={() => setAddOpen(true)}>
                 <Plus aria-hidden="true" />
-                Add secret
+                {i18n.t('secrets.addSecret')}
               </Button>
             </>
           ) : undefined
@@ -73,7 +73,7 @@ function SecretsPage() {
 
       <div className="space-y-3">
         <TabList
-          label="Secret lists"
+          label={i18n.t('secrets.listsLabel')}
           value={tab}
           onChange={setTab}
           tabs={[
@@ -81,9 +81,7 @@ function SecretsPage() {
             { value: 'stored', label: i18n.t('secrets.stored') },
           ]}
         />
-        <p className="text-xs text-muted-foreground">
-          Values are never shown - only names and metadata. The daemon has no endpoint that returns a value.
-        </p>
+        <p className="text-xs text-muted-foreground">{i18n.t('secrets.valuesNote')}</p>
       </div>
 
       <div role="tabpanel" id="panel-registered" aria-labelledby="tab-registered" hidden={tab !== 'registered'} tabIndex={0}>
@@ -176,14 +174,14 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
   return (
     <Card className="overflow-hidden">
       {query.isPending ? (
-        <LoadingRows label="secrets" />
+        <LoadingRows label={i18n.t('secrets.subject')} />
       ) : !query.data ? (
-        <ErrorState error={query.error} subject="secrets" onRetry={() => void query.refetch()} />
+        <ErrorState error={query.error} subject={i18n.t('secrets.subject')} onRetry={() => void query.refetch()} />
       ) : secrets.length === 0 ? (
         <EmptyState
           icon={<KeyRound className="size-5 text-muted-foreground" aria-hidden="true" />}
           title={i18n.t('secrets.emptyTitle')}
-          body="Add one or import a .env file - secrets appear here by name, never by value."
+          body={i18n.t('secrets.emptyBody')}
           action={<Button onClick={onAdd}>{i18n.t('secrets.addSecret')}</Button>}
         />
       ) : (
@@ -211,7 +209,7 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
               </Select>
             ) : null}
             <p className="text-[13px] text-muted-foreground">
-              {shown.length} of {secrets.length}
+              {i18n.t('common.countOf', { shown: shown.length, total: secrets.length })}
             </p>
           </div>
 
@@ -251,7 +249,7 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
                         {secret.reason}
                       </TableCell>
                       <TableCell className="px-4 font-mono text-[13px] text-muted-foreground">
-                        {secret.sources.length > 0 ? secret.sources.join(', ') : 'none'}
+                        {secret.sources.length > 0 ? secret.sources.join(', ') : i18n.t('common.none')}
                       </TableCell>
                       <TableCell className="px-4">
                         <Button
@@ -363,17 +361,17 @@ function StoredPanel() {
   return (
     <Card className="overflow-hidden">
       {query.isPending ? (
-        <LoadingRows label="stored tokens" />
+        <LoadingRows label={i18n.t('secrets.tokensSubject')} />
       ) : !query.data ? (
-        <ErrorState error={query.error} subject="stored tokens" onRetry={() => void query.refetch()} />
+        <ErrorState error={query.error} subject={i18n.t('secrets.tokensSubject')} onRetry={() => void query.refetch()} />
       ) : tokens.length === 0 ? (
         <EmptyState
           icon={<KeyRound className="size-5 text-muted-foreground" aria-hidden="true" />}
           title={i18n.t('secrets.noTokensTitle')}
-          body="Tokens appear here after an agent runs through Veilbridge - metadata only, never a value."
+          body={i18n.t('secrets.tokensEmptyBody')}
           action={
             <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-              Refresh
+              {i18n.t('common.refresh')}
             </Button>
           }
         />
@@ -422,7 +420,7 @@ function StoredPanel() {
               </SelectContent>
             </Select>
             <p className="text-[13px] text-muted-foreground">
-              {shown.length} of {tokens.length}
+              {i18n.t('common.countOf', { shown: shown.length, total: tokens.length })}
             </p>
           </div>
 
@@ -431,7 +429,7 @@ function StoredPanel() {
               ) : (
                 <>
                   <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
-                    The daemon keeps the 10,000 newest rows. Use the project filter to narrow the list.
+                    {i18n.t('secrets.tokensLimitNote')}
                   </p>
                   <Table className="min-w-[720px]">
                 <TableHeader>
@@ -460,7 +458,7 @@ function StoredPanel() {
                       </TableCell>
                       <TableCell className="px-4">
                         <StatusBadge tone={token.revoked ? 'danger' : 'success'}>
-                          {token.revoked ? 'revoked' : 'live'}
+                          {token.revoked ? i18n.t('secrets.revoked') : i18n.t('secrets.live')}
                         </StatusBadge>
                       </TableCell>
                     </TableRow>
@@ -487,19 +485,20 @@ function CreatedAt({ unix }: { unix: number }) {
   return (
     <div className="leading-tight">
       <p className="font-mono text-xs text-muted-foreground">{when.toLocaleString()}</p>
-      <p className="text-xs text-faint">{relativeTime(when)}</p>
+      <p className="text-xs text-faint">{relativeTime(when, i18n.language, i18n.t('common.now'))}</p>
     </div>
   )
 }
 
-function relativeTime(when: Date): string {
-  const seconds = Math.round((Date.now() - when.getTime()) / 1000)
-  if (seconds < 60) return 'just now'
+function relativeTime(when: Date, language: string, now: string): string {
+  const seconds = Math.round((when.getTime() - Date.now()) / 1000)
+  if (Math.abs(seconds) < 45) return now
+  const formatter = new Intl.RelativeTimeFormat(language, { numeric: 'auto' })
   const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes} min ago`
+  if (Math.abs(minutes) < 60) return formatter.format(minutes, 'minute')
   const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours} h ago`
-  return `${Math.round(hours / 24)} d ago`
+  if (Math.abs(hours) < 24) return formatter.format(hours, 'hour')
+  return formatter.format(Math.round(hours / 24), 'day')
 }
 
 function PanelNoMatch({ onClear }: { onClear: () => void }) {
@@ -507,10 +506,10 @@ function PanelNoMatch({ onClear }: { onClear: () => void }) {
     <EmptyState
       icon={<Search className="size-5 text-muted-foreground" aria-hidden="true" />}
       title={i18n.t('common.noMatches')}
-      body="Nothing here matches the current filters."
+      body={i18n.t('common.noMatchBody')}
       action={
         <Button variant="outline" size="sm" onClick={onClear}>
-          Clear filters
+          {i18n.t('common.clearFilters')}
         </Button>
       }
     />
@@ -579,12 +578,12 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
       open={open}
       onClose={close}
       title={i18n.t('secrets.addSecret')}
-      description="The value goes to the local vault and is never shown again."
+      description={i18n.t('secrets.addDescription')}
     >
       <form className="space-y-4" onSubmit={submit} noValidate>
         <Field
           id="secret-name"
-          label="Name"
+          label={i18n.t('secrets.name')}
           data-autofocus
           className="font-mono"
           placeholder="OPENAI_API_KEY"
@@ -611,18 +610,18 @@ function AddSecretDialog({ open, onClose }: { open: boolean; onClose: () => void
         </div>
         <Field
           id="secret-value"
-          label="Value"
+          label={i18n.t('secrets.value')}
           type="password"
           placeholder={i18n.t('secrets.valuePlaceholder')}
           autoComplete="off"
           value={value}
           onChange={(event) => setValue(event.target.value)}
-          hint="Read once and stored encrypted. It is never shown again."
+          hint={i18n.t('secrets.valueHint')}
           error={submitted ? errors.value : ''}
         />
         <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
           <Button type="button" variant="outline" onClick={close}>
-            Cancel
+            {i18n.t('common.cancel')}
           </Button>
           <Button type="submit" loading={add.isPending}>
             {add.isPending ? i18n.t('secrets.adding') : i18n.t('secrets.addSecret')}
@@ -776,7 +775,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
           <div className="mt-3 space-y-3">
             <Field
               id="import-path"
-              label="Path"
+              label={i18n.t('secrets.path')}
               className="font-mono"
               placeholder="~/project/.env"
               autoComplete="off"
@@ -786,11 +785,11 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
 
             <div className="space-y-3 rounded-md border border-border p-3">
               <p className="text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
-                Discover credential files
+                {i18n.t('secrets.discoverHeading')}
               </p>
               <Field
                 id="discover-dir"
-                label="Directory"
+                label={i18n.t('secrets.directory')}
                 className="font-mono"
                 placeholder="~/project"
                 autoComplete="off"
@@ -817,7 +816,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
               {discover.data ? (
                 discover.data.candidates.length === 0 ? (
                   <p className="text-[13px] text-muted-foreground">
-                    No candidate credential files under {discover.variables?.dir}.
+                    {i18n.t('secrets.noCandidates', { dir: discover.variables?.dir })}
                   </p>
                 ) : (
                   <ul className="max-h-52 space-y-1 overflow-y-auto rounded-md border border-border bg-background p-1">

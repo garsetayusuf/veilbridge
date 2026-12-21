@@ -92,7 +92,7 @@ function PlaygroundPage() {
     onSuccess: (data, input) => {
       record({
         mode: 'scan',
-        summary: `${data.detections.length} detection${data.detections.length === 1 ? '' : 's'}`,
+        summary: detectionSummary(data.detections.length),
         text: input,
       })
     },
@@ -105,7 +105,7 @@ function PlaygroundPage() {
     onSuccess: (data, input) => {
       record({
         mode: 'sanitize',
-        summary: `${data.replacements.length} replacement${data.replacements.length === 1 ? '' : 's'}`,
+        summary: replacementSummary(data.replacements.length),
         text: input.text,
       })
     },
@@ -146,10 +146,10 @@ function PlaygroundPage() {
         <CardContent className="space-y-3">
           <div className="flex items-center justify-between gap-4">
             <label htmlFor="playground-text" className="text-[13px] leading-none font-medium">
-              Text
+              {i18n.t('playground.text')}
             </label>
             <p className="font-mono text-xs text-faint">
-              {lines} lines · {text.length} chars
+              {i18n.t('playground.textStats', { lines, chars: text.length })}
             </p>
           </div>
           <Textarea
@@ -192,7 +192,7 @@ function PlaygroundPage() {
             </Select>
 
             <Segmented
-              label="Mode"
+              label={i18n.t('playground.mode')}
               value={mode}
               onChange={(next) => {
                 setMode(next)
@@ -215,7 +215,7 @@ function PlaygroundPage() {
             {mode === 'sanitize' ? (
               <div className="flex items-center gap-2">
                 <label htmlFor="sanitize-session" className="text-[13px] text-muted-foreground">
-                  Session
+                  {i18n.t('playground.session')}
                 </label>
                 <Input
                   id="sanitize-session"
@@ -273,7 +273,7 @@ function PlaygroundPage() {
           canSave={text.trim().length > 0}
           onSave={(name) => {
             setSnippets((current) => [{ id: newId(), name, text, at: Date.now() }, ...current])
-            toast.success(`Snippet "${name}" saved.`)
+            toast.success(i18n.t('toast.snippetSaved', { name }))
           }}
           onLoad={(snippet) => {
             setText(snippet.text)
@@ -323,9 +323,7 @@ function Segmented<T extends string>({
 function IdleState() {
   return (
     <Card>
-      <p className="px-6 py-10 text-center text-[13px] text-muted-foreground">
-        Nothing checked yet. Run to scan or sanitize the text above.
-      </p>
+      <p className="px-6 py-10 text-center text-[13px] text-muted-foreground">{i18n.t('playground.idle')}</p>
     </Card>
   )
 }
@@ -336,9 +334,7 @@ function ScanResults({ detections, onSave }: { detections: Detection[]; onSave: 
       <Card>
         <div className="flex flex-col items-center px-6 py-10 text-center">
           <p className="text-sm font-semibold text-success">{i18n.t('playground.noDetections')}</p>
-          <p className="mt-1 text-[13px] text-muted-foreground">
-            Nothing secret-shaped or personal was found. Values are never shown - found or not.
-          </p>
+          <p className="mt-1 text-[13px] text-muted-foreground">{i18n.t('playground.noDetectionsBody')}</p>
           <Button variant="outline" size="sm" className="mt-4" onClick={onSave}>
             <Download aria-hidden="true" />
             {i18n.t('playground.saveResult')}
@@ -352,10 +348,8 @@ function ScanResults({ detections, onSave }: { detections: Detection[]; onSave: 
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
         <div className="flex items-center gap-3">
-          <p className="text-[13px] font-medium">
-            {detections.length} {detections.length === 1 ? 'detection' : 'detections'}
-          </p>
-          <p className="text-xs text-faint">descriptions only - never a value</p>
+          <p className="text-[13px] font-medium">{detectionSummary(detections.length)}</p>
+          <p className="text-xs text-faint">{i18n.t('playground.detectionsNote')}</p>
         </div>
         <Button variant="outline" size="sm" onClick={onSave}>
           <Download aria-hidden="true" />
@@ -415,11 +409,9 @@ function SanitizeResults({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <p className="text-[13px] font-medium">
-            {count} {count === 1 ? 'replacement' : 'replacements'}
-          </p>
+          <p className="text-[13px] font-medium">{replacementSummary(count)}</p>
           <Segmented
-            label="Result view"
+            label={i18n.t('playground.resultView')}
             value={view}
             onChange={onViewChange}
             options={[
@@ -444,13 +436,13 @@ function SanitizeResults({
 
       {view === 'diff' ? (
         <div className="grid gap-3 md:grid-cols-2">
-          <CodePanel label="Original (replaced spans marked)">
+          <CodePanel label={i18n.t('playground.originalMarked')}>
             {original ? markedText(original, result.replacements) : <span className="text-faint">{i18n.t('playground.noOriginal')}</span>}
           </CodePanel>
-          <CodePanel label="Sanitized">{result.text}</CodePanel>
+          <CodePanel label={i18n.t('playground.sanitized')}>{result.text}</CodePanel>
         </div>
       ) : (
-        <CodePanel label="Sanitized">{result.text}</CodePanel>
+        <CodePanel label={i18n.t('playground.sanitized')}>{result.text}</CodePanel>
       )}
 
       {displayed !== undefined ? (
@@ -460,9 +452,7 @@ function SanitizeResults({
         </div>
       ) : null}
 
-      <p className="text-xs text-muted-foreground">
-        Checked locally by the daemon - nothing leaves this machine.
-      </p>
+      <p className="text-xs text-muted-foreground">{i18n.t('playground.checkedLocally')}</p>
     </div>
   )
 }
@@ -491,8 +481,8 @@ function markedText(text: string, replacements: Replacement[]): ReactNode[] {
     parts.push(
       <mark
         key={index}
-        title={`Replaced with ${replacement.placeholder}`}
-        aria-label={`${replacement.placeholder}, secret placeholder`}
+        title={i18n.t('playground.replacedWith', { placeholder: replacement.placeholder })}
+        aria-label={i18n.t('playground.secretPlaceholder', { placeholder: replacement.placeholder })}
         className="rounded-sm border border-chip-border bg-accent-subtle px-1 text-chip-text"
       >
         {replacement.placeholder}
@@ -553,14 +543,12 @@ function HistoryPanel({
           <h2 className="text-base font-semibold">{i18n.t('playground.history')}</h2>
           {entries.length > 0 ? (
             <Button variant="outline" size="sm" onClick={onClear}>
-              Clear history
+              {i18n.t('playground.clearHistory')}
             </Button>
           ) : null}
         </div>
         {entries.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">
-            Runs appear here, newest first - the last 20 are kept on this machine.
-          </p>
+          <p className="text-[13px] text-muted-foreground">{i18n.t('playground.historyEmpty')}</p>
         ) : (
           <ul className="divide-y divide-border">
             {entries.map((entry) => (
@@ -579,7 +567,7 @@ function HistoryPanel({
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label={`Delete history entry from ${formatTime(entry.at)}`}
+                  aria-label={i18n.t('playground.deleteHistoryEntry', { time: formatTime(entry.at) })}
                   onClick={() => onDelete(entry.id)}
                 >
                   <Trash2 />
@@ -618,7 +606,7 @@ function SnippetsPanel({
         <p className="text-xs text-muted-foreground">{i18n.t('playground.snippetWarning')}</p>
           {snippets.length > 0 ? (
             <Button variant="outline" size="sm" onClick={onClear}>
-              Clear library
+              {i18n.t('playground.clearLibrary')}
             </Button>
           ) : null}
         </div>
@@ -643,16 +631,18 @@ function SnippetsPanel({
           </Button>
         </form>
         {snippets.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">
-            Name the current input and save it here - snippets stay on this machine.
-          </p>
+          <p className="text-[13px] text-muted-foreground">{i18n.t('playground.snippetsEmpty')}</p>
         ) : (
           <ul className="divide-y divide-border">
             {snippets.map((snippet) => (
               <li key={snippet.id} className="flex items-center gap-1 py-1">
                 <div className="min-w-0 flex-1 px-2 py-1.5">
                   <p className="truncate text-[13px] font-medium">{snippet.name}</p>
-                  <p className="truncate font-mono text-xs text-muted-foreground">{snippet.text.length} characters</p>
+                  <p className="truncate font-mono text-xs text-muted-foreground">
+                    {snippet.text.length === 1
+                      ? i18n.t('playground.charactersOne')
+                      : i18n.t('playground.charactersMany', { count: snippet.text.length })}
+                  </p>
                 </div>
                 <Button variant="outline" size="sm" onClick={() => onLoad(snippet)}>
                   {i18n.t('playground.load')}
@@ -660,7 +650,7 @@ function SnippetsPanel({
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label={`Delete snippet ${snippet.name}`}
+                  aria-label={i18n.t('playground.deleteSnippet', { name: snippet.name })}
                   onClick={() => onDelete(snippet.id)}
                 >
                   <Trash2 />
@@ -672,6 +662,14 @@ function SnippetsPanel({
       </CardContent>
     </Card>
   )
+}
+
+function detectionSummary(count: number): string {
+  return count === 1 ? i18n.t('playground.detectionOne') : i18n.t('playground.detectionMany', { count })
+}
+
+function replacementSummary(count: number): string {
+  return count === 1 ? i18n.t('playground.replacementOne') : i18n.t('playground.replacementMany', { count })
 }
 
 function newId(): string {

@@ -144,7 +144,9 @@
     "now": "sekarang",
     "refresh": "Muat ulang",
     "jsonPayload": "Muatan JSON",
-    "viewJson": "Lihat muatan JSON"
+    "viewJson": "Lihat muatan JSON",
+    "countOf": "{{shown}} dari {{total}}",
+    "none": "tidak ada"
   },
   "errors": {
     "sessionExpired": "Sesi Anda berakhir. Masuk lagi.",
@@ -178,7 +180,8 @@
     "exampleLoaded": "Contoh dimuat",
     "snippetLoaded": "Cuplikan dimuat",
     "serviceInstalled": "Layanan boot terpasang.",
-    "serviceRemoved": "Layanan boot dihapus."
+    "serviceRemoved": "Layanan boot dihapus.",
+    "snippetSaved": "Cuplikan \"{{name}}\" disimpan."
   },
   "settings": {
     "account": "Akun",
@@ -231,7 +234,15 @@
     "problemOne": "1 masalah",
     "problemMany": "{{count}} masalah",
     "showAll": "Tampilkan semua {{count}} masalah",
-    "showFewer": "Tampilkan lebih sedikit"
+    "showFewer": "Tampilkan lebih sedikit",
+    "subject": "agen",
+    "userLevelBody": "Instal sebagai system-wide:",
+    "emptyBody": "Instal hook dengan veilbridge hooks install <agent> - setiap agen muncul di sini dengan lapisan tempat hook-nya berada.",
+    "uninstallTitle": "Copot hook untuk {{agent}}?",
+    "uninstallBody": "Agen tidak lagi dilindungi Veilbridge sampai hook dipasang kembali.",
+    "managedNote": "Hook system-wide dikelola oleh sistem; pemasangan, perbaikan, dan pencopotan di tingkat pengguna tidak dapat menimpanya.",
+    "updateAsRoot": "Perbarui sebagai root:",
+    "removeAsRoot": "Hapus sebagai root:"
   },
   "overview": {
     "agentsProtected": "Agen terlindungi",
@@ -311,7 +322,32 @@
     "snippetWarning": "Cuplikan tersimpan tetap di mesin ini dalam teks biasa.",
     "showReversible": "Tampilkan nilai yang dapat dipulihkan",
     "displayLabel": "Ditampilkan di layar (hanya tampilan)",
-    "displayNote": "Nilai asli ini hanya untuk layar Anda dan tidak boleh dikirim ke agen; rahasia dan nilai yang disamarkan tidak pernah dipulihkan."
+    "displayNote": "Nilai asli ini hanya untuk layar Anda dan tidak boleh dikirim ke agen; rahasia dan nilai yang disamarkan tidak pernah dipulihkan.",
+    "text": "Teks",
+    "textStats": "{{lines}} baris · {{chars}} karakter",
+    "mode": "Mode",
+    "session": "Sesi",
+    "idle": "Belum ada yang diperiksa. Jalankan untuk memindai atau menyanitasi teks di atas.",
+    "noDetectionsBody": "Tidak ada yang tampak seperti rahasia atau data pribadi. Nilai tidak pernah ditampilkan - ditemukan atau tidak.",
+    "detectionOne": "1 deteksi",
+    "detectionMany": "{{count}} deteksi",
+    "detectionsNote": "hanya deskripsi - tidak pernah nilai",
+    "replacementOne": "1 penggantian",
+    "replacementMany": "{{count}} penggantian",
+    "resultView": "Tampilan hasil",
+    "originalMarked": "Asli (bagian yang diganti ditandai)",
+    "sanitized": "Tersanitasi",
+    "checkedLocally": "Diperiksa secara lokal oleh daemon - tidak ada yang keluar dari mesin ini.",
+    "replacedWith": "Diganti dengan {{placeholder}}",
+    "secretPlaceholder": "{{placeholder}}, placeholder rahasia",
+    "clearHistory": "Hapus riwayat",
+    "historyEmpty": "Eksekusi muncul di sini, terbaru lebih dulu - 20 terakhir disimpan di mesin ini.",
+    "deleteHistoryEntry": "Hapus entri riwayat dari {{time}}",
+    "clearLibrary": "Kosongkan pustaka",
+    "snippetsEmpty": "Beri nama input saat ini dan simpan di sini - cuplikan tetap di mesin ini.",
+    "charactersOne": "1 karakter",
+    "charactersMany": "{{count}} karakter",
+    "deleteSnippet": "Hapus cuplikan {{name}}"
   },
   "secrets": {
     "addSecret": "Tambah rahasia",
@@ -374,15 +410,37 @@
         "label": "redaksi",
         "explanation": "Selalu dihapus dari respons dan tidak pernah dipulihkan."
       }
-    }
+    },
+    "subject": "rahasia",
+    "tokensSubject": "token tersimpan",
+    "listsLabel": "Daftar rahasia",
+    "valuesNote": "Nilai tidak pernah ditampilkan - hanya nama dan metadata. Daemon tidak memiliki endpoint yang mengembalikan nilai.",
+    "emptyBody": "Tambahkan satu atau impor berkas .env - rahasia muncul di sini dengan nama, tidak pernah dengan nilai.",
+    "tokensEmptyBody": "Token muncul di sini setelah agen berjalan melalui Veilbridge - hanya metadata, tidak pernah nilai.",
+    "tokensLimitNote": "Daemon menyimpan 10.000 baris terbaru. Gunakan filter proyek untuk mempersempit daftar.",
+    "addDescription": "Nilai masuk ke vault lokal dan tidak pernah ditampilkan lagi.",
+    "value": "Nilai",
+    "valueHint": "Dibaca sekali dan disimpan terenkripsi. Tidak pernah ditampilkan lagi.",
+    "path": "Jalur",
+    "directory": "Direktori",
+    "discoverHeading": "Temukan berkas kredensial",
+    "noCandidates": "Tidak ada berkas kredensial kandidat di {{dir}}."
   },
   "activity": {
     "searchPlaceholder": "Cari penolakan",
     "live": "Langsung",
-    "updated": "Diperbarui {{time}}"
+    "updated": "Diperbarui {{time}}",
+    "subject": "aktivitas",
+    "listLabel": "Penolakan terbaru",
+    "emptyTitle": "Belum ada yang ditolak",
+    "emptyBody": "Prompt, berkas, dan hasil alat yang dihentikan Veilbridge muncul di sini - hanya nama dan alasan, tidak pernah nilai."
   },
   "audit": {
-    "searchPlaceholder": "Cari baris audit"
+    "searchPlaceholder": "Cari baris audit",
+    "subject": "baris audit",
+    "listLabel": "Baris audit",
+    "emptyTitle": "Belum ada peristiwa audit",
+    "emptyBody": "Peristiwa autentikasi dan penolakan muncul di sini, terbaru lebih dulu - hanya nama dan alasan, tidak pernah nilai."
   },
   "status": {
     "metrics": "Metrik daemon",

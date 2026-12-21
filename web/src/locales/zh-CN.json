@@ -144,7 +144,9 @@
     "now": "现在",
     "refresh": "刷新",
     "jsonPayload": "JSON 数据",
-    "viewJson": "查看 JSON 数据"
+    "viewJson": "查看 JSON 数据",
+    "countOf": "{{shown}} / {{total}}",
+    "none": "无"
   },
   "errors": {
     "sessionExpired": "会话已过期，请重新登录。",
@@ -178,7 +180,8 @@
     "exampleLoaded": "示例已加载",
     "snippetLoaded": "片段已加载",
     "serviceInstalled": "开机服务已安装。",
-    "serviceRemoved": "开机服务已移除。"
+    "serviceRemoved": "开机服务已移除。",
+    "snippetSaved": "片段 \"{{name}}\" 已保存。"
   },
   "settings": {
     "account": "账户",
@@ -231,7 +234,15 @@
     "problemOne": "1 个问题",
     "problemMany": "{{count}} 个问题",
     "showAll": "显示全部 {{count}} 个问题",
-    "showFewer": "收起"
+    "showFewer": "收起",
+    "subject": "智能体",
+    "userLevelBody": "改为安装到系统范围：",
+    "emptyBody": "使用 veilbridge hooks install <agent> 安装钩子 - 每个智能体会连同其钩子所在的层级显示在此处。",
+    "uninstallTitle": "卸载 {{agent}} 的钩子？",
+    "uninstallBody": "在重新安装钩子之前，该智能体将不再受 Veilbridge 保护。",
+    "managedNote": "系统范围的钩子由系统管理；用户级安装、修复和卸载无法覆盖它们。",
+    "updateAsRoot": "以 root 身份更新：",
+    "removeAsRoot": "以 root 身份移除："
   },
   "overview": {
     "agentsProtected": "受保护的代理",
@@ -311,7 +322,32 @@
     "snippetWarning": "已保存的片段以明文保存在本机。",
     "showReversible": "显示可逆值",
     "displayLabel": "仅在屏幕上显示",
-    "displayNote": "这些原始值仅供屏幕显示，绝不能发送给智能体；机密和已涂黑的值永远不会被恢复。"
+    "displayNote": "这些原始值仅供屏幕显示，绝不能发送给智能体；机密和已涂黑的值永远不会被恢复。",
+    "text": "文本",
+    "textStats": "{{lines}} 行 · {{chars}} 字符",
+    "mode": "模式",
+    "session": "会话",
+    "idle": "尚未检查任何内容。运行以扫描或净化上方文本。",
+    "noDetectionsBody": "未发现类似密钥或个人数据的内容。无论是否发现，值都不会显示。",
+    "detectionOne": "1 个检测结果",
+    "detectionMany": "{{count}} 个检测结果",
+    "detectionsNote": "仅描述 - 绝不显示值",
+    "replacementOne": "1 处替换",
+    "replacementMany": "{{count}} 处替换",
+    "resultView": "结果视图",
+    "originalMarked": "原文（已标记被替换的片段）",
+    "sanitized": "已净化",
+    "checkedLocally": "由守护进程在本地检查 - 任何内容都不会离开本机。",
+    "replacedWith": "已替换为 {{placeholder}}",
+    "secretPlaceholder": "{{placeholder}}，密钥占位符",
+    "clearHistory": "清除历史记录",
+    "historyEmpty": "运行记录会显示在此处，最新在前 - 最近 20 条保存在本机。",
+    "deleteHistoryEntry": "删除 {{time}} 的历史记录",
+    "clearLibrary": "清空库",
+    "snippetsEmpty": "为当前输入命名并保存到此处 - 片段保留在本机。",
+    "charactersOne": "1 个字符",
+    "charactersMany": "{{count}} 个字符",
+    "deleteSnippet": "删除片段 {{name}}"
   },
   "secrets": {
     "addSecret": "添加密钥",
@@ -374,15 +410,37 @@
         "label": "涂黑",
         "explanation": "始终从响应中移除，永不恢复。"
       }
-    }
+    },
+    "subject": "密钥",
+    "tokensSubject": "已存储的令牌",
+    "listsLabel": "密钥列表",
+    "valuesNote": "值从不显示 - 仅显示名称和元数据。守护进程没有任何返回值端点。",
+    "emptyBody": "添加一个或导入 .env 文件 - 密钥在此按名称显示，绝不显示值。",
+    "tokensEmptyBody": "智能体通过 Veilbridge 运行后，令牌会显示在此处 - 仅元数据，绝不显示值。",
+    "tokensLimitNote": "守护进程保留最新的 10,000 行。使用项目过滤器缩小列表范围。",
+    "addDescription": "值会进入本地保险库，之后不再显示。",
+    "value": "值",
+    "valueHint": "只读取一次并以加密方式存储，之后不再显示。",
+    "path": "路径",
+    "directory": "目录",
+    "discoverHeading": "发现凭据文件",
+    "noCandidates": "{{dir}} 下没有候选凭据文件。"
   },
   "activity": {
     "searchPlaceholder": "搜索拒绝记录",
     "live": "实时",
-    "updated": "更新于 {{time}}"
+    "updated": "更新于 {{time}}",
+    "subject": "活动",
+    "listLabel": "最近的拒绝",
+    "emptyTitle": "尚无拒绝记录",
+    "emptyBody": "被 Veilbridge 拦截的提示词、文件和工具结果会显示在此处 - 仅名称和原因，绝不显示值。"
   },
   "audit": {
-    "searchPlaceholder": "搜索审计行"
+    "searchPlaceholder": "搜索审计行",
+    "subject": "审计行",
+    "listLabel": "审计行",
+    "emptyTitle": "尚无审计事件",
+    "emptyBody": "认证事件和拒绝记录会显示在此处，最新在前 - 仅名称和原因，绝不显示值。"
   },
   "status": {
     "metrics": "守护进程指标",

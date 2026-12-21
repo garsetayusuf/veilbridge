@@ -144,7 +144,9 @@
     "now": "ahora",
     "refresh": "Actualizar",
     "jsonPayload": "Carga JSON",
-    "viewJson": "Ver carga JSON"
+    "viewJson": "Ver carga JSON",
+    "countOf": "{{shown}} de {{total}}",
+    "none": "ninguna"
   },
   "errors": {
     "sessionExpired": "Tu sesión expiró. Inicia sesión de nuevo.",
@@ -178,7 +180,8 @@
     "exampleLoaded": "Ejemplo cargado",
     "snippetLoaded": "Fragmento cargado",
     "serviceInstalled": "Servicio de arranque instalado.",
-    "serviceRemoved": "Servicio de arranque eliminado."
+    "serviceRemoved": "Servicio de arranque eliminado.",
+    "snippetSaved": "Fragmento \"{{name}}\" guardado."
   },
   "settings": {
     "account": "Cuenta",
@@ -231,7 +234,15 @@
     "problemOne": "1 problema",
     "problemMany": "{{count}} problemas",
     "showAll": "Mostrar los {{count}} problemas",
-    "showFewer": "Mostrar menos"
+    "showFewer": "Mostrar menos",
+    "subject": "agentes",
+    "userLevelBody": "Instálalos en todo el sistema:",
+    "emptyBody": "Instala hooks con veilbridge hooks install <agent> - cada agente aparece aquí con la capa donde viven sus hooks.",
+    "uninstallTitle": "¿Desinstalar los hooks de {{agent}}?",
+    "uninstallBody": "El agente deja de estar protegido por Veilbridge hasta que se instalen los hooks de nuevo.",
+    "managedNote": "Los hooks del sistema los gestiona el sistema; la instalación, reparación y desinstalación a nivel de usuario no pueden sobrescribirlos.",
+    "updateAsRoot": "Actualizar como root:",
+    "removeAsRoot": "Eliminar como root:"
   },
   "overview": {
     "agentsProtected": "Agentes protegidos",
@@ -311,7 +322,32 @@
     "snippetWarning": "Los fragmentos guardados quedan en esta máquina en texto plano.",
     "showReversible": "Mostrar valores reversibles",
     "displayLabel": "Mostrado en pantalla (solo visualización)",
-    "displayNote": "Estos originales son solo para tu pantalla y nunca deben enviarse al agente; los secretos y los valores redactados nunca se restauran."
+    "displayNote": "Estos originales son solo para tu pantalla y nunca deben enviarse al agente; los secretos y los valores redactados nunca se restauran.",
+    "text": "Texto",
+    "textStats": "{{lines}} líneas · {{chars}} caracteres",
+    "mode": "Modo",
+    "session": "Sesión",
+    "idle": "Aún no se ha comprobado nada. Ejecuta para escanear o sanear el texto de arriba.",
+    "noDetectionsBody": "No se encontró nada con forma de secreto ni datos personales. Los valores nunca se muestran, se encuentren o no.",
+    "detectionOne": "1 detección",
+    "detectionMany": "{{count}} detecciones",
+    "detectionsNote": "solo descripciones, nunca un valor",
+    "replacementOne": "1 sustitución",
+    "replacementMany": "{{count}} sustituciones",
+    "resultView": "Vista del resultado",
+    "originalMarked": "Original (tramos sustituidos marcados)",
+    "sanitized": "Saneado",
+    "checkedLocally": "Comprobado localmente por el daemon: nada sale de esta máquina.",
+    "replacedWith": "Sustituido por {{placeholder}}",
+    "secretPlaceholder": "{{placeholder}}, marcador de secreto",
+    "clearHistory": "Borrar historial",
+    "historyEmpty": "Las ejecuciones aparecen aquí, las más recientes primero: las últimas 20 se guardan en esta máquina.",
+    "deleteHistoryEntry": "Eliminar la entrada del historial de {{time}}",
+    "clearLibrary": "Vaciar biblioteca",
+    "snippetsEmpty": "Nombra la entrada actual y guárdala aquí: los fragmentos se quedan en esta máquina.",
+    "charactersOne": "1 carácter",
+    "charactersMany": "{{count}} caracteres",
+    "deleteSnippet": "Eliminar el fragmento {{name}}"
   },
   "secrets": {
     "addSecret": "Añadir secreto",
@@ -374,15 +410,37 @@
         "label": "redactar",
         "explanation": "Siempre se elimina de las respuestas y nunca se restaura."
       }
-    }
+    },
+    "subject": "secretos",
+    "tokensSubject": "tokens almacenados",
+    "listsLabel": "Listas de secretos",
+    "valuesNote": "Los valores nunca se muestran: solo nombres y metadatos. El daemon no tiene ningún endpoint que devuelva un valor.",
+    "emptyBody": "Añade uno o importa un archivo .env - los secretos aparecen aquí por nombre, nunca por valor.",
+    "tokensEmptyBody": "Los tokens aparecen aquí cuando un agente pasa por Veilbridge: solo metadatos, nunca un valor.",
+    "tokensLimitNote": "El daemon conserva las 10.000 filas más recientes. Usa el filtro de proyecto para acotar la lista.",
+    "addDescription": "El valor va a la bóveda local y nunca se vuelve a mostrar.",
+    "value": "Valor",
+    "valueHint": "Se lee una vez y se guarda cifrado. Nunca se vuelve a mostrar.",
+    "path": "Ruta",
+    "directory": "Directorio",
+    "discoverHeading": "Descubrir archivos de credenciales",
+    "noCandidates": "No hay archivos de credenciales candidatos en {{dir}}."
   },
   "activity": {
     "searchPlaceholder": "Buscar rechazos",
     "live": "En vivo",
-    "updated": "Actualizado {{time}}"
+    "updated": "Actualizado {{time}}",
+    "subject": "actividad",
+    "listLabel": "Rechazos recientes",
+    "emptyTitle": "Aún no se ha rechazado nada",
+    "emptyBody": "Los prompts, archivos y resultados de herramientas que Veilbridge detiene aparecen aquí: solo nombres y motivos, nunca un valor."
   },
   "audit": {
-    "searchPlaceholder": "Buscar líneas de auditoría"
+    "searchPlaceholder": "Buscar líneas de auditoría",
+    "subject": "líneas de auditoría",
+    "listLabel": "Líneas de auditoría",
+    "emptyTitle": "Aún no hay eventos de auditoría",
+    "emptyBody": "Los eventos de autenticación y los rechazos aparecen aquí, los más recientes primero: solo nombres y motivos, nunca un valor."
   },
   "status": {
     "metrics": "Métricas del daemon",

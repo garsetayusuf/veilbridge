@@ -24,10 +24,10 @@ function LoginPage() {
   useRedirectOnce(registered === false, '/setup')
   useRedirectOnce(authenticated === true, '/')
 
-  if (session.isPending) return <LoadingScreen label="Checking the session" />
+  if (session.isPending) return <LoadingScreen label={t('auth.checkingSession')} />
   if (session.isError && classifyError(session.error) !== 'unauthorized')
     return <SessionError error={session.error} onRetry={() => void session.refetch()} />
-  if (registered === false || authenticated === true) return <LoadingScreen label="Redirecting" />
+  if (registered === false || authenticated === true) return <LoadingScreen label={t('auth.redirecting')} />
 
   const errors = {
     email: email.trim() ? '' : 'auth.requiredEmail',

@@ -24,23 +24,23 @@ function AuditPage() {
 
       <Card className="overflow-hidden">
         {query.isPending ? (
-          <LoadingRows label="audit lines" />
+          <LoadingRows label={i18n.t('audit.subject')} />
         ) : query.data ? (
           <LinesList
             lines={query.data.lines}
-            listLabel="Audit lines"
+            listLabel={i18n.t('audit.listLabel')}
             searchPlaceholder={i18n.t('audit.searchPlaceholder')}
             icon={<ScrollText className="size-5 text-muted-foreground" aria-hidden="true" />}
-            emptyTitle="No audit events yet"
-            emptyBody="Auth events and refusals appear here, newest first - names and reasons only, never a value."
+            emptyTitle={i18n.t('audit.emptyTitle')}
+            emptyBody={i18n.t('audit.emptyBody')}
             emptyAction={
               <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-                Refresh
+                {i18n.t('common.refresh')}
               </Button>
             }
           />
         ) : (
-          <ErrorState error={query.error} subject="the audit log" onRetry={() => void query.refetch()} />
+          <ErrorState error={query.error} subject={i18n.t('audit.subject')} onRetry={() => void query.refetch()} />
         )}
       </Card>
     </div>

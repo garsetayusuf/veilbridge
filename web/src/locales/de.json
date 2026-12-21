@@ -144,7 +144,9 @@
     "now": "jetzt",
     "refresh": "Aktualisieren",
     "jsonPayload": "JSON-Payload",
-    "viewJson": "JSON-Payload anzeigen"
+    "viewJson": "JSON-Payload anzeigen",
+    "countOf": "{{shown}} von {{total}}",
+    "none": "keine"
   },
   "errors": {
     "sessionExpired": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
@@ -178,7 +180,8 @@
     "exampleLoaded": "Beispiel geladen",
     "snippetLoaded": "Schnipsel geladen",
     "serviceInstalled": "Startdienst installiert.",
-    "serviceRemoved": "Startdienst entfernt."
+    "serviceRemoved": "Startdienst entfernt.",
+    "snippetSaved": "Schnipsel \"{{name}}\" gespeichert."
   },
   "settings": {
     "account": "Konto",
@@ -231,7 +234,15 @@
     "problemOne": "1 Problem",
     "problemMany": "{{count}} Probleme",
     "showAll": "Alle {{count}} Probleme anzeigen",
-    "showFewer": "Weniger anzeigen"
+    "showFewer": "Weniger anzeigen",
+    "subject": "Agenten",
+    "userLevelBody": "Installiere sie stattdessen systemweit:",
+    "emptyBody": "Installiere Hooks mit veilbridge hooks install <agent> - jeder Agent erscheint hier mit der Ebene, in der seine Hooks liegen.",
+    "uninstallTitle": "Hooks für {{agent}} deinstallieren?",
+    "uninstallBody": "Der Agent wird nicht mehr von Veilbridge geschützt, bis die Hooks erneut installiert sind.",
+    "managedNote": "Systemweite Hooks werden vom System verwaltet; Installieren, Reparieren und Deinstallieren auf Benutzerebene kann sie nicht überschreiben.",
+    "updateAsRoot": "Als root aktualisieren:",
+    "removeAsRoot": "Als root entfernen:"
   },
   "overview": {
     "agentsProtected": "Geschützte Agenten",
@@ -311,7 +322,32 @@
     "snippetWarning": "Gespeicherte Schnipsel bleiben im Klartext auf dieser Maschine.",
     "showReversible": "Umkehrbare Werte anzeigen",
     "displayLabel": "Auf dem Bildschirm angezeigt (nur Anzeige)",
-    "displayNote": "Diese Originale sind nur für Ihren Bildschirm und dürfen niemals an den Agenten gesendet werden; Geheimnisse und redigierte Werte werden nie wiederhergestellt."
+    "displayNote": "Diese Originale sind nur für Ihren Bildschirm und dürfen niemals an den Agenten gesendet werden; Geheimnisse und redigierte Werte werden nie wiederhergestellt.",
+    "text": "Text",
+    "textStats": "{{lines}} Zeilen · {{chars}} Zeichen",
+    "mode": "Modus",
+    "session": "Sitzung",
+    "idle": "Noch nichts geprüft. Führe aus, um den Text oben zu scannen oder zu bereinigen.",
+    "noDetectionsBody": "Es wurde nichts Geheimnisartiges oder Persönliches gefunden. Werte werden nie angezeigt - ob gefunden oder nicht.",
+    "detectionOne": "1 Treffer",
+    "detectionMany": "{{count}} Treffer",
+    "detectionsNote": "nur Beschreibungen - nie ein Wert",
+    "replacementOne": "1 Ersetzung",
+    "replacementMany": "{{count}} Ersetzungen",
+    "resultView": "Ergebnisansicht",
+    "originalMarked": "Original (ersetzte Stellen markiert)",
+    "sanitized": "Bereinigt",
+    "checkedLocally": "Lokal vom Daemon geprüft - nichts verlässt diese Maschine.",
+    "replacedWith": "Ersetzt durch {{placeholder}}",
+    "secretPlaceholder": "{{placeholder}}, Geheimnis-Platzhalter",
+    "clearHistory": "Verlauf löschen",
+    "historyEmpty": "Ausführungen erscheinen hier, neueste zuerst - die letzten 20 bleiben auf dieser Maschine.",
+    "deleteHistoryEntry": "Verlaufseintrag von {{time}} löschen",
+    "clearLibrary": "Bibliothek leeren",
+    "snippetsEmpty": "Benenne die aktuelle Eingabe und speichere sie hier - Schnipsel bleiben auf dieser Maschine.",
+    "charactersOne": "1 Zeichen",
+    "charactersMany": "{{count}} Zeichen",
+    "deleteSnippet": "Schnipsel {{name}} löschen"
   },
   "secrets": {
     "addSecret": "Geheimnis hinzufügen",
@@ -374,15 +410,37 @@
         "label": "schwärzen",
         "explanation": "Wird immer aus Antworten entfernt und nie wiederhergestellt."
       }
-    }
+    },
+    "subject": "Geheimnisse",
+    "tokensSubject": "gespeicherte Tokens",
+    "listsLabel": "Geheimnislisten",
+    "valuesNote": "Werte werden nie angezeigt - nur Namen und Metadaten. Der Daemon hat keinen Endpunkt, der einen Wert zurückgibt.",
+    "emptyBody": "Füge eines hinzu oder importiere eine .env-Datei - Geheimnisse erscheinen hier mit Namen, nie mit Wert.",
+    "tokensEmptyBody": "Tokens erscheinen hier, sobald ein Agent über Veilbridge läuft - nur Metadaten, nie ein Wert.",
+    "tokensLimitNote": "Der Daemon behält die 10.000 neuesten Zeilen. Nutze den Projektfilter, um die Liste einzugrenzen.",
+    "addDescription": "Der Wert geht in den lokalen Tresor und wird nie wieder angezeigt.",
+    "value": "Wert",
+    "valueHint": "Einmal gelesen und verschlüsselt gespeichert. Es wird nie wieder angezeigt.",
+    "path": "Pfad",
+    "directory": "Verzeichnis",
+    "discoverHeading": "Zugangsdateien finden",
+    "noCandidates": "Keine möglichen Zugangsdateien unter {{dir}}."
   },
   "activity": {
     "searchPlaceholder": "Ablehnungen durchsuchen",
     "live": "Live",
-    "updated": "Aktualisiert {{time}}"
+    "updated": "Aktualisiert {{time}}",
+    "subject": "Aktivität",
+    "listLabel": "Letzte Ablehnungen",
+    "emptyTitle": "Noch nichts abgelehnt",
+    "emptyBody": "Prompts, Dateien und Tool-Ergebnisse, die Veilbridge stoppt, erscheinen hier - nur Namen und Gründe, nie ein Wert."
   },
   "audit": {
-    "searchPlaceholder": "Audit-Zeilen durchsuchen"
+    "searchPlaceholder": "Audit-Zeilen durchsuchen",
+    "subject": "Audit-Zeilen",
+    "listLabel": "Audit-Zeilen",
+    "emptyTitle": "Noch keine Audit-Ereignisse",
+    "emptyBody": "Auth-Ereignisse und Ablehnungen erscheinen hier, neueste zuerst - nur Namen und Gründe, nie ein Wert."
   },
   "status": {
     "metrics": "Daemon-Metriken",

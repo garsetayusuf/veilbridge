@@ -48,23 +48,23 @@ function ActivityPage() {
 
       <Card className="overflow-hidden">
         {query.isPending ? (
-          <LoadingRows label="activity" />
+          <LoadingRows label={t('activity.subject')} />
         ) : query.data ? (
           <LinesList
             lines={query.data.lines}
-            listLabel="Recent refusals"
+            listLabel={t('activity.listLabel')}
             searchPlaceholder={i18n.t('activity.searchPlaceholder')}
             icon={<ShieldCheck className="size-5 text-muted-foreground" aria-hidden="true" />}
-            emptyTitle="Nothing refused yet"
-            emptyBody="Prompts, files and tool results that Veilbridge stops appear here - names and reasons only, never a value."
+            emptyTitle={t('activity.emptyTitle')}
+            emptyBody={t('activity.emptyBody')}
             emptyAction={
               <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-                Refresh
+                {t('common.refresh')}
               </Button>
             }
           />
         ) : (
-          <ErrorState error={query.error} subject="activity" onRetry={() => void query.refetch()} />
+          <ErrorState error={query.error} subject={t('activity.subject')} onRetry={() => void query.refetch()} />
         )}
       </Card>
     </div>

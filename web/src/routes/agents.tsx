@@ -19,9 +19,9 @@ import i18n from '@/lib/i18n'
 
 const headClass = 'px-4 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
 
-const layers: Record<'managed' | 'user', { tone: Tone; label: string }> = {
-  managed: { tone: 'success', label: 'System-wide' },
-  user: { tone: 'warning', label: 'User-level' },
+const layers: Record<'managed' | 'user', { tone: Tone; labelKey: string }> = {
+  managed: { tone: 'success', labelKey: 'agents.managed' },
+  user: { tone: 'warning', labelKey: 'agents.user' },
 }
 
 function AgentsPage() {
@@ -40,23 +40,24 @@ function AgentsPage() {
 
       {agents.some((agent) => agent.layer === 'user') ? (
         <Alert tone="info" title={i18n.t('agents.userLevelTitle')}>
-          Install them system-wide instead: <code className="font-mono text-[13px]">sudo veilbridge hooks install &lt;agent&gt; --managed</code>
+          {i18n.t('agents.userLevelBody')}{' '}
+          <code className="font-mono text-[13px]">sudo veilbridge hooks install &lt;agent&gt; --managed</code>
         </Alert>
       ) : null}
 
       <Card className="overflow-hidden">
         {query.isPending ? (
-          <LoadingRows label="agents" />
+          <LoadingRows label={i18n.t('agents.subject')} />
         ) : !query.data ? (
-          <ErrorState error={query.error} subject="agents" onRetry={() => void query.refetch()} />
+          <ErrorState error={query.error} subject={i18n.t('agents.subject')} onRetry={() => void query.refetch()} />
         ) : agents.length === 0 ? (
           <EmptyState
             icon={<Bot className="size-5 text-muted-foreground" aria-hidden="true" />}
             title={i18n.t('agents.emptyTitle')}
-            body="Install hooks with veilbridge hooks install <agent> - each agent appears here with the layer its hooks live in."
+            body={i18n.t('agents.emptyBody')}
             action={
               <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-                Refresh
+                {i18n.t('common.refresh')}
               </Button>
             }
           />
@@ -83,7 +84,9 @@ function AgentsPage() {
 }
 
 function AgentRow({ agent }: { agent: AgentEntry }) {
-  const layer = agent.layer ? layers[agent.layer] : { tone: 'neutral' as Tone, label: i18n.t('agents.notInstalled') }
+  const layer = agent.layer
+    ? { tone: layers[agent.layer].tone, label: i18n.t(layers[agent.layer].labelKey) }
+    : { tone: 'neutral' as Tone, label: i18n.t('agents.notInstalled') }
 
   return (
     <TableRow className="group hover:bg-surface-raised">
@@ -187,8 +190,8 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
         <Dialog
           open={confirmOpen}
           onClose={() => setConfirmOpen(false)}
-          title={`Uninstall hooks for ${agent.agent}?`}
-          description="The agent stops being protected by Veilbridge until hooks are installed again."
+          title={i18n.t('agents.uninstallTitle', { agent: agent.agent })}
+          description={i18n.t('agents.uninstallBody')}
         >
           <div className="flex justify-end gap-2">
             {/* data-autofocus: the Dialog focuses it on open, so a destructive confirm starts on cancel. */}
@@ -198,7 +201,7 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
               className={buttonVariants({ variant: 'outline' })}
               onClick={() => setConfirmOpen(false)}
             >
-              Cancel
+              {i18n.t('common.cancel')}
             </button>
             <Button
               variant="destructive"
@@ -207,7 +210,7 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
                 uninstall.mutate()
               }}
             >
-              Uninstall
+              {i18n.t('agents.uninstall')}
             </Button>
           </div>
         </Dialog>
@@ -220,15 +223,13 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
       <Button size="sm" variant="outline" disabled>
         {i18n.t('agents.repair')}
       </Button>
+      <p className="text-[13px] text-muted-foreground">{i18n.t('agents.managedNote')}</p>
       <p className="text-[13px] text-muted-foreground">
-        System-wide hooks are managed by the system; user-level install, repair and uninstall cannot override them.
-      </p>
-      <p className="text-[13px] text-muted-foreground">
-        Update as root:{' '}
+        {i18n.t('agents.updateAsRoot')}{' '}
         <code className="font-mono text-xs text-foreground">sudo veilbridge hooks install {agent.agent} --managed</code>
       </p>
       <p className="text-[13px] text-muted-foreground">
-        Remove as root:{' '}
+        {i18n.t('agents.removeAsRoot')}{' '}
         <code className="font-mono text-xs text-foreground">sudo veilbridge hooks uninstall {agent.agent} --managed</code>
       </p>
     </div>

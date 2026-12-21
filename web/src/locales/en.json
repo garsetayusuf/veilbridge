@@ -35,7 +35,9 @@
     "now": "now",
     "refresh": "Refresh",
     "jsonPayload": "JSON payload",
-    "viewJson": "View JSON payload"
+    "viewJson": "View JSON payload",
+    "countOf": "{{shown}} of {{total}}",
+    "none": "none"
   },
   "shell": {
     "nav": {
@@ -178,7 +180,8 @@
     "exampleLoaded": "Example loaded",
     "snippetLoaded": "Snippet loaded",
     "serviceInstalled": "Boot service installed.",
-    "serviceRemoved": "Boot service removed."
+    "serviceRemoved": "Boot service removed.",
+    "snippetSaved": "Snippet \"{{name}}\" saved."
   },
   "settings": {
     "account": "Account",
@@ -231,7 +234,15 @@
     "problemOne": "1 problem",
     "problemMany": "{{count}} problems",
     "showAll": "Show all {{count}} problems",
-    "showFewer": "Show fewer"
+    "showFewer": "Show fewer",
+    "subject": "agents",
+    "userLevelBody": "Install them system-wide instead:",
+    "emptyBody": "Install hooks with veilbridge hooks install <agent> - each agent appears here with the layer its hooks live in.",
+    "uninstallTitle": "Uninstall hooks for {{agent}}?",
+    "uninstallBody": "The agent stops being protected by Veilbridge until hooks are installed again.",
+    "managedNote": "System-wide hooks are managed by the system; user-level install, repair and uninstall cannot override them.",
+    "updateAsRoot": "Update as root:",
+    "removeAsRoot": "Remove as root:"
   },
   "overview": {
     "agentsProtected": "Agents protected",
@@ -311,7 +322,32 @@
     "snippetWarning": "Saved snippets stay on this machine in plain text.",
     "showReversible": "Show reversible values",
     "displayLabel": "Shown on screen (display only)",
-    "displayNote": "These originals are for your screen only and must never be sent to the agent; secrets and redacted values are never restored."
+    "displayNote": "These originals are for your screen only and must never be sent to the agent; secrets and redacted values are never restored.",
+    "text": "Text",
+    "textStats": "{{lines}} lines · {{chars}} chars",
+    "mode": "Mode",
+    "session": "Session",
+    "idle": "Nothing checked yet. Run to scan or sanitize the text above.",
+    "noDetectionsBody": "Nothing secret-shaped or personal was found. Values are never shown - found or not.",
+    "detectionOne": "1 detection",
+    "detectionMany": "{{count}} detections",
+    "detectionsNote": "descriptions only - never a value",
+    "replacementOne": "1 replacement",
+    "replacementMany": "{{count}} replacements",
+    "resultView": "Result view",
+    "originalMarked": "Original (replaced spans marked)",
+    "sanitized": "Sanitized",
+    "checkedLocally": "Checked locally by the daemon - nothing leaves this machine.",
+    "replacedWith": "Replaced with {{placeholder}}",
+    "secretPlaceholder": "{{placeholder}}, secret placeholder",
+    "clearHistory": "Clear history",
+    "historyEmpty": "Runs appear here, newest first - the last 20 are kept on this machine.",
+    "deleteHistoryEntry": "Delete history entry from {{time}}",
+    "clearLibrary": "Clear library",
+    "snippetsEmpty": "Name the current input and save it here - snippets stay on this machine.",
+    "charactersOne": "1 character",
+    "charactersMany": "{{count}} characters",
+    "deleteSnippet": "Delete snippet {{name}}"
   },
   "secrets": {
     "addSecret": "Add secret",
@@ -374,15 +410,37 @@
         "label": "redact",
         "explanation": "Always removed from responses and never restored."
       }
-    }
+    },
+    "subject": "secrets",
+    "tokensSubject": "stored tokens",
+    "listsLabel": "Secret lists",
+    "valuesNote": "Values are never shown - only names and metadata. The daemon has no endpoint that returns a value.",
+    "emptyBody": "Add one or import a .env file - secrets appear here by name, never by value.",
+    "tokensEmptyBody": "Tokens appear here after an agent runs through Veilbridge - metadata only, never a value.",
+    "tokensLimitNote": "The daemon keeps the 10,000 newest rows. Use the project filter to narrow the list.",
+    "addDescription": "The value goes to the local vault and is never shown again.",
+    "value": "Value",
+    "valueHint": "Read once and stored encrypted. It is never shown again.",
+    "path": "Path",
+    "directory": "Directory",
+    "discoverHeading": "Discover credential files",
+    "noCandidates": "No candidate credential files under {{dir}}."
   },
   "activity": {
     "searchPlaceholder": "Search refusals",
     "live": "Live",
-    "updated": "Updated {{time}}"
+    "updated": "Updated {{time}}",
+    "subject": "activity",
+    "listLabel": "Recent refusals",
+    "emptyTitle": "Nothing refused yet",
+    "emptyBody": "Prompts, files and tool results that Veilbridge stops appear here - names and reasons only, never a value."
   },
   "audit": {
-    "searchPlaceholder": "Search audit lines"
+    "searchPlaceholder": "Search audit lines",
+    "subject": "audit lines",
+    "listLabel": "Audit lines",
+    "emptyTitle": "No audit events yet",
+    "emptyBody": "Auth events and refusals appear here, newest first - names and reasons only, never a value."
   },
   "status": {
     "metrics": "Daemon metrics",

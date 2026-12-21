@@ -78,7 +78,7 @@ const GROUPS: { title: string; commands: [command: string, description: string][
         'veilbridge hooks install AGENT',
         'Install the hooks for an agent. Merged, idempotent, backed up once. --config-dir DIR picks another folder; --managed installs them system-wide, as root.',
       ],
-      ['veilbridge hooks uninstall AGENT', 'Remove exactly the hooks it added (--managed for the system-wide ones).'],
+      ['veilbridge hooks uninstall AGENT', 'Remove exactly the hooks it added (--managed for the system-wide ones), plus its backup and an emptied settings file; on a terminal it asks first whether to keep them.'],
       [
         'veilbridge hooks check AGENT',
         "Check that an agent's hooks are installed, intact and not switched off. Exits 1 if not.",
@@ -104,7 +104,7 @@ const GROUPS: { title: string; commands: [command: string, description: string][
         'veilbridge mcp install AGENT',
         'Register the MCP server with an agent (all seven). Also takes claude-desktop and vscode, whose apps are unmeasured.',
       ],
-      ['veilbridge mcp remove AGENT', 'Remove the MCP registration from an agent\u2019s file, leaving everything else in it.'],
+      ['veilbridge mcp remove AGENT', 'Remove the MCP registration from an agent\u2019s file, leaving everything else in it as it was (no empty maps).'],
       [
         'veilbridge skill install AGENT',
         'Tell an agent to use the MCP tool for files that may hold credentials (a skill for Claude Code, a rule for Cursor, a marked block for the others). AGENT may also be agents or all.',

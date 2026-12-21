@@ -94,8 +94,8 @@ Every command has the form `veilbridge <command> [--home DIR]`. `--home` (or `$V
 | --- | --- |
 | `doctor` | Checks home folder permissions, the daemon, the boot service and every agent's hooks, and prints the command that fixes each problem. Exits 1 on a failure |
 | `status [--json]` | A fast, read-only snapshot: daemon, boot service, dashboard, vault counts, sessions, policy state, pending approvals, recent refusals and each agent's hook state. `--json` prints one object with `"schema": 1`. It never starts or repairs anything; `doctor` does that |
-| `hooks install AGENT` | Installs the hooks into the agent's settings. Merged, idempotent, backed up once. `--config-dir DIR` picks another folder. `--managed` (as root) installs them system-wide so the agent cannot switch them off |
-| `hooks uninstall AGENT` | Removes exactly the hooks it added (`--managed` for the system-wide ones) |
+| `hooks install AGENT` | Installs the hooks into the agent's settings. Merged, idempotent, backed up once. `--config-dir DIR` picks another folder and exports it to the agent in its own variable, so the agent reads the same one. `--managed` (as root) installs them system-wide so the agent cannot switch them off |
+| `hooks uninstall AGENT` | Removes exactly the hooks it added (`--managed` for the system-wide ones), plus its backup and an emptied settings file; on a terminal it asks first whether to keep them |
 | `hooks check AGENT` | Checks the hooks are installed, intact and not switched off. Exits 1 if not |
 | `service install\|uninstall\|status` | Starts the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS. `--no-activate` writes the file and stops |
 | `update [--check] [--version TAG] [--base-url URL] [--dest PATH] [--restart]` | Replaces the binary with a published release, checksum-verified against `SHASUMS256.txt`. Linux only (x86_64 and aarch64). See the flags below |
@@ -135,7 +135,7 @@ printf %s "$OPENAI_API_KEY" | veilbridge secret add OPENAI_API_KEY
 | --- | --- |
 | `run AGENT [-- ARGS]` | Checks the hooks, starts the agent with credentials removed from its environment, starts the gateway, egress proxy and dashboard for the run where the agent supports them, re-checks the hooks while it runs, and scrubs registered secrets from recent transcripts after it exits |
 | `shell` | The same environment scrubbing for a shell, for agents Veilbridge has no hooks for. `--no-dashboard` and `--no-gateway` turn those off |
-| `mcp install AGENT` / `mcp remove AGENT` | Registers or removes the MCP server. Also accepts `claude-desktop` and `vscode`, whose registration is written but whose apps are unmeasured |
+| `mcp install AGENT` / `mcp remove AGENT` | Registers or removes the MCP server; `remove` leaves its file exactly as it was. Also accepts `claude-desktop` and `vscode`, whose registration is written but whose apps are unmeasured |
 | `skill install AGENT` / `skill remove AGENT` | Tells an agent to use the MCP tool for files that may hold credentials. `AGENT` may also be `agents` (the shared `~/.agents` folder) or `all`. Optional: hooks enforce, this only saves wasted turns |
 
 `run` takes the same agent ids and aliases, and also any other program, whose environment it scrubs but whose hooks it cannot check.
@@ -208,7 +208,7 @@ There is no `restore` command for agents, on purpose.
 Every command ends by saying what happened, and scripts can branch on it:
 
 - **`0`, it worked.** Nothing to do.
-- **`1`, it worked but found something.** `scan` found secrets, or `hooks check`/`doctor` found a problem to fix.
+- **`1`, it worked but found something.** `scan` found secrets, `hooks check`/`doctor` found a problem to fix, or `status` found no daemon running.
 - **`2`, it did not work.** Bad input, the daemon is not running, or `run` refused to start (missing hooks, or a secret in the agent's arguments). The message on stderr names the cause.
 - **`3`, `run` stopped the agent on purpose**, because its hooks changed while it ran.
 

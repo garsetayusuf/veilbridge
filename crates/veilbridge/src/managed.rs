@@ -694,11 +694,6 @@ mod tests {
         let real_omp = d.path().join("real-omp");
         std::fs::write(&real_omp, "#!/bin/sh\n").unwrap();
         install_omp_with(&p, Path::new("/bin/sh"), &real_omp).unwrap();
-        // The tests mean a private folder; the umask must not decide the result.
-        for dir in [&p.system_dir, &p.managed_dir] {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
-        }
         // No other omp on PATH in this temp layout: resolution must parse the wrapper.
         let resolved = resolve_real_omp(&p.system_dir).expect("the wrapper names the real program");
         assert_eq!(resolved, real_omp);
@@ -711,6 +706,11 @@ mod tests {
         let real_omp = d.path().join("real-omp");
         std::fs::write(&real_omp, "#!/bin/sh\n").unwrap();
         install_omp_with(&p, Path::new("/bin/sh"), &real_omp).unwrap();
+        // The tests mean a private folder; the umask must not decide the result.
+        for dir in [&p.system_dir, &p.managed_dir] {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
         let w = crate::integrity::Where { config_dir: d.path().join("user"), paths: p, project: d.path().to_path_buf() };
         let v = crate::integrity::check("omp", &w);
         assert_eq!(v.layer, Some(crate::integrity::Layer::Managed));

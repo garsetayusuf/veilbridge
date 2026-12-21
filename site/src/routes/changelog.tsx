@@ -9,6 +9,7 @@ export const Route = createFileRoute('/changelog')({
 })
 
 const VERSION_071 = 'v0.7.1'
+const VERSION_080 = 'v0.8.0'
 const VERSION_078 = 'v0.7.8'
 const VERSION_077 = 'v0.7.7'
 const VERSION_076 = 'v0.7.6'
@@ -144,13 +145,38 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
+        <section aria-labelledby="v0-8-0" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-8-0" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_080}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Latest
+            </Badge>
+            <time dateTime="2026-12-21" className="font-mono text-xs text-faint">
+              2026-12-21
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            Rule-based recognition for unknown secrets, names and addresses, with gated enforcement, plus the audit and
+            localization fixes.
+          </p>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-[26px] text-muted-foreground marker:text-faint">
+            <li>scan --explain names the rule behind each detection, and the pii_sensitivity policy key selects per-kind thresholds (never from the project layer).</li>
+            <li>Report-only keyword, header, Basic-auth, flag and AWS-proximity rules; Basic auth, password flags and the AWS key are enforced where the gate is met, with a per-rule kill switch.</li>
+            <li>Credential files can be registered at hooks install and run (project by default, names-only preview, secret remove as undo).</li>
+            <li>Rule-based name and address recognition in English, Indonesian and German, shadow by default until the precision gate passes; evasion-resistant (zero-width, homoglyphs, wrapping, base64).</li>
+            <li>Dashboard pages fully localized, Secrets rows use a menu, and the audit's factual and prose findings are fixed.</li>
+          </ul>
+        </section>
+
         <section aria-labelledby="v0-7-8" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="v0-7-8" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION_078}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
-              Latest
+              Stable
             </Badge>
             <time dateTime="2026-12-20" className="font-mono text-xs text-faint">
               2026-12-20

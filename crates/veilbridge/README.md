@@ -2,7 +2,7 @@
 
 The daemon and its command line. `veilbridge serve daemon` runs the long-lived process that holds your secrets; most other commands are clients that talk to it over a private local socket.
 
-> Early release (`v0.7.8`). With hooks installed it keeps registered secrets out of prompts and tool output for seven coding agents, and a launcher keeps them out of the agent's environment. The numbers below were measured in Docker with scripted tool calls.
+> Early release (`v0.8.0`). With hooks installed it keeps registered secrets out of prompts and tool output for seven coding agents, and a launcher keeps them out of the agent's environment. The numbers below were measured in Docker with scripted tool calls.
 >
 > A provider gateway sanitizes whole model requests, and `veilbridge run` also starts an egress proxy: an allowlist of hosts plus plain-HTTP body scanning apply, and hooks deny a shell command that visibly posts a credential file. On Linux, Landlock file sealing keeps the daemon's key, vault and policy files unreadable to the launched agent.
 >
@@ -204,7 +204,7 @@ The hooks are what enforce, and they work whether or not the agent cooperates. `
 
 ## Installing
 
-The current stable release is `v0.7.8` (Linux x86_64 and aarch64); `v0.1.0-alpha.1` was the first public pre-release. The repository's installer verifies the download's SHA-256 checksum against the release's `SHASUMS256.txt` and puts `veilbridge` in `~/.local/bin` (`VEILBRIDGE_PREFIX` overrides the folder). The latest release can be installed with:
+The current stable release is `v0.8.0` (Linux x86_64 and aarch64); `v0.1.0-alpha.1` was the first public pre-release. The repository's installer verifies the download's SHA-256 checksum against the release's `SHASUMS256.txt` and puts `veilbridge` in `~/.local/bin` (`VEILBRIDGE_PREFIX` overrides the folder). The latest release can be installed with:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh

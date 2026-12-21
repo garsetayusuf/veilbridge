@@ -6,6 +6,12 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-21
+
+### Fixed
+
+- **A rewritten broker command is allowed only where no one can be asked to confirm.** After 0.7.6 a rewrite answered `ask`, which headless runs (and the harness's broker scenario) turn into a denial. It now answers `allow` only in `bypassPermissions` mode, where the user already waived confirmations, and keeps `ask` in every mode that can prompt (default, plan, acceptEdits, auto, dontAsk). The 0.7.6 security property is unchanged.
+
 ### Fixed
 
 - **A broker rewrite runs again under `bypassPermissions`:** since 0.7.6 the PreToolUse rewrite answered `ask`, which Claude Code turns into a denial wherever nobody can answer a prompt (headless `-p`, the canary harness), so a command carrying a placeholder never reached the broker. The ask stays in every mode that can prompt; only `bypassPermissions`, where the user has already waived confirmations, answers `allow`.
@@ -547,7 +553,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.8.1
 [0.8.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.8.0
 [0.7.8]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.8
 [0.7.7]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.7

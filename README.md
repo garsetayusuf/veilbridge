@@ -94,10 +94,10 @@ Every command has the form `veilbridge <command> [--home DIR]`. `--home` (or `$V
 | --- | --- |
 | `doctor` | Checks home folder permissions, the daemon, the boot service and every agent's hooks, and prints the command that fixes each problem. Exits 1 on a failure |
 | `status [--json]` | A fast, read-only snapshot: daemon, boot service, dashboard, vault counts, sessions, policy state, pending approvals, recent refusals and each agent's hook state. `--json` prints one object with `"schema": 1`. It never starts or repairs anything; `doctor` does that |
-| `hooks install AGENT` | Installs the hooks into the agent's settings. Merged, idempotent, backed up once. `--config-dir DIR` picks another folder and exports it to the agent in its own variable, so the agent reads the same one. `--managed` (as root) installs them system-wide so the agent cannot switch them off |
+| `hooks install AGENT` | Installs the hooks into the agent's settings. Merged, idempotent, backed up once. `--config-dir DIR` picks another folder and exports it to the agent in its own variable, so the agent reads the same one. `--managed` (as root) installs them system-wide so the agent cannot switch them off, with `--system-dir`/`--managed-dir` choosing where |
 | `hooks uninstall AGENT` | Removes exactly the hooks it added (`--managed` for the system-wide ones), plus its backup and an emptied settings file; on a terminal it asks first whether to keep them |
 | `hooks check AGENT` | Checks the hooks are installed, intact and not switched off. Exits 1 if not |
-| `service install\|uninstall\|status` | Starts the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS. `--no-activate` writes the file and stops |
+| `service install\|uninstall\|status` | Starts the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS. `--no-activate` writes the file and stops; `--dir DIR` writes it elsewhere |
 | `update [--check] [--version TAG] [--base-url URL] [--dest PATH] [--restart]` | Replaces the binary with a published release, checksum-verified against `SHASUMS256.txt`. Linux only (x86_64 and aarch64). See the flags below |
 | `uninstall` | Removes Veilbridge from every agent on this machine - the hooks, the MCP registration and the skill - asking first (on a terminal) whether to keep the agents' settings files and backups. The daemon, its boot service and your secrets in the home folder are left alone |
 
@@ -216,6 +216,8 @@ There is no `restore` command for agents, on purpose.
 | `VEILBRIDGE_VERSION` | Release tag for the installer and `update` (default latest) |
 | `VEILBRIDGE_PREFIX` | Installer folder (default `~/.local/bin`) |
 | `VEILBRIDGE_BASE_URL` | Mirror URL for the installer and `update` |
+| `VEILBRIDGE_SYSTEM_DIR` | System hook folder the checks read (default per agent, `/etc/...`; for tests and packaging) |
+| `VEILBRIDGE_MANAGED_DIR` | System-wide hook program folder (default `/opt/veilbridge/managed`) |
 
 ## Dashboard
 
@@ -239,7 +241,7 @@ A loopback-only console on `http://127.0.0.1:8666` (`veilbridge serve dashboard`
 | `/etc/veilbridge/policy.d/*.toml` | Managed policy layer (every key enforced, root-owned) |
 | `~/.veilbridge/dashboard-account.json` | Dashboard account (Argon2 hash, 0600) |
 
-Environment: `VEILBRIDGE_HOME`, `VEILBRIDGE_SESSION`, `VEILBRIDGE_APPROVAL_TIMEOUT_SECS` (default 120 s), and for the installer `VEILBRIDGE_VERSION`, `VEILBRIDGE_PREFIX`, `VEILBRIDGE_BASE_URL` (also read by `veilbridge update`).
+Environment: `VEILBRIDGE_HOME`, `VEILBRIDGE_SESSION`, `VEILBRIDGE_APPROVAL_TIMEOUT_SECS` (default 120 s), and for the installer `VEILBRIDGE_VERSION`, `VEILBRIDGE_PREFIX`, `VEILBRIDGE_BASE_URL` (also read by `veilbridge update`), plus `VEILBRIDGE_SYSTEM_DIR` and `VEILBRIDGE_MANAGED_DIR` to point the integrity checks at other folders.
 
 **Policy keys**
 

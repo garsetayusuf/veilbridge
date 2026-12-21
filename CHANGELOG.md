@@ -6,6 +6,13 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ## [Unreleased]
 
+### Fixed
+
+- **The tests pass on macOS and under any umask.** The update tests assert the documented Linux-only refusal off Linux instead of unwrapping, and the managed-hook tests set their folders private instead of inheriting the umask (they failed with umask 0002).
+- **Cursor's hook file is restored exactly.** The install keeps a one-time backup, and the uninstall puts the original back when the only difference is the version key it added (and removes the file when nothing is left).
+- **The system and managed folders can be pointed elsewhere** with `VEILBRIDGE_SYSTEM_DIR` and `VEILBRIDGE_MANAGED_DIR`, so the integrity checks are testable on a machine that has real system-wide hooks.
+- **The READMEs document every flag and environment variable** the golden help tree lists (`--system-dir`, `--managed-dir`, `--dir`, and the two folder variables).
+
 ## [0.8.2] - 2026-12-21
 
 ### Added

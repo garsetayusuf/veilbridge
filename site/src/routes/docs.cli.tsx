@@ -76,7 +76,7 @@ const GROUPS: { title: string; commands: [command: string, description: string][
     commands: [
       [
         'veilbridge hooks install AGENT',
-        'Install the hooks for an agent. Merged, idempotent, backed up once. --config-dir DIR picks another folder; --managed installs them system-wide, as root.',
+        'Install the hooks for an agent. Merged, idempotent, backed up once. --config-dir DIR picks another folder and exports it to the agent in its own variable; --managed installs them system-wide, as root, with --system-dir/--managed-dir choosing where.',
       ],
       ['veilbridge hooks uninstall AGENT', 'Remove exactly the hooks it added (--managed for the system-wide ones), plus its backup and an emptied settings file; on a terminal it asks first whether to keep them.'],
       [
@@ -143,7 +143,7 @@ const GROUPS: { title: string; commands: [command: string, description: string][
       ],
       [
         'veilbridge service install|uninstall|status',
-        'Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS.',
+        'Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS. --no-activate writes the file only; --dir DIR writes it elsewhere.',
       ],
       [
         'veilbridge dashboard reset-password',

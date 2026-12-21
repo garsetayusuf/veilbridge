@@ -373,8 +373,8 @@ function ScanResults({ detections, onSave }: { detections: Detection[]; onSave: 
         </TableHeader>
         <TableBody>
           {detections.map((detection, index) => (
-            <TableRow key={`${index}-${detection.start}-${detection.kind}`} className="hover:bg-surface-raised">
-              <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-[13px]">{detection.kind}</TableCell>
+            <TableRow key={`${index}-${detection.start}-${detection.kind}`} className="group hover:bg-surface-raised">
+              <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-[13px] group-hover:bg-surface-raised">{detection.kind}</TableCell>
               <TableCell className="max-w-72 px-4 font-mono text-[13px] whitespace-normal text-muted-foreground">
                 {detection.detail}
               </TableCell>

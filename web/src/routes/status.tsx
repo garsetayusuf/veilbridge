@@ -293,8 +293,8 @@ function AgentsCard({
             {agents.map((agent) => {
               const layer = agent.layer ? layers[agent.layer] : null
               return (
-                <TableRow key={agent.agent} className="h-12 hover:bg-surface-raised">
-                  <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-[13px]">{agent.agent}</TableCell>
+                <TableRow key={agent.agent} className="group h-12 hover:bg-surface-raised">
+                  <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-[13px] group-hover:bg-surface-raised">{agent.agent}</TableCell>
                   <TableCell className="px-4">
                     <StatusBadge tone={layer?.tone ?? 'neutral'}>
                       {layer ? t(layer.labelKey) : t('agents.notInstalled')}

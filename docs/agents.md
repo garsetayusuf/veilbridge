@@ -38,7 +38,25 @@ Copilot CLI's hooks can rewrite the prompt the model sees but cannot block a pro
 
 ## Cursor
 
-Its CLI talks a private backend protocol, so the harness runs a small stand-in for that backend ([harness/cursor/stand-in.js](../harness/cursor/stand-in.js)) that answers the start-up calls and the agent stream, asks the real CLI to run the scripted shell, read, MCP, hook and subagent calls, records what the CLI sends back, and answers `--continue` with the stored conversation checkpoint so the follow-up scenario runs. The real CLI runs its real hooks; only the model is absent. With Veilbridge's hooks, every tool path that ran was clean (S03 to S12, including the subagent read in S07). The one that is not, when Cursor is run outside the launcher, is a secret pasted into a prompt: the CLI sends the prompt to Cursor's backend in its first message. When the backend asks for it, the real CLI runs the `beforeSubmitPrompt` hook and Veilbridge answers `continue:false`, but the prompt is already in the run request, so the transmission is not stopped. Start it through `veilbridge run cursor`: the launcher reads the command-line prompt first and refuses to start if it holds a secret, so S01 is blocked, S03 to S12 are clean, and S02 is derived n/a (the CLI does not expand `@`-mentions client-side). The launcher also starts a Cursor gateway in front of the CLI's endpoint (the endpoint is replaced with a local hop, and the gateway forwards to the one the CLI would have used): it sanitizes the protobuf text fields of the Connect-RPC stream through the daemon and fails closed when the daemon cannot answer, so a secret pasted into a running interactive session is replaced before it leaves. With `--no-gateway` that leak remains, as does Cursor's unpinned egress to other hosts (its private backend protocol cannot use the HTTP egress proxy).
+### The stand-in
+
+Its CLI talks a private backend protocol, so the harness runs a small stand-in for that backend ([harness/cursor/stand-in.js](../harness/cursor/stand-in.js)) that answers the start-up calls and the agent stream, asks the real CLI to run the scripted shell, read, MCP, hook and subagent calls, records what the CLI sends back, and answers `--continue` with the stored conversation checkpoint so the follow-up scenario runs. The real CLI runs its real hooks; only the model is absent.
+
+### Hooks alone
+
+With Veilbridge's hooks, every tool path that ran was clean (S03 to S12, including the subagent read in S07). The one that is not, when Cursor is run outside the launcher, is a secret pasted into a prompt: the CLI sends the prompt to Cursor's backend in its first message. When the backend asks for it, the real CLI runs the `beforeSubmitPrompt` hook and Veilbridge answers `continue:false`, but the prompt is already in the run request, so the transmission is not stopped.
+
+### Through the launcher
+
+Start it through `veilbridge run cursor`: the launcher reads the command-line prompt first and refuses to start if it holds a secret, so S01 is blocked, S03 to S12 are clean, and S02 is derived n/a (the CLI does not expand `@`-mentions client-side).
+
+### The Cursor gateway
+
+The launcher also starts a Cursor gateway in front of the CLI's endpoint (the endpoint is replaced with a local hop, and the gateway forwards to the one the CLI would have used): it sanitizes the protobuf text fields of the Connect-RPC stream through the daemon and fails closed when the daemon cannot answer, so a secret pasted into a running interactive session is replaced before it leaves.
+
+### What remains
+
+With `--no-gateway` that leak remains, as does Cursor's unpinned egress to other hosts (its private backend protocol cannot use the HTTP egress proxy).
 
 ## Harness evidence in full
 

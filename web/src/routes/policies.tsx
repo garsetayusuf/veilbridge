@@ -224,11 +224,11 @@ function PolicyReadModel() {
             {groups.map((group) => (
               <TableBody key={group.key}>
                 {group.entries.map((entry, index) => (
-                  <TableRow key={`${group.key}-${entry.source}-${index}`} className="h-12 hover:bg-surface-raised">
+                  <TableRow key={`${group.key}-${entry.source}-${index}`} className="group h-12 hover:bg-surface-raised">
                     {index === 0 ? (
                       <TableCell
                         rowSpan={group.entries.length}
-                        className="sticky left-0 z-10 bg-card px-4 align-top font-mono text-[13px]"
+                        className="sticky left-0 z-10 bg-card px-4 align-top font-mono text-[13px] group-hover:bg-surface-raised"
                       >
                         {group.key}
                       </TableCell>

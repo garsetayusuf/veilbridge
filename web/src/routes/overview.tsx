@@ -377,8 +377,8 @@ function RecentActivity({
               const entry = parseLine(line)
               const decision = entry.event ? decisionTones[entry.event] : undefined
               return (
-                <TableRow key={`${index}-${line}`} className="h-12 hover:bg-surface-raised">
-                  <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-xs text-faint">{entry.time}</TableCell>
+                <TableRow key={`${index}-${line}`} className="group h-12 hover:bg-surface-raised">
+                  <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-xs text-faint group-hover:bg-surface-raised">{entry.time}</TableCell>
                   <TableCell className="px-4 font-mono text-[13px]">{entry.agent ?? '-'}</TableCell>
                   <TableCell className="px-4 text-[13px] text-muted-foreground">{entry.event ?? '-'}</TableCell>
                   <TableCell className="px-4">

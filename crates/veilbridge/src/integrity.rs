@@ -403,6 +403,12 @@ fn codex(w: &Where) -> Verdict {
 
 #[cfg(test)]
 mod tests {
+    /// The tests mean a private folder; create_dir_all would otherwise inherit the umask.
+    fn private(dir: &std::path::Path) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
     use super::*;
 
     #[test]
@@ -410,7 +416,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let paths = managed::Paths { system_dir: d.path().join("etc"), managed_dir: d.path().join("managed") };
         std::fs::create_dir_all(&paths.system_dir).unwrap();
+        private(&paths.system_dir);
         managed::install_opencode(&paths, Path::new("/bin/sh")).unwrap();
+        private(&paths.system_dir);
+        private(&paths.managed_dir);
         let w = Where { config_dir: d.path().join("user"), paths, project: d.path().to_path_buf() };
         let v = check("opencode", &w);
         assert_eq!(v.layer, Some(Layer::Managed));
@@ -422,7 +431,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let paths = managed::Paths { system_dir: d.path().join("etc"), managed_dir: d.path().join("managed") };
         std::fs::create_dir_all(&paths.system_dir).unwrap();
+        private(&paths.system_dir);
         managed::install_gemini(&paths, Path::new("/bin/sh")).unwrap();
+        private(&paths.system_dir);
+        private(&paths.managed_dir);
         let w = Where { config_dir: d.path().join("user"), paths, project: d.path().to_path_buf() };
         let v = check("gemini-cli", &w);
         assert_eq!(v.layer, Some(Layer::Managed));

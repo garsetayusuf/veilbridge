@@ -205,7 +205,15 @@ mod tests {
 
     #[test]
     fn release_urls_follow_the_installers_layout() {
-        let (asset, sums) = release_urls("latest", "https://example.test/releases").unwrap();
+        let (asset, sums) = match release_urls("latest", "https://example.test/releases") {
+            Ok(urls) => urls,
+            Err(e) => {
+                // Off Linux the release URLs are refused by design; the message names the platform.
+                assert!(!cfg!(target_os = "linux"), "{e}");
+                assert!(e.to_string().contains("runs on Linux only"), "{e}");
+                return;
+            }
+        };
         let target = target().unwrap();
         assert_eq!(asset, format!("https://example.test/releases/latest/download/veilbridge-{target}.tar.gz"));
         assert_eq!(sums, "https://example.test/releases/latest/download/SHASUMS256.txt");

@@ -129,16 +129,17 @@ pub fn remove_cursor_hooks(file: &Path, ours: &str, cleanup: bool) -> Result<usi
         }
         hooks.retain(|_, v| v.as_array().is_none_or(|a| !a.is_empty()));
     }
-    if removed > 0 && cleanup {
-        if let Some(root) = root.as_object_mut() {
-            // Tidy up: an empty hooks object, and the version-only shell the install made, go.
-            if root.get("hooks").and_then(Value::as_object).is_some_and(|h| h.is_empty()) {
-                root.remove("hooks");
-            }
-            if root.is_empty() || (root.len() == 1 && root.contains_key("version")) {
-                std::fs::remove_file(file)?;
-                return Ok(removed);
-            }
+    if removed > 0
+        && cleanup
+        && let Some(root) = root.as_object_mut()
+    {
+        // Tidy up: an empty hooks object, and the version-only shell the install made, go.
+        if root.get("hooks").and_then(Value::as_object).is_some_and(|h| h.is_empty()) {
+            root.remove("hooks");
+        }
+        if root.is_empty() || (root.len() == 1 && root.contains_key("version")) {
+            std::fs::remove_file(file)?;
+            return Ok(removed);
         }
     }
     write_settings(file, &root)?;

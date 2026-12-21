@@ -6,6 +6,20 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-21
+
+### Added
+
+- **`veilbridge uninstall`:** removes Veilbridge from every agent on this machine - the hooks, the MCP registration and the skill. On a terminal it asks once whether to keep the agents' settings files and backups; scripts and the dashboard get the cleanup. The daemon, its boot service and the vault are left alone.
+
+### Fixed
+
+- **Removing an MCP server leaves the file as it was.** `mcp remove` prunes the empty maps it created and removes the file when its last server goes, for the generic JSON path and for Claude Code's `.claude.json`.
+- **`hooks uninstall` takes its leftovers with it.** It removes the backup it made and the settings file when nothing of the user's is left, tidies Cursor's version-only file, and asks on a terminal whether to keep them.
+- **OpenCode's default config folder follows `XDG_CONFIG_HOME` when it is set.**
+- **`run --config-dir` exports that folder to the agent in its own variable** (`OPENCODE_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, ...), so the hooks it checked are the ones the agent loads. A live OpenCode run showed the raw key reaching the model when the two disagreed.
+- **The docs no longer explain exit codes:** the help footer, both READMEs and the CLI page drop the list; the `hook` note stays.
+
 ## [0.8.1] - 2026-12-21
 
 ### Fixed
@@ -553,7 +567,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.8.2
 [0.8.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.8.1
 [0.8.0]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.8.0
 [0.7.8]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.7.8

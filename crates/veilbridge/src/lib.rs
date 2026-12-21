@@ -3,8 +3,7 @@
 //! `veilbridge serve daemon` runs the long-lived process that holds the secrets. Every
 //! other command is a client that connects to it over a private local socket.
 //!
-//! Exit codes: 0 when it worked, 1 when it worked but found something, 2 when it did not work (the
-//! message says why), and 3 when the launcher stopped an agent whose hooks changed.
+//! Veilbridge: keep secrets and personal data on this machine while using AI coding agents.
 
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
@@ -52,7 +51,7 @@ Quick start:
   veilbridge run claude-code
 ";
 
-/// The command groups and the exit codes, shown after the options by `--help`. The
+/// The command groups shown after the options by `--help`. The
 /// hidden `hook` command (agents run it) is left out on purpose. Kept in sync with the
 /// enum by `grouped_help_lists_every_command`.
 const HELP_FOOTER: &str = "\
@@ -62,13 +61,7 @@ Commands (each has its own --help; `veilbridge help <command>` prints it):
   Text tools:   scan, sanitize, scrub, display
   Broker:       exec, approvals
   Processes:    serve, service, dashboard
-  Maintenance:  update
-
-Exit codes (what happened):
-  0  it worked
-  1  it worked but found something (scan found secrets, or a check found a problem)
-  2  it did not work; the message above says why
-  3  run stopped the agent because its hooks changed";
+  Maintenance:  update";
 
 /// Keep secrets and personal data on this machine while using AI coding agents.
 #[derive(Parser)]

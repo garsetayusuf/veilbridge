@@ -203,15 +203,6 @@ There is no `restore` command for agents, on purpose.
 | `serve mcp` | The MCP server. The agent starts it |
 | `hook AGENT [EVENT]` | What an agent runs on each event. You do not call it yourself. Refusals are appended to `denials.log` in the home folder, which is where to look when an agent shows only a bare error |
 
-### Exit codes
-
-Every command ends by saying what happened, and scripts can branch on it:
-
-- **`0`, it worked.** Nothing to do.
-- **`1`, it worked but found something.** `scan` found secrets, `hooks check`/`doctor` found a problem to fix, or `status` found no daemon running.
-- **`2`, it did not work.** Bad input, the daemon is not running, or `run` refused to start (missing hooks, or a secret in the agent's arguments). The message on stderr names the cause.
-- **`3`, `run` stopped the agent on purpose**, because its hooks changed while it ran.
-
 `veilbridge hook` is not for humans: it answers in each agent's own protocol, an allow or a block (a JSON decision or exit 2, depending on the agent).
 
 ### Environment variables

@@ -101,6 +101,12 @@ fn install_copilot(file: &Path, exe: &Path, home: &Path) -> Result<usize> {
 /// same file holds the user's own hooks, so entries are merged in by command.
 pub fn merge_cursor_hooks(file: &Path, commands: &[(&str, String)], ours: &str) -> Result<usize> {
     let mut root = read_settings(file)?;
+    if file.exists() {
+        let backup = file.with_extension("json.veilbridge-backup");
+        if !backup.exists() {
+            std::fs::copy(file, &backup).with_context(|| format!("cannot back up {}", file.display()))?;
+        }
+    }
     root.as_object_mut().expect("checked to be an object").entry("version").or_insert_with(|| json!(1));
     let hooks = root.as_object_mut().expect("object").entry("hooks").or_insert_with(|| json!({}));
     let hooks = hooks.as_object_mut().context("\"hooks\" in the hooks file is not an object")?;
@@ -129,18 +135,33 @@ pub fn remove_cursor_hooks(file: &Path, ours: &str, cleanup: bool) -> Result<usi
         }
         hooks.retain(|_, v| v.as_array().is_none_or(|a| !a.is_empty()));
     }
-    if removed > 0
-        && cleanup
-        && let Some(root) = root.as_object_mut()
-    {
-        // Tidy up: an empty hooks object, and the version-only shell the install made, go.
-        if root.get("hooks").and_then(Value::as_object).is_some_and(|h| h.is_empty()) {
-            root.remove("hooks");
+    if removed > 0 && cleanup {
+        let backup = file.with_extension("json.veilbridge-backup");
+        let original = std::fs::read_to_string(&backup).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        if let Some(root) = root.as_object_mut() {
+            // Tidy up: an empty hooks object goes.
+            if root.get("hooks").and_then(Value::as_object).is_some_and(|h| h.is_empty()) {
+                root.remove("hooks");
+            }
+            // The install added "version" to a file that had none; put the original back exactly.
+            if let Some(original) = &original {
+                let mut without_version = root.clone();
+                if without_version.get("version") == Some(&json!(1)) && original.get("version").is_none() {
+                    without_version.remove("version");
+                }
+                if Value::Object(without_version) == *original {
+                    write_settings(file, original)?;
+                    let _ = std::fs::remove_file(&backup);
+                    return Ok(removed);
+                }
+            }
+            if root.is_empty() || (root.len() == 1 && root.contains_key("version")) {
+                std::fs::remove_file(file)?;
+                let _ = std::fs::remove_file(&backup);
+                return Ok(removed);
+            }
         }
-        if root.is_empty() || (root.len() == 1 && root.contains_key("version")) {
-            std::fs::remove_file(file)?;
-            return Ok(removed);
-        }
+        let _ = std::fs::remove_file(&backup);
     }
     write_settings(file, &root)?;
     Ok(removed)

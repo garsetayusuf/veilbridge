@@ -1033,7 +1033,12 @@ fn agents_lists_all_seven_and_the_installed_one() {
     // An empty HOME, so the other agents cannot find the real user's hooks.
     let user_home = dir.path().join("user");
     std::fs::create_dir_all(&user_home).unwrap();
-    let dashboard = start_dashboard_with(&home, &[("HOME", user_home.to_str().unwrap()), ("CLAUDE_CONFIG_DIR", cfg.to_str().unwrap())]);
+    // Empty system folders, so a machine with real system-wide hooks does not answer for the others.
+    let sys = dir.path().join("sys");
+    let managed = dir.path().join("managed");
+    std::fs::create_dir_all(&sys).unwrap();
+    std::fs::create_dir_all(&managed).unwrap();
+    let dashboard = start_dashboard_with(&home, &[("HOME", user_home.to_str().unwrap()), ("CLAUDE_CONFIG_DIR", cfg.to_str().unwrap()), ("VEILBRIDGE_SYSTEM_DIR", sys.to_str().unwrap()), ("VEILBRIDGE_MANAGED_DIR", managed.to_str().unwrap())]);
     let auth = bearer(&dashboard.token);
     // The token and Host rules apply here too.
     let (status, _) = request(dashboard.port, "/api/agents", &[]);

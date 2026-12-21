@@ -1034,7 +1034,7 @@ fn hook_request(headers: &HeaderMap, body: &Bytes) -> Result<HooksRequest, Respo
 /// Install the agent's user-level hooks, the same code path as
 /// `veilbridge hooks install <agent>`; this runs as the dashboard's user.
 fn managed_overrides(agent: &str) -> Option<Response> {
-    if !crate::managed_hooks_active(agent, None, Path::new("/opt/veilbridge/managed")) {
+    if !crate::managed_hooks_active(agent, None, crate::default_managed_dir().as_path()) {
         return None;
     }
     Some(error(
@@ -1153,7 +1153,7 @@ async fn api_doctor(State(state): State<Arc<AppState>>) -> Response {
     {
         let home = state.home.clone();
         // On a blocking thread: the checks start programs and must not stall the server.
-        match tokio::task::spawn_blocking(move || crate::doctor_lines(&home, Path::new("/opt/veilbridge/managed"))).await {
+        match tokio::task::spawn_blocking(move || crate::doctor_lines(&home, crate::default_managed_dir().as_path())).await {
             Ok(Ok(lines)) => Json(serde_json::json!({ "lines": lines.iter().map(line_json).collect::<Vec<_>>() })).into_response(),
             Ok(Err(e)) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}")),
             Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
@@ -1268,7 +1268,7 @@ async fn blocking<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 's
 fn agents_report() -> Vec<serde_json::Value> {
     use crate::integrity::Layer;
     // The same folders `hooks check` and the launcher use.
-    let managed_dir = PathBuf::from("/opt/veilbridge/managed");
+    let managed_dir = crate::default_managed_dir();
     AGENTS
         .iter()
         .map(|agent| {

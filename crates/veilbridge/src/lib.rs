@@ -804,7 +804,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         #[cfg(unix)]
         Command::Doctor => {
-            let lines = doctor_lines(&home, &PathBuf::from("/opt/veilbridge/managed"))?;
+            let lines = doctor_lines(&home, &default_managed_dir())?;
             let (text, bad) = doctor::render(&lines);
             print!("{text}");
             Ok(if bad { ExitCode::from(1) } else { ExitCode::SUCCESS })
@@ -1177,7 +1177,13 @@ fn read_input(input: &str) -> Result<String> {
 /// The settings file for an agent's hooks.
 /// Where an agent reads system-wide policy from, unless the caller said.
 fn system_dir_for(agent: &str, given: Option<PathBuf>) -> Result<PathBuf> {
-    Ok(given.unwrap_or_else(|| match agent {
+    if let Some(dir) = given {
+        return Ok(dir);
+    }
+    if let Some(dir) = std::env::var_os("VEILBRIDGE_SYSTEM_DIR") {
+        return Ok(PathBuf::from(dir));
+    }
+    Ok(match agent {
         "claude-code" if cfg!(target_os = "macos") => PathBuf::from("/Library/Application Support/ClaudeCode"),
         "claude-code" => PathBuf::from("/etc/claude-code"),
         "gemini-cli" if cfg!(target_os = "macos") => PathBuf::from("/Library/Application Support/GeminiCli"),
@@ -1189,7 +1195,7 @@ fn system_dir_for(agent: &str, given: Option<PathBuf>) -> Result<PathBuf> {
         "opencode" => PathBuf::from("/etc/opencode"),
         "omp" => PathBuf::from("/usr/local/bin"),
         _ => PathBuf::from("/etc/codex"),
-    }))
+    })
 }
 
 /// True when system-wide (managed) hooks are installed for `agent`. User-level
@@ -1306,6 +1312,11 @@ fn keep_settings(settings: &Path) -> Result<bool> {
         return Ok(false);
     }
     ask_keep(&format!("the settings file and backup for {}", settings.display()))
+}
+
+/// Where the system-wide hook program and wrappers live, unless the folder is given.
+pub fn default_managed_dir() -> PathBuf {
+    PathBuf::from(std::env::var_os("VEILBRIDGE_MANAGED_DIR").unwrap_or_else(|| "/opt/veilbridge/managed".into()))
 }
 
 /// The folder an agent keeps its own files in.

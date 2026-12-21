@@ -6,6 +6,10 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ## [Unreleased]
 
+### Fixed
+
+- **A broker rewrite runs again under `bypassPermissions`:** since 0.7.6 the PreToolUse rewrite answered `ask`, which Claude Code turns into a denial wherever nobody can answer a prompt (headless `-p`, the canary harness), so a command carrying a placeholder never reached the broker. The ask stays in every mode that can prompt; only `bypassPermissions`, where the user has already waived confirmations, answers `allow`.
+
 ## [0.8.0] - 2026-12-21
 
 Rule-based recognition for unknown secrets, names and addresses, with gated enforcement, plus the audit and localization fixes.

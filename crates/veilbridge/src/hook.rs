@@ -133,6 +133,8 @@ pub fn handle_for_with(agent: Agent, event_hint: Option<&str>, raw: &str, daemon
     let session = event.get("session_id").and_then(Value::as_str).unwrap_or("unknown-session").to_string();
     let project = event.get("cwd").and_then(Value::as_str).unwrap_or("unknown-project").to_string();
     let event_name = event.get("hook_event_name").and_then(Value::as_str);
+    // Claude Code's permission mode for this session, when the event carries it.
+    let permission_mode = event.get("permission_mode").and_then(Value::as_str);
     // What a failure answer should call this event: the payload's own name first (Gemini
     // CLI installs pass none on the command line), then the command line's hint.
     let named = event_name.or(event_hint);
@@ -142,7 +144,7 @@ pub fn handle_for_with(agent: Agent, event_hint: Option<&str>, raw: &str, daemon
             None => undecodable(agent, named, "a prompt event had no prompt"),
         },
         Some("PreToolUse" | "BeforeTool") => match event.get("tool_input") {
-            Some(input) => on_pre_tool(agent, input, event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, daemon),
+            Some(input) => on_pre_tool(agent, input, event.get("tool_name").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, permission_mode, daemon),
             None => undecodable(agent, named, "a tool event had no tool_input"),
         },
         Some("BeforeModel") if agent == Agent::Gemini => match event.get("llm_request") {
@@ -330,7 +332,7 @@ fn dumps_environment(words: &[&str]) -> bool {
     words.iter().any(|w| *w == "printenv" || (w.starts_with("/proc/") && w.ends_with("/environ")))
 }
 
-fn on_pre_tool(agent: Agent, input: &Value, tool: &str, project: &str, session: &str, daemon: &mut dyn Daemon) -> HookResult {
+fn on_pre_tool(agent: Agent, input: &Value, tool: &str, project: &str, session: &str, permission_mode: Option<&str>, daemon: &mut dyn Daemon) -> HookResult {
     if let Some(reason) = crate::tamper::refusal(tool, input) {
         return agent.deny_tool(reason);
     }
@@ -371,10 +373,14 @@ fn on_pre_tool(agent: Agent, input: &Value, tool: &str, project: &str, session: 
                 if let Some(obj) = updated.as_object_mut() {
                     obj.insert("command".into(), Value::String(rewritten));
                     // "ask", not "allow": the rewrite restores real values inside the whole
-                    // command, so the user must still confirm what will run.
+                    // command, so the user must still confirm what will run. A bypassPermissions
+                    // session has already waived every confirmation and a -p run has no one to
+                    // answer an ask, so there it would only turn the broker into a refusal:
+                    // keep the allow. Every other mode keeps the ask.
+                    let decision = if permission_mode == Some("bypassPermissions") { "allow" } else { "ask" };
                     return HookResult::json(json!({ "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",
-                        "permissionDecision": "ask",
+                        "permissionDecision": decision,
                         "permissionDecisionReason": "Veilbridge restores the placeholders in this command through the broker; confirm it before it runs.",
                         "updatedInput": updated
                     } }));
@@ -521,7 +527,7 @@ fn handle_cursor(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon, shim: 
             let Some(input) = v.get("tool_input") else { return undecodable(agent, event, "a tool event had no tool_input") };
             // A command that would send a credential away stays denied: the secret would
             // leave before any output sanitizing could happen.
-            let r = on_pre_tool(agent, input, tool, &project, &session, daemon);
+            let r = on_pre_tool(agent, input, tool, &project, &session, None, daemon);
             if r.stdout.is_some() {
                 return r;
             }
@@ -718,7 +724,7 @@ fn handle_shim(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon, shim: Op
         Some("preTool") => match v.get("args") {
             Some(args) => {
                 let mut args = args.clone();
-                let r = on_pre_tool(agent, &args, v.get("tool").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, daemon);
+                let r = on_pre_tool(agent, &args, v.get("tool").and_then(Value::as_str).unwrap_or("a tool"), &project, &session, None, daemon);
                 if r.stdout.is_some() {
                     return r;
                 }
@@ -804,7 +810,7 @@ fn handle_copilot(event: Option<&str>, v: &Value, daemon: &mut dyn Daemon) -> Ho
             }
         }
         Some("preToolUse") => match v.get("toolArgs") {
-            Some(args) => on_pre_tool(agent, args, v.get("toolName").and_then(Value::as_str).unwrap_or("a tool"), &project, "", daemon),
+            Some(args) => on_pre_tool(agent, args, v.get("toolName").and_then(Value::as_str).unwrap_or("a tool"), &project, "", None, daemon),
             None => undecodable(agent, event, "a tool event had no toolArgs"),
         },
         Some("postToolUse") => {
@@ -1334,6 +1340,19 @@ mod mention_tests {
         assert_eq!(decision, "ask", "{out}");
         assert!(out["hookSpecificOutput"]["updatedInput"]["command"].as_str().unwrap().contains("exec --session"), "{out}");
         assert!(!marker.exists(), "the hook must not run the command");
+    }
+
+    #[test]
+    fn a_rewrite_in_bypass_mode_is_allowed_because_no_one_can_answer_an_ask() {
+        for (mode, want) in [("bypassPermissions", "allow"), ("dontAsk", "ask"), ("default", "ask")] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut d = daemon(dir.path());
+            assert!(matches!(d.0.handle(Body::Sanitize { project: "/work".into(), session: "s".into(), text: format!("key is {KEY}") }), Outcome::Ok { .. }));
+            let event = json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/work", "permission_mode": mode, "tool_name": "Bash", "tool_input": {"command": "echo <S1>"}}).to_string();
+            let out = handle(&event, &mut d).stdout.expect("a rewritten input");
+            assert_eq!(out["hookSpecificOutput"]["permissionDecision"], want, "{mode}: {out}");
+            assert!(out["hookSpecificOutput"]["updatedInput"]["command"].as_str().unwrap().contains("exec --session"), "{mode}: {out}");
+        }
     }
 
     #[test]

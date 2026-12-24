@@ -186,17 +186,17 @@ pub fn render_system_shim(agent: &str, program: &Path) -> String {
 /// its own and never edits the user's.
 fn install_shim(agent: &str, file: &Path, exe: &Path, home: &Path) -> Result<usize> {
     if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
+        std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     }
     let tmp = file.with_extension("js.veilbridge-tmp");
-    std::fs::write(&tmp, render_shim(agent, exe, home))?;
-    std::fs::rename(&tmp, file)?;
+    std::fs::write(&tmp, render_shim(agent, exe, home)).with_context(|| format!("cannot write {}", tmp.display()))?;
+    std::fs::rename(&tmp, file).with_context(|| format!("cannot replace {}", file.display()))?;
     // OpenCode 1.x reads `plugin/`, 2.x reads `plugins/`; the one file serves both.
     if let Some(v2) = opencode_v2_path(agent, file) {
         if let Some(dir) = v2.parent() {
-            std::fs::create_dir_all(dir)?;
+            std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
         }
-        std::fs::copy(file, &v2)?;
+        std::fs::copy(file, &v2).with_context(|| format!("cannot write {}", v2.display()))?;
     }
     Ok(1)
 }
@@ -283,11 +283,11 @@ fn read_settings(path: &Path) -> Result<Value> {
 /// Write through a temporary file and rename, so a crash never leaves half a settings file.
 fn write_settings(path: &Path, value: &Value) -> Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     }
     let tmp = path.with_extension("json.veilbridge-tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(value)? + "\n")?;
-    std::fs::rename(&tmp, path)?;
+    std::fs::write(&tmp, serde_json::to_string_pretty(value)? + "\n").with_context(|| format!("cannot write {}", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("cannot replace {}", path.display()))?;
     Ok(())
 }
 

@@ -746,11 +746,32 @@ fn run_exports_the_config_dir_to_the_agent() {
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     let home = dir.path().join("home");
+    let sys = dir.path().join("sys");
+    let managed = dir.path().join("managed");
+    // The hooks are installed in that folder, as a real setup has them.
+    let i = Command::new(BIN)
+        .arg("--home")
+        .arg(&home)
+        .args(["hooks", "install", "opencode", "--config-dir"])
+        .arg(&cfg)
+        .arg("--system-dir")
+        .arg(&sys)
+        .arg("--managed-dir")
+        .arg(&managed)
+        .env("VEILBRIDGE_OPENCODE_MAJOR", "1")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(code(&i), 0, "{}", err(&i));
     let o = Command::new(BIN)
         .arg("--home")
         .arg(&home)
         .args(["run", "--config-dir"])
         .arg(&cfg)
+        .args(["--system-dir"])
+        .arg(&sys)
+        .args(["--managed-dir"])
+        .arg(&managed)
         .args(["--allow-unprotected", "--no-gateway", "--no-dashboard", "opencode"])
         .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()))
         .env("VEILBRIDGE_OPENCODE_MAJOR", "1")

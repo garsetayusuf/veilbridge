@@ -156,6 +156,9 @@ fn egress_proxy_env_is_set_for_claude() {
         .arg(&cfg)
         .arg("claude")
         .env("PATH", path_with(&bin))
+        // The merge is what is tested, so start from nothing instead of the shell's own value.
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
         .output()
         .unwrap();
     let out = String::from_utf8_lossy(&o.stdout).to_string();

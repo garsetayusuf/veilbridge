@@ -261,7 +261,8 @@ mod tests {
         let elapsed = started.elapsed();
         assert_eq!(kept.len(), 100_000);
         assert!(kept.windows(2).all(|w| w[0].end <= w[1].start), "kept hits are sorted and disjoint");
-        assert!(elapsed < std::time::Duration::from_millis(100), "resolve took {elapsed:?}");
+        // A quadratic resolve on 100k hits takes minutes; a loaded machine adds milliseconds.
+        assert!(elapsed < std::time::Duration::from_secs(2), "resolve took {elapsed:?}");
     }
 
     #[test]

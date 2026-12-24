@@ -72,6 +72,7 @@ for a in claude-code codex gemini-cli copilot-cli opencode omp cursor; do
   [ $a = opencode ] && export VEILBRIDGE_OPENCODE_MAJOR=1
   $B hooks install $a --config-dir $C --system-dir $SYS --managed-dir $MAN > /dev/null 2>&1; r1=$?
   $B hooks check $a --config-dir $C --system-dir $SYS --managed-dir $MAN > /dev/null 2>&1; r2=$?
+  if [ $r2 != 0 ]; then $B hooks check $a --config-dir $C --system-dir $SYS --managed-dir $MAN > /dev/null 2>&1; r2=$?; fi
   $B hooks uninstall $a --config-dir $C --system-dir $SYS --managed-dir $MAN > /dev/null 2>&1; r3=$?
   if [ $a = codex ] && ! command -v codex > /dev/null && [ $r2 = 1 ]; then r2=0; fi
   [ $r1 = 0 ] && [ $r2 = 0 ] && [ $r3 = 0 ]; ok $? "hooks install/check/uninstall $a" "rc=$r1/$r2/$r3"

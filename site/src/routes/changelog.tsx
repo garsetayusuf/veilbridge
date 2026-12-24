@@ -9,6 +9,7 @@ export const Route = createFileRoute('/changelog')({
 })
 
 const VERSION_071 = 'v0.7.1'
+const VERSION_083 = 'v0.8.3'
 const VERSION_082 = 'v0.8.2'
 const VERSION_081 = 'v0.8.1'
 const VERSION_080 = 'v0.8.0'
@@ -147,13 +148,30 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
+        <section aria-labelledby="v0-8-3" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-8-3" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_083}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Latest
+            </Badge>
+            <time dateTime="2026-12-24" className="font-mono text-xs text-faint">
+              2026-12-24
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            A global uninstall, exact cleanup, and docs that stop explaining exit codes.
+          </p>
+        </section>
+
         <section aria-labelledby="v0-8-2" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="v0-8-2" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION_082}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
-              Latest
+              Stable
             </Badge>
             <time dateTime="2026-12-21" className="font-mono text-xs text-faint">
               2026-12-21

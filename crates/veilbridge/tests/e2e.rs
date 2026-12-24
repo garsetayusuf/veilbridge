@@ -730,6 +730,39 @@ fn every_baseline_help_screen_keeps_its_commands_and_options() {
 }
 
 #[test]
+fn run_exports_the_config_dir_to_the_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("cfg");
+    let bin = dir.path().join("bin");
+    let seen = dir.path().join("seen.txt");
+    std::fs::create_dir_all(&cfg).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    // A stand-in opencode that records the variable Veilbridge must hand it.
+    let fake = bin.join("opencode");
+    std::fs::write(&fake, format!("#!/bin/sh\necho \"OPENCODE_CONFIG_DIR=$OPENCODE_CONFIG_DIR\" > {}\n", seen.display())).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let home = dir.path().join("home");
+    let o = Command::new(BIN)
+        .arg("--home")
+        .arg(&home)
+        .args(["run", "--config-dir"])
+        .arg(&cfg)
+        .args(["--allow-unprotected", "--no-gateway", "--no-dashboard", "opencode"])
+        .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()))
+        .env("VEILBRIDGE_OPENCODE_MAJOR", "1")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let text = std::fs::read_to_string(&seen).unwrap();
+    assert_eq!(text.trim(), format!("OPENCODE_CONFIG_DIR={}", cfg.display()), "the agent did not get the config dir");
+}
+
+#[test]
 fn uninstall_cleans_every_agent_from_an_isolated_home() {
     fn walk(dir: &Path) -> Vec<PathBuf> {
         let mut found = Vec::new();

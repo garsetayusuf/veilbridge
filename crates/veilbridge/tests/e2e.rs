@@ -734,7 +734,11 @@ fn run_exports_the_config_dir_to_the_agent() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("cfg");
     let bin = dir.path().join("bin");
-    let seen = dir.path().join("seen.txt");
+    // The project folder is the run's writable set under file sealing, so the stand-in
+    // writes its record there.
+    let project = dir.path().join("proj");
+    std::fs::create_dir_all(&project).unwrap();
+    let seen = project.join("seen.txt");
     std::fs::create_dir_all(&cfg).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
     // A stand-in opencode that records the variable Veilbridge must hand it.
@@ -775,6 +779,7 @@ fn run_exports_the_config_dir_to_the_agent() {
         .args(["--allow-unprotected", "--no-gateway", "--no-dashboard", "opencode"])
         .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()))
         .env("VEILBRIDGE_OPENCODE_MAJOR", "1")
+        .current_dir(&project)
         .stdin(Stdio::null())
         .output()
         .unwrap();

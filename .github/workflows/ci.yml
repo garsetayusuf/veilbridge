@@ -20,6 +20,28 @@ jobs:
               cargo test -p vb-ipc -p vb-vault -p vb-core -p vb-detect -p vb-registry -p vb-canary -p veilbridge &&
               cargo clippy -p vb-ipc -p vb-vault -p vb-core -p vb-detect -p vb-registry -p vb-canary -p veilbridge --all-targets -- -D warnings'
 
+  native:
+    # The same suite natively on both systems, plus every command and flag.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --release -p veilbridge
+      - name: Workspace tests
+        run: cargo test --workspace --no-fail-fast
+      - name: Tests under a permissive umask
+        if: runner.os == 'Linux'
+        run: |
+          umask 0002
+          cargo test -p veilbridge --no-fail-fast
+      - name: Every command and flag
+        run: bash scripts/cli-surface.sh target/release/veilbridge
+
   frontend:
     runs-on: ubuntu-latest
     steps:

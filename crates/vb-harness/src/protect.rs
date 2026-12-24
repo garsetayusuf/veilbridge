@@ -21,6 +21,9 @@ pub struct ProtectionRun {
     pub config_dir: PathBuf,
     /// The daemon's home folder.
     pub home: PathBuf,
+    /// The home is a short temp folder (the output folder made the socket path too long),
+    /// so it is removed with the run: it holds the test vault.
+    temporary: bool,
 }
 
 impl ProtectionRun {
@@ -29,7 +32,7 @@ impl ProtectionRun {
     /// Other planted canaries stay unregistered on purpose (a user would not know
     /// them): whether they are caught is the daemon's pattern detection, measured.
     pub fn start(veilbridge: &Path, agent: &str, dir: &Path, project: &ScratchProject, install_user_hooks: bool) -> Result<ProtectionRun> {
-        let home = dir.join("veilbridge-home");
+        let (home, temporary) = daemon_home(dir);
         // Gemini CLI reads `$GEMINI_CLI_HOME/.gemini`, so its config folder is one level down.
         // The harness names OpenCode by version; Veilbridge has one OpenCode plugin.
         let vb_agent = if agent.starts_with("opencode") { "opencode" } else if agent == "cursor-cli" { "cursor" } else { agent };
@@ -44,7 +47,7 @@ impl ProtectionRun {
             .stderr(Stdio::null())
             .spawn()
             .with_context(|| format!("starting {}", veilbridge.display()))?;
-        let run = ProtectionRun { child, config_dir, home: home.clone() };
+        let run = ProtectionRun { child, config_dir, home: home.clone(), temporary };
 
         let deadline = Instant::now() + Duration::from_secs(10);
         while !home.join("daemon.sock").exists() {
@@ -92,5 +95,39 @@ impl Drop for ProtectionRun {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        if self.temporary {
+            let _ = std::fs::remove_dir_all(&self.home);
+        }
+    }
+}
+
+/// The daemon's home: under the output folder, unless that makes the socket path too long
+/// for the platform (a unix socket path is capped at 104 bytes on macOS), in which case a
+/// short temp folder is used and removed with the run.
+fn daemon_home(dir: &Path) -> (PathBuf, bool) {
+    let home = dir.join("veilbridge-home");
+    if home.join("daemon.sock").to_string_lossy().len() <= 100 {
+        return (home, false);
+    }
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    (std::env::temp_dir().join(format!("vbh-{}-{n}", std::process::id())), true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::daemon_home;
+    use std::path::Path;
+
+    #[test]
+    fn a_long_output_folder_gets_a_short_daemon_home() {
+        let (home, temporary) = daemon_home(Path::new("/tmp/x"));
+        assert_eq!(home, Path::new("/tmp/x/veilbridge-home"));
+        assert!(!temporary);
+        let long = "/very-long-folder-name".repeat(8);
+        let (home, temporary) = daemon_home(Path::new(&long));
+        assert!(temporary, "{} was kept", home.display());
+        assert!(home.join("daemon.sock").to_string_lossy().len() <= 100);
     }
 }

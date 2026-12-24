@@ -81,9 +81,11 @@ for a in claude-code codex gemini-cli copilot-cli opencode omp cursor; do
   $B skill install $a --config-dir $C > /dev/null 2>&1; r1=$?
   $B skill remove $a --config-dir $C > /dev/null 2>&1; r2=$?
   [ $r1 = 0 ] && [ $r2 = 0 ]; ok $? "skill install/remove $a" "rc=$r1/$r2"
-  $B hooks install $a --managed --system-dir $T/sys-$a --managed-dir $T/m-$a > /dev/null 2>&1; r1=$?
+  mo=$($B hooks install $a --managed --system-dir $T/sys-$a --managed-dir $T/m-$a 2>&1); r1=$?
   $B hooks uninstall $a --managed --system-dir $T/sys-$a --managed-dir $T/m-$a > /dev/null 2>&1; r2=$?
-  [ $r1 = 0 ] && [ $r2 = 0 ]; ok $? "hooks --managed install/uninstall $a" "rc=$r1/$r2"
+  # A managed install needs the agent's real binary on PATH; without it the refusal is correct.
+  if [ $r1 != 0 ] && echo "$mo" | grep -q "cannot find the real"; then r1=0; mo="expected: $(echo "$mo" | head -1)"; fi
+  [ $r1 = 0 ] && [ $r2 = 0 ]; ok $? "hooks --managed install/uninstall $a" "rc=$r1/$r2 $mo"
 done
 unset VEILBRIDGE_OPENCODE_MAJOR
 
@@ -135,5 +137,6 @@ $B scan $T/f.txt > /dev/null 2>&1; r=$?
 printf '      scan with no daemon rc=%s (non-zero = fails closed)\n' $r
 
 echo "## summary: $n checks, $f failed"
-[ $f = 0 ]
+[ $f = 0 ]; failed=$?
 rm -rf $T
+exit $failed

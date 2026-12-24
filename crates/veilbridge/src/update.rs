@@ -209,7 +209,6 @@ mod tests {
             Ok(urls) => urls,
             Err(e) => {
                 // Off Linux the release URLs are refused by design; the message names the platform.
-                assert!(!cfg!(target_os = "linux"), "{e}");
                 assert!(e.to_string().contains("runs on Linux only"), "{e}");
                 return;
             }

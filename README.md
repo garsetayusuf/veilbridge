@@ -30,7 +30,7 @@ The model sees `<S1>`, never the secret.
 curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh
 ```
 
-The installer verifies the release's SHA-256 checksum against `SHASUMS256.txt` and puts `veilbridge` in `~/.local/bin` (`VEILBRIDGE_PREFIX` overrides). Linux x86_64/aarch64 only. Pre-releases must be pinned with `VEILBRIDGE_VERSION`; `v0.8.3` is the current stable release.
+The installer verifies the release's SHA-256 checksum against `SHASUMS256.txt` and puts `veilbridge` in `~/.local/bin` (`VEILBRIDGE_PREFIX` overrides). Linux x86_64/aarch64 installs the release binary; on macOS it builds the same source instead (needs Rust and git). Pre-releases must be pinned with `VEILBRIDGE_VERSION`; `v0.8.3` is the current stable release.
 
 Then check the setup and start your first agent:
 

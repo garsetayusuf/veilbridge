@@ -52,8 +52,8 @@ progress_build() {
   manifest=$1
   total=$(cargo metadata --format-version 1 --manifest-path "$manifest" 2>/dev/null | grep -o '"id":"' | wc -l | tr -d ' ')
   if [ ! -t 2 ]; then
-    say "building from source..."
-    cargo build --release --manifest-path "$manifest" -p veilbridge
+    # The caller already said what is happening; keep the log free of cargo's crate lines.
+    cargo build --quiet --release --manifest-path "$manifest" -p veilbridge
     return $?
   fi
   cargo build --release --manifest-path "$manifest" -p veilbridge \

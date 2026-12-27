@@ -29,7 +29,7 @@ import { CONTAINER } from '@/lib/layout'
 import { EASE } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 
-const INSTALL_URL = 'https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh'
+const INSTALL_URL = 'https://veilbridge.seri.my.id/install.sh'
 const PRERELEASE = 'v0.1.0-beta.1'
 const INSTALL_COMMAND = `curl -fsSL ${INSTALL_URL} | sh`
 // GitHub's "latest" serves the stable release; pre-releases have to be pinned by tag.
@@ -406,7 +406,7 @@ function Install() {
           Install
         </h2>
         <p className="mx-auto mt-2 max-w-[65ch] text-sm leading-[22px] text-muted-foreground">
-          v0.8.3 is out on GitHub Releases and installs on Linux (x86_64 or aarch64), or builds from source on macOS.
+          v0.8.4 is out on GitHub Releases and installs on Linux (x86_64 or aarch64), or builds from source on macOS.
         </p>
         <CodeBlock className="mx-auto mt-6 max-w-[640px] text-left">
           <CodeBlockHeader className="border-b border-border pb-2">

@@ -6,6 +6,23 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-28
+
+### Added
+
+- **Install on macOS from the same script:** `install.sh` builds the source with cargo (needs Rust and git) instead of refusing; `veilbridge update` says plainly that no published binary exists for macOS and to build from source.
+- **A one-line progress bar in the installer:** terminal-wide, with a percentage and a bar, for the download and the source build; non-terminal output stays quiet, without cargo's crate lines.
+
+### Changed
+
+- **The installer puts `veilbridge` in `~/.veilbridge/bin`** and adds that absolute path to PATH in the shell files it finds (zsh, bash, fish), prints the reload command for your shell, and notes an older copy in `~/.local/bin`.
+- **CI runs the whole suite natively on macOS and Linux**, repeats it under umask 0002 on Linux, exercises every command and flag with `scripts/cli-surface.sh`, and holds line coverage at 77%.
+
+### Fixed
+
+- **`veilbridge uninstall` and `hooks uninstall` leave a settings file exactly as it was when they removed nothing from it.**
+- **Timing tests no longer fail on a loaded machine**, and the egress-proxy test starts from an empty `NO_PROXY` instead of inheriting one.
+
 ## [0.8.3] - 2026-12-24
 
 ### Added
@@ -589,7 +606,8 @@ First public pre-release. Linux x86_64 and aarch64 only. Early development — d
 - The installer `install.sh` (platform check, SHA-256 verification against the release's `SHASUMS256.txt`, install to `~/.local/bin` by default, `VEILBRIDGE_VERSION` to pin a release) and the GitHub release workflow that builds the dashboard, embeds it in the binary, and publishes Linux x86_64/aarch64 tarballs with checksums. Pre-releases are published as GitHub pre-releases, so they must be pinned with `VEILBRIDGE_VERSION`.
 - The canary harness (`vb-harness`) and its committed baselines for measuring what an agent leaks.
 
-[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.8.3...HEAD
+[Unreleased]: https://github.com/garsetayusuf/veilbridge/compare/v0.8.4...HEAD
+[0.8.4]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.8.4
 [0.8.3]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.8.3
 [0.8.2]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.8.2
 [0.8.1]: https://github.com/garsetayusuf/veilbridge/releases/tag/v0.8.1

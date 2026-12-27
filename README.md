@@ -10,7 +10,7 @@ Swap secrets for placeholders before they reach the model.
 </div>
 
 > [!WARNING]
-> **Early development - `v0.8.3`. Do not rely on it with real secrets yet.**
+> **Early development - `v0.8.4`. Do not rely on it with real secrets yet.**
 > **Shown:** on the command-line versions of seven coding agents, on Linux, in Docker, a fixed set of planted fake secrets did not get through in any test scenario that ran ([evidence matrix](harness/README.md#evidence-matrix)).
 > **Not shown:** the desktop apps, macOS and Windows runtime baselines, a live model choosing its own tools, and secrets in forms the tests did not plant.
 > One known hole: a secret pasted into an interactive Cursor prompt when Cursor runs outside `veilbridge run` or with `--no-gateway` (its hooks run after the backend has it). Every limit: [Limits](#limits).
@@ -30,7 +30,7 @@ The model sees `<S1>`, never the secret.
 curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh
 ```
 
-The installer verifies the release's SHA-256 checksum against `SHASUMS256.txt` and puts `veilbridge` in `~/.veilbridge/bin` (`VEILBRIDGE_PREFIX` overrides) and adds it to PATH in the shell files it finds (zsh, bash, fish). Linux x86_64/aarch64 installs the release binary; on macOS it builds the same source instead (needs Rust and git). Pre-releases must be pinned with `VEILBRIDGE_VERSION`; `v0.8.3` is the current stable release.
+The installer puts `veilbridge` in `~/.veilbridge/bin` (`VEILBRIDGE_PREFIX` overrides) and adds that absolute path to PATH in the shell files it finds (zsh, bash, fish), then prints the command to reload your shell. Linux x86_64/aarch64 downloads the release binary and verifies its SHA-256 checksum against `SHASUMS256.txt`; on macOS it builds the same source instead (needs Rust and git). It is also served at https://veilbridge.seri.my.id/install.sh. Pre-releases must be pinned with `VEILBRIDGE_VERSION`; `v0.8.4` is the current stable release.
 
 Then check the setup and start your first agent:
 

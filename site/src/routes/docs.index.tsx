@@ -9,7 +9,7 @@ export const Route = createFileRoute('/docs/')({
   head: () => ({ meta: [{ title: 'Docs - Veilbridge' }, { name: 'description', content: 'Veilbridge documentation: what it is, quick start and common questions.' }] }),
 })
 
-const INSTALL_URL = 'https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh'
+const INSTALL_URL = 'https://veilbridge.seri.my.id/install.sh'
 const PRERELEASE = 'v0.1.0-beta.1'
 const INSTALL_COMMAND = `curl -fsSL ${INSTALL_URL} | sh`
 
@@ -92,16 +92,19 @@ function DocsOverview() {
 
       <DocH2 id="quick-start">Quick start</DocH2>
       <DocP>
-        <InlineCode>v0.8.3</InlineCode> is out on GitHub Releases and installs on Linux (x86_64 or aarch64), or builds from source on macOS:
+        <InlineCode>v0.8.4</InlineCode> is out on GitHub Releases and installs on Linux (x86_64 or aarch64), or builds from source on macOS:
       </DocP>
       <CommandBlock label="install" command={INSTALL_COMMAND} />
       <DocP>
-        GitHub&apos;s latest skips pre-releases; pin one with <InlineCode>VEILBRIDGE_VERSION</InlineCode> (for example
-        <InlineCode>VEILBRIDGE_VERSION={PRERELEASE}</InlineCode>).
+        It installs into <InlineCode>~/.veilbridge/bin</InlineCode>, adds that absolute path to PATH in the shell files
+        it finds (zsh, bash, fish) and prints the command to reload your shell. On macOS it builds the same source
+        (needs Rust and git). GitHub&apos;s latest skips pre-releases; pin one with{' '}
+        <InlineCode>VEILBRIDGE_VERSION</InlineCode> (for example <InlineCode>VEILBRIDGE_VERSION={PRERELEASE}</InlineCode>).
       </DocP>
       <DocP>
         To update an installed copy in place, run <InlineCode>veilbridge update</InlineCode>: it downloads the release,
-        verifies its checksum and replaces the binary atomically (Linux x86_64/aarch64, like the installer).{' '}
+        verifies its checksum and replaces the binary atomically (published for Linux x86_64/aarch64; on macOS install
+        from source instead).{' '}
         <InlineCode>veilbridge update --check</InlineCode> only reports the available version, and{' '}
         <InlineCode>--version TAG</InlineCode> pins a release (pre-releases must be named).
       </DocP>

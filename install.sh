@@ -20,6 +20,99 @@ BASE="${VEILBRIDGE_BASE_URL:-https://github.com/$REPO/releases}"
 say() { printf '%s\n' "$*" >&2; }
 die() { say "veilbridge install: $*"; exit 1; }
 
+# Terminal width, from 40 columns up.
+width() {
+  w=$(tput cols 2>/dev/null || true)
+  [ -n "$w" ] || w=$(stty size 2>/dev/null | awk '{print $2}')
+  [ -n "$w" ] || w=80
+  [ "$w" -ge 40 ] || w=40
+  printf '%s' "$w"
+}
+
+# One line that updates in place: label [====----] 42% detail.
+draw() {
+  w=$(width)
+  pct=$2; [ "$pct" -le 100 ] || pct=100; [ "$pct" -ge 0 ] || pct=0
+  head="$1  "; detail=" $3"
+  cells=$((w - ${#head} - ${#detail} - 6))
+  [ "$cells" -ge 10 ] || cells=10
+  filled=$((cells * pct / 100))
+  bar=""; i=0
+  while [ $i -lt $cells ]; do
+    if [ $i -lt $filled ]; then bar="$bar="; else bar="$bar-"; fi
+    i=$((i + 1))
+  done
+  line="$head[$bar] $pct%$detail"
+  printf '\r%-*s' $((w - 1)) "$line" >&2
+}
+
+# Builds with a bar: cargo's JSON events count the finished crates, the resolved
+# package set is the (upper-bound) total. Ends at 100% only when cargo exits 0.
+progress_build() {
+  manifest=$1
+  total=$(cargo metadata --format-version 1 --manifest-path "$manifest" 2>/dev/null | grep -o '"id":"' | wc -l | tr -d ' ')
+  if [ ! -t 2 ]; then
+    say "building from source..."
+    cargo build --release --manifest-path "$manifest" -p veilbridge
+    return $?
+  fi
+  cargo build --release --manifest-path "$manifest" -p veilbridge \
+    --message-format=json-render-diagnostics > "$TMP/build.json" 2> "$TMP/build.err" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    n=$(grep -c '"reason":"compiler-artifact"' "$TMP/build.json" 2>/dev/null || true)
+    n=${n:-0}
+    if [ "${total:-0}" -gt 0 ]; then pct=$((n * 99 / total)); else pct=0; fi
+    draw "building" "$pct" "$n/$total crates"
+    sleep 1
+  done
+  wait "$pid"; rc=$?
+  if [ $rc = 0 ]; then
+    draw "building" 100 "done"; printf '\n' >&2
+  else
+    printf '\r%-*s\n' "$(width)" "" >&2
+    tail -5 "$TMP/build.err" >&2
+  fi
+  return $rc
+}
+
+# Downloads with an exact bar (the server's Content-Length is the total).
+progress_download() {
+  url=$1; out=$2
+  if [ ! -t 2 ]; then
+    say "downloading $(basename "$out")"
+    curl -fsSL --retry 3 -o "$out" "$url" 2>/dev/null
+    return $?
+  fi
+  size=$(curl -fsIL "$url" 2>/dev/null | awk 'tolower($1) == "content-length:" { v = $2 } END { print v + 0 }')
+  curl -fsSL --retry 3 -o "$out" "$url" 2>/dev/null &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    got=$(wc -c < "$out" 2>/dev/null | tr -d ' '); got=${got:-0}
+    if [ "${size:-0}" -gt 0 ]; then pct=$((got * 100 / size)); else pct=0; fi
+    draw "downloading" "$pct" "$((got / 1024))/$((size / 1024)) KB"
+    sleep 1
+  done
+  wait "$pid"; rc=$?
+  if [ $rc = 0 ]; then draw "downloading" 100 "done"; printf '\n' >&2; else printf '\r%-*s\n' "$(width)" "" >&2; fi
+  return $rc
+}
+
+# What a finished install says: where it went, and the three commands that follow.
+finish() {
+  say "installed $PREFIX/veilbridge"
+  case ":$PATH:" in
+    *":$PREFIX:"*) ;;
+    *) say "add it to PATH: export PATH=\"$PREFIX:\$PATH\"" ;;
+  esac
+  "$PREFIX/veilbridge" --version
+  say ""
+  say "next:"
+  say "  veilbridge doctor                      check this machine"
+  say "  veilbridge hooks install claude-code   or another agent"
+  say "  veilbridge serve dashboard             the web console"
+}
+
 # Linux downloads the published binary (x86_64 or aarch64). macOS has no published
 # binary, so it builds from source. Anything else is refused by name.
 case "$(uname -s)" in
@@ -58,20 +151,14 @@ if [ -z "$TARGET" ]; then
   esac
   : "${CARGO_TARGET_DIR:=$TMP/target}"
   export CARGO_TARGET_DIR
-  cargo build --release --manifest-path "$TMP/src/Cargo.toml" -p veilbridge || die "the build failed"
+  progress_build "$TMP/src/Cargo.toml" || die "the build failed"
   mkdir -p "$PREFIX"
   install -m 0755 "$CARGO_TARGET_DIR/release/veilbridge" "$PREFIX/veilbridge"
-  say "installed $PREFIX/veilbridge"
-  case ":$PATH:" in
-    *":$PREFIX:"*) ;;
-    *) say "add it to PATH: export PATH=\"$PREFIX:\$PATH\"" ;;
-  esac
-  "$PREFIX/veilbridge" --version
+  finish
   exit 0
 fi
 
-say "downloading $ASSET ($VERSION)"
-curl -fsSL --retry 3 -o "$TMP/$ASSET" "$URL" 2>/dev/null || die "no release at $URL - that version does not exist, or no release has been published yet. GitHub's 'latest' skips pre-releases; pin one with VEILBRIDGE_VERSION=<tag> (see https://github.com/$REPO/releases)"
+progress_download "$URL" "$TMP/$ASSET" || die "no release at $URL - that version does not exist, or no release has been published yet. GitHub's 'latest' skips pre-releases; pin one with VEILBRIDGE_VERSION=<tag> (see https://github.com/$REPO/releases)"
 curl -fsSL --retry 3 -o "$TMP/SHASUMS256.txt" "$SUMS" || die "the release has no SHASUMS256.txt"
 
 EXPECTED="$(grep " $ASSET\$" "$TMP/SHASUMS256.txt" | awk '{print $1}')"
@@ -87,10 +174,4 @@ tar -xzf "$TMP/$ASSET" -C "$TMP"
 [ -x "$TMP/veilbridge" ] || die "the archive does not contain a veilbridge binary"
 mkdir -p "$PREFIX"
 install -m 0755 "$TMP/veilbridge" "$PREFIX/veilbridge"
-
-say "installed $PREFIX/veilbridge"
-case ":$PATH:" in
-  *":$PREFIX:"*) ;;
-  *) say "add it to PATH: export PATH=\"$PREFIX:\$PATH\"" ;;
-esac
-"$PREFIX/veilbridge" --version
+finish

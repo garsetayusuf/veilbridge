@@ -51,7 +51,7 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
 if [ -z "$TARGET" ]; then
   command -v cargo >/dev/null 2>&1 || die "on macOS, install Rust first (https://rustup.rs) and run this again"
   command -v git >/dev/null 2>&1 || die "on macOS, git is needed (xcode-select --install)"
-  say "macOS: building from source (the published releases are Linux binaries only)"
+  say "macOS: building from source, this takes a few minutes"
   case "$VERSION" in
     latest) git clone --depth 1 "https://github.com/$REPO" "$TMP/src" 2>/dev/null || die "cannot download the source from https://github.com/$REPO" ;;
     *) git clone --depth 1 --branch "$VERSION" "https://github.com/$REPO" "$TMP/src" 2>/dev/null || die "cannot download $VERSION from https://github.com/$REPO" ;;

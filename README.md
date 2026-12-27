@@ -98,7 +98,7 @@ Every command has the form `veilbridge <command> [--home DIR]`. `--home` (or `$V
 | `hooks uninstall AGENT` | Removes exactly the hooks it added (`--managed` for the system-wide ones), plus its backup and an emptied settings file; on a terminal it asks first whether to keep them |
 | `hooks check AGENT` | Checks the hooks are installed, intact and not switched off. Exits 1 if not |
 | `service install\|uninstall\|status` | Starts the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS. `--no-activate` writes the file and stops; `--dir DIR` writes it elsewhere |
-| `update [--check] [--version TAG] [--base-url URL] [--dest PATH] [--restart]` | Replaces the binary with a published release, checksum-verified against `SHASUMS256.txt`. Linux only (x86_64 and aarch64). See the flags below |
+| `update [--check] [--version TAG] [--base-url URL] [--dest PATH] [--restart]` | Replaces the binary with a published release, checksum-verified against `SHASUMS256.txt`. Published for Linux x86_64/aarch64; on macOS install from source instead. See the flags below |
 | `uninstall` | Removes Veilbridge from every agent on this machine - the hooks, the MCP registration and the skill - asking first (on a terminal) whether to keep the agents' settings files and backups. The daemon, its boot service and your secrets in the home folder are left alone |
 
 **`update` flags**

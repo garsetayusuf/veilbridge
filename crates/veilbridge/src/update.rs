@@ -32,7 +32,7 @@ pub struct UpdateOptions {
 /// The release asset for this machine, named as the installer names it.
 fn target() -> Result<&'static str> {
     if std::env::consts::OS != "linux" {
-        bail!("this release runs on Linux only ({} is not supported yet); see https://github.com/{REPO}", std::env::consts::OS);
+        bail!("no published binary for {} (the releases are Linux x86_64 and aarch64); on macOS build from source: cargo build --release -p veilbridge; see https://github.com/{REPO}", std::env::consts::OS);
     }
     match std::env::consts::ARCH {
         "x86_64" => Ok("x86_64-unknown-linux-gnu"),
@@ -209,7 +209,7 @@ mod tests {
             Ok(urls) => urls,
             Err(e) => {
                 // Off Linux the release URLs are refused by design; the message names the platform.
-                assert!(e.to_string().contains("runs on Linux only"), "{e}");
+                assert!(e.to_string().contains("no published binary"), "{e}");
                 return;
             }
         };

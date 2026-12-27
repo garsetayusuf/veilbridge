@@ -591,7 +591,7 @@ fn update_replaces_the_binary_only_after_the_checksum_matches() {
         // `update` is Linux-only by design, so the refusal is what macOS gets.
         let o = std::process::Command::new(BIN).args(["update", "--check"]).output().unwrap();
         assert_eq!(o.status.code(), Some(2));
-        assert!(String::from_utf8_lossy(&o.stderr).contains("runs on Linux only"), "{}", String::from_utf8_lossy(&o.stderr));
+        assert!(String::from_utf8_lossy(&o.stderr).contains("no published binary"), "{}", String::from_utf8_lossy(&o.stderr));
         return;
     }
     let d = tempfile::tempdir().unwrap();

@@ -149,11 +149,29 @@ add_line() {
   ADDED=1
 }
 
+# The bash startup file to edit. A macOS login shell reads the first existing of
+# .bash_profile, .bash_login and .profile, so reuse that one: creating a new
+# .bash_profile would hide an existing ~/.profile.
+bash_rc_file() {
+  if [ "$1" = Darwin ]; then
+    for f in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+      if [ -e "$f" ]; then
+        printf '%s' "$f"
+        return 0
+      fi
+    done
+    printf '%s' "$HOME/.bash_profile"
+  else
+    printf '%s' "$HOME/.bashrc"
+  fi
+}
+
 # Puts the folder on PATH in the shell files this machine has (zsh, bash, fish),
 # once each. A file that cannot be written leaves one line to add by hand, and the
 # reload command for the current shell is named (a script cannot reload your shell).
 add_to_path() {
   CHANGED=""; FAILED=""; ref=$(path_ref)
+  bash_file=$(bash_rc_file "$(uname -s)")
   write() { # file, line
     if add_line "$1" "$2"; then
       if [ "$ADDED" = 1 ]; then CHANGED="$CHANGED $1"; fi
@@ -162,17 +180,14 @@ add_to_path() {
     fi
   }
   command -v zsh >/dev/null 2>&1 && write "$HOME/.zshrc" "export PATH=\"$ref:\$PATH\""
-  if command -v bash >/dev/null 2>&1; then
-    if [ "$(uname -s)" = Darwin ]; then write "$HOME/.bash_profile" "export PATH=\"$ref:\$PATH\""
-    else write "$HOME/.bashrc" "export PATH=\"$ref:\$PATH\""; fi
-  fi
+  if command -v bash >/dev/null 2>&1; then write "$bash_file" "export PATH=\"$ref:\$PATH\""; fi
   command -v fish >/dev/null 2>&1 && write "$HOME/.config/fish/config.fish" "fish_add_path \"$ref\""
   if [ -n "$CHANGED" ]; then say "added $ref to PATH in:$CHANGED"; fi
   if [ -z "$CHANGED" ] && [ -n "$FAILED" ]; then say "add it to PATH yourself: export PATH=\"$ref:\$PATH\""; fi
   if [ -n "$CHANGED" ]; then
     case "$(basename "${SHELL:-sh}")" in
       fish) say "reload it now: source $HOME/.config/fish/config.fish" ;;
-      bash) if [ "$(uname -s)" = Darwin ]; then say "reload it now: source $HOME/.bash_profile"; else say "reload it now: source $HOME/.bashrc"; fi ;;
+      bash) say "reload it now: source $bash_file" ;;
       *) say "reload it now: exec \$SHELL   (or open a new terminal)" ;;
     esac
   fi

@@ -76,26 +76,58 @@ progress_build() {
   return $rc
 }
 
-# Downloads with an exact bar (the server's Content-Length is the total).
-progress_download() {
-  url=$1; out=$2
-  if [ ! -t 2 ]; then
-    say "downloading $(basename "$out")"
-    curl -fsSL --retry 3 -o "$out" "$url" 2>/dev/null
-    return $?
+# A download worked only when curl succeeded and the server answered 2xx.
+http_ok() {
+  case "${1:-}" in
+    2[0-9][0-9]) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Fetches url into out. The HTTP status is written to $TMP/curl.code and curl's own
+# message to $TMP/curl.err. With a label on a terminal, draws a progress bar (the
+# server's Content-Length is the total).
+fetch() {
+  url=$1; out=$2; label=${3:-}
+  : > "$TMP/curl.code"
+  : > "$TMP/curl.err"
+  if [ -n "$label" ] && [ -t 2 ]; then
+    size=$(curl -fsIL "$url" 2>/dev/null | awk 'tolower($1) == "content-length:" { v = $2 } END { print v + 0 }')
+    curl -fsSL --retry 3 -o "$out" -w '%{http_code}' "$url" > "$TMP/curl.code" 2> "$TMP/curl.err" &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+      got=$(wc -c < "$out" 2>/dev/null | tr -d ' '); got=${got:-0}
+      if [ "${size:-0}" -gt 0 ]; then pct=$((got * 100 / size)); else pct=0; fi
+      draw "$label" "$pct" "$((got / 1024))/$((size / 1024)) KB"
+      sleep 1
+    done
+    if wait "$pid"; then rc=0; else rc=$?; fi
+    if [ "$rc" = 0 ] && http_ok "$(cat "$TMP/curl.code" 2>/dev/null || true)"; then
+      draw "$label" 100 "done"; printf '\n' >&2
+    else
+      printf '\r%-*s\n' "$(width)" "" >&2
+    fi
+    return $rc
   fi
-  size=$(curl -fsIL "$url" 2>/dev/null | awk 'tolower($1) == "content-length:" { v = $2 } END { print v + 0 }')
-  curl -fsSL --retry 3 -o "$out" "$url" 2>/dev/null &
-  pid=$!
-  while kill -0 "$pid" 2>/dev/null; do
-    got=$(wc -c < "$out" 2>/dev/null | tr -d ' '); got=${got:-0}
-    if [ "${size:-0}" -gt 0 ]; then pct=$((got * 100 / size)); else pct=0; fi
-    draw "downloading" "$pct" "$((got / 1024))/$((size / 1024)) KB"
-    sleep 1
-  done
-  wait "$pid"; rc=$?
-  if [ $rc = 0 ]; then draw "downloading" 100 "done"; printf '\n' >&2; else printf '\r%-*s\n' "$(width)" "" >&2; fi
-  return $rc
+  if [ -n "$label" ]; then say "downloading $(basename "$out")"; fi
+  curl -fsSL --retry 3 -o "$out" -w '%{http_code}' "$url" > "$TMP/curl.code" 2> "$TMP/curl.err"
+}
+
+# Fetches url into out, or stops with the reason: a missing release (404) gets the
+# message for that case, and any other failure shows curl's own message.
+fetch_or_die() { # url out [label] [message when 404]
+  url=$1; out=$2; label=${3:-}; missing=${4:-}
+  rc=0
+  fetch "$url" "$out" "$label" || rc=$?
+  code=$(cat "$TMP/curl.code" 2>/dev/null || true)
+  if [ "$rc" = 0 ] && http_ok "$code"; then return 0; fi
+  err=$(awk 'NF && !seen[$0]++' "$TMP/curl.err" 2>/dev/null | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+  not_found=0
+  if [ "$code" = 404 ]; then not_found=1; fi
+  case "$err" in *"error: 404"*) not_found=1 ;; esac
+  if [ "$not_found" = 1 ] && [ -n "$missing" ]; then die "$missing"; fi
+  if [ -z "$err" ]; then err="curl failed with status $rc (HTTP ${code:-no response})"; fi
+  die "downloading $url failed: $err"
 }
 
 # The PATH line is the absolute path: readable on its own, no variable to look up.
@@ -210,8 +242,8 @@ if [ -z "$TARGET" ]; then
   exit 0
 fi
 
-progress_download "$URL" "$TMP/$ASSET" || die "no release at $URL - that version does not exist, or no release has been published yet. GitHub's 'latest' skips pre-releases; pin one with VEILBRIDGE_VERSION=<tag> (see https://github.com/$REPO/releases)"
-curl -fsSL --retry 3 -o "$TMP/SHASUMS256.txt" "$SUMS" || die "the release has no SHASUMS256.txt"
+fetch_or_die "$URL" "$TMP/$ASSET" "downloading" "no release at $URL - that version does not exist, or no release has been published yet. GitHub's 'latest' skips pre-releases; pin one with VEILBRIDGE_VERSION=<tag> (see https://github.com/$REPO/releases)"
+fetch_or_die "$SUMS" "$TMP/SHASUMS256.txt" "" "the release has no SHASUMS256.txt"
 
 EXPECTED="$(grep " $ASSET\$" "$TMP/SHASUMS256.txt" | awk '{print $1}')"
 [ -n "$EXPECTED" ] || die "the checksum list does not name $ASSET"

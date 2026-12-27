@@ -20,6 +20,27 @@ BASE="${VEILBRIDGE_BASE_URL:-https://github.com/$REPO/releases}"
 say() { printf '%s\n' "$*" >&2; }
 die() { say "veilbridge install: $*"; exit 1; }
 
+CHILD_PID=""
+
+cleanup() {
+  if [ -n "$TMP" ] && [ -e "$TMP" ]; then
+    rm -rf "$TMP" 2>/dev/null || :
+  fi
+}
+
+# Stops the running download or build, removes the temp folder, and exits with the
+# signal's status (130 for INT, 143 for TERM).
+on_signal() {
+  set +e
+  trap - EXIT INT TERM
+  if [ -n "$CHILD_PID" ]; then
+    kill "$CHILD_PID" 2>/dev/null
+    wait "$CHILD_PID" 2>/dev/null
+  fi
+  cleanup
+  exit "$1"
+}
+
 # Terminal width, from 40 columns up.
 width() {
   w=$(tput cols 2>/dev/null || true)
@@ -53,12 +74,16 @@ progress_build() {
   total=$(cargo metadata --format-version 1 --manifest-path "$manifest" 2>/dev/null | grep -o '"id":"' | wc -l | tr -d ' ')
   if [ ! -t 2 ]; then
     # The caller already said what is happening; keep the log free of cargo's crate lines.
-    cargo build --quiet --locked --release --manifest-path "$manifest" -p veilbridge
-    return $?
+    cargo build --quiet --locked --release --manifest-path "$manifest" -p veilbridge &
+    CHILD_PID=$!
+    if wait "$CHILD_PID"; then rc=0; else rc=$?; fi
+    CHILD_PID=""
+    return $rc
   fi
   cargo build --locked --release --manifest-path "$manifest" -p veilbridge \
     --message-format=json-render-diagnostics > "$TMP/build.json" 2> "$TMP/build.err" &
   pid=$!
+  CHILD_PID=$pid
   while kill -0 "$pid" 2>/dev/null; do
     n=$(grep -c '"reason":"compiler-artifact"' "$TMP/build.json" 2>/dev/null || true)
     n=${n:-0}
@@ -66,7 +91,8 @@ progress_build() {
     draw "building" "$pct" "$n/$total crates"
     sleep 1
   done
-  wait "$pid"; rc=$?
+  if wait "$pid"; then rc=0; else rc=$?; fi
+  CHILD_PID=""
   if [ $rc = 0 ]; then
     draw "building" 100 "done"; printf '\n' >&2
   else
@@ -95,6 +121,7 @@ fetch() {
     size=$(curl -fsIL "$url" 2>/dev/null | awk 'tolower($1) == "content-length:" { v = $2 } END { print v + 0 }')
     curl -fsSL --retry 3 -o "$out" -w '%{http_code}' "$url" > "$TMP/curl.code" 2> "$TMP/curl.err" &
     pid=$!
+    CHILD_PID=$pid
     while kill -0 "$pid" 2>/dev/null; do
       got=$(wc -c < "$out" 2>/dev/null | tr -d ' '); got=${got:-0}
       if [ "${size:-0}" -gt 0 ]; then pct=$((got * 100 / size)); else pct=0; fi
@@ -102,6 +129,7 @@ fetch() {
       sleep 1
     done
     if wait "$pid"; then rc=0; else rc=$?; fi
+    CHILD_PID=""
     if [ "$rc" = 0 ] && http_ok "$(cat "$TMP/curl.code" 2>/dev/null || true)"; then
       draw "$label" 100 "done"; printf '\n' >&2
     else
@@ -110,7 +138,11 @@ fetch() {
     return $rc
   fi
   if [ -n "$label" ]; then say "downloading $(basename "$out")"; fi
-  curl -fsSL --retry 3 -o "$out" -w '%{http_code}' "$url" > "$TMP/curl.code" 2> "$TMP/curl.err"
+  curl -fsSL --retry 3 -o "$out" -w '%{http_code}' "$url" > "$TMP/curl.code" 2> "$TMP/curl.err" &
+  CHILD_PID=$!
+  if wait "$CHILD_PID"; then rc=0; else rc=$?; fi
+  CHILD_PID=""
+  return $rc
 }
 
 # Fetches url into out, or stops with the reason: a missing release (404) gets the
@@ -237,7 +269,9 @@ URL="$RELEASE/$ASSET"
 SUMS="$RELEASE/SHASUMS256.txt"
 
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT INT TERM
+trap cleanup EXIT
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
 
 # macOS: the releases are Linux binaries, so build the same source here.
 if [ -z "$TARGET" ]; then

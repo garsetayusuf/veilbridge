@@ -243,7 +243,11 @@ pub fn uninstall_for(agent: &str, settings: &Path, cleanup: bool) -> Result<usiz
     if root.get("hooks").and_then(Value::as_object).is_some_and(|h| h.is_empty()) {
         root.as_object_mut().expect("object").remove("hooks");
     }
-    if removed > 0 && cleanup {
+    if removed == 0 {
+        // Nothing of ours was in the file: leave it exactly as it is.
+        return Ok(0);
+    }
+    if cleanup {
         if root.as_object().is_some_and(|m| m.is_empty()) {
             // Nothing of the user's was in the file, so there is nothing left to keep.
             std::fs::remove_file(settings)?;

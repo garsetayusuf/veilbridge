@@ -99,11 +99,16 @@ progress_download() {
 }
 
 # What a finished install says: where it went, and the three commands that follow.
+# A path under the home folder is shown as ~/..., so no machine-specific path is printed.
 finish() {
-  say "installed $PREFIX/veilbridge"
+  case "$PREFIX" in
+    "$HOME"/*) shown="~${PREFIX#"$HOME"}"; rel="${PREFIX#"$HOME"}" ;;
+    *) shown="$PREFIX"; rel="" ;;
+  esac
+  say "installed $shown/veilbridge"
   case ":$PATH:" in
     *":$PREFIX:"*) ;;
-    *) say "add it to PATH: export PATH=\"$PREFIX:\$PATH\"" ;;
+    *) if [ -n "$rel" ]; then say "add it to PATH: export PATH=\"\$HOME$rel:\$PATH\""; else say "add it to PATH: export PATH=\"$PREFIX:\$PATH\""; fi ;;
   esac
   "$PREFIX/veilbridge" --version
   say ""

@@ -205,7 +205,7 @@ The hooks are what enforce, and they work whether or not the agent cooperates. `
 
 ## Installing
 
-The current stable release is `v0.8.3` (Linux x86_64 and aarch64; on macOS the installer builds from source); `v0.1.0-alpha.1` was the first public pre-release. The repository's installer verifies the download's SHA-256 checksum against the release's `SHASUMS256.txt` and puts `veilbridge` in `~/.local/bin` (`VEILBRIDGE_PREFIX` overrides the folder). The latest release can be installed with:
+The current stable release is `v0.8.3` (Linux x86_64 and aarch64; on macOS the installer builds from source); `v0.1.0-alpha.1` was the first public pre-release. The repository's installer verifies the download's SHA-256 checksum against the release's `SHASUMS256.txt` and puts `veilbridge` in `~/.veilbridge/bin` (`VEILBRIDGE_PREFIX` overrides the folder) and adds it to PATH in the shell files it finds. The latest release can be installed with:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh

@@ -6,7 +6,7 @@
 #
 # Needs a published GitHub release (with the binary tarballs and SHASUMS256.txt);
 # with none published yet it refuses with a clear message.
-# Environment: VEILBRIDGE_VERSION (default latest), VEILBRIDGE_PREFIX (default ~/.local/bin),
+# Environment: VEILBRIDGE_VERSION (default latest), VEILBRIDGE_PREFIX (default ~/.veilbridge/bin),
 # VEILBRIDGE_BASE_URL (the releases URL, for mirrors and tests).
 # GitHub's "latest" skips pre-releases, so install one by pinning its tag:
 #   VEILBRIDGE_VERSION=v0.8.3 sh install.sh
@@ -14,7 +14,7 @@ set -eu
 
 REPO="garsetayusuf/veilbridge"
 VERSION="${VEILBRIDGE_VERSION:-latest}"
-PREFIX="${VEILBRIDGE_PREFIX:-$HOME/.local/bin}"
+PREFIX="${VEILBRIDGE_PREFIX:-$HOME/.veilbridge/bin}"
 BASE="${VEILBRIDGE_BASE_URL:-https://github.com/$REPO/releases}"
 
 say() { printf '%s\n' "$*" >&2; }
@@ -98,18 +98,62 @@ progress_download() {
   return $rc
 }
 
+# The PATH line is the absolute path: readable on its own, no variable to look up.
+path_ref() {
+  printf '%s' "$PREFIX"
+}
+
+# Append one line to a shell file unless it is already there.
+# Returns 0 when the line is in the file (ADDED=1 if just added), 1 when the file
+# cannot be written.
+add_line() {
+  f=$1; l=$2
+  if [ -f "$f" ]; then
+    grep -qF "$l" "$f" 2>/dev/null && { ADDED=0; return 0; }
+  else
+    mkdir -p "$(dirname "$f")" 2>/dev/null && : > "$f" 2>/dev/null || return 1
+  fi
+  printf '\n# added by the veilbridge installer\n%s\n' "$l" >> "$f" 2>/dev/null || return 1
+  ADDED=1
+}
+
+# Puts the folder on PATH in the shell files this machine has (zsh, bash, fish),
+# once each. A file that cannot be written leaves one line to add by hand, and the
+# reload command for the current shell is named (a script cannot reload your shell).
+add_to_path() {
+  CHANGED=""; FAILED=""; ref=$(path_ref)
+  write() { # file, line
+    if add_line "$1" "$2"; then [ "$ADDED" = 1 ] && CHANGED="$CHANGED $1"; else FAILED="$1"; fi
+  }
+  command -v zsh >/dev/null 2>&1 && write "$HOME/.zshrc" "export PATH=\"$ref:\$PATH\""
+  if command -v bash >/dev/null 2>&1; then
+    if [ "$(uname -s)" = Darwin ]; then write "$HOME/.bash_profile" "export PATH=\"$ref:\$PATH\""
+    else write "$HOME/.bashrc" "export PATH=\"$ref:\$PATH\""; fi
+  fi
+  command -v fish >/dev/null 2>&1 && write "$HOME/.config/fish/config.fish" "fish_add_path \"$ref\""
+  if [ -n "$CHANGED" ]; then say "added $ref to PATH in:$CHANGED"; fi
+  if [ -z "$CHANGED" ] && [ -n "$FAILED" ]; then say "add it to PATH yourself: export PATH=\"$ref:\$PATH\""; fi
+  if [ -n "$CHANGED" ]; then
+    case "$(basename "${SHELL:-sh}")" in
+      fish) say "reload it now: source $HOME/.config/fish/config.fish" ;;
+      bash) if [ "$(uname -s)" = Darwin ]; then say "reload it now: source $HOME/.bash_profile"; else say "reload it now: source $HOME/.bashrc"; fi ;;
+      *) say "reload it now: exec \$SHELL   (or open a new terminal)" ;;
+    esac
+  fi
+}
+
 # What a finished install says: where it went, and the three commands that follow.
 # A path under the home folder is shown as ~/..., so no machine-specific path is printed.
 finish() {
-  case "$PREFIX" in
-    "$HOME"/*) shown="~${PREFIX#"$HOME"}"; rel="${PREFIX#"$HOME"}" ;;
-    *) shown="$PREFIX"; rel="" ;;
-  esac
-  say "installed $shown/veilbridge"
+  say "installed $PREFIX/veilbridge"
   case ":$PATH:" in
     *":$PREFIX:"*) ;;
-    *) if [ -n "$rel" ]; then say "add it to PATH: export PATH=\"\$HOME$rel:\$PATH\""; else say "add it to PATH: export PATH=\"$PREFIX:\$PATH\""; fi ;;
+    *) add_to_path ;;
   esac
+  old="$HOME/.local/bin/veilbridge"
+  if [ -x "$old" ] && [ "$old" != "$PREFIX/veilbridge" ]; then
+    say "note: an older copy is at $old; remove it when you no longer need it: rm $old"
+  fi
   "$PREFIX/veilbridge" --version
   say ""
   say "next:"

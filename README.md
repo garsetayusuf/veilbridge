@@ -30,7 +30,7 @@ The model sees `<S1>`, never the secret.
 curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh
 ```
 
-The installer verifies the release's SHA-256 checksum against `SHASUMS256.txt` and puts `veilbridge` in `~/.local/bin` (`VEILBRIDGE_PREFIX` overrides). Linux x86_64/aarch64 installs the release binary; on macOS it builds the same source instead (needs Rust and git). Pre-releases must be pinned with `VEILBRIDGE_VERSION`; `v0.8.3` is the current stable release.
+The installer verifies the release's SHA-256 checksum against `SHASUMS256.txt` and puts `veilbridge` in `~/.veilbridge/bin` (`VEILBRIDGE_PREFIX` overrides) and adds it to PATH in the shell files it finds (zsh, bash, fish). Linux x86_64/aarch64 installs the release binary; on macOS it builds the same source instead (needs Rust and git). Pre-releases must be pinned with `VEILBRIDGE_VERSION`; `v0.8.3` is the current stable release.
 
 Then check the setup and start your first agent:
 
@@ -214,7 +214,7 @@ There is no `restore` command for agents, on purpose.
 | `VEILBRIDGE_SESSION` | Set by `run` for broker `exec` |
 | `VEILBRIDGE_APPROVAL_TIMEOUT_SECS` | How long `exec` waits for an approval (default 120) |
 | `VEILBRIDGE_VERSION` | Release tag for the installer and `update` (default latest) |
-| `VEILBRIDGE_PREFIX` | Installer folder (default `~/.local/bin`) |
+| `VEILBRIDGE_PREFIX` | Installer folder (default `~/.veilbridge/bin`) |
 | `VEILBRIDGE_BASE_URL` | Mirror URL for the installer and `update` |
 | `VEILBRIDGE_SYSTEM_DIR` | System hook folder the checks read (default per agent, `/etc/...`; for tests and packaging) |
 | `VEILBRIDGE_MANAGED_DIR` | System-wide hook program folder (default `/opt/veilbridge/managed`) |

@@ -42,7 +42,7 @@ draw() {
     if [ $i -lt $filled ]; then bar="$bar="; else bar="$bar-"; fi
     i=$((i + 1))
   done
-  line="$head[$bar] $pct%$detail"
+  line="${head}[$bar] $pct%$detail"
   printf '\r%-*s' $((w - 1)) "$line" >&2
 }
 
@@ -53,10 +53,10 @@ progress_build() {
   total=$(cargo metadata --format-version 1 --manifest-path "$manifest" 2>/dev/null | grep -o '"id":"' | wc -l | tr -d ' ')
   if [ ! -t 2 ]; then
     # The caller already said what is happening; keep the log free of cargo's crate lines.
-    cargo build --quiet --release --manifest-path "$manifest" -p veilbridge
+    cargo build --quiet --locked --release --manifest-path "$manifest" -p veilbridge
     return $?
   fi
-  cargo build --release --manifest-path "$manifest" -p veilbridge \
+  cargo build --locked --release --manifest-path "$manifest" -p veilbridge \
     --message-format=json-render-diagnostics > "$TMP/build.json" 2> "$TMP/build.err" &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
@@ -143,7 +143,6 @@ add_to_path() {
 }
 
 # What a finished install says: where it went, and the three commands that follow.
-# A path under the home folder is shown as ~/..., so no machine-specific path is printed.
 finish() {
   say "installed $PREFIX/veilbridge"
   case ":$PATH:" in

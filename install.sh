@@ -17,10 +17,11 @@ VERSION="${VEILBRIDGE_VERSION:-latest}"
 PREFIX="${VEILBRIDGE_PREFIX:-$HOME/.veilbridge/bin}"
 BASE="${VEILBRIDGE_BASE_URL:-https://github.com/$REPO/releases}"
 
+TMP=""
+CHILD_PID=""
+
 say() { printf '%s\n' "$*" >&2; }
 die() { say "veilbridge install: $*"; exit 1; }
-
-CHILD_PID=""
 
 cleanup() {
   if [ -n "$TMP" ] && [ -e "$TMP" ]; then
@@ -39,6 +40,14 @@ on_signal() {
   fi
   cleanup
   exit "$1"
+}
+
+# A download worked only when curl succeeded and the server answered 2xx.
+http_ok() {
+  case "${1:-}" in
+    2[0-9][0-9]) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 # Terminal width, from 40 columns up.
@@ -100,14 +109,6 @@ progress_build() {
     tail -5 "$TMP/build.err" >&2
   fi
   return $rc
-}
-
-# A download worked only when curl succeeded and the server answered 2xx.
-http_ok() {
-  case "${1:-}" in
-    2[0-9][0-9]) return 0 ;;
-    *) return 1 ;;
-  esac
 }
 
 # Fetches url into out. The HTTP status is written to $TMP/curl.code and curl's own
@@ -211,9 +212,9 @@ add_to_path() {
       FAILED="$1"
     fi
   }
-  command -v zsh >/dev/null 2>&1 && write "$HOME/.zshrc" "export PATH=\"$ref:\$PATH\""
+  if command -v zsh >/dev/null 2>&1; then write "$HOME/.zshrc" "export PATH=\"$ref:\$PATH\""; fi
   if command -v bash >/dev/null 2>&1; then write "$bash_file" "export PATH=\"$ref:\$PATH\""; fi
-  command -v fish >/dev/null 2>&1 && write "$HOME/.config/fish/config.fish" "fish_add_path \"$ref\""
+  if command -v fish >/dev/null 2>&1; then write "$HOME/.config/fish/config.fish" "fish_add_path \"$ref\""; fi
   if [ -n "$CHANGED" ]; then say "added $ref to PATH in:$CHANGED"; fi
   if [ -z "$CHANGED" ] && [ -n "$FAILED" ]; then say "add it to PATH yourself: export PATH=\"$ref:\$PATH\""; fi
   if [ -n "$CHANGED" ]; then
@@ -246,35 +247,19 @@ finish() {
 
 # Linux downloads the published binary (x86_64 or aarch64). macOS has no published
 # binary, so it builds from source. Anything else is refused by name.
-case "$(uname -s)" in
-  Linux) case "$(uname -m)" in
-    x86_64|amd64) TARGET="x86_64-unknown-linux-gnu" ;;
-    aarch64|arm64) TARGET="aarch64-unknown-linux-gnu" ;;
-    *) die "no binary for this machine ($(uname -m)); builds are for x86_64 and aarch64 Linux" ;;
-  esac ;;
-  Darwin) TARGET="" ;;
-  *) die "this release is for Linux, or built from source on macOS ($(uname -s) is not supported yet). See https://github.com/$REPO" ;;
-esac
+detect_target() {
+  case "$(uname -s)" in
+    Linux) case "$(uname -m)" in
+      x86_64|amd64) TARGET="x86_64-unknown-linux-gnu" ;;
+      aarch64|arm64) TARGET="aarch64-unknown-linux-gnu" ;;
+      *) die "no binary for this machine ($(uname -m)); builds are for x86_64 and aarch64 Linux" ;;
+    esac ;;
+    Darwin) TARGET="" ;;
+    *) die "this release is for Linux, or built from source on macOS ($(uname -s) is not supported yet). See https://github.com/$REPO" ;;
+  esac
+}
 
-command -v curl >/dev/null 2>&1 || die "curl is needed"
-command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || die "sha256sum or shasum is needed"
-
-ASSET="veilbridge-$TARGET.tar.gz"
-# GitHub's layout: a tag lives at /releases/download/<tag>/<asset>, latest at /releases/latest/download/<asset>.
-case "$VERSION" in
-  latest) RELEASE="$BASE/latest/download" ;;
-  *) RELEASE="$BASE/download/$VERSION" ;;
-esac
-URL="$RELEASE/$ASSET"
-SUMS="$RELEASE/SHASUMS256.txt"
-
-TMP="$(mktemp -d)"
-trap cleanup EXIT
-trap 'on_signal 130' INT
-trap 'on_signal 143' TERM
-
-# macOS: the releases are Linux binaries, so build the same source here.
-if [ -z "$TARGET" ]; then
+install_from_source() {
   command -v cargo >/dev/null 2>&1 || die "on macOS, install Rust first (https://rustup.rs) and run this again"
   command -v git >/dev/null 2>&1 || die "on macOS, git is needed (xcode-select --install)"
   say "macOS: building from source, this takes a few minutes"
@@ -288,23 +273,49 @@ if [ -z "$TARGET" ]; then
   mkdir -p "$PREFIX"
   install -m 0755 "$CARGO_TARGET_DIR/release/veilbridge" "$PREFIX/veilbridge"
   finish
-  exit 0
-fi
+}
 
-fetch_or_die "$URL" "$TMP/$ASSET" "downloading" "no release at $URL - that version does not exist, or no release has been published yet. GitHub's 'latest' skips pre-releases; pin one with VEILBRIDGE_VERSION=<tag> (see https://github.com/$REPO/releases)"
-fetch_or_die "$SUMS" "$TMP/SHASUMS256.txt" "" "the release has no SHASUMS256.txt"
+install_from_release() {
+  ASSET="veilbridge-$TARGET.tar.gz"
+  # GitHub's layout: a tag lives at /releases/download/<tag>/<asset>, latest at /releases/latest/download/<asset>.
+  case "$VERSION" in
+    latest) RELEASE="$BASE/latest/download" ;;
+    *) RELEASE="$BASE/download/$VERSION" ;;
+  esac
+  URL="$RELEASE/$ASSET"
+  SUMS="$RELEASE/SHASUMS256.txt"
+  fetch_or_die "$URL" "$TMP/$ASSET" "downloading" "no release at $URL - that version does not exist, or no release has been published yet. GitHub's 'latest' skips pre-releases; pin one with VEILBRIDGE_VERSION=<tag> (see https://github.com/$REPO/releases)"
+  fetch_or_die "$SUMS" "$TMP/SHASUMS256.txt" "" "the release has no SHASUMS256.txt"
+  EXPECTED="$(grep " $ASSET\$" "$TMP/SHASUMS256.txt" | awk '{print $1}')"
+  [ -n "$EXPECTED" ] || die "the checksum list does not name $ASSET"
+  if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL="$(sha256sum "$TMP/$ASSET" | awk '{print $1}')"
+  else
+    ACTUAL="$(shasum -a 256 "$TMP/$ASSET" | awk '{print $1}')"
+  fi
+  [ "$EXPECTED" = "$ACTUAL" ] || die "checksum mismatch: refusing to install (expected $EXPECTED, got $ACTUAL)"
+  tar -xzf "$TMP/$ASSET" -C "$TMP"
+  [ -x "$TMP/veilbridge" ] || die "the archive does not contain a veilbridge binary"
+  mkdir -p "$PREFIX"
+  install -m 0755 "$TMP/veilbridge" "$PREFIX/veilbridge"
+  finish
+}
 
-EXPECTED="$(grep " $ASSET\$" "$TMP/SHASUMS256.txt" | awk '{print $1}')"
-[ -n "$EXPECTED" ] || die "the checksum list does not name $ASSET"
-if command -v sha256sum >/dev/null 2>&1; then
-  ACTUAL="$(sha256sum "$TMP/$ASSET" | awk '{print $1}')"
-else
-  ACTUAL="$(shasum -a 256 "$TMP/$ASSET" | awk '{print $1}')"
-fi
-[ "$EXPECTED" = "$ACTUAL" ] || die "checksum mismatch: refusing to install (expected $EXPECTED, got $ACTUAL)"
+main() {
+  detect_target
+  command -v curl >/dev/null 2>&1 || die "curl is needed"
+  command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || die "sha256sum or shasum is needed"
 
-tar -xzf "$TMP/$ASSET" -C "$TMP"
-[ -x "$TMP/veilbridge" ] || die "the archive does not contain a veilbridge binary"
-mkdir -p "$PREFIX"
-install -m 0755 "$TMP/veilbridge" "$PREFIX/veilbridge"
-finish
+  TMP="$(mktemp -d)"
+  trap cleanup EXIT
+  trap 'on_signal 130' INT
+  trap 'on_signal 143' TERM
+
+  if [ -z "$TARGET" ]; then
+    install_from_source
+  else
+    install_from_release
+  fi
+}
+
+main "$@"

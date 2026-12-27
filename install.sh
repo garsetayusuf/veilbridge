@@ -123,7 +123,11 @@ add_line() {
 add_to_path() {
   CHANGED=""; FAILED=""; ref=$(path_ref)
   write() { # file, line
-    if add_line "$1" "$2"; then [ "$ADDED" = 1 ] && CHANGED="$CHANGED $1"; else FAILED="$1"; fi
+    if add_line "$1" "$2"; then
+      if [ "$ADDED" = 1 ]; then CHANGED="$CHANGED $1"; fi
+    else
+      FAILED="$1"
+    fi
   }
   command -v zsh >/dev/null 2>&1 && write "$HOME/.zshrc" "export PATH=\"$ref:\$PATH\""
   if command -v bash >/dev/null 2>&1; then

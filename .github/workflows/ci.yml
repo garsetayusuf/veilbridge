@@ -29,6 +29,18 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Install ShellCheck (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+      - name: Install ShellCheck (macOS)
+        if: runner.os == 'macOS'
+        run: brew install shellcheck
+      - name: ShellCheck
+        run: shellcheck -s sh install.sh scripts/test-install.sh
+      - name: Installer tests
+        run: sh scripts/test-install.sh
       - uses: dtolnay/rust-toolchain@stable
       - name: Build
         run: cargo build --release -p veilbridge

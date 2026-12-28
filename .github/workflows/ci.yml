@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# Superseded pushes must not stack queued jobs on the shared macOS arm runner pool.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -74,6 +79,8 @@ jobs:
   binaries:
     # Builds the four release archives with the real dashboard and smoke-tests each one
     # through install.sh from a local mock release, the same way release.yml does.
+    # Waits for native so a PR never asks for two macOS arm runners at once.
+    needs: [native]
     strategy:
       fail-fast: false
       matrix:

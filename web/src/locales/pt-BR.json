@@ -182,7 +182,8 @@
     "serviceInstalled": "Serviço de inicialização instalado.",
     "serviceRemoved": "Serviço de inicialização removido.",
     "snippetSaved": "Trecho \"{{name}}\" salvo.",
-    "agentSaved": "Salvo para {{agent}}. Reinicie o agente para aplicar."
+    "agentSaved": "Salvo para {{agent}}. Reinicie o agente para aplicar.",
+    "policySaved": "Política salva."
   },
   "settings": {
     "account": "Conta",
@@ -247,7 +248,10 @@
     "mcp": "Servidor MCP",
     "instructions": "Instruções",
     "add": "Adicionar",
-    "remove": "Remover"
+    "remove": "Remover",
+    "folders": "Pastas",
+    "envFolders": "Algumas pastas vêm de variáveis de ambiente definidas neste terminal.",
+    "fromEnv": "Definido por {{variable}}"
   },
   "overview": {
     "agentsProtected": "Agentes protegidos",
@@ -521,7 +525,27 @@
     "sourceProject": "projeto",
     "sourceUser": "usuário",
     "sourceManaged": "gerenciado",
-    "sourceDefault": "padrão"
+    "sourceDefault": "padrão",
+    "settingsHeading": "Modo estrito e hosts permitidos",
+    "strictTitle": "Modo estrito",
+    "strictHelp": "Quão firme o lançador insiste em uma execução selada: desativado, preferido ou obrigatório.",
+    "strictOff": "Desativado",
+    "strictPreferred": "Preferido",
+    "strictRequired": "Obrigatório",
+    "hostsTitle": "Hosts permitidos",
+    "hostsHelp": "O tráfego de saída é limitado a estes hosts. Apenas nomes de host em minúsculas - sem esquema, caminho ou porta.",
+    "hostsEmpty": "Nenhum host listado: os hosts de saída padrão do agente se aplicam.",
+    "hostPlaceholder": "github.com",
+    "hostInvalid": "Digite um nome de host em minúsculas, como github.com.",
+    "addHost": "Adicionar host",
+    "removeHost": "Remover {{host}}",
+    "managedBadge": "gerenciado",
+    "managedNote": "Um arquivo de política gerenciado define isto, então não pode ser alterado aqui.",
+    "saveChanges": "Salvar alterações",
+    "confirmTitle": "Confirme com sua senha",
+    "confirmBody": "Alterar a política exige sua senha novamente.",
+    "confirmPassword": "Senha",
+    "confirmWrongPassword": "Essa senha não está correta."
   },
   "sessions": {
     "loading": "sessões",

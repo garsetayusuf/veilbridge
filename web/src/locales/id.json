@@ -182,7 +182,8 @@
     "serviceInstalled": "Layanan boot terpasang.",
     "serviceRemoved": "Layanan boot dihapus.",
     "snippetSaved": "Cuplikan \"{{name}}\" disimpan.",
-    "agentSaved": "Tersimpan untuk {{agent}}. Mulai ulang agen agar berlaku."
+    "agentSaved": "Tersimpan untuk {{agent}}. Mulai ulang agen agar berlaku.",
+    "policySaved": "Kebijakan disimpan."
   },
   "settings": {
     "account": "Akun",
@@ -247,7 +248,10 @@
     "mcp": "Server MCP",
     "instructions": "Instruksi",
     "add": "Tambah",
-    "remove": "Hapus"
+    "remove": "Hapus",
+    "folders": "Folder",
+    "envFolders": "Beberapa folder berasal dari variabel lingkungan yang diatur di terminal ini.",
+    "fromEnv": "Diatur oleh {{variable}}"
   },
   "overview": {
     "agentsProtected": "Agen terlindungi",
@@ -521,7 +525,27 @@
     "sourceProject": "proyek",
     "sourceUser": "pengguna",
     "sourceManaged": "terkelola",
-    "sourceDefault": "bawaan"
+    "sourceDefault": "bawaan",
+    "settingsHeading": "Mode ketat dan host yang diizinkan",
+    "strictTitle": "Mode ketat",
+    "strictHelp": "Seberapa keras peluncur mendorong eksekusi tersegel: nonaktif, diutamakan, atau wajib.",
+    "strictOff": "Nonaktif",
+    "strictPreferred": "Diutamakan",
+    "strictRequired": "Wajib",
+    "hostsTitle": "Host yang diizinkan",
+    "hostsHelp": "Lalu lintas keluar dibatasi ke host ini. Hanya nama host huruf kecil - tanpa skema, jalur, atau port.",
+    "hostsEmpty": "Tidak ada host terdaftar: host keluar bawaan agen berlaku.",
+    "hostPlaceholder": "github.com",
+    "hostInvalid": "Masukkan nama host huruf kecil, seperti github.com.",
+    "addHost": "Tambah host",
+    "removeHost": "Hapus {{host}}",
+    "managedBadge": "terkelola",
+    "managedNote": "Berkas kebijakan terkelola menetapkan ini, jadi tidak dapat diubah di sini.",
+    "saveChanges": "Simpan perubahan",
+    "confirmTitle": "Konfirmasi dengan kata sandi",
+    "confirmBody": "Mengubah kebijakan memerlukan kata sandi Anda lagi.",
+    "confirmPassword": "Kata sandi",
+    "confirmWrongPassword": "Kata sandi itu tidak benar."
   },
   "sessions": {
     "loading": "sesi",

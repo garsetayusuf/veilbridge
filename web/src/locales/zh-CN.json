@@ -182,7 +182,8 @@
     "serviceInstalled": "开机服务已安装。",
     "serviceRemoved": "开机服务已移除。",
     "snippetSaved": "片段 \"{{name}}\" 已保存。",
-    "agentSaved": "已为 {{agent}} 保存。重启该代理后生效。"
+    "agentSaved": "已为 {{agent}} 保存。重启该代理后生效。",
+    "policySaved": "策略已保存。"
   },
   "settings": {
     "account": "账户",
@@ -247,7 +248,10 @@
     "mcp": "MCP 服务器",
     "instructions": "指令",
     "add": "添加",
-    "remove": "移除"
+    "remove": "移除",
+    "folders": "文件夹",
+    "envFolders": "部分文件夹来自此终端中设置的环境变量。",
+    "fromEnv": "由 {{variable}} 设置"
   },
   "overview": {
     "agentsProtected": "受保护的代理",
@@ -521,7 +525,27 @@
     "sourceProject": "项目",
     "sourceUser": "用户",
     "sourceManaged": "受管",
-    "sourceDefault": "默认"
+    "sourceDefault": "默认",
+    "settingsHeading": "严格模式与允许的主机",
+    "strictTitle": "严格模式",
+    "strictHelp": "启动器对密封运行的严格程度：关闭、优先或必需。",
+    "strictOff": "关闭",
+    "strictPreferred": "优先",
+    "strictRequired": "必需",
+    "hostsTitle": "允许的主机",
+    "hostsHelp": "出站流量仅限这些主机。只能是小写主机名 - 不含协议、路径或端口。",
+    "hostsEmpty": "未列出主机：将使用代理的默认出站主机。",
+    "hostPlaceholder": "github.com",
+    "hostInvalid": "请输入小写主机名，例如 github.com。",
+    "addHost": "添加主机",
+    "removeHost": "移除 {{host}}",
+    "managedBadge": "受管",
+    "managedNote": "由受管策略文件设置，无法在此更改。",
+    "saveChanges": "保存更改",
+    "confirmTitle": "用密码确认",
+    "confirmBody": "更改策略需要再次输入密码。",
+    "confirmPassword": "密码",
+    "confirmWrongPassword": "该密码不正确。"
   },
   "sessions": {
     "loading": "会话",

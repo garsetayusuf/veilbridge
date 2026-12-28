@@ -182,7 +182,8 @@
     "serviceInstalled": "Servicio de arranque instalado.",
     "serviceRemoved": "Servicio de arranque eliminado.",
     "snippetSaved": "Fragmento \"{{name}}\" guardado.",
-    "agentSaved": "Guardado para {{agent}}. Reinicia el agente para aplicarlo."
+    "agentSaved": "Guardado para {{agent}}. Reinicia el agente para aplicarlo.",
+    "policySaved": "Política guardada."
   },
   "settings": {
     "account": "Cuenta",
@@ -247,7 +248,10 @@
     "mcp": "Servidor MCP",
     "instructions": "Instrucciones",
     "add": "Añadir",
-    "remove": "Quitar"
+    "remove": "Quitar",
+    "folders": "Carpetas",
+    "envFolders": "Algunas carpetas provienen de variables de entorno definidas en esta terminal.",
+    "fromEnv": "Definido por {{variable}}"
   },
   "overview": {
     "agentsProtected": "Agentes protegidos",
@@ -521,7 +525,27 @@
     "sourceProject": "proyecto",
     "sourceUser": "usuario",
     "sourceManaged": "gestionado",
-    "sourceDefault": "predeterminado"
+    "sourceDefault": "predeterminado",
+    "settingsHeading": "Modo estricto y hosts permitidos",
+    "strictTitle": "Modo estricto",
+    "strictHelp": "Con cuánta firmeza insiste el lanzador en una ejecución sellada: desactivado, preferido u obligatorio.",
+    "strictOff": "Desactivado",
+    "strictPreferred": "Preferido",
+    "strictRequired": "Obligatorio",
+    "hostsTitle": "Hosts permitidos",
+    "hostsHelp": "El tráfico saliente se limita a estos hosts. Solo nombres de host en minúsculas: sin esquema, ruta ni puerto.",
+    "hostsEmpty": "No hay hosts en la lista: se aplican los hosts de salida predeterminados del agente.",
+    "hostPlaceholder": "github.com",
+    "hostInvalid": "Introduce un nombre de host en minúsculas, como github.com.",
+    "addHost": "Añadir host",
+    "removeHost": "Quitar {{host}}",
+    "managedBadge": "gestionado",
+    "managedNote": "Lo establece un archivo de política gestionado, así que no se puede cambiar aquí.",
+    "saveChanges": "Guardar cambios",
+    "confirmTitle": "Confirma con tu contraseña",
+    "confirmBody": "Cambiar la política requiere tu contraseña de nuevo.",
+    "confirmPassword": "Contraseña",
+    "confirmWrongPassword": "Esa contraseña no es correcta."
   },
   "sessions": {
     "loading": "sesiones",

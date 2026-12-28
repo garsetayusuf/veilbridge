@@ -711,19 +711,33 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 McpCommand::Remove { agent, config_dir } => (agent, config_dir, true),
             };
             let agent = agents::resolve_for("mcp", &agent, &agents::MCP_EXTRAS)?;
-            mcp_install_or_remove(&agent, config_dir, remove, &home)?;
+            let (changed, file) = mcp_install_or_remove(&agent, config_dir, remove, &home)?;
+            if remove {
+                println!("{}", if changed { format!("removed MCP server from {}", short_home(&file)) } else { "nothing to remove".into() });
+            } else {
+                println!("registered MCP server in {}", short_home(&file));
+            }
             Ok(ExitCode::SUCCESS)
         }
         Command::Uninstall => {
             let keep = ask_keep("the agents' settings files and backups")?;
+            let mut changed = false;
             for agent in agents::AGENTS {
                 let settings = agent_settings(agent, None)?;
-                let removed = install::uninstall_for(agent, &settings, !keep)?;
-                mcp_install_or_remove(agent, None, true, &home)?;
-                install_skill(agent, None, true)?;
-                println!("{agent}: {removed} hook entries removed from {}", settings.display());
+                let hooks = install::uninstall_for(agent, &settings, !keep)?;
+                let (mcp, _) = mcp_install_or_remove(agent, None, true, &home)?;
+                let skills = install_skill(agent, None, true)?;
+                let mut parts = Vec::new();
+                if hooks > 0 { parts.push(format!("{hooks} hook entr{}", if hooks == 1 { "y" } else { "ies" })); }
+                if mcp { parts.push("MCP registration".into()); }
+                if !skills.is_empty() { parts.push(format!("{} instruction file{}", skills.len(), if skills.len() == 1 { "" } else { "s" })); }
+                if !parts.is_empty() {
+                    changed = true;
+                    println!("{agent}: removed {}", parts.join(", "));
+                }
             }
-            println!("The daemon, its boot service and your secrets in {} are left alone.", home.display());
+            if !changed { println!("nothing to remove"); }
+            println!("The daemon, boot service and your secrets in {} are left alone.", short_home(&home));
             Ok(ExitCode::SUCCESS)
         }
         Command::Dashboard(DashboardCommand::ResetPassword) => {
@@ -731,11 +745,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Skill(SkillCommand::Install { agent, config_dir }) => {
-            install_skill(&agents::resolve_for("skill", &agent, &agents::SKILL_EXTRAS)?, config_dir, false)?;
+            let files = install_skill(&agents::resolve_for("skill", &agent, &agents::SKILL_EXTRAS)?, config_dir, false)?;
+            println!("added instructions to {}", short_home(&files[0]));
             Ok(ExitCode::SUCCESS)
         }
         Command::Skill(SkillCommand::Remove { agent, config_dir }) => {
-            install_skill(&agents::resolve_for("skill", &agent, &agents::SKILL_EXTRAS)?, config_dir, true)?;
+            let files = install_skill(&agents::resolve_for("skill", &agent, &agents::SKILL_EXTRAS)?, config_dir, true)?;
+            if files.is_empty() { println!("nothing to remove"); } else { println!("removed instructions from {}", short_home(&files[0])); }
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(unix)]
@@ -1297,12 +1313,12 @@ fn kept(answer: &str) -> bool {
 /// Asks one yes/no question about keeping something. Only a person at the terminal is
 /// asked; scripts and the dashboard get the default (no, which means the cleanup).
 fn ask_keep(what: &str) -> Result<bool> {
-    if !std::io::stdin().is_terminal() {
-        return Ok(false);
-    }
-    eprint!("Keep {what}? [Y/n] ");
+    let tty = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty");
+    let Ok(mut tty) = tty else { return Ok(true) };
+    use std::io::Write;
+    write!(tty, "Keep {what}? [Y/n] ")?;
     let mut answer = String::new();
-    std::io::stdin().read_line(&mut answer)?;
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(&mut tty), &mut answer)?;
     Ok(kept(&answer))
 }
 
@@ -1317,6 +1333,17 @@ fn keep_settings(settings: &Path) -> Result<bool> {
 /// Where the system-wide hook program and wrappers live, unless the folder is given.
 pub fn default_managed_dir() -> PathBuf {
     PathBuf::from(std::env::var_os("VEILBRIDGE_MANAGED_DIR").unwrap_or_else(|| "/opt/veilbridge/managed".into()))
+}
+
+/// Shorten a path under the user's home folder to `~/...` for human output only.
+fn short_home(path: &Path) -> String {
+    match std::env::var_os("HOME") {
+        Some(home) => match path.strip_prefix(&home) {
+            Ok(rest) => format!("~/{}", rest.display()),
+            Err(_) => path.display().to_string(),
+        },
+        None => path.display().to_string(),
+    }
 }
 
 /// The folder an agent keeps its own files in.
@@ -1335,62 +1362,47 @@ fn agent_dir(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
 }
 
 /// Write or remove the instructions for one agent, or (`all`) for every one of them.
-/// Registers or removes the MCP server for one agent.
-fn mcp_install_or_remove(agent: &str, config_dir: Option<PathBuf>, remove: bool, home: &Path) -> Result<()> {
+/// Registers or removes the MCP server for one agent. Returns whether it changed anything
+/// and the file it wrote. Prints nothing; callers report one line.
+fn mcp_install_or_remove(agent: &str, config_dir: Option<PathBuf>, remove: bool, home: &Path) -> Result<(bool, PathBuf)> {
     let exe = std::env::current_exe().context("cannot find this program's own path")?;
     let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
-    let report = |file: &Path, removed: Option<bool>| match removed {
-        Some(true) => println!("removed the MCP server from {}", file.display()),
-        Some(false) => println!("no MCP server to remove in {}", file.display()),
-        None => println!("registered the MCP server in {}", file.display()),
-    };
     match agent {
         "claude-code" => {
             let file = claude_mcp_file(config_dir)?;
-            if remove {
-                report(&file, Some(install::uninstall_mcp_claude(&file)?));
-            } else {
-                install::install_mcp_claude(&file, &exe, &home)?;
-                report(&file, None);
-            }
+            if remove { Ok((install::uninstall_mcp_claude(&file)?, file)) } else { install::install_mcp_claude(&file, &exe, &home)?; Ok((true, file)) }
         }
         "codex" => {
             let file = agent_settings(agent, config_dir)?.with_file_name("config.toml");
-            if remove {
-                report(&file, Some(install::uninstall_mcp_codex(&file)?));
-            } else {
-                install::install_mcp_codex(&file, &exe, &home)?;
-                report(&file, None);
-            }
+            if remove { Ok((install::uninstall_mcp_codex(&file)?, file)) } else { install::install_mcp_codex(&file, &exe, &home)?; Ok((true, file)) }
         }
         other => {
             let major = opencode_major();
             let Some((path, entry)) = install::mcp_shape(other, major, &exe, &home) else { bail!("no MCP registration for {other:?}") };
             let file = mcp_json_file(other, config_dir)?;
-            // OpenCode 2 ignores the whole file while a server from the 1.x layout lingers under `mcp`.
             let legacy = (other == "opencode" && major >= 2).then_some(["mcp"]);
             if remove {
                 let gone = install::uninstall_mcp_json(&file, &path)?;
                 let old = match legacy { Some(p) => install::uninstall_mcp_json(&file, &p)?, None => false };
-                report(&file, Some(gone || old));
+                Ok((gone || old, file))
             } else {
-                if let Some(p) = legacy {
-                    install::uninstall_mcp_json(&file, &p)?;
-                }
+                if let Some(p) = legacy { install::uninstall_mcp_json(&file, &p)?; }
                 install::install_mcp_json(&file, &path, entry)?;
-                report(&file, None);
+                Ok((true, file))
             }
         }
     }
-    Ok(())
 }
 
-fn install_skill(agent: &str, config_dir: Option<PathBuf>, remove: bool) -> Result<()> {
+/// Write or remove the instructions for one agent, or (`all`) for every one of them.
+/// Returns the files that changed. Prints nothing; callers report one line.
+fn install_skill(agent: &str, config_dir: Option<PathBuf>, remove: bool) -> Result<Vec<PathBuf>> {
     if agent == "all" {
+        let mut changed = Vec::new();
         for a in ["claude-code", "codex", "gemini-cli", "copilot-cli", "opencode", "omp", "cursor", "agents"] {
-            install_skill(a, config_dir.clone(), remove)?;
+            changed.extend(install_skill(a, config_dir.clone(), remove)?);
         }
-        return Ok(());
+        return Ok(changed);
     }
     let dir = if agent == "agents" {
         // The shared folder, found like every other agent's config folder.
@@ -1411,23 +1423,16 @@ fn install_skill(agent: &str, config_dir: Option<PathBuf>, remove: bool) -> Resu
     };
     match (remove, whole) {
         (false, Some(text)) => {
-            if let Some(parent) = file.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
+            if let Some(parent) = file.parent() { std::fs::create_dir_all(parent)?; }
             std::fs::write(&file, text)?;
-            println!("wrote {}", file.display());
+            Ok(vec![file])
         }
-        (false, None) => {
-            instructions::install_block(&file)?;
-            println!("added the instructions to {}", file.display());
-        }
+        (false, None) => { instructions::install_block(&file)?; Ok(vec![file]) }
         (true, Some(_)) => {
-            let _ = std::fs::remove_file(&file);
-            println!("removed {}", file.display());
+            if file.exists() { std::fs::remove_file(&file)?; Ok(vec![file]) } else { Ok(vec![]) }
         }
-        (true, None) => println!("{}", if instructions::remove_block(&file)? { format!("removed the instructions from {}", file.display()) } else { "no instructions to remove".to_string() }),
+        (true, None) => Ok(if instructions::remove_block(&file)? { vec![file] } else { vec![] }),
     }
-    Ok(())
 }
 
 /// The major version of the `opencode` on the path (1 unless it says 2 or more), or the one in

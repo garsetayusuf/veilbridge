@@ -56,16 +56,9 @@ while ! curl -fsS "http://127.0.0.1:$PORT/releases/latest/download/SHASUMS256.tx
   sleep 0.1
 done
 
-# Fake service managers: install.sh starts the boot service, and a smoke test must
-# not load a real launchd/systemd unit on the machine running it.
-mkdir -p "$TMP/fakebin"
-printf '#!/bin/sh\nexit 0\n' > "$TMP/fakebin/launchctl"
-printf '#!/bin/sh\nexit 0\n' > "$TMP/fakebin/systemctl"
-chmod +x "$TMP/fakebin/launchctl" "$TMP/fakebin/systemctl"
-
 # Install with the repository's install.sh against that mock release.
 PREFIX="$TMP/prefix"
-env -i PATH="$TMP/fakebin:$PATH" HOME="$TMP/home" TERM=dumb \
+env -i PATH="$PATH" HOME="$TMP/home" TERM=dumb \
   VEILBRIDGE_BASE_URL="http://127.0.0.1:$PORT/releases" \
   VEILBRIDGE_PREFIX="$PREFIX" \
   sh "$INSTALL" >"$TMP/install.log" 2>&1 || {

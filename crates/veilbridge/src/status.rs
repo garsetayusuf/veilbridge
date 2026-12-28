@@ -116,8 +116,8 @@ fn agent_row(agent: &'static str) -> AgentRow {
     {
         let program = crate::launch::target(agent).program;
         if agent == "codex" && crate::doctor::which(&program).is_none() {
-            // The trust query starts the real binary; without it the state is unknown.
-            return AgentRow { id: agent, hooks: "unknown", scope: None };
+            // No codex binary: the trust query cannot run, and no hooks can be installed.
+            return AgentRow { id: agent, hooks: "not installed", scope: None };
         }
         let Ok(where_) = crate::where_for(agent, None, None, PathBuf::from("/opt/veilbridge/managed")) else {
             return AgentRow { id: agent, hooks: "unknown", scope: None };
@@ -167,7 +167,7 @@ fn short_home(home: &Path) -> String {
 
 fn render(s: &Snapshot) -> String {
     let mut out = String::new();
-    out.push_str(&format!("veilbridge {}    home {}\n\n", env!("CARGO_PKG_VERSION"), short_home(&s.home)));
+    out.push_str(&format!("veilbridge {} · {}\n\n", env!("CARGO_PKG_VERSION"), short_home(&s.home)));
     let mut row = |label: &str, value: String| out.push_str(&format!("{label:<12}{value}\n"));
     match &s.daemon {
         Some(d) => row("Daemon", format!("running · up {}", uptime(d.uptime_secs))),

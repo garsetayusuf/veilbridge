@@ -89,6 +89,45 @@ fn setup() -> (tempfile::TempDir, PathBuf) {
     (dir, home)
 }
 
+/// Runs the CLI with an isolated HOME (agent config paths and the daemon home both temp).
+fn cli_isolated(home: &Path, temp_home: &Path, args: &[&str], stdin: &str, path: Option<&Path>) -> Output {
+    let mut c = Command::new(BIN);
+    c.arg("--home").arg(home).args(args)
+        .env("HOME", temp_home)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if let Some(p) = path { c.env("PATH", p); }
+    let mut child = c.spawn().unwrap();
+    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn uninstall_in_a_fresh_home_reports_only_real_changes() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("home");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let o = cli_isolated(&home, &temp_home, &["uninstall"], "n\n", None);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let text = out(&o);
+    assert!(text.contains("nothing to remove"), "fresh uninstall should say nothing to remove: {text}");
+    assert!(!text.contains("removed "), "fresh uninstall reported a removal that did not happen: {text}");
+}
+
+#[test]
+fn a_missing_codex_is_reported_as_not_installed() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("home");
+    let empty_bin = d.path().join("bin");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    std::fs::create_dir_all(&empty_bin).unwrap();
+    let _daemon = Daemon::start(&home);
+    let o = cli_isolated(&home, &temp_home, &["status"], "", Some(&empty_bin));
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let text = out(&o);
+    assert!(text.contains("codex         not installed"), "expected not installed for missing codex: {text}");
+    assert!(!text.contains("unknown"), "status should not say unknown for a missing agent: {text}");
+}
+
 #[test]
 fn status_reports_a_running_daemon() {
     let (_d, home) = setup();
@@ -1081,7 +1120,7 @@ fn status_does_not_hang_on_an_agent_check() {
     let o = cli(&home, &["status"], "");
     assert!(started.elapsed() < std::time::Duration::from_secs(6), "status took {:?}", started.elapsed());
     if !has_codex {
-        // No real binary to ask: the trust state is unknown, not a failure.
-        assert!(out(&o).contains("codex         unknown"), "{}", out(&o));
+        // No codex binary means no hooks can be installed, not an unknown state.
+        assert!(out(&o).contains("codex         not installed"), "{}", out(&o));
     }
 }

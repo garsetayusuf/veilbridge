@@ -215,6 +215,49 @@ with open(rcfile, "w") as fh:
     fh.write(str(rc))
 PYRUN
 
+# Runs a command with a controlling terminal so /dev/tty prompts work, answering
+# the first prompt matching PROMPT with ANSWER.
+cat > "$TMP/runtty.py" <<'PYTTY'
+import fcntl
+import os
+import pty
+import subprocess
+import sys
+import termios
+
+out_path = sys.argv[1]
+prompt = sys.argv[2].encode()
+answer = sys.argv[3].encode() + b"\n"
+cmd = sys.argv[4:]
+master, slave = pty.openpty()
+
+
+def setup_tty():
+    os.setsid()
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+
+with open(out_path, "wb") as out:
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave, preexec_fn=setup_tty, close_fds=True)
+    os.close(slave)
+    data = bytearray()
+    replied = False
+    while True:
+        try:
+            chunk = os.read(master, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        data.extend(chunk)
+        if not replied and prompt in data:
+            os.write(master, answer)
+            replied = True
+    out.write(data.replace(b"\r", b"\n"))
+os.close(master)
+sys.exit(proc.wait())
+PYTTY
+
 start_server() { # root portfile -> prints the port
   python3 "$TMP/mockserver.py" "$1" "$2" >"$TMP/server.log" 2>&1 &
   SERVER_PIDS="$SERVER_PIDS $!"
@@ -246,10 +289,6 @@ for target in $TARGETS; do
   mkdir -p "$TMP/asset-$target"
   cat > "$TMP/asset-$target/veilbridge" <<EOF
 #!/bin/sh
-if [ "\${1:-}" = service ] && [ -n "\${INSTALL_TEST_LOG:-}" ]; then
-  printf '%s\n' "\$*" >> "\$INSTALL_TEST_LOG"
-  exit 0
-fi
 echo "veilbridge 9.9.9 $target"
 EOF
   chmod +x "$TMP/asset-$target/veilbridge"
@@ -298,9 +337,10 @@ run_any() { # script home [base_url]
   OUT="$TMP/out.txt"
   env -i PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$home" TERM=dumb \
     FAKE_OS="${FAKE_OS:-Linux}" FAKE_ARCH="${FAKE_ARCH:-x86_64}" \
-    VEILBRIDGE_BASE_URL="$base" INSTALL_TEST_LOG="$TMP/service.log" \
+    VEILBRIDGE_BASE_URL="$base" \
     sh "$script" > "$OUT" 2>&1 < /dev/null
   RC=$?
+  printf '%s' "$RC" > "$TMP/rc"
 }
 
 run_install() { # home [base_url]
@@ -312,7 +352,7 @@ run_install_pty() { # home [base_url]
   OUT="$TMP/out.txt"
   env -i PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$home" TERM=dumb \
     FAKE_OS="${FAKE_OS:-Linux}" FAKE_ARCH="${FAKE_ARCH:-x86_64}" \
-    VEILBRIDGE_BASE_URL="$base" INSTALL_TEST_LOG="$TMP/service.log" \
+    VEILBRIDGE_BASE_URL="$base" \
     python3 "$TMP/runpty.py" "$OUT" sh "$INSTALL"
   RC=$?
 }
@@ -338,10 +378,8 @@ path_lines() { # home label
 # --- tests ---------------------------------------------------------------------------
 test_install_twice() {
   H="$TMP/h1"; mkdir -p "$H"
-  : > "$TMP/service.log"
   run_install "$H" "$GOOD_BASE"
   cp "$OUT" "$TMP/run1.out"
-  expect "run 1 asks the binary to install the boot service" grep -qF "service install" "$TMP/service.log"
   expect "run 1 exits 0 (rc=$RC)" test "$RC" = 0
   expect "run 1 says where it installed" grep -qF "installed $H/.veilbridge/bin/veilbridge" "$TMP/run1.out"
   expect "run 1 prints the version" grep -qF "veilbridge 9.9.9" "$TMP/run1.out"
@@ -533,18 +571,54 @@ test_bad_binary_keeps_the_old_install() {
 }
 
 test_home_folder_private() {
-  H="$TMP/h-perm"; mkdir -p "$H/.veilbridge"; chmod 755 "$H/.veilbridge"
-  run_install "$H" "$GOOD_BASE"
-  expect "home folder: installing fixes an existing 0755 ~/.veilbridge to 0700 (got $(mode_of "$H/.veilbridge"))" test "$(mode_of "$H/.veilbridge")" = 700
-  H2="$TMP/h-perm2"; mkdir -p "$H2"
-  run_install "$H2" "$GOOD_BASE"
-  expect "home folder: a fresh ~/.veilbridge is created 0700 (got $(mode_of "$H2/.veilbridge"))" test "$(mode_of "$H2/.veilbridge")" = 700
-  expect "home folder: the binary is installed inside it" test -x "$H2/.veilbridge/bin/veilbridge"
+  for mask in 022 002; do
+    H="$TMP/h-perm-$mask"; mkdir -p "$H/.veilbridge"; chmod 755 "$H/.veilbridge"
+    ( umask "$mask"; run_install "$H" "$GOOD_BASE" )
+    expect "home folder (umask $mask): fixes an existing 0755 ~/.veilbridge to 0700 (got $(mode_of "$H/.veilbridge"))" test "$(mode_of "$H/.veilbridge")" = 700
+    H2="$TMP/h-perm2-$mask"; mkdir -p "$H2"
+    ( umask "$mask"; run_install "$H2" "$GOOD_BASE" )
+    expect "home folder (umask $mask): a fresh ~/.veilbridge is created 0700 (got $(mode_of "$H2/.veilbridge"))" test "$(mode_of "$H2/.veilbridge")" = 700
+    expect "home folder (umask $mask): the binary is installed inside it" test -x "$H2/.veilbridge/bin/veilbridge"
+  done
   H3="$TMP/h-oldcopy"; mkdir -p "$H3/.local/bin"
   printf '#!/bin/sh\necho "veilbridge 0.1.0"\n' > "$H3/.local/bin/veilbridge"
   chmod +x "$H3/.local/bin/veilbridge"
-  run_install "$H3" "$GOOD_BASE"
-  expect_not "older ~/.local/bin copy is removed so it cannot shadow the new binary" test -e "$H3/.local/bin/veilbridge"
+  env -i PATH="$H3/.local/bin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H3/home" TERM=dumb \
+    VEILBRIDGE_BASE_URL="$GOOD_BASE" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
+  expect "older ~/.local/bin copy is kept without a terminal" test -e "$H3/.local/bin/veilbridge"
+  expect "older ~/.local/bin copy is reported without a terminal" grep -qF "an older veilbridge is earlier on PATH: $H3/.local/bin/veilbridge (veilbridge 0.1.0)" "$OUT"
+  expect "older copy: shows the command to remove it" grep -qF "rm $H3/.local/bin/veilbridge" "$OUT"
+}
+
+test_old_copy_on_path() { # A2/A3
+  for answer in y n none; do
+    H="$TMP/h-old-$answer"; mkdir -p "$H/.local/bin" "$H/home"
+    printf '#!/bin/sh\necho "veilbridge 0.8.3"\n' > "$H/.local/bin/veilbridge"
+    chmod +x "$H/.local/bin/veilbridge"
+    [ "$answer" = y ] && reply=y || reply=n
+    OUT="$TMP/old-$answer.out"
+    if [ "$answer" = none ]; then
+      env -i PATH="$H/.local/bin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H/home" TERM=dumb \
+        VEILBRIDGE_BASE_URL="$GOOD_BASE" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
+      RC=$?
+    else
+      env -i PATH="$H/.local/bin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H/home" TERM=dumb \
+        VEILBRIDGE_BASE_URL="$GOOD_BASE" \
+        python3 "$TMP/runtty.py" "$OUT" "Remove it?" "$reply" sh "$INSTALL"
+      RC=$?
+    fi
+    expect "old copy ($answer): exits 0 (rc=$RC)" test "$RC" = 0
+    expect "old copy ($answer): shows the old path and version" grep -qF "$H/.local/bin/veilbridge (veilbridge 0.8.3)" "$OUT"
+    if [ "$answer" = y ]; then
+      expect_not "old copy (y): the old binary is removed" test -e "$H/.local/bin/veilbridge"
+      expect "old copy (y): says what it removed" grep -qF "removed $H/.local/bin/veilbridge" "$OUT"
+      resolved=$(env -i PATH="$H/.local/bin:$H/home/.veilbridge/bin:/usr/bin:/bin" sh -c 'command -v veilbridge')
+      expect "old copy (y): after reload, veilbridge is the new binary" test "$resolved" = "$H/home/.veilbridge/bin/veilbridge"
+    else
+      expect "old copy ($answer): leaves the old binary in place" test -x "$H/.local/bin/veilbridge"
+      expect "old copy ($answer): tells the user what to do" grep -qF "$H/.local/bin/veilbridge" "$OUT"
+    fi
+  done
 }
 
 test_pty_progress_quiet() {
@@ -564,6 +638,7 @@ test_platform_targets
 test_darwin_bash_profile
 test_bad_binary_keeps_the_old_install
 test_home_folder_private
+test_old_copy_on_path
 test_pty_progress_quiet
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

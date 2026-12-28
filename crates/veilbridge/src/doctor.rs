@@ -54,9 +54,9 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
     let mut out = Vec::new();
     // The home folder and the key.
     match mode(home) {
-        None => out.push(line(Level::Warn, "home folder", format!("{} does not exist yet; the daemon creates it", home.display()), Some("veilbridge serve daemon"))),
-        Some(m) if m & 0o077 != 0 => out.push(line(Level::Problem, "home folder", format!("{} is {m:o}; other users can read it", home.display()), Some(&format!("chmod 700 {}", home.display())))),
-        Some(_) => out.push(line(Level::Ok, "home folder", format!("{} (owner only)", home.display()), None)),
+        None => out.push(line(Level::Warn, "home folder", format!("{} does not exist yet; the daemon creates it", crate::short_home(home)), Some("veilbridge serve daemon"))),
+        Some(m) if m & 0o077 != 0 => out.push(line(Level::Problem, "home folder", format!("{} is {m:o}; other users can read it", crate::short_home(home)), Some(&format!("chmod 700 {}", crate::short_home(home))))),
+        Some(_) => out.push(line(Level::Ok, "home folder", format!("{} (owner only)", crate::short_home(home)), None)),
     }
     let key = home.join("root.key");
     match mode(&key) {
@@ -83,7 +83,8 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
         Some(Some(false)) => out.push(line(Level::Warn, "boot service", "installed for a different program or home", Some("veilbridge service install"))),
     }
     // Each agent. The program it is started as comes from the launcher's target table,
-    // so the two cannot drift.
+    // so the two cannot drift. Absent agents collapse to one line at the end.
+    let mut absent = Vec::new();
     for agent in crate::agents::AGENTS {
         let program = crate::launch::target(agent).program;
         let found = which(&program);
@@ -91,7 +92,7 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
         let v = integrity::check(agent, &w);
         let installed = found.as_ref().map(|p| version(p).unwrap_or_else(|| p.display().to_string()));
         match (&installed, v.layer, v.ok()) {
-            (None, None, _) => out.push(line(Level::Info, agent, "not installed here", None)),
+            (None, None, _) => absent.push(agent),
             (Some(ver), None, _) => out.push(line(Level::Warn, agent, format!("{ver}: no Veilbridge hooks"), Some(&format!("veilbridge hooks install {agent}")))),
             (found, Some(layer), true) => {
                 let kind = if layer == Layer::Managed { "system-wide hooks" } else { "user-level hooks (the agent can edit these)" };
@@ -102,6 +103,9 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
             }
             (_, Some(_), false) => out.push(line(Level::Problem, agent, v.problems.join("; "), Some(&format!("veilbridge hooks install {agent}")))),
         }
+    }
+    if !absent.is_empty() {
+        out.push(line(Level::Info, "agents", format!("{} not installed here: {}", absent.len(), absent.join(", ")), None));
     }
     out
 }

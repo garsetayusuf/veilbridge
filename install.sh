@@ -204,27 +204,33 @@ add_to_path() {
 # What a finished install says: where it went, and the three commands that follow.
 finish() {
   say "installed $PREFIX/veilbridge"
+  earlier=$(command -v veilbridge 2>/dev/null || true)
   case ":$PATH:" in
-    *":$PREFIX:"*) ;;
+    *":$PREFIX:"*) if [ "$earlier" != "$PREFIX/veilbridge" ]; then add_to_path; fi ;;
     *) add_to_path ;;
   esac
-  old="$HOME/.local/bin/veilbridge"
-  if [ -f "$old" ] && [ "$old" != "$PREFIX/veilbridge" ]; then
-    # An older copy there would shadow this one in a shell that has not reloaded.
-    if rm -f "$old" 2>/dev/null; then
-      say "removed the older copy at $old"
-    else
-      say "note: an older copy is at $old; remove it: rm $old"
-    fi
+  # An older veilbridge earlier on PATH would win after the shell reloads. Show its
+  # path and version, and ask through /dev/tty before removing it. Never delete silently.
+  if [ -n "$earlier" ] && [ "$earlier" != "$PREFIX/veilbridge" ] && [ -f "$earlier" ]; then
+    old_ver=$("$earlier" --version 2>/dev/null | head -1)
+    case "$old_ver" in
+      "veilbridge "*)
+        say "an older veilbridge is earlier on PATH: $earlier ($old_ver)"
+        if (exec 3<>/dev/tty) 2>/dev/null && printf 'Remove it? [y/N] ' > /dev/tty 2>/dev/null; then
+          answer=""
+          if IFS= read -r answer < /dev/tty; then :; else answer=""; fi
+          case "$answer" in
+            y|Y|yes|YES)
+              if rm -f "$earlier"; then say "removed $earlier"; else say "could not remove $earlier; remove it yourself"; fi ;;
+            *) say "kept $earlier; put $PREFIX first on PATH after reloading" ;;
+          esac
+        else
+          say "remove it to avoid running the old version: rm $earlier"
+        fi
+        ;;
+    esac
   fi
   "$PREFIX/veilbridge" --version
-  # Start the daemon now and at every login, as the user's service manager allows.
-  if "$PREFIX/veilbridge" service install > "$TMP/service.log" 2>&1; then
-    say "boot service: installed; the daemon is running and starts at login"
-  else
-    say "boot service: not installed; run: veilbridge service install"
-    tail -3 "$TMP/service.log" >&2
-  fi
   say ""
   say "next:"
   say "  veilbridge doctor                      check this machine"

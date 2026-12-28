@@ -8,6 +8,7 @@ export const Route = createFileRoute('/changelog')({
   head: () => ({ meta: [{ title: 'Changelog - Veilbridge' }, { name: 'description', content: 'Notable changes to Veilbridge.' }] }),
 })
 
+const VERSION_087 = 'v0.8.7'
 const VERSION_071 = 'v0.7.1'
 const VERSION_086 = 'v0.8.6'
 const VERSION_085 = 'v0.8.5'
@@ -151,13 +152,30 @@ function ChangelogPage() {
           uses Semantic Versioning.
         </p>
 
+        <section aria-labelledby="v0-8-7" className="mt-12 max-w-[65ch] border-t border-border pt-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="v0-8-7" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
+              {VERSION_087}
+            </h2>
+            <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
+              Latest
+            </Badge>
+            <time dateTime="2026-12-28" className="font-mono text-xs text-faint">
+              2026-12-28
+            </time>
+          </div>
+          <p className="mt-3 text-base leading-[26px] text-muted-foreground">
+            A guided CLI, a dashboard that stays in step with it, and a design pass on the console.
+          </p>
+        </section>
+
         <section aria-labelledby="v0-8-6" className="mt-12 max-w-[65ch] border-t border-border pt-8">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="v0-8-6" className="scroll-mt-24 text-[28px] font-semibold leading-9 text-foreground">
               {VERSION_086}
             </h2>
             <Badge variant="outline" className="px-1.5 text-xs uppercase tracking-[0.04em]">
-              Latest
+              Stable
             </Badge>
             <time dateTime="2026-12-28" className="font-mono text-xs text-faint">
               2026-12-28

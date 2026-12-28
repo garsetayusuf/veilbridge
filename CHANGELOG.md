@@ -4,25 +4,27 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
-## [Unreleased]
+## [0.8.7] - 2026-12-28
+
+### Added
+
+- **A guided CLI:** `veilbridge` on a terminal is a small menu (set up, status, doctor, run an agent, secrets, agents, uninstall); `veilbridge setup` walks through agent selection, the boot service and an optional import with a plan before it changes anything; `veilbridge doctor` can apply its safe fixes; `veilbridge uninstall` asks how much to remove. Errors keep the missing argument and suggest the closest command, each with one exact `fix:` line.
+- **`veilbridge setup`:** sets up the daemon, boot service and detected coding agents; `--agents a,b`, `--yes`, `--no-service` and `--import FILE` are supported. `--yes` never imports secrets. Without a terminal it prints the equivalent commands and exits 2.
+- **`uninstall --all` and `uninstall --purge`:** `--all` also removes the boot service, installed binary and installer PATH lines; `--purge` also removes the vault and root key after confirming `delete my secrets` on a terminal.
+- **The dashboard stays in step with the terminal:** it reloads within about a second of a change made in the terminal, and the Agents page can add and remove each agent's MCP server and instructions.
 
 ### Changed
 
 - **A shorter README**, with files, environment variables and policy keys moved to the command reference.
 - **Internal team notes and audit reports are no longer tracked.**
 - **The installer keeps `~/.veilbridge` private** (0700 even under a permissive umask) and asks before removing an older `veilbridge` found earlier on PATH; without a terminal it warns and shows the command to remove it.
-
-### Added
-
-- **A guided CLI:** `veilbridge` on a terminal is a small menu; `veilbridge setup` walks through agent selection, the boot service and an optional import with a plan before it changes anything; `veilbridge doctor` can apply its safe fixes; `veilbridge uninstall` asks how much to remove. Errors now keep the missing argument and suggest the closest command, each with one exact `fix:` line.
-
-- **`veilbridge setup`:** sets up the daemon, boot service and detected coding agents; `--agents a,b`, `--yes`, `--no-service` and `--import FILE` are supported. `--yes` never imports secrets. Without a terminal it prints the equivalent commands and exits 2.
-- **`uninstall --all` and `uninstall --purge`:** `--all` also removes the boot service, installed binary and installer PATH lines; `--purge` also removes the vault and root key after confirming `delete my secrets` on a terminal.
+- **The dashboard follows the design standard more closely:** shared KPI type, consistent status and verdict badges, one table padding with a sticky first column, strong borders on outline controls, non-assertive informational alerts, working overlay animations and correct page padding.
+- **`run --dry-run` starts no gateway, egress proxy or dashboard;** a dashboard that fails to start no longer stops the agent, and the browser opens only until the dashboard account exists.
 
 ### Fixed
 
 - **The progress bar no longer prints a shell "No such file or directory" error** before curl has created the download file.
-- **Quiet uninstall and status:** no-ops stay silent, `status` reports a missing `codex` as `not installed` rather than `unknown`, and human output is styled as a quiet console (one line per result, `~` for home paths, `ok`/`warn`/`FAIL`, errors with a `fix:` line).
+- **Quiet uninstall and status:** no-ops stay silent, `status` reports a missing `codex` as `not installed` rather than `unknown`, and reports the boot service as installed only when its file is there; human output is styled as a quiet console (one line per result, `~` for home paths, `ok`/`warn`/`FAIL`, errors with a `fix:` line).
 
 ## [0.8.6] - 2026-12-28
 

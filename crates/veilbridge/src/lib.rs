@@ -725,19 +725,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let user_before = user_hooks_installed(&agent, config_dir);
             let paths = managed::Paths { system_dir: system_dir_for(&agent, system_dir)?, managed_dir };
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
-            let n = match agent.as_str() {
-                "codex" => managed::install_codex(&paths, &exe)?,
-                "claude-code" => managed::install_claude(&paths, &exe)?,
-                "gemini-cli" => managed::install_gemini(&paths, &exe)?,
-                "copilot-cli" => managed::install_copilot(&paths, &exe)?,
-                "cursor" => managed::install_cursor(&paths, &exe)?,
-                "opencode" => managed::install_opencode(&paths, &exe)?,
-                "omp" => managed::install_omp(&paths, &exe)?,
-                other => bail!("--managed is not supported for {other:?}"),
-            };
+            let n = managed::install(&agent, &paths, &exe)?;
             managed::check_not_writable_by_others(&paths.managed_dir)?;
             println!("declared {n} managed hooks under {}", paths.system_dir.display());
-            if agent == "omp" {
+            if agents::spec(&agent).is_some_and(|s| s.managed == agents::ManagedKind::Omp) {
                 println!("The wrapper named `omp` now loads the Veilbridge plugin for every user who starts `omp` from PATH. Running the real program by its full path skips the wrapper; `veilbridge run omp` is the way to be sure.");
             } else {
                 println!("The agent now runs them for every user of this machine and ignores the ways of switching hooks off (`disableAllHooks`, `features.hooks = false`, `--settings`, `--disable hooks`).");
@@ -752,16 +743,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Hooks(HooksCommand::Uninstall { agent, managed: true, config_dir, system_dir, managed_dir, .. }) => {
             let agent = agents::resolve_for("hooks", &agent, &[])?;
             let paths = managed::Paths { system_dir: system_dir_for(&agent, system_dir)?, managed_dir };
-            let n = match agent.as_str() {
-                "codex" => managed::uninstall_codex(&paths)?,
-                "claude-code" => managed::uninstall_claude(&paths)?,
-                "gemini-cli" => managed::uninstall_gemini(&paths)?,
-                "copilot-cli" => managed::uninstall_copilot(&paths)?,
-                "cursor" => managed::uninstall_cursor(&paths)?,
-                "opencode" => managed::uninstall_opencode(&paths)?,
-                "omp" => managed::uninstall_omp(&paths)?,
-                other => bail!("--managed is not supported for {other:?}"),
-            };
+            let n = managed::uninstall(&agent, &paths)?;
             if n == 0 {
                 println!("no managed hooks were installed for {agent}");
             } else {
@@ -786,7 +768,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
             let n = install::install_for(&agent, &settings, &exe, &std::fs::canonicalize(&home).unwrap_or(home.clone()))?;
             println!("ok {agent}: hooked {n} events in {}", short_home(&settings));
-            if agent == "codex" {
+            if agents::spec(&agent).is_some_and(|s| s.trust == agents::TrustKind::CodexAppServer) {
                 let codex_home = settings.parent().map(Path::to_path_buf).unwrap_or_default();
                 match codex_trust::trust_our_hooks(&codex_home) {
                     Ok(k) => println!("trusted {k} Codex hooks in {}", codex_home.join("config.toml").display()),
@@ -1181,7 +1163,7 @@ fn menu_again() {
 /// Start an agent exactly as `veilbridge run <target>` would, as a child process.
 #[cfg(unix)]
 fn menu_run_agent(home: &Path) {
-    let detected: Vec<&str> = agents::AGENTS.iter().copied().filter(|a| doctor::which(&launch::target(a).program).is_some()).collect();
+    let detected: Vec<&str> = agents::AGENTS.iter().filter(|s| doctor::which(&launch::target(s.id).program).is_some()).map(|s| s.id).collect();
     let prompt = if detected.is_empty() {
         "Agent or program to run: ".to_string()
     } else {
@@ -1254,8 +1236,9 @@ fn menu_agents(home: &Path) {
         match answer.trim() {
             "" | "b" => return,
             "1" => {
-                let detected: Vec<bool> = agents::AGENTS.iter().map(|a| doctor::which(&launch::target(a).program).is_some()).collect();
-                let Some(chosen) = ui::select_agents(&agents::AGENTS, &detected) else { return };
+                let detected: Vec<bool> = agents::AGENTS.iter().map(|s| doctor::which(&launch::target(s.id).program).is_some()).collect();
+                let ids: Vec<&str> = agents::AGENTS.iter().map(|s| s.id).collect();
+                let Some(chosen) = ui::select_agents(&ids, &detected) else { return };
                 let Ok(exe) = std::env::current_exe() else { return };
                 let canonical = home_abs(home);
                 for agent in chosen {
@@ -1613,19 +1596,9 @@ fn system_dir_for(agent: &str, given: Option<PathBuf>) -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("VEILBRIDGE_SYSTEM_DIR") {
         return Ok(PathBuf::from(dir));
     }
-    Ok(match agent {
-        "claude-code" if cfg!(target_os = "macos") => PathBuf::from("/Library/Application Support/ClaudeCode"),
-        "claude-code" => PathBuf::from("/etc/claude-code"),
-        "gemini-cli" if cfg!(target_os = "macos") => PathBuf::from("/Library/Application Support/GeminiCli"),
-        "gemini-cli" => PathBuf::from("/etc/gemini-cli"),
-        "copilot-cli" => PathBuf::from("/etc/github-copilot"),
-        "cursor" if cfg!(target_os = "macos") => PathBuf::from("/Library/Application Support/Cursor"),
-        "cursor" => PathBuf::from("/etc/cursor"),
-        "opencode" if cfg!(target_os = "macos") => PathBuf::from("/Library/Application Support/opencode"),
-        "opencode" => PathBuf::from("/etc/opencode"),
-        "omp" => PathBuf::from("/usr/local/bin"),
-        _ => PathBuf::from("/etc/codex"),
-    })
+    let Some(spec) = agents::spec(agent) else { return Ok(PathBuf::from("/etc/codex")) };
+    let macos = if cfg!(target_os = "macos") { spec.system_dir_macos.map(PathBuf::from) } else { None };
+    Ok(macos.unwrap_or_else(|| PathBuf::from(spec.system_dir_linux)))
 }
 
 /// True when system-wide (managed) hooks are installed for `agent`. User-level
@@ -1770,7 +1743,7 @@ fn home_abs(home: &Path) -> PathBuf {
 /// The agent ids whose program is on PATH.
 #[cfg(unix)]
 fn detected_agents() -> Vec<String> {
-    agents::AGENTS.iter().filter(|a| doctor::which(&crate::launch::target(a).program).is_some()).map(|a| (*a).to_string()).collect()
+    agents::AGENTS.iter().filter(|s| doctor::which(&crate::launch::target(s.id).program).is_some()).map(|s| s.id.to_string()).collect()
 }
 
 /// Whether the daemon answers on this home's socket.
@@ -1865,8 +1838,9 @@ fn setup(home: &Path, agents_arg: Option<String>, yes: bool, no_service: bool, i
     ui::install_interrupt_handler();
     if !yes {
         if agents_arg.is_none() {
-            let detected: Vec<bool> = agents::AGENTS.iter().map(|a| doctor::which(&crate::launch::target(a).program).is_some()).collect();
-            match ui::select_agents(&agents::AGENTS, &detected) {
+            let detected: Vec<bool> = agents::AGENTS.iter().map(|s| doctor::which(&crate::launch::target(s.id).program).is_some()).collect();
+            let ids: Vec<&str> = agents::AGENTS.iter().map(|s| s.id).collect();
+            match ui::select_agents(&ids, &detected) {
                 Some(list) => requested = list,
                 // EOF on the terminal: stop without changing anything.
                 None => {
@@ -1999,10 +1973,10 @@ fn setup(home: &Path, agents_arg: Option<String>, yes: bool, no_service: bool, i
                 ui::record_change(format!("set up {agent}"));
                 first_agent.get_or_insert_with(|| agent.clone());
                 report(ui::OK, &agent, "set up (hooks, MCP and instructions)", None);
-                if agent == "codex"
+                if agents::spec(&agent).is_some_and(|s| s.trust == agents::TrustKind::CodexAppServer)
                     && let Err(e) = codex_trust::trust_our_hooks(&agent_settings(&agent, None)?.parent().map(Path::to_path_buf).unwrap_or_default())
                 {
-                    report(ui::WARN, "codex", &format!("trust failed ({e:#})"), Some("veilbridge hooks install codex"));
+                    report(ui::WARN, &agent, &format!("trust failed ({e:#})"), Some(&format!("veilbridge hooks install {agent}")));
                 }
             }
             Ok(false) => {}
@@ -2101,10 +2075,11 @@ fn uninstall(home: &Path, all: bool, purge: bool) -> Result<ExitCode> {
         }
     } else { false };
     // The aggregate keep question only makes sense when there is something to keep.
-    let any_settings = agents::AGENTS.iter().any(|a| agent_settings(a, None).is_ok_and(|p| p.exists()));
+    let any_settings = agents::AGENTS.iter().any(|s| agent_settings(s.id, None).is_ok_and(|p| p.exists()));
     let keep = if any_settings { ask_keep("the agents' settings files and backups")? } else { true };
     let mut changed = false;
-    for agent in agents::AGENTS {
+    for spec in agents::AGENTS {
+        let agent = spec.id;
         let settings = agent_settings(agent, None)?;
         let hooks = install::uninstall_for(agent, &settings, !keep)?;
         let (mcp, _) = mcp_install_or_remove(agent, None, true, home)?;
@@ -2246,11 +2221,7 @@ pub(crate) fn short_text(text: &str) -> String {
 /// The folder an agent keeps its own files in.
 fn agent_dir(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
     let file = agent_settings(agent, config_dir)?;
-    let up = match agent {
-        "copilot-cli" | "opencode" => 2,
-        "omp" => 3,
-        _ => 1,
-    };
+    let up = agents::spec(agent).map(|s| s.dir_up).unwrap_or(1);
     let mut p = file;
     for _ in 0..up {
         p = p.parent().map(Path::to_path_buf).context("the settings file has no parent folder")?;
@@ -2268,20 +2239,20 @@ fn file_bytes(file: &Path) -> Option<Vec<u8>> {
 fn mcp_install_or_remove(agent: &str, config_dir: Option<PathBuf>, remove: bool, home: &Path) -> Result<(bool, PathBuf)> {
     let exe = std::env::current_exe().context("cannot find this program's own path")?;
     let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
-    match agent {
-        "claude-code" => {
+    match agents::spec(agent).map(|s| s.mcp.kind) {
+        Some(agents::McpKind::ClaudeJson) => {
             let file = claude_mcp_file(config_dir)?;
             if remove { Ok((install::uninstall_mcp_claude(&file)?, file)) } else { let before = file_bytes(&file); install::install_mcp_claude(&file, &exe, &home)?; Ok((file_bytes(&file) != before, file)) }
         }
-        "codex" => {
+        Some(agents::McpKind::CodexToml) => {
             let file = agent_settings(agent, config_dir)?.with_file_name("config.toml");
             if remove { Ok((install::uninstall_mcp_codex(&file)?, file)) } else { let before = file_bytes(&file); install::install_mcp_codex(&file, &exe, &home)?; Ok((file_bytes(&file) != before, file)) }
         }
-        other => {
+        _ => {
             let major = opencode_major();
-            let Some((path, entry)) = install::mcp_shape(other, major, &exe, &home) else { bail!("no MCP registration for {other:?}") };
-            let file = mcp_json_file(other, config_dir)?;
-            let legacy = (other == "opencode" && major >= 2).then_some(["mcp"]);
+            let Some((path, entry)) = install::mcp_shape(agent, major, &exe, &home) else { bail!("no MCP registration for {agent:?}") };
+            let file = mcp_json_file(agent, config_dir)?;
+            let legacy = (agents::spec(agent).is_some_and(|s| s.mcp.kind == agents::McpKind::OpencodeJson) && major >= 2).then_some(["mcp"]);
             if remove {
                 let gone = install::uninstall_mcp_json(&file, &path)?;
                 let old = match legacy { Some(p) => install::uninstall_mcp_json(&file, &p)?, None => false };
@@ -2299,23 +2270,17 @@ fn mcp_install_or_remove(agent: &str, config_dir: Option<PathBuf>, remove: bool,
 /// The file that carries the instructions for one agent, and its whole text when the
 /// file is Veilbridge's own (otherwise only a marked block in it is).
 fn skill_file(agent: &str, config_dir: Option<PathBuf>) -> Result<(PathBuf, Option<String>)> {
-    let dir = if agent == "agents" {
+    if agent == "agents" {
         // The shared folder, found like every other agent's config folder.
-        match config_dir {
+        let dir = match config_dir {
             Some(d) => d,
             None => PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).context("cannot find your home folder; pass --config-dir")?).join(".agents"),
-        }
-    } else {
-        agent_dir(agent, config_dir)?
-    };
-    Ok(match agent {
-        "claude-code" | "agents" => (dir.join("skills/veilbridge/SKILL.md"), Some(instructions::claude_skill())),
-        "cursor" => (dir.join("rules/veilbridge.mdc"), Some(instructions::cursor_rule())),
-        "codex" | "omp" | "opencode" => (dir.join("AGENTS.md"), None),
-        "gemini-cli" => (dir.join("GEMINI.md"), None),
-        "copilot-cli" => (dir.join("copilot-instructions.md"), None),
-        other => bail!("no instructions for {other:?}"),
-    })
+        };
+        return Ok((dir.join("skills/veilbridge/SKILL.md"), Some(instructions::claude_skill())));
+    }
+    let spec = agents::spec(agent).with_context(|| format!("no instructions for {agent:?}"))?;
+    let dir = agent_dir(agent, config_dir)?;
+    Ok((dir.join(spec.instructions.rel), spec.instructions.whole.map(|text| text())))
 }
 
 /// Whether the instructions are in place for `agent`. Read-only.
@@ -2328,10 +2293,10 @@ fn skill_installed(agent: &str) -> bool {
 
 /// The file [`mcp_registered`] reads for `agent`.
 fn mcp_file(agent: &str) -> Result<PathBuf> {
-    match agent {
-        "claude-code" => claude_mcp_file(None),
-        "codex" => Ok(agent_settings(agent, None)?.with_file_name("config.toml")),
-        other => mcp_json_file(other, None),
+    match agents::spec(agent).map(|s| s.mcp.kind) {
+        Some(agents::McpKind::ClaudeJson) => claude_mcp_file(None),
+        Some(agents::McpKind::CodexToml) => Ok(agent_settings(agent, None)?.with_file_name("config.toml")),
+        _ => mcp_json_file(agent, None),
     }
 }
 
@@ -2340,7 +2305,7 @@ fn mcp_file(agent: &str) -> Result<PathBuf> {
 fn install_skill(agent: &str, config_dir: Option<PathBuf>, remove: bool) -> Result<Vec<PathBuf>> {
     if agent == "all" {
         let mut changed = Vec::new();
-        for a in ["claude-code", "codex", "gemini-cli", "copilot-cli", "opencode", "omp", "cursor", "agents"] {
+        for a in agents::AGENTS.iter().map(|s| s.id).chain(["agents"]) {
             changed.extend(install_skill(a, config_dir.clone(), remove)?);
         }
         return Ok(changed);
@@ -2390,59 +2355,42 @@ fn desktop_dir(app: &str, given: Option<PathBuf>) -> Result<PathBuf> {
 }
 
 fn agent_settings(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
-    // Gemini CLI's environment variable names the folder that holds `.gemini`, not `.gemini` itself.
-    let (env_var, folder, file) = match agent {
-        "claude-code" => ("CLAUDE_CONFIG_DIR", ".claude", "settings.json"),
-        "codex" => ("CODEX_HOME", ".codex", "hooks.json"),
-        "gemini-cli" => ("GEMINI_CLI_HOME", ".gemini", "settings.json"),
-        "copilot-cli" => ("COPILOT_HOME", ".copilot", "hooks/veilbridge.json"),
-        // OpenCode keeps plugins under `$XDG_CONFIG_HOME/opencode` (default `~/.config/opencode`).
-        "cursor" => ("CURSOR_CONFIG_DIR", ".cursor", "hooks.json"),
-        "opencode" => ("OPENCODE_CONFIG_DIR", ".config/opencode", "plugin/veilbridge.js"),
-        "omp" => ("PI_CODING_AGENT_DIR", ".omp/agent", "hooks/pre/veilbridge.js"),
-        other => bail!("hooks for {other:?} are not supported yet (claude-code, codex, gemini-cli, copilot-cli, opencode, omp and cursor)"),
+    let Some(spec) = agents::spec(agent) else {
+        bail!("hooks for {agent:?} are not supported yet (claude-code, codex, gemini-cli, copilot-cli, opencode, omp and cursor)");
     };
+    // Gemini CLI's environment variable names the folder that holds `.gemini`, not `.gemini` itself.
     let dir = match config_dir {
         Some(d) => d,
-        None => match std::env::var_os(env_var) {
-            Some(d) if agent == "gemini-cli" => PathBuf::from(d).join(".gemini"),
+        None => match std::env::var_os(spec.config_env) {
+            Some(d) if spec.config_env_names_parent => PathBuf::from(d).join(spec.default_dir),
             Some(d) => PathBuf::from(d),
             None => {
                 let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).context("cannot find your home folder; pass --config-dir")?;
-                default_config_dir(agent, folder, &home, std::env::var_os("XDG_CONFIG_HOME").as_deref())
+                default_config_dir(spec, &home, std::env::var_os("XDG_CONFIG_HOME").as_deref())
             }
         },
     };
-    Ok(dir.join(file))
+    Ok(dir.join(spec.settings_rel))
 }
 
 /// The variable each agent reads its config folder from, and the value that makes it read `dir`.
 pub fn agent_config_env_dir(agent: &str, dir: &Path) -> Option<(&'static str, PathBuf)> {
-    let var = match agent {
-        "claude-code" => "CLAUDE_CONFIG_DIR",
-        "codex" => "CODEX_HOME",
-        "gemini-cli" => "GEMINI_CLI_HOME",
-        "copilot-cli" => "COPILOT_HOME",
-        "opencode" => "OPENCODE_CONFIG_DIR",
-        "omp" => "PI_CODING_AGENT_DIR",
-        "cursor" => "CURSOR_CONFIG_DIR",
-        _ => return None,
-    };
+    let spec = agents::spec(agent)?;
     // Gemini CLI's variable names the folder that holds `.gemini`, not `.gemini` itself.
-    let value = if agent == "gemini-cli" && dir.file_name().is_some_and(|n| n == ".gemini") {
+    let value = if spec.config_env_names_parent && dir.file_name().and_then(|n| n.to_str()) == Some(spec.default_dir) {
         dir.parent().unwrap_or(dir).to_path_buf()
     } else {
         dir.to_path_buf()
     };
-    Some((var, value))
+    Some((spec.config_env, value))
 }
 
 /// The agent's config folder under the home folder - except OpenCode, which follows
 /// `XDG_CONFIG_HOME` when it is set, since its folder lives under it.
-fn default_config_dir(agent: &str, folder: &str, home: &std::ffi::OsStr, xdg: Option<&std::ffi::OsStr>) -> PathBuf {
-    match (agent, xdg) {
-        ("opencode", Some(xdg)) => PathBuf::from(xdg).join("opencode"),
-        _ => PathBuf::from(home).join(folder),
+fn default_config_dir(spec: &agents::AgentSpec, home: &std::ffi::OsStr, xdg: Option<&std::ffi::OsStr>) -> PathBuf {
+    match (spec.xdg_subdir, xdg) {
+        (Some(sub), Some(xdg)) => PathBuf::from(xdg).join(sub),
+        _ => PathBuf::from(home).join(spec.default_dir),
     }
 }
 
@@ -2461,32 +2409,30 @@ fn claude_mcp_file(config_dir: Option<PathBuf>) -> Result<PathBuf> {
 fn mcp_json_file(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
     // Desktop apps register the same MCP server (and so the broker's exec tool);
     // they share a CLI config where they have one.
-    let (dir, name) = match agent {
-        "claude-desktop" => (desktop_dir("Claude", config_dir)?, "claude_desktop_config.json"),
+    if agent == "claude-desktop" {
+        return Ok(desktop_dir("Claude", config_dir)?.join("claude_desktop_config.json"));
+    }
+    if agent == "vscode" {
         // The folder VS Code keeps its MCP file in is the `User` one.
-        "vscode" => (match config_dir { Some(d) => d, None => desktop_dir("Code", None)?.join("User") }, "mcp.json"),
-        _ => (agent_dir(agent, config_dir)?, match agent {
-            "gemini-cli" => "settings.json",
-            "copilot-cli" => "mcp-config.json",
-            "opencode" => "opencode.json",
-            _ => "mcp.json",
-        }),
-    };
-    Ok(dir.join(name))
+        let dir = match config_dir { Some(d) => d, None => desktop_dir("Code", None)?.join("User") };
+        return Ok(dir.join("mcp.json"));
+    }
+    let spec = agents::spec(agent).with_context(|| format!("no MCP file for {agent:?}"))?;
+    Ok(agent_dir(agent, config_dir)?.join(spec.mcp.file))
 }
 
 /// Whether Veilbridge's MCP server is registered for `agent`, read from the same file
 /// `mcp install` writes. Read-only; a missing or unreadable file reads as false.
 fn mcp_registered(agent: &str) -> bool {
-    match agent {
-        "claude-code" => claude_mcp_file(None).is_ok_and(|file| install::mcp_registered_json(&file, &["mcpServers"])),
-        "codex" => agent_settings(agent, None).is_ok_and(|file| install::mcp_registered_codex(&file.with_file_name("config.toml"))),
-        "opencode" => {
+    match agents::spec(agent).map(|s| s.mcp.kind) {
+        Some(agents::McpKind::ClaudeJson) => claude_mcp_file(None).is_ok_and(|file| install::mcp_registered_json(&file, &["mcpServers"])),
+        Some(agents::McpKind::CodexToml) => agent_settings(agent, None).is_ok_and(|file| install::mcp_registered_codex(&file.with_file_name("config.toml"))),
+        Some(agents::McpKind::OpencodeJson) => {
             // Either layout counts: 1.x keeps servers under `mcp`, 2.x under `mcp.servers`.
             mcp_json_file(agent, None).is_ok_and(|file| install::mcp_registered_json(&file, &["mcp", "servers"]) || install::mcp_registered_json(&file, &["mcp"]))
         }
-        other => mcp_json_file(other, None)
-            .is_ok_and(|file| install::mcp_json_path(other, 1).is_some_and(|path| install::mcp_registered_json(&file, &path))),
+        _ => mcp_json_file(agent, None)
+            .is_ok_and(|file| install::mcp_json_path(agent, 1).is_some_and(|path| install::mcp_registered_json(&file, &path))),
     }
 }
 
@@ -2561,16 +2507,14 @@ const WATCHDOG_SECS: u64 = 8;
 fn run_hook(agent: &str, event: Option<&str>, home: Option<PathBuf>) -> ExitCode {
     const MAX_EVENT: u64 = 64 * 1024 * 1024;
     let kind = match agent {
-        "claude-code" => hook::Agent::ClaudeCode,
-        "codex" => hook::Agent::Codex,
-        "gemini-cli" => hook::Agent::Gemini,
-        "copilot-cli" => hook::Agent::Copilot,
         "shim" => hook::Agent::Shim,
-        "cursor" => hook::Agent::Cursor,
-        _ => {
-            eprintln!("Veilbridge: hooks for {agent:?} are not supported, so the action was blocked.");
-            return ExitCode::from(2);
-        }
+        other => match agents::hook_protocol(other) {
+            Some(protocol) => protocol,
+            None => {
+                eprintln!("Veilbridge: hooks for {agent:?} are not supported, so the action was blocked.");
+                return ExitCode::from(2);
+            }
+        },
     };
     // A failure is answered the way the agent reads a block. That is exit code 2 for most,
     // but Gemini CLI ignores a failed hook, so there the answer is its own JSON instead.
@@ -2656,11 +2600,26 @@ mod tests {
     #[test]
     fn opencode_follows_xdg_config_home_and_the_others_do_not() {
         use std::ffi::OsStr;
+        let spec = |id| super::agents::spec(id).unwrap();
         let home = OsStr::new("/home/u");
         let xdg = OsStr::new("/xdg");
-        assert_eq!(super::default_config_dir("opencode", ".config/opencode", home, Some(xdg)), std::path::PathBuf::from("/xdg/opencode"));
-        assert_eq!(super::default_config_dir("opencode", ".config/opencode", home, None), std::path::PathBuf::from("/home/u/.config/opencode"));
-        assert_eq!(super::default_config_dir("claude-code", ".claude", home, Some(xdg)), std::path::PathBuf::from("/home/u/.claude"));
+        assert_eq!(super::default_config_dir(spec("opencode"), home, Some(xdg)), std::path::PathBuf::from("/xdg/opencode"));
+        assert_eq!(super::default_config_dir(spec("opencode"), home, None), std::path::PathBuf::from("/home/u/.config/opencode"));
+        assert_eq!(super::default_config_dir(spec("claude-code"), home, Some(xdg)), std::path::PathBuf::from("/home/u/.claude"));
+    }
+
+    #[test]
+    fn the_system_dir_comes_from_the_spec_and_an_argument_wins() {
+        if std::env::var_os("VEILBRIDGE_SYSTEM_DIR").is_some() {
+            return;
+        }
+        for spec in super::agents::AGENTS {
+            let macos = if cfg!(target_os = "macos") { spec.system_dir_macos.map(std::path::PathBuf::from) } else { None };
+            let expected = macos.unwrap_or_else(|| std::path::PathBuf::from(spec.system_dir_linux));
+            assert_eq!(super::system_dir_for(spec.id, None).unwrap(), expected, "{}", spec.id);
+        }
+        assert_eq!(super::system_dir_for("claude-code", Some("/given".into())).unwrap(), std::path::PathBuf::from("/given"));
+        assert_eq!(super::system_dir_for("not-an-agent", None).unwrap(), std::path::PathBuf::from("/etc/codex"));
     }
 
     #[test]

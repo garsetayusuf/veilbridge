@@ -107,14 +107,14 @@ fn refusal_kind(event: &str) -> String {
 }
 
 fn agent_rows() -> Vec<AgentRow> {
-    agents::AGENTS.iter().map(|agent| agent_row(agent)).collect()
+    agents::AGENTS.iter().map(|spec| agent_row(spec.id)).collect()
 }
 
 fn agent_row(agent: &'static str) -> AgentRow {
     #[cfg(unix)]
     {
         let program = crate::launch::target(agent).program;
-        if agent == "codex" && crate::doctor::which(&program).is_none() {
+        if crate::agents::spec(agent).is_some_and(|s| s.trust == crate::agents::TrustKind::CodexAppServer) && crate::doctor::which(&program).is_none() {
             // No codex binary: the trust query cannot run, and no hooks can be installed.
             return AgentRow { id: agent, hooks: "not installed", scope: None };
         }

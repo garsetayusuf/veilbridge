@@ -20,6 +20,7 @@ use anyhow::{Context, Result, bail};
 use vb_core::policy::{MANAGED_POLICY_DIR, Policy, Strict, load_enforced};
 use vb_ipc::{Body, RegisterData, SanitizeData, ScanData, SecretAddData};
 
+use crate::agents::GatewayKind;
 use crate::hook::Daemon;
 use crate::integrity::{self, Where};
 
@@ -40,20 +41,28 @@ pub struct Target {
     pub keep: &'static [&'static str],
     /// Hosts this agent may reach directly (the egress proxy allowlist).
     pub egress: &'static [&'static str],
+    /// Whether the run starts the egress proxy for this agent.
+    pub egress_proxy: bool,
+    /// The flag that strips the plugin carrying the hooks, if the agent has one.
+    pub strip_flag: Option<&'static str>,
+    /// How the provider gateway is wired into the agent, if at all.
+    pub gateway: GatewayKind,
 }
 
 /// The launch target for a canonical agent id (aliases are resolved by
 /// [`crate::agents`]) or any other program.
 pub fn target(name: &str) -> Target {
-    match name {
-        "claude-code" => Target { agent: Some("claude-code"), program: "claude".into(), keep: &["ANTHROPIC_", "CLAUDE_"], egress: &["api.anthropic.com"] },
-        "codex" => Target { agent: Some("codex"), program: "codex".into(), keep: &["OPENAI_", "CODEX_"], egress: &["api.openai.com", "ab.chatgpt.com", "github.com"] },
-        "cursor" => Target { agent: Some("cursor"), program: "cursor-agent".into(), keep: &["CURSOR_"], egress: &[] },
-        "opencode" => Target { agent: Some("opencode"), program: "opencode".into(), keep: &["OPENCODE_", "ANTHROPIC_", "OPENAI_", "GOOGLE_", "GEMINI_"], egress: &["api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com", "opencode.ai", "models.opencode.ai", "registry.npmjs.org"] },
-        "omp" => Target { agent: Some("omp"), program: "omp".into(), keep: &["PI_", "OMP_", "ANTHROPIC_", "OPENAI_", "GEMINI_", "GOOGLE_"], egress: &["api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com", "api.commandcode.ai", "api.kilo.ai", "api.venice.ai", "api.github.com", "catalog.stencil.so", "coding-intl.dashscope.aliyuncs.com", "hyper.charm.land", "registry.npmjs.org", "zenmux.ai"] },
-        "copilot-cli" => Target { agent: Some("copilot-cli"), program: "copilot".into(), keep: &["COPILOT_", "GITHUB_", "GH_"], egress: &["api.github.com", "github.com"] },
-        "gemini-cli" => Target { agent: Some("gemini-cli"), program: "gemini".into(), keep: &["GEMINI_", "GOOGLE_"], egress: &["generativelanguage.googleapis.com", "play.googleapis.com"] },
-        other => Target { agent: None, program: other.into(), keep: &[], egress: &[] },
+    match crate::agents::spec(name) {
+        Some(spec) => Target {
+            agent: Some(spec.id),
+            program: spec.program.into(),
+            keep: spec.keep,
+            egress: spec.egress,
+            egress_proxy: spec.egress_proxy,
+            strip_flag: spec.strip_flag,
+            gateway: spec.gateway,
+        },
+        None => Target { agent: None, program: name.into(), keep: &[], egress: &[], egress_proxy: true, strip_flag: None, gateway: GatewayKind::None },
     }
 }
 
@@ -473,11 +482,44 @@ fn confirm(prompt: &str) -> Result<bool> {
     Ok(matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
 }
 
+/// Whether this run starts the gateway: every wiring but Copilot's (which needs a
+/// bring-your-own-key provider) and none.
+fn gateway_wanted(kind: GatewayKind, copilot_byok: bool) -> bool {
+    match kind {
+        GatewayKind::None => false,
+        GatewayKind::CopilotByok => copilot_byok,
+        _ => true,
+    }
+}
+
+/// The environment that points an agent at the gateway, per its wiring, and the
+/// rewritten OpenCode config content when that is part of it.
+fn gateway_env(kind: GatewayKind, base: &str, opencode_content: Option<String>) -> (Vec<(&'static str, String)>, Option<String>) {
+    match kind {
+        GatewayKind::Anthropic | GatewayKind::Omp => (vec![("ANTHROPIC_BASE_URL", format!("{base}/anthropic"))], None),
+        GatewayKind::Gemini => (vec![("GOOGLE_GEMINI_BASE_URL", format!("{base}/google"))], None),
+        GatewayKind::Opencode => {
+            let mut content: serde_json::Value = opencode_content.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| serde_json::json!({}));
+            let obj = content.as_object_mut().expect("config content is an object");
+            let provider = obj.entry("provider").or_insert_with(|| serde_json::json!({}));
+            let anthropic = provider.as_object_mut().expect("provider is an object").entry("anthropic").or_insert_with(|| serde_json::json!({}));
+            let options = anthropic.as_object_mut().expect("anthropic config is an object").entry("options").or_insert_with(|| serde_json::json!({}));
+            options.as_object_mut().expect("options is an object").insert("baseURL".into(), serde_json::json!(format!("{base}/anthropic/v1")));
+            (vec![("ANTHROPIC_BASE_URL", format!("{base}/anthropic/v1"))], Some(content.to_string()))
+        }
+        GatewayKind::CopilotByok => (vec![("COPILOT_PROVIDER_BASE_URL", format!("{base}/anthropic"))], None),
+        // The CLI reads these besides --endpoint (its service URLs fall back to them),
+        // so all of them name the gateway: nothing may still point at the backend directly.
+        GatewayKind::Cursor => (vec![("CURSOR_API_ENDPOINT", base.to_string()), ("CURSOR_API_BASE_URL", base.to_string()), ("CURSOR_BACKEND_URL", base.to_string())], None),
+        GatewayKind::CodexArg | GatewayKind::None => (vec![], None),
+    }
+}
+
 pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<ExitCode> {
     let t = target(&opts.target);
     // These flags strip the plugin or extension that carries Veilbridge's hooks, so the
     // agent would start unprotected: refuse rather than run with no checks.
-    let strips_plugin = if t.agent == Some("opencode") { "--pure" } else if t.agent == Some("omp") { "--no-extensions" } else { "" };
+    let strips_plugin = t.strip_flag.unwrap_or("");
     if !strips_plugin.is_empty() && opts.args.iter().any(|a| a == strips_plugin || a.starts_with(&format!("{strips_plugin}="))) {
         eprintln!("veilbridge: not starting {}: {strips_plugin} disables the plugin that carries Veilbridge's hooks.", opts.target);
         eprintln!("fix: veilbridge run {}", opts.target);
@@ -503,10 +545,10 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     };
     // Copilot CLI in bring-your-own-key mode also has a base URL that the gateway can
     // front, like the other agents' provider settings.
-    let copilot_byok: Option<String> = (t.agent == Some("copilot-cli")).then(|| std::env::var("COPILOT_PROVIDER_BASE_URL").ok().filter(|u| !u.trim().is_empty())).flatten();
+    let copilot_byok: Option<String> = (t.gateway == GatewayKind::CopilotByok).then(|| std::env::var("COPILOT_PROVIDER_BASE_URL").ok().filter(|u| !u.trim().is_empty())).flatten();
     // The gateway applies to agents with a base-URL setting that reaches a standard
     // provider, and to Cursor through its own endpoint flag; unknown programs skip it.
-    let gateway_wanted = opts.gateway && (matches!(t.agent, Some("claude-code" | "codex" | "gemini-cli" | "opencode" | "omp" | "cursor")) || copilot_byok.is_some());
+    let gateway_wanted = opts.gateway && gateway_wanted(t.gateway, copilot_byok.is_some());
     if strict == Strict::Required && !gateway_wanted {
         eprintln!("veilbridge: not starting {}: strict = required needs a gateway-mediated run, and this target has none.", opts.target);
         eprintln!("fix: veilbridge run {}", opts.target);
@@ -578,12 +620,12 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
             std::io::stdin().is_terminal(),
         )?;
     }
-    let egress_wanted = t.agent != Some("cursor");
+    let egress_wanted = t.egress_proxy;
     // Cursor: the endpoint the CLI would use without us becomes the gateway's
     // upstream, and the CLI is pointed at the gateway instead (its endpoint flags are
     // taken out of its arguments).
     let mut agent_args = opts.args.clone();
-    let cursor_upstream: Option<String> = if t.agent == Some("cursor") && gateway_wanted {
+    let cursor_upstream: Option<String> = if t.gateway == GatewayKind::Cursor && gateway_wanted {
         let (rest, flag) = take_endpoint_args(std::mem::take(&mut agent_args));
         agent_args = rest;
         Some(cursor_endpoint(flag, &env))
@@ -609,7 +651,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     } else {
         None
     };
-    if t.agent == Some("cursor") && gateway_port.is_none() && !opts.dry_run {
+    if t.gateway == GatewayKind::Cursor && gateway_port.is_none() && !opts.dry_run {
         eprintln!("veilbridge: the gateway is off, so Cursor's traffic is not sanitized: a secret pasted into a prompt reaches its backend (see the Cursor limits).");
     }
     let mut egress_child: Option<std::process::Child> = None;
@@ -665,15 +707,20 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
 
     // 3. Start the agent, and watch the hooks while it runs.
     let mut agent_argv: Vec<String> = Vec::new();
-    if let (Some(port), Some("cursor")) = (gateway_port, t.agent) {
-        // First, before any subcommand or `--` of the user's: a root option there
-        // is only understood in front. The user's own endpoint flags were taken out.
-        agent_argv.push("--endpoint".into());
-        agent_argv.push(format!("http://127.0.0.1:{port}"));
-    }
-    if let (Some(port), Some("codex")) = (gateway_port, t.agent) {
-        agent_argv.push("-c".into());
-        agent_argv.push(format!("openai_base_url=\"http://127.0.0.1:{port}/openai/v1\""));
+    if let Some(port) = gateway_port {
+        match t.gateway {
+            GatewayKind::Cursor => {
+                // First, before any subcommand or `--` of the user's: a root option there
+                // is only understood in front. The user's own endpoint flags were taken out.
+                agent_argv.push("--endpoint".into());
+                agent_argv.push(format!("http://127.0.0.1:{port}"));
+            }
+            GatewayKind::CodexArg => {
+                agent_argv.push("-c".into());
+                agent_argv.push(format!("openai_base_url=\"http://127.0.0.1:{port}/openai/v1\""));
+            }
+            _ => {}
+        }
     }
     agent_argv.extend(agent_args);
     // File sealing (key and vault unreadable even if hooks are bypassed) is applied
@@ -721,38 +768,12 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     cmd.env("VEILBRIDGE_SESSION", &session).env("VEILBRIDGE_HOME", &opts.home);
     if let Some(port) = gateway_port {
         let base = format!("http://127.0.0.1:{port}");
-        match t.agent {
-            Some("claude-code") => {
-                cmd.env("ANTHROPIC_BASE_URL", format!("{base}/anthropic"));
-            }
-            Some("gemini-cli") => {
-                cmd.env("GOOGLE_GEMINI_BASE_URL", format!("{base}/google"));
-            }
-            Some("omp") => {
-                cmd.env("ANTHROPIC_BASE_URL", format!("{base}/anthropic"));
-            }
-            Some("opencode") => {
-                cmd.env("ANTHROPIC_BASE_URL", format!("{base}/anthropic/v1"));
-                let mut content: serde_json::Value = std::env::var("OPENCODE_CONFIG_CONTENT").ok().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| serde_json::json!({}));
-                let obj = content.as_object_mut().expect("config content is an object");
-                let provider = obj.entry("provider").or_insert_with(|| serde_json::json!({}));
-                let anthropic = provider.as_object_mut().expect("provider is an object").entry("anthropic").or_insert_with(|| serde_json::json!({}));
-                let options = anthropic.as_object_mut().expect("anthropic config is an object").entry("options").or_insert_with(|| serde_json::json!({}));
-                options.as_object_mut().expect("options is an object").insert("baseURL".into(), serde_json::json!(format!("{base}/anthropic/v1")));
-                cmd.env("OPENCODE_CONFIG_CONTENT", content.to_string());
-            }
-            Some("copilot-cli") if copilot_byok.is_some() => {
-                cmd.env("COPILOT_PROVIDER_BASE_URL", format!("{base}/anthropic"));
-            }
-            Some("cursor") => {
-                // The CLI reads these besides --endpoint (its service URLs fall
-                // back to them), so all of them name the gateway: nothing may
-                // still point at the backend directly.
-                for k in ["CURSOR_API_ENDPOINT", "CURSOR_API_BASE_URL", "CURSOR_BACKEND_URL"] {
-                    cmd.env(k, &base);
-                }
-            }
-            _ => {}
+        let (env, content) = gateway_env(t.gateway, &base, std::env::var("OPENCODE_CONFIG_CONTENT").ok());
+        for (name, value) in env {
+            cmd.env(name, value);
+        }
+        if let Some(content) = content {
+            cmd.env("OPENCODE_CONFIG_CONTENT", content);
         }
     }
     if let Some(port) = egress_port {
@@ -848,17 +869,9 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
 /// Plain-text transcript folders the known agents keep under the user's home. Only
 /// folders that exist are scanned; database-backed stores are not plain text and are skipped.
 fn transcript_roots(user_home: &Path, agent: &str) -> Vec<PathBuf> {
-    let roots: Vec<PathBuf> = match agent {
-        "claude-code" => vec![user_home.join(".claude/projects"), user_home.join(".claude/sessions")],
-        "codex" => vec![user_home.join(".codex/sessions"), user_home.join(".codex/archived_sessions")],
-        "gemini-cli" => vec![user_home.join(".gemini/tmp"), user_home.join(".gemini/sessions")],
-        "cursor" => vec![user_home.join(".cursor/projects")],
-        "copilot-cli" => vec![user_home.join(".copilot/session-state"), user_home.join(".copilot/logs"), user_home.join(".copilot/history")],
-        "opencode" => vec![user_home.join(".local/share/opencode/storage"), user_home.join(".local/share/opencode/session")],
-        "omp" => vec![user_home.join(".omp/agent/sessions"), user_home.join(".omp/sessions"), user_home.join(".omp/agent/history")],
-        _ => Vec::new(),
-    };
-    roots.into_iter().filter(|r| r.is_dir()).collect()
+    crate::agents::spec(agent)
+        .map(|spec| spec.transcripts.iter().map(|rel| user_home.join(rel)).filter(|r| r.is_dir()).collect())
+        .unwrap_or_default()
 }
 
 /// Per-file size cap for transcript scrubbing; larger files are skipped, not loaded.
@@ -1079,6 +1092,54 @@ mod tests {
         assert_eq!(target("claude-code").agent, Some("claude-code"));
         assert_eq!(target("cursor").program, "cursor-agent");
         assert_eq!(target("fish").agent, None);
+    }
+
+    #[test]
+    fn the_gateway_is_wanted_for_each_wiring() {
+        assert!(!gateway_wanted(GatewayKind::None, false));
+        for kind in [GatewayKind::Anthropic, GatewayKind::CodexArg, GatewayKind::Gemini, GatewayKind::Opencode, GatewayKind::Omp, GatewayKind::Cursor] {
+            assert!(gateway_wanted(kind, false), "{kind:?}");
+        }
+        assert!(!gateway_wanted(GatewayKind::CopilotByok, false));
+        assert!(gateway_wanted(GatewayKind::CopilotByok, true));
+        for spec in crate::agents::AGENTS {
+            assert_eq!(target(spec.id).gateway, spec.gateway, "{}", spec.id);
+        }
+    }
+
+    #[test]
+    fn each_wiring_points_the_agent_at_the_gateway() {
+        let base = "http://127.0.0.1:9";
+        let env = |kind| gateway_env(kind, base, None).0;
+        for kind in [GatewayKind::Anthropic, GatewayKind::Omp] {
+            assert_eq!(env(kind), [("ANTHROPIC_BASE_URL", format!("{base}/anthropic"))], "{kind:?}");
+        }
+        assert_eq!(env(GatewayKind::Gemini), [("GOOGLE_GEMINI_BASE_URL", format!("{base}/google"))]);
+        assert_eq!(env(GatewayKind::CopilotByok), [("COPILOT_PROVIDER_BASE_URL", format!("{base}/anthropic"))]);
+        let cursor = env(GatewayKind::Cursor);
+        for name in ["CURSOR_API_ENDPOINT", "CURSOR_API_BASE_URL", "CURSOR_BACKEND_URL"] {
+            assert!(cursor.iter().any(|(n, v)| *n == name && v == base), "{name}: {cursor:?}");
+        }
+        assert!(env(GatewayKind::CodexArg).is_empty() && env(GatewayKind::None).is_empty());
+        // OpenCode keeps the base URL in its config content as well, and keeps the rest.
+        let (vars, content) = gateway_env(GatewayKind::Opencode, base, Some(r#"{"model":"x"}"#.into()));
+        assert_eq!(vars, [("ANTHROPIC_BASE_URL", format!("{base}/anthropic/v1"))]);
+        let content: serde_json::Value = serde_json::from_str(&content.unwrap()).unwrap();
+        assert_eq!(content["provider"]["anthropic"]["options"]["baseURL"], format!("{base}/anthropic/v1"));
+        assert_eq!(content["model"], "x");
+    }
+
+    #[test]
+    fn every_agent_transcript_folder_comes_from_its_row() {
+        let d = tempfile::tempdir().unwrap();
+        for spec in crate::agents::AGENTS {
+            for rel in spec.transcripts {
+                std::fs::create_dir_all(d.path().join(rel)).unwrap();
+            }
+            let expected: Vec<_> = spec.transcripts.iter().map(|rel| d.path().join(rel)).collect();
+            assert_eq!(transcript_roots(d.path(), spec.id), expected, "{}", spec.id);
+        }
+        assert!(transcript_roots(d.path(), "fish").is_empty());
     }
 
     #[test]

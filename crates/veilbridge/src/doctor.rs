@@ -85,7 +85,8 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
     // Each agent. The program it is started as comes from the launcher's target table,
     // so the two cannot drift. Absent agents collapse to one line at the end.
     let mut absent = Vec::new();
-    for agent in crate::agents::AGENTS {
+    for spec in crate::agents::AGENTS {
+        let agent = spec.id;
         let program = crate::launch::target(agent).program;
         let found = which(&program);
         let w = where_for(agent);
@@ -97,7 +98,7 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
             (found, Some(layer), true) => {
                 let kind = if layer == Layer::Managed { "system-wide hooks" } else { "user-level hooks (the agent can edit these)" };
                 out.push(line(Level::Ok, agent, format!("{}: {kind}, intact", found.clone().unwrap_or_else(|| "program not on PATH".into())), None));
-                if layer == Layer::User && matches!(agent, "claude-code" | "codex" | "gemini-cli" | "copilot-cli" | "cursor" | "opencode" | "omp") {
+                if layer == Layer::User {
                     out.push(line(Level::Info, format!("{agent} (hardening)"), "an agent running as you can switch user-level hooks off", Some(&format!("sudo veilbridge hooks install {agent} --managed"))));
                 }
             }

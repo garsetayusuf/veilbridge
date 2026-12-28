@@ -41,7 +41,7 @@ Then protect your first agent:
 
 ```sh
 veilbridge doctor                      # check this machine
-veilbridge hooks install claude-code   # or another agent
+veilbridge agent install claude-code   # or another agent
 veilbridge secret import .env          # register your secrets
 veilbridge run claude-code             # start it, protected
 ```

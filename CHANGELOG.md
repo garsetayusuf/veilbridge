@@ -4,6 +4,44 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [0.9.0] - 2026-12-29
+
+**This release breaks old commands and flags.** Every removed form exits 2 with `veilbridge: --x was removed.` and one exact `fix:` line naming its replacement. There are no hidden flags or aliases: `-h` and `--help` list the same flags for every command.
+
+| Removed | Use instead |
+| --- | --- |
+| `hooks`, `mcp`, `skill` (and their subcommands) | `veilbridge agent install\|remove\|check <agent>` |
+| `run`/`shell` `--config-dir` | the agent's own variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`, `CURSOR_CONFIG_DIR`, `OPENCODE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`) |
+| `--system-dir`, `--managed-dir` | `VEILBRIDGE_SYSTEM_DIR`, `VEILBRIDGE_MANAGED_DIR` |
+| `--strict`, `--require-seal` | policy `strict = "required"` (Linux only) |
+| `--require-managed` | policy `require_managed` |
+| `--allow-unprotected`, `--no-landlock`, `--no-gateway`, `--no-dashboard` | removed: protection is always on |
+| `--egress-allow`, `serve egress --allow` | policy `egress_allow` |
+| `--register`, `--no-register`, `--include-home` on `run` | `veilbridge secret discover`, then `secret import` |
+| `--remove`, `--keep-daemon`, `--check-secs` | removed |
+| `setup --agents`, `--no-service`, `--import` | `veilbridge setup`, `veilbridge secret import` |
+| `update --check`, `--restart` | `veilbridge update` |
+| `update --base-url` | `VEILBRIDGE_BASE_URL` |
+| `update --dest`, `service --dir`, `--no-activate` | removed; tests use a temporary `HOME` and fake service tools |
+| `serve gateway --upstream-*` | `VEILBRIDGE_GATEWAY_UPSTREAM_ANTHROPIC`, `_OPENAI`, `_GOOGLE` |
+
+### Added
+
+- **`veilbridge agent install|remove|check <agent>`:** one command for an agent's hooks, MCP registration and instructions; `check` reports each of the three.
+- **`require_managed` policy key:** refuses a launch whose hooks are not system-wide (managed), from the user or managed policy layer, never the project one.
+
+### Changed
+
+- **A smaller CLI:** `run`/`shell` keep only `--keep` and `--dry-run`; `setup` keeps only `--yes`; `update` and `service` have no flags; `serve gateway`/`serve egress` keep only `--port`; protection is always on and stricter behavior lives in the policy file.
+- **`--help` lists every environment variable the CLI reads.**
+- **`lib.rs` is split into one module per command group** (moves only), and every per-agent rule lives in one `AgentSpec` table.
+- **The dashboard can edit strict mode and allowed hosts** (password re-confirmed, managed policy read-only) and shows each agent's resolved folders with their source.
+
+### Fixed
+
+- **The installer makes `veilbridge` usable in the terminal that ran it** by linking it into a PATH folder under the home; `uninstall --all` removes that link.
+- **The OpenCode plugin scrubs a tool result's text fields in place** instead of replacing the result object.
+
 ## [0.8.8] - 2026-12-28
 
 ### Changed

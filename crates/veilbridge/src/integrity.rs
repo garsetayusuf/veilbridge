@@ -43,14 +43,17 @@ pub struct Where {
 }
 
 pub fn check(agent: &str, w: &Where) -> Verdict {
-    match agent {
-        "claude-code" => claude(w),
-        "codex" => codex(w),
-        "gemini-cli" => gemini(w),
-        "copilot-cli" => copilot(w),
-        "cursor" => cursor(w),
-        "opencode" | "omp" => shim(agent, w),
-        other => Verdict { layer: None, problems: vec![format!("no hooks are known for {other}")] },
+    use crate::agents::CheckKind;
+    let Some(spec) = crate::agents::spec(agent) else {
+        return Verdict { layer: None, problems: vec![format!("no hooks are known for {agent}")] };
+    };
+    match spec.check {
+        CheckKind::Claude => claude(w),
+        CheckKind::Codex => codex(w),
+        CheckKind::Gemini => gemini(w),
+        CheckKind::Copilot => copilot(w),
+        CheckKind::Cursor => cursor(w),
+        CheckKind::Shim => shim(agent, w),
     }
 }
 
@@ -185,7 +188,7 @@ fn shim(agent: &str, w: &Where) -> Verdict {
         problems.push(format!("{} is missing or differs from the plugin OpenCode 1.x reads", v2.display()));
     }
     // The plugin is a template with two paths filled in; compare everything around them.
-    let template = if agent == "omp" { include_str!("shims/omp.js") } else { include_str!("shims/opencode.js") };
+    let template = crate::install::shim_template(agent);
     let shape = |s: &str| s.lines().filter(|l| !l.contains("const VEILBRIDGE =") && !l.contains("const HOME =")).collect::<Vec<_>>().join("\n");
     if shape(&text) != shape(template) {
         problems.push(format!("{} was changed", file.display()));
@@ -352,7 +355,7 @@ fn codex(w: &Where) -> Verdict {
     });
     if has_managed {
         let doc = managed_doc.expect("checked");
-        for (event, _) in managed::EVENTS {
+        for (event, _) in crate::install::events_for("codex") {
             let ours = doc["hooks"].get(event).and_then(|g| g.as_array_of_tables()).is_some_and(|gs| gs.iter().any(|g| g.get("hooks").and_then(|h| h.as_array_of_tables()).is_some_and(|hs| hs.iter().any(|h| h.get("command").and_then(|c| c.as_str()) == Some(wrapper.as_str()) && h.get("onFailure").and_then(|c| c.as_str()) == Some("block")))));
             if !ours {
                 problems.push(format!("the managed {event} hook is missing or does not block when it fails"));
@@ -410,6 +413,36 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_managed_copilot_install_passes_the_integrity_check() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = managed::Paths { system_dir: d.path().join("etc"), managed_dir: d.path().join("managed") };
+        std::fs::create_dir_all(&paths.system_dir).unwrap();
+        private(&paths.system_dir);
+        managed::install_copilot(&paths, Path::new("/bin/sh")).unwrap();
+        private(&paths.system_dir);
+        private(&paths.managed_dir);
+        let w = Where { config_dir: d.path().join("user"), paths, project: d.path().to_path_buf() };
+        let v = check("copilot-cli", &w);
+        assert_eq!(v.layer, Some(Layer::Managed));
+        assert!(v.problems.is_empty(), "{:?}", v.problems);
+    }
+
+    #[test]
+    fn a_managed_cursor_install_passes_the_integrity_check() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = managed::Paths { system_dir: d.path().join("etc"), managed_dir: d.path().join("managed") };
+        std::fs::create_dir_all(&paths.system_dir).unwrap();
+        private(&paths.system_dir);
+        managed::install_cursor(&paths, Path::new("/bin/sh")).unwrap();
+        private(&paths.system_dir);
+        private(&paths.managed_dir);
+        let w = Where { config_dir: d.path().join("user"), paths, project: d.path().to_path_buf() };
+        let v = check("cursor", &w);
+        assert_eq!(v.layer, Some(Layer::Managed));
+        assert!(v.problems.is_empty(), "{:?}", v.problems);
+    }
 
     #[test]
     fn a_managed_opencode_plugin_counts_as_managed_even_without_a_user_one() {

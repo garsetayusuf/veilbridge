@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
-/// The three events the hook handles, and whether their entry takes a tool matcher.
-pub const EVENTS: [(&str, bool); 3] = [("UserPromptSubmit", false), ("PreToolUse", true), ("PostToolUse", true)];
+use crate::agents::ManagedKind;
+
 pub const BINARY: &str = "veilbridge";
 /// Seconds Codex waits for the hook. The hook gives up sooner (see `WATCHDOG_SECS`).
 const HOOK_TIMEOUT_SECS: i64 = 12;
@@ -96,6 +96,34 @@ fn install_binary(paths: &Paths, exe: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Install for `agent` as managed hooks. Needs write access to both folders (normally root).
+pub fn install(agent: &str, paths: &Paths, exe: &Path) -> Result<usize> {
+    let Some(spec) = crate::agents::spec(agent) else { bail!("--managed is not supported for {agent:?}") };
+    match spec.managed {
+        ManagedKind::Codex => install_codex(paths, exe),
+        ManagedKind::Claude => install_claude(paths, exe),
+        ManagedKind::Gemini => install_gemini(paths, exe),
+        ManagedKind::Copilot => install_copilot(paths, exe),
+        ManagedKind::Cursor => install_cursor(paths, exe),
+        ManagedKind::Opencode => install_opencode(paths, exe),
+        ManagedKind::Omp => install_omp(paths, exe),
+    }
+}
+
+/// Remove `agent`'s managed hooks, wrapper and (when no agent needs it) program.
+pub fn uninstall(agent: &str, paths: &Paths) -> Result<usize> {
+    let Some(spec) = crate::agents::spec(agent) else { bail!("--managed is not supported for {agent:?}") };
+    match spec.managed {
+        ManagedKind::Codex => uninstall_codex(paths),
+        ManagedKind::Claude => uninstall_claude(paths),
+        ManagedKind::Gemini => uninstall_gemini(paths),
+        ManagedKind::Copilot => uninstall_copilot(paths),
+        ManagedKind::Cursor => uninstall_cursor(paths),
+        ManagedKind::Opencode => uninstall_opencode(paths),
+        ManagedKind::Omp => uninstall_omp(paths),
+    }
+}
+
 /// Install for Codex: copy the program and the wrapper into `managed_dir`, and declare the hooks in
 /// `requirements.toml`. Needs write access to both folders (normally root).
 pub fn install_codex(paths: &Paths, exe: &Path) -> Result<usize> {
@@ -113,11 +141,12 @@ pub fn install_codex(paths: &Paths, exe: &Path) -> Result<usize> {
     let hooks = hooks.as_table_mut().context("`hooks` in requirements.toml is not a table")?;
     hooks.set_implicit(false);
     hooks["managed_dir"] = value(paths.managed_dir.display().to_string());
-    for (event, takes_matcher) in EVENTS {
+    let events = crate::install::events_for("codex");
+    for (event, matcher) in &events {
         let groups = hooks.entry(event).or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()));
         let groups = groups.as_array_of_tables_mut().with_context(|| format!("hooks.{event} in requirements.toml is not a list of tables"))?;
         let mut group = Table::new();
-        if takes_matcher {
+        if matcher.is_some() {
             group["matcher"] = value("*");
         }
         let mut inner = Table::new();
@@ -133,7 +162,7 @@ pub fn install_codex(paths: &Paths, exe: &Path) -> Result<usize> {
         groups.push(group);
     }
     write_atomic(&req, &doc.to_string())?;
-    Ok(EVENTS.len())
+    Ok(events.len())
 }
 
 /// Remove the hooks, the program and the wrapper. Everything else in `requirements.toml` stays.
@@ -152,7 +181,7 @@ pub fn uninstall_codex(paths: &Paths) -> Result<usize> {
 /// Remove the agent's wrapper, and the program once no wrapper needs it.
 fn remove_program(paths: &Paths, agent: &str) {
     let _ = std::fs::remove_file(paths.wrapper(agent));
-    let others = ["codex", "claude-code", "gemini-cli", "copilot-cli", "cursor"].iter().any(|a| paths.wrapper(a).exists())
+    let others = crate::agents::AGENTS.iter().any(|s| paths.wrapper(s.id).exists())
         || paths.managed_dir.join(OPENCODE_MARKER).exists()
         || paths.managed_dir.join(OMP_SHIM).exists();
     if !others {
@@ -569,7 +598,7 @@ fn remove_ours(doc: &mut DocumentMut, wrapper: &Path) -> usize {
     let want = wrapper.display().to_string();
     let mut removed = 0;
     let Some(hooks) = doc.get_mut("hooks").and_then(Item::as_table_mut) else { return 0 };
-    for (event, _) in EVENTS {
+    for (event, _) in crate::install::events_for("codex") {
         let Some(groups) = hooks.get_mut(event).and_then(Item::as_array_of_tables_mut) else { continue };
         let before = groups.len();
         groups.retain(|g| !g.get("hooks").and_then(Item::as_array_of_tables).is_some_and(|hs| hs.iter().any(|h| h.get("command").and_then(Item::as_str) == Some(want.as_str()))));
@@ -836,6 +865,19 @@ mod tests {
         let o = run("BeforeTool");
         assert_eq!(o.status.code(), Some(0));
         assert_eq!(serde_json::from_slice::<serde_json::Value>(&o.stdout).unwrap()["decision"], "deny");
+    }
+
+    #[test]
+    fn the_table_routes_managed_installs_and_uninstalls() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        std::fs::create_dir_all(&p.system_dir).unwrap();
+        for agent in ["copilot-cli", "cursor"] {
+            assert!(install(agent, &p, Path::new("/bin/sh")).unwrap() > 0, "{agent}");
+            assert!(uninstall(agent, &p).unwrap() > 0, "{agent}");
+        }
+        assert!(install("fish", &p, Path::new("/bin/sh")).is_err());
+        assert!(uninstall("fish", &p).is_err());
     }
 
     #[test]

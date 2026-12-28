@@ -12,14 +12,7 @@ use serde_json::{Value, json};
 
 /// The events an agent's hook handles, and the tool-name matcher each takes, if any.
 pub fn events_for(agent: &str) -> Vec<(&'static str, Option<&'static str>)> {
-    match agent {
-        "opencode" | "omp" => vec![("plugin", None)],
-        "cursor" => vec![("beforeSubmitPrompt", None), ("preToolUse", None), ("beforeReadFile", None), ("postToolUse", None)],
-        "copilot-cli" => vec![("userPromptTransformed", None), ("preToolUse", None), ("postToolUse", None)],
-        "gemini-cli" => vec![("BeforeAgent", None), ("BeforeTool", Some(".*")), ("AfterTool", Some(".*")), ("BeforeModel", None)],
-        "claude-code" => vec![("UserPromptSubmit", None), ("PreToolUse", Some("*")), ("PostToolUse", Some("*")), ("MessageDisplay", None)],
-        _ => vec![("UserPromptSubmit", None), ("PreToolUse", Some("*")), ("PostToolUse", Some("*"))],
-    }
+    crate::agents::spec(agent).map(|spec| spec.hook_events.iter().map(|e| (e.name, e.matcher)).collect()).unwrap_or_default()
 }
 
 /// A hook command always ends `hook <agent>`, which is how the installer recognizes its own entries.
@@ -40,15 +33,16 @@ pub fn install(settings: &Path, exe: &Path, home: &Path) -> Result<usize> {
 
 /// Add the hooks for `agent`. Codex reads the same file layout as Claude Code.
 pub fn install_for(agent: &str, settings: &Path, exe: &Path, home: &Path) -> Result<usize> {
-    if agent == "copilot-cli" {
-        return install_copilot(settings, exe, home);
-    }
-    if agent == "opencode" || agent == "omp" {
-        return install_shim(agent, settings, exe, home);
-    }
-    if agent == "cursor" {
-        let commands = events_for("cursor").into_iter().map(|(e, _)| (e, format!("{} --home {} hook cursor {e}", quote(exe), quote(home)))).collect::<Vec<_>>();
-        return merge_cursor_hooks(settings, &commands, "hook cursor ");
+    use crate::agents::HookKind;
+    let Some(spec) = crate::agents::spec(agent) else { bail!("hooks for {agent:?} are not supported") };
+    match spec.hook_kind {
+        HookKind::CopilotFile => return install_copilot(settings, exe, home),
+        HookKind::Plugin => return install_shim(agent, settings, exe, home),
+        HookKind::CursorFile => {
+            let commands = events_for(agent).into_iter().map(|(e, _)| (e, format!("{} --home {} hook cursor {e}", quote(exe), quote(home)))).collect::<Vec<_>>();
+            return merge_cursor_hooks(settings, &commands, "hook cursor ");
+        }
+        HookKind::JsonGroups | HookKind::GeminiGroups => {}
     }
     let marker = marker(agent);
     let mut root = read_settings(settings)?;
@@ -66,7 +60,7 @@ pub fn install_for(agent: &str, settings: &Path, exe: &Path, home: &Path) -> Res
         let groups = hooks.entry(*event).or_insert_with(|| json!([]));
         let groups = groups.as_array_mut().with_context(|| format!("hooks.{event} in the settings file is not a list"))?;
         groups.retain(|g| !is_ours(g, &marker));
-        let hook = if agent == "gemini-cli" {
+        let hook = if spec.hook_kind == HookKind::GeminiGroups {
             // Gemini CLI counts the timeout in milliseconds and has no failure setting; a
             // failed hook is a warning there, so the hook itself never fails (see run_hook).
             json!({ "name": "veilbridge", "type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECS * 1000 })
@@ -169,15 +163,23 @@ pub fn remove_cursor_hooks(file: &Path, ours: &str, cleanup: bool) -> Result<usi
 
 /// The JavaScript shim for OpenCode or oh-my-pi, with the paths filled in.
 pub fn render_shim(agent: &str, exe: &Path, home: &Path) -> String {
-    let template = if agent == "omp" { include_str!("shims/omp.js") } else { include_str!("shims/opencode.js") };
+    let template = shim_template(agent);
     let literal = |p: &Path| serde_json::to_string(&p.display().to_string()).expect("a path serializes");
     template.replace("__VEILBRIDGE__", &literal(exe)).replace("__HOME__", &literal(home))
+}
+
+/// The plugin script an agent loads: oh-my-pi's has its own event names.
+pub fn shim_template(agent: &str) -> &'static str {
+    match crate::agents::spec(agent).and_then(|s| s.plugin) {
+        Some(crate::agents::PluginKind::Omp) => include_str!("shims/omp.js"),
+        _ => include_str!("shims/opencode.js"),
+    }
 }
 
 /// The plugin for a system-wide install. It is shared by every user, so it finds the daemon
 /// of whoever runs the agent: `$VEILBRIDGE_HOME`, else `~/.veilbridge`.
 pub fn render_system_shim(agent: &str, program: &Path) -> String {
-    let template = if agent == "omp" { include_str!("shims/omp.js") } else { include_str!("shims/opencode.js") };
+    let template = shim_template(agent);
     let literal = serde_json::to_string(&program.display().to_string()).expect("a path serializes");
     template.replace("__VEILBRIDGE__", &literal).replace("__HOME__", r#"(process.env.VEILBRIDGE_HOME || (process.env.HOME || "") + "/.veilbridge")"#)
 }
@@ -213,13 +215,15 @@ pub fn uninstall(settings: &Path) -> Result<usize> {
 }
 
 pub fn uninstall_for(agent: &str, settings: &Path, cleanup: bool) -> Result<usize> {
-    if agent == "cursor" {
+    use crate::agents::HookKind;
+    let Some(spec) = crate::agents::spec(agent) else { bail!("hooks for {agent:?} are not supported") };
+    if spec.hook_kind == HookKind::CursorFile {
         return remove_cursor_hooks(settings, "hook cursor ", cleanup);
     }
     if let Some(v2) = opencode_v2_path(agent, settings) {
         let _ = std::fs::remove_file(v2);
     }
-    if agent == "copilot-cli" || agent == "opencode" || agent == "omp" {
+    if spec.hook_kind == HookKind::CopilotFile || spec.hook_kind == HookKind::Plugin {
         // The file holds nothing but our hooks, so removing it removes exactly them.
         return Ok(if settings.exists() { std::fs::remove_file(settings)?; events_for(agent).len() } else { 0 });
     }
@@ -350,29 +354,38 @@ fn prune_empty_maps(root: &mut Value, path: &[&str]) {
 /// Where in a JSON config file the server map lives for `agent` (OpenCode's layout
 /// depends on its major version).
 pub fn mcp_json_path(agent: &str, opencode_major: u32) -> Option<Vec<&'static str>> {
-    Some(match agent {
-        "gemini-cli" | "cursor" | "omp" | "claude-desktop" | "copilot-cli" => vec!["mcpServers"],
+    use crate::agents::McpKind;
+    match agent {
         // VS Code's own MCP file keeps servers under `servers`.
-        "vscode" => vec!["servers"],
+        "vscode" => return Some(vec!["servers"]),
+        "claude-desktop" => return Some(vec!["mcpServers"]),
+        _ => {}
+    }
+    let spec = crate::agents::spec(agent)?;
+    match spec.mcp.kind {
         // OpenCode 1.x keeps servers directly under `mcp`; 2.x under `mcp.servers`.
-        "opencode" if opencode_major >= 2 => vec!["mcp", "servers"],
-        "opencode" => vec!["mcp"],
-        _ => return None,
-    })
+        McpKind::OpencodeJson if opencode_major >= 2 => Some(vec!["mcp", "servers"]),
+        McpKind::OpencodeJson | McpKind::Json => Some(spec.mcp.path.to_vec()),
+        McpKind::ClaudeJson | McpKind::CodexToml => None,
+    }
 }
 
 /// What each agent wants for a local server, and where in its file the map is.
 pub fn mcp_shape(agent: &str, opencode_major: u32, exe: &Path, home: &Path) -> Option<(Vec<&'static str>, Value)> {
+    use crate::agents::McpEntry;
     let path = mcp_json_path(agent, opencode_major)?;
     let args = json!(["--home", home.display().to_string(), "serve", "mcp"]);
     let command = exe.display().to_string();
     let entry = match agent {
-        "gemini-cli" | "cursor" | "omp" | "claude-desktop" => json!({ "command": command, "args": args }),
+        "claude-desktop" => json!({ "command": command, "args": args }),
         "vscode" => json!({ "type": "stdio", "command": command, "args": args }),
-        "copilot-cli" => json!({ "type": "local", "command": command, "args": args, "tools": ["*"] }),
-        "opencode" if opencode_major >= 2 => json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "serve", "mcp"] }),
-        "opencode" => json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "serve", "mcp"], "enabled": true }),
-        _ => return None,
+        _ => match crate::agents::spec(agent)?.mcp.entry {
+            McpEntry::Stdio => json!({ "command": command, "args": args }),
+            McpEntry::CopilotLocal => json!({ "type": "local", "command": command, "args": args, "tools": ["*"] }),
+            McpEntry::OpencodeLocal if opencode_major >= 2 => json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "serve", "mcp"] }),
+            McpEntry::OpencodeLocal => json!({ "type": "local", "command": [command, "--home", home.display().to_string(), "serve", "mcp"], "enabled": true }),
+            McpEntry::ClaudeStdio => return None,
+        },
     };
     Some((path, entry))
 }

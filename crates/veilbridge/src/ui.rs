@@ -234,7 +234,7 @@ pub fn select_agents(agents: &[&str], detected: &[bool]) -> Option<Vec<String>> 
                     match part.parse::<usize>() {
                         Ok(n) if (1..=agents.len()).contains(&n) => picked.push(agents[n - 1].to_string()),
                         _ => match crate::agents::resolve(part) {
-                            Some(id) => picked.push(id.to_string()),
+                            Some(spec) => picked.push(spec.id.to_string()),
                             None => {
                                 ok = false;
                                 break;

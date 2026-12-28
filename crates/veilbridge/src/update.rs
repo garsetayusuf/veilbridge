@@ -29,7 +29,7 @@ pub struct UpdateOptions {
     pub restart: bool,
 }
 
-/// The release asset for this machine, named as the installer names it.
+/// The Rust target triple for this machine.
 fn target() -> Result<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => Ok("x86_64-unknown-linux-gnu"),
@@ -40,11 +40,22 @@ fn target() -> Result<&'static str> {
     }
 }
 
-/// Where the archive and its checksum list live for a version.
-fn release_urls(version: &str, base: &str) -> Result<(String, String)> {
+/// The readable asset name, as install.sh names it; releases before 0.8.8 used the triple.
+fn asset_names() -> Result<(&'static str, String)> {
     let target = target()?;
-    let root = if version == "latest" { format!("{base}/latest/download") } else { format!("{base}/download/{version}") };
-    Ok((format!("{root}/veilbridge-{target}.tar.gz"), format!("{root}/SHASUMS256.txt")))
+    let friendly = match target {
+        "x86_64-unknown-linux-gnu" => "veilbridge-linux-x86_64.tar.gz",
+        "aarch64-unknown-linux-gnu" => "veilbridge-linux-aarch64.tar.gz",
+        "x86_64-apple-darwin" => "veilbridge-macos-x86_64.tar.gz",
+        "aarch64-apple-darwin" => "veilbridge-macos-aarch64.tar.gz",
+        _ => unreachable!("target lists every supported pair"),
+    };
+    Ok((friendly, format!("veilbridge-{target}.tar.gz")))
+}
+
+/// Where the release and its checksum list live for a version.
+fn release_root(version: &str, base: &str) -> String {
+    if version == "latest" { format!("{base}/latest/download") } else { format!("{base}/download/{version}") }
 }
 
 /// The checksum a `SHASUMS256.txt` line gives for `asset`, if any.
@@ -106,8 +117,9 @@ pub fn update(opts: UpdateOptions) -> Result<i32> {
         .base_url
         .or_else(|| std::env::var("VEILBRIDGE_BASE_URL").ok().filter(|v| !v.is_empty()))
         .unwrap_or_else(|| DEFAULT_BASE.into());
-    let (asset_url, sums_url) = release_urls(&version, &base)?;
-    let asset = asset_url.rsplit('/').next().unwrap_or_default().to_string();
+    let root = release_root(&version, &base);
+    let (friendly, legacy) = asset_names()?;
+    let sums_url = format!("{root}/SHASUMS256.txt");
     let current = env!("CARGO_PKG_VERSION").to_string();
     let dest = match opts.dest {
         Some(path) => path,
@@ -122,8 +134,10 @@ pub fn update(opts: UpdateOptions) -> Result<i32> {
             .context("building the HTTP client")?;
         let sums = fetch(&client, &sums_url).await?;
         let sums = String::from_utf8_lossy(&sums);
-        let expected = expected_checksum(&sums, &asset).with_context(|| format!("the checksum list does not name {asset}"))?;
-        let archive = fetch(&client, &asset_url).await?;
+        // The checksum list says which name this release uses (readable, or the old triple).
+        let asset = [friendly, legacy.as_str()].into_iter().find(|a| expected_checksum(&sums, a).is_some()).with_context(|| format!("the checksum list does not name {friendly}"))?;
+        let expected = expected_checksum(&sums, asset).expect("checked above");
+        let archive = fetch(&client, &format!("{root}/{asset}")).await?;
         let actual = sha256_hex(&archive);
         if actual != expected {
             bail!("checksum mismatch: refusing to install (expected {expected}, got {actual})");
@@ -203,20 +217,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn release_urls_follow_the_installers_layout() {
-        let (asset, sums) = match release_urls("latest", "https://example.test/releases") {
-            Ok(urls) => urls,
-            Err(e) => {
-                // Off Linux the release URLs are refused by design; the message names the platform.
-                assert!(e.to_string().contains("no published binary"), "{e}");
-                return;
+    fn the_asset_names_are_readable_and_keep_the_old_triple() {
+        let root = release_root("latest", "https://example.test/releases");
+        assert_eq!(root, "https://example.test/releases/latest/download");
+        assert_eq!(release_root("v9.9.9", "https://example.test/releases"), "https://example.test/releases/download/v9.9.9");
+        match asset_names() {
+            Ok((friendly, legacy)) => {
+                let target = target().unwrap();
+                assert!(friendly.starts_with("veilbridge-") && friendly.ends_with(".tar.gz"), "{friendly}");
+                assert!(!friendly.contains("unknown"), "the readable name has no vendor field: {friendly}");
+                assert_eq!(legacy, format!("veilbridge-{target}.tar.gz"));
+                // A release from before 0.8.8 is still found by its old name.
+                let sums = format!("aaa  {legacy}\n");
+                let picked = [friendly, legacy.as_str()].into_iter().find(|a| expected_checksum(&sums, a).is_some());
+                assert_eq!(picked, Some(legacy.as_str()));
             }
-        };
-        let target = target().unwrap();
-        assert_eq!(asset, format!("https://example.test/releases/latest/download/veilbridge-{target}.tar.gz"));
-        assert_eq!(sums, "https://example.test/releases/latest/download/SHASUMS256.txt");
-        let (asset, _) = release_urls("v9.9.9", "https://example.test/releases").unwrap();
-        assert!(asset.contains("/download/v9.9.9/"), "{asset}");
+            Err(e) => assert!(e.to_string().contains("no published binary"), "{e}"),
+        }
     }
 
     #[test]

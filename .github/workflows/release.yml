@@ -42,16 +42,20 @@ jobs:
           # 22.04 for glibc 2.35: a binary built on 24.04 would not run on older distros.
           - runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            asset: veilbridge-linux-x86_64.tar.gz
             smoke: true
           - runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
+            asset: veilbridge-linux-aarch64.tar.gz
             smoke: true
           # Cross-built on Intel: GitHub's hosted macOS arm64 runners are capacity-constrained.
           - runner: macos-15-intel
             target: aarch64-apple-darwin
+            asset: veilbridge-macos-aarch64.tar.gz
             smoke: false
           - runner: macos-15-intel
             target: x86_64-apple-darwin
+            asset: veilbridge-macos-x86_64.tar.gz
             smoke: true
     runs-on: ${{ matrix.runner }}
     steps:
@@ -83,22 +87,22 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked -p veilbridge --target "${{ matrix.target }}"
       - name: Package
-        run: tar -czf "veilbridge-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/release" veilbridge
+        run: tar -czf "${{ matrix.asset }}" -C "target/${{ matrix.target }}/release" veilbridge
       - name: Smoke test the archive
         if: ${{ matrix.smoke }}
-        run: sh scripts/smoke-binary.sh "veilbridge-${{ matrix.target }}.tar.gz" "${{ matrix.target }}"
+        run: sh scripts/smoke-binary.sh "${{ matrix.asset }}" "${{ matrix.target }}"
       - name: Verify the cross-built archive
         if: ${{ matrix.smoke == false }}
         run: |
-          tar -tzf "veilbridge-${{ matrix.target }}.tar.gz" | grep -qx "veilbridge"
+          tar -tzf "${{ matrix.asset }}" | grep -qx "veilbridge"
           mkdir -p cross-check
-          tar -xzf "veilbridge-${{ matrix.target }}.tar.gz" -C cross-check
+          tar -xzf "${{ matrix.asset }}" -C cross-check
           test -x cross-check/veilbridge
           lipo -archs cross-check/veilbridge | grep -qx "arm64"
       - uses: actions/upload-artifact@v4
         with:
-          name: veilbridge-${{ matrix.target }}
-          path: veilbridge-${{ matrix.target }}.tar.gz
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
 
   release:
     needs: build

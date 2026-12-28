@@ -5,11 +5,6 @@ on:
     branches: [main]
   pull_request:
 
-# Superseded pushes must not stack queued jobs on the shared macOS arm runner pool.
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   test:
     runs-on: ubuntu-latest

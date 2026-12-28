@@ -127,9 +127,8 @@ fn the_agents_file_access_is_sealed_but_normal_files_and_the_socket_are_not() {
     let cfg = d.path().join("cfg");
     std::fs::create_dir_all(d.path().join("work")).unwrap();
     std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("policy.toml"), "strict = \"required\"\n").unwrap();
     assert!(vb(&home).args(["agent", "install", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap().status.success());
-    // The policy requires sealing, which is available on Linux, so the launch proceeds sealed.
+    // Sealing is attempted by default on Linux, so the launch proceeds sealed.
     let o = vb(&home).args(["run", "claude"]).env("CLAUDE_CONFIG_DIR", &cfg).env("PATH", path_with(&bin)).output().unwrap();
     let out = String::from_utf8_lossy(&o.stdout).to_string();
     assert!(o.status.success(), "{}", text(&o));

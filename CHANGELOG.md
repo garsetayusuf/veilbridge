@@ -6,6 +6,10 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ## [Unreleased]
 
+### Changed
+
+- **Readable release asset names:** releases publish `veilbridge-linux-x86_64.tar.gz`, `veilbridge-linux-aarch64.tar.gz`, `veilbridge-macos-aarch64.tar.gz` and `veilbridge-macos-x86_64.tar.gz` instead of the Rust target triples. `install.sh` and `veilbridge update` still read the old triple names from earlier releases.
+
 ### Fixed
 
 - **The installer makes `veilbridge` usable in the terminal that ran it:** it links the binary into a writable folder that is already on PATH under your home (such as `~/.local/bin`), instead of only editing shell startup files that the current shell has not read yet.

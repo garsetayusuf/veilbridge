@@ -316,19 +316,34 @@ detect_target() {
   esac
 }
 
+# The release asset for a target: a readable name. Older releases used the Rust
+# target triple, and the checksum list decides which one a release has.
+asset_name() {
+  case "$1" in
+    x86_64-unknown-linux-gnu) printf 'veilbridge-linux-x86_64.tar.gz' ;;
+    aarch64-unknown-linux-gnu) printf 'veilbridge-linux-aarch64.tar.gz' ;;
+    x86_64-apple-darwin) printf 'veilbridge-macos-x86_64.tar.gz' ;;
+    aarch64-apple-darwin) printf 'veilbridge-macos-aarch64.tar.gz' ;;
+    *) printf 'veilbridge-%s.tar.gz' "$1" ;;
+  esac
+}
+
 install_from_release() {
-  ASSET="veilbridge-$TARGET.tar.gz"
   # GitHub's layout: a tag lives at /releases/download/<tag>/<asset>, latest at /releases/latest/download/<asset>.
   case "$VERSION" in
     latest) RELEASE="$BASE/latest/download" ;;
     *) RELEASE="$BASE/download/$VERSION" ;;
   esac
-  URL="$RELEASE/$ASSET"
   SUMS="$RELEASE/SHASUMS256.txt"
-  fetch_or_die "$URL" "$TMP/$ASSET" "downloading" "no release at $URL - that version does not exist, or no release has been published yet. GitHub's 'latest' skips pre-releases; pin one with VEILBRIDGE_VERSION=<tag> (see https://github.com/$REPO/releases)"
-  fetch_or_die "$SUMS" "$TMP/SHASUMS256.txt" "" "the release has no SHASUMS256.txt"
+  fetch_or_die "$SUMS" "$TMP/SHASUMS256.txt" "" "no release at $SUMS - that version does not exist, or no release has been published yet. GitHub's 'latest' skips pre-releases; pin one with VEILBRIDGE_VERSION=<tag> (see https://github.com/$REPO/releases)"
+  ASSET="$(asset_name "$TARGET")"
+  if ! grep -q " $ASSET\$" "$TMP/SHASUMS256.txt" && grep -q " veilbridge-$TARGET.tar.gz\$" "$TMP/SHASUMS256.txt"; then
+    ASSET="veilbridge-$TARGET.tar.gz"
+  fi
   EXPECTED="$(grep " $ASSET\$" "$TMP/SHASUMS256.txt" | awk '{print $1}')"
   [ -n "$EXPECTED" ] || die "the checksum list does not name $ASSET"
+  URL="$RELEASE/$ASSET"
+  fetch_or_die "$URL" "$TMP/$ASSET" "downloading"
   if command -v sha256sum >/dev/null 2>&1; then
     ACTUAL="$(sha256sum "$TMP/$ASSET" | awk '{print $1}')"
   else

@@ -648,12 +648,21 @@ test_old_copy_on_path() { # A2/A3
 }
 
 test_path_with_spaces_and_previous_versions() {
-  H="$TMP/home with space"; mkdir -p "$H"
-  run_install "$H" "$GOOD_BASE"
+  H="$TMP/home with space"; mkdir -p "$H" "$TMP/shellbin"
+  for shname in zsh fish; do
+    printf '#!/bin/sh\nexit 0\n' > "$TMP/shellbin/$shname"
+    chmod +x "$TMP/shellbin/$shname"
+  done
+  OUT="$TMP/out.txt"
+  env -i PATH="$TMP/shellbin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H" TERM=dumb \
+    FAKE_OS=Linux FAKE_ARCH=x86_64 VEILBRIDGE_BASE_URL="$GOOD_BASE" \
+    "$PYTHON" "$TMP/notty.py" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
+  RC=$?
   expect "path with spaces: exits 0 (rc=$RC)" test "$RC" = 0
   expect "path with spaces: installs the binary" binary_prints "$H/.veilbridge/bin/veilbridge" "veilbridge 9.9.9 x86_64-unknown-linux-gnu"
   expect "path with spaces: PATH line is quoted in .zshrc" grep -qF "export PATH=\"$H/.veilbridge/bin:\$PATH\"" "$H/.zshrc"
   expect "path with spaces: PATH line is quoted in .bashrc" grep -qF "export PATH=\"$H/.veilbridge/bin:\$PATH\"" "$H/.bashrc"
+  expect "path with spaces: PATH line is quoted in fish config" grep -qF "fish_add_path \"$H/.veilbridge/bin\"" "$H/.config/fish/config.fish"
 
   H2="$TMP/h-oldver"; mkdir -p "$H2/.veilbridge/bin"
   printf '#!/bin/sh\necho "veilbridge 0.8.5"\n' > "$H2/.veilbridge/bin/veilbridge"

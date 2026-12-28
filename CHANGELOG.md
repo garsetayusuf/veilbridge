@@ -8,7 +8,7 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ### Changed
 
-- **A shorter README**, with files, environment variables and policy keys moved to `docs/reference.md`.
+- **A shorter README**, with files, environment variables and policy keys moved to the command reference.
 - **Internal team notes and audit reports are no longer tracked.**
 
 ### Fixed

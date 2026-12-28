@@ -108,8 +108,7 @@ All seven have hooks and a system-wide install. Counts are scenarios that ran: a
 
 | | |
 | --- | --- |
-| [Command reference](crates/veilbridge/README.md) | Every command and flag |
-| [Files, variables, policy keys](docs/reference.md) | Configuration |
+| [Command reference](crates/veilbridge/README.md) | Commands, flags, files, variables and policy keys |
 | [Policy](docs/policy.md) · [Agents](docs/agents.md) · [Limits](docs/limits.md) | Behavior in detail |
 | [Evidence](EVIDENCE.md) · [Test harness](harness/README.md) | What was tested, and how |
 | [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) | Project |

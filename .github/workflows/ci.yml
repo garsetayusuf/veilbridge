@@ -26,8 +26,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # PR tests: Linux and Apple Silicon macOS. Intel macOS is built and tested in release.yml.
-        os: [ubuntu-latest, macos-latest]
+        # Every Mac architecture on every PR: macos-latest is Apple Silicon, macos-15-intel x86_64.
+        os: [ubuntu-latest, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

@@ -179,6 +179,9 @@ fn cli_isolated(home: &Path, temp_home: &Path, args: &[&str], stdin: &str, path:
     let mut c = Command::new(BIN);
     c.arg("--home").arg(home).args(args)
         .env("HOME", temp_home)
+        // The service file lives under XDG_CONFIG_HOME when it is set (Linux), so the
+        // real one must not leak into an isolated home.
+        .env("XDG_CONFIG_HOME", temp_home.join(".config"))
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(p) = path { c.env("PATH", p); }
     let mut child = c.spawn().unwrap();
@@ -1471,14 +1474,17 @@ fn status_reports_a_snapshot_without_leaking_names_or_values() {
 fn status_without_a_daemon_still_prints_a_snapshot_and_exits_2() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
+    let user_home = dir.path().join("user");
+    std::fs::create_dir_all(&user_home).unwrap();
     // The exit code is the one status had before the snapshot: 2 when the daemon is down.
-    let o = cli(&home, &["status"], "");
+    // HOME is isolated: a service file in the real one would make the service row differ.
+    let o = cli_isolated(&home, &user_home, &["status"], "", None);
     assert_eq!(code(&o), 2);
     let text = out(&o);
     for row in ["Daemon      offline", "Vault       -", "Sessions    -", "Approvals   -", "Policy      unknown", "Refusals    -"] {
         assert!(text.contains(row), "{row:?} missing:\n{text}");
     }
-    let o = cli(&home, &["status", "--json"], "");
+    let o = cli_isolated(&home, &user_home, &["status", "--json"], "", None);
     assert_eq!(code(&o), 2);
     let v: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
     assert_eq!(v["daemon"]["state"], "offline");

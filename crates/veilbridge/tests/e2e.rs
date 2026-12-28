@@ -1111,6 +1111,41 @@ fn status_without_a_daemon_still_prints_a_snapshot_and_exits_2() {
     assert!(v["service"]["active"].is_null());
 }
 
+/// The human-facing output contract: status header, one-line errors with a fix,
+/// doctor's marks and 80-column width, and no full home paths.
+#[test]
+fn human_output_follows_the_quiet_console_style() {
+    let (d, _) = setup();
+    let temp_home = d.path().join("home");
+    let home = temp_home.join(".veilbridge");
+    std::fs::create_dir_all(&home).unwrap();
+    let _daemon = Daemon::start(&home);
+
+    let o = cli_isolated(&home, &temp_home, &["status"], "", None);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let text = out(&o);
+    assert!(text.starts_with("veilbridge 0.8.6 · ~/.veilbridge\n"), "unexpected status header: {text}");
+    assert!(!text.contains(&temp_home.display().to_string()), "status should shorten home: {text}");
+
+    let o = cli_isolated(&home, &temp_home, &["definitely-not-a-command"], "", None);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).starts_with("veilbridge: unrecognized subcommand 'definitely-not-a-command'.\n"), "{}", err(&o));
+    assert!(err(&o).contains("fix: veilbridge --help"), "{}", err(&o));
+
+    let o = cli_isolated(&home, &temp_home, &["setu"], "", None);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("fix: veilbridge status"), "unexpected suggestion: {}", err(&o));
+
+    let o = cli_isolated(&home, &temp_home, &["doctor"], "", None);
+    let text = out(&o);
+    for line in text.lines() {
+        assert!(line.len() <= 80, "over 80 columns: {line}");
+        if !line.starts_with("     ") {
+            assert!(line.starts_with("ok  ") || line.starts_with("warn") || line.starts_with("FAIL"), "missing status mark: {line}");
+        }
+    }
+}
+
 #[test]
 fn status_does_not_hang_on_an_agent_check() {
     let (_d, home) = setup();

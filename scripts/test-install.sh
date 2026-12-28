@@ -8,6 +8,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 INSTALL=${1:-"$ROOT/install.sh"}
 [ -f "$INSTALL" ] || { echo "test-install: no install.sh at $INSTALL" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "test-install: python3 is needed" >&2; exit 2; }
+PYTHON=$(command -v python3)
 
 TMP=$(mktemp -d)
 BIN="$TMP/bin"
@@ -332,13 +333,20 @@ CLOSED_BASE="http://127.0.0.1:$CLOSED_PORT/releases"
 OUT="$TMP/out.txt"
 RC=0
 
+# Runs a command with no controlling terminal (so /dev/tty prompts are skipped).
+cat > "$TMP/notty.py" <<'PYNOTTY'
+import os, sys
+os.setsid()
+os.execvp(sys.argv[1], sys.argv[1:])
+PYNOTTY
+
 run_any() { # script home [base_url]
   script=$1; home=$2; base=${3:-}
   OUT="$TMP/out.txt"
   env -i PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$home" TERM=dumb \
     FAKE_OS="${FAKE_OS:-Linux}" FAKE_ARCH="${FAKE_ARCH:-x86_64}" \
     VEILBRIDGE_BASE_URL="$base" \
-    sh "$script" > "$OUT" 2>&1 < /dev/null
+    "$PYTHON" "$TMP/notty.py" sh "$script" > "$OUT" 2>&1 < /dev/null
   RC=$?
   printf '%s' "$RC" > "$TMP/rc"
 }
@@ -381,7 +389,7 @@ test_install_twice() {
   run_install "$H" "$GOOD_BASE"
   cp "$OUT" "$TMP/run1.out"
   expect "run 1 exits 0 (rc=$RC)" test "$RC" = 0
-  expect "run 1 says where it installed" grep -qF "installed $H/.veilbridge/bin/veilbridge" "$TMP/run1.out"
+  expect "run 1 says where it installed" grep -qF "installed ~/.veilbridge/bin/veilbridge" "$TMP/run1.out"
   expect "run 1 prints the version" grep -qF "veilbridge 9.9.9" "$TMP/run1.out"
   expect "run 1 prints the next steps" grep -qF "next:" "$TMP/run1.out"
   expect "run 1 installs an executable" test -x "$H/.veilbridge/bin/veilbridge"
@@ -584,7 +592,7 @@ test_home_folder_private() {
   printf '#!/bin/sh\necho "veilbridge 0.1.0"\n' > "$H3/.local/bin/veilbridge"
   chmod +x "$H3/.local/bin/veilbridge"
   env -i PATH="$H3/.local/bin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H3/home" TERM=dumb \
-    VEILBRIDGE_BASE_URL="$GOOD_BASE" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
+    VEILBRIDGE_BASE_URL="$GOOD_BASE" "$PYTHON" "$TMP/notty.py" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
   expect "older ~/.local/bin copy is kept without a terminal" test -e "$H3/.local/bin/veilbridge"
   expect "older ~/.local/bin copy is reported without a terminal" grep -qF "an older veilbridge is earlier on PATH: $H3/.local/bin/veilbridge (veilbridge 0.1.0)" "$OUT"
   expect "older copy: shows the command to remove it" grep -qF "rm $H3/.local/bin/veilbridge" "$OUT"
@@ -599,7 +607,7 @@ test_old_copy_on_path() { # A2/A3
     OUT="$TMP/old-$answer.out"
     if [ "$answer" = none ]; then
       env -i PATH="$H/.local/bin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H/home" TERM=dumb \
-        VEILBRIDGE_BASE_URL="$GOOD_BASE" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
+        VEILBRIDGE_BASE_URL="$GOOD_BASE" "$PYTHON" "$TMP/notty.py" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
       RC=$?
     else
       env -i PATH="$H/.local/bin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H/home" TERM=dumb \

@@ -479,7 +479,8 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     // agent would start unprotected: refuse rather than run with no checks.
     let strips_plugin = if t.agent == Some("opencode") { "--pure" } else if t.agent == Some("omp") { "--no-extensions" } else { "" };
     if !strips_plugin.is_empty() && opts.args.iter().any(|a| a == strips_plugin || a.starts_with(&format!("{strips_plugin}="))) {
-        eprintln!("veilbridge: not starting {}: {strips_plugin} disables the plugin that carries Veilbridge's hooks. Drop it to run under Veilbridge.", opts.target);
+        eprintln!("veilbridge: not starting {}: {strips_plugin} disables the plugin that carries Veilbridge's hooks.", opts.target);
+        eprintln!("fix: veilbridge run {}", opts.target);
         return Ok(ExitCode::from(2));
     }
     let project = opts.where_.project.display().to_string();
@@ -496,6 +497,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         Ok(s) => s,
         Err(why) => {
             eprintln!("veilbridge: not starting {}: {why}.", opts.target);
+            eprintln!("fix: veilbridge run --help");
             return Ok(ExitCode::from(2));
         }
     };
@@ -507,6 +509,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let gateway_wanted = opts.gateway && (matches!(t.agent, Some("claude-code" | "codex" | "gemini-cli" | "opencode" | "omp" | "cursor")) || copilot_byok.is_some());
     if strict == Strict::Required && !gateway_wanted {
         eprintln!("veilbridge: not starting {}: strict = required needs a gateway-mediated run, and this target has none.", opts.target);
+        eprintln!("fix: veilbridge run {}", opts.target);
         return Ok(ExitCode::from(2));
     }
     // 1. The hooks must be in place, unless the user said to go on without them.
@@ -520,13 +523,15 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
                 eprintln!("veilbridge: {p}");
             }
             if managed_missing && v.problems.is_empty() {
-                eprintln!("veilbridge: the hooks are not installed as managed hooks (sudo veilbridge hooks install {agent} --managed)");
+                eprintln!("veilbridge: the hooks are not installed as managed hooks.");
+                eprintln!("fix: sudo veilbridge hooks install {agent} --managed");
             }
             if !seal_opts.allow_unprotected {
-                eprintln!("veilbridge: not starting {}: its hooks are not in place. Fix that with `veilbridge hooks install {agent}` (or add --managed, as root), or pass --allow-unprotected.", opts.target);
+                eprintln!("veilbridge: not starting {}: its hooks are not in place.", opts.target);
+                eprintln!("fix: veilbridge hooks install {agent}");
                 return Ok(ExitCode::from(2));
             }
-            eprintln!("veilbridge: going on without protection, as asked");
+            eprintln!("veilbridge: going on without protection, as asked.");
             layer = None;
         }
         if seal_opts.warn_unsealed && layer != Some(integrity::Layer::Managed) {
@@ -535,7 +540,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
             );
         }
     } else if !seal_opts.allow_unprotected && opts.target != "shell" {
-        eprintln!("veilbridge: {} has no hooks Veilbridge knows, so only its environment is scrubbed", opts.target);
+        eprintln!("veilbridge: {} has no hooks Veilbridge knows, so only its environment is scrubbed.", opts.target);
     }
 
     // 2. The daemon, then the environment.
@@ -554,7 +559,8 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
             let mut names: Vec<String> = firm.iter().map(|d| if d.kind == "known" { d.detail.clone() } else { format!("a {}", d.detail.replace('_', "-")) }).collect();
             names.sort();
             names.dedup();
-            eprintln!("veilbridge: not starting {}: its arguments contain {} ({}). Nothing was sent. Refer to the value by name instead.", opts.target, if firm.len() == 1 { "a secret".to_string() } else { format!("{} secrets", firm.len()) }, names.join(", "));
+            eprintln!("veilbridge: not starting {}: its arguments contain {} ({}). Nothing was sent.", opts.target, if firm.len() == 1 { "a secret".to_string() } else { format!("{} secrets", firm.len()) }, names.join(", "));
+            eprintln!("fix: refer to the secret by name instead of pasting its value");
             stop_daemon(started, opts.keep_daemon, socket);
             return Ok(ExitCode::from(2));
         }
@@ -677,6 +683,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let seal = seal_opts.landlock && crate::landlock::abi().is_some();
     if seal_opts.require_seal && !seal {
         eprintln!("veilbridge: not starting {}: file sealing is unavailable here (Linux with Landlock is needed), and --require-seal was given.", opts.target);
+        eprintln!("fix: veilbridge run --help");
         stop_gateway(&mut dashboard_child);
         stop_gateway(&mut gateway_child);
         stop_gateway(&mut egress_child);

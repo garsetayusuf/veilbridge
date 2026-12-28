@@ -243,6 +243,14 @@ finish() {
   say "  veilbridge doctor                      check this machine"
   say "  veilbridge hooks install claude-code   or another agent"
   say "  veilbridge serve dashboard             the web console"
+  if (exec 3<>/dev/tty) 2>/dev/null && printf 'Set up now? [Y/n] ' > /dev/tty 2>/dev/null; then
+    answer=""
+    if IFS= read -r answer < /dev/tty; then :; else answer=""; fi
+    case "$answer" in
+      n|N|no|NO) say "setup skipped; run: veilbridge setup" ;;
+      *) "$PREFIX/veilbridge" setup --yes ;;
+    esac
+  fi
 }
 
 # Create the install folder. The default folder sits inside the daemon home

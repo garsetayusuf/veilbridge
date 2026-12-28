@@ -15,7 +15,7 @@ FAKE=sk-ant-dummy-not-a-real-key-0123456789
 
 echo "## help for every command (the golden baseline's whole tree)"
 # shellcheck disable=SC2086
-for c in "" serve "serve daemon" "serve gateway" "serve egress" "serve dashboard" "serve mcp" exec approvals "approvals list" "approvals approve" "approvals deny" status scan sanitize display scrub secret "secret add" "secret import" "secret list" "secret remove" "secret discover" hooks "hooks install" "hooks uninstall" "hooks check" run shell mcp "mcp install" "mcp remove" dashboard "dashboard reset-password" skill "skill install" "skill remove" doctor update service hook; do
+for c in "" serve "serve daemon" "serve gateway" "serve egress" "serve dashboard" "serve mcp" exec approvals "approvals list" "approvals approve" "approvals deny" status setup scan sanitize display scrub secret "secret add" "secret import" "secret list" "secret remove" "secret discover" hooks "hooks install" "hooks uninstall" "hooks check" run shell mcp "mcp install" "mcp remove" dashboard "dashboard reset-password" skill "skill install" "skill remove" doctor update service hook; do
   "$B" $c --help > /dev/null 2>&1; ok $? "help: veilbridge $c --help" ""
 done
 
@@ -29,6 +29,75 @@ echo "## status, doctor"
 "$B" status --json > "$T/st.json" 2>&1; r=$?
 python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$T/st.json" 2>/dev/null; ok "$r" "status --json (valid JSON)" "json_parse=$?"
 "$B" doctor > "$T/dr.txt" 2>&1; echo "      doctor rc=$? (1 = something to fix) first: $(head -1 "$T/dr.txt")"
+
+echo "## setup (no terminal)"
+"$B" --home "$T/vb-setup" setup > "$T/setup.txt" 2>&1; r=$?
+if [ "$r" = 2 ] && grep -qF "veilbridge serve daemon" "$T/setup.txt" && grep -qF "veilbridge service install" "$T/setup.txt"; then
+  ok 0 "setup without a terminal lists the equivalent commands" "rc=$r"
+else
+  ok 1 "setup without a terminal lists the equivalent commands" "rc=$r $(head -1 "$T/setup.txt")"
+fi
+
+echo "## setup Ctrl-C"
+python3 - "$B" "$T/vb-int" <<'PYINT' > "$T/int.txt" 2>&1
+import fcntl, os, pty, select, signal, subprocess, sys, termios, time
+B, base = sys.argv[1], sys.argv[2]
+m, s = pty.openpty()
+def pre():
+    os.setsid()
+    fcntl.ioctl(s, termios.TIOCSCTTY, 0)
+env = dict(os.environ)
+env["HOME"] = os.path.join(base, "home")
+os.makedirs(env["HOME"], exist_ok=True)
+p = subprocess.Popen([B, "--home", os.path.join(base, "vb"), "setup"], stdin=s, stdout=s, stderr=s, env=env, preexec_fn=pre)
+os.close(s)
+buf = b""
+deadline = time.time() + 10
+while b"Set up now?" not in buf and time.time() < deadline:
+    r, _, _ = select.select([m], [], [], 0.2)
+    if r:
+        try:
+            chunk = os.read(m, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        buf += chunk
+p.send_signal(signal.SIGINT)
+rc = None
+deadline = time.time() + 5
+while time.time() < deadline:
+    r, _, _ = select.select([m], [], [], 0.1)
+    if r:
+        try:
+            chunk = os.read(m, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        buf += chunk
+    rc = p.poll()
+    if rc is not None:
+        break
+if rc is None:
+    deadline = time.time() + 2
+    while time.time() < deadline:
+        rc = p.poll()
+        if rc is not None:
+            break
+        time.sleep(0.05)
+if rc is None:
+    rc = p.poll()
+if rc is None:
+    p.kill()
+    rc = -999
+p.wait()
+os.close(m)
+print("rc=%s out=%s" % (rc, buf.decode("utf-8", "replace").replace("\r", "\n").strip().replace("\n", " | ")))
+sys.exit(0 if rc == 130 and b"interrupted" in buf else 1)
+PYINT
+r=$?
+if [ "$r" = 0 ]; then ok 0 "setup Ctrl-C exits 130 and reports interruption" "$(cat "$T/int.txt")"; else ok 1 "setup Ctrl-C exits 130 and reports interruption" "$(cat "$T/int.txt")"; fi
 
 echo "## secrets"
 printf '%s\n' "$FAKE" | "$B" secret add uo > /dev/null 2>&1; ok $? "secret add uo (use_only, stdin)" ""

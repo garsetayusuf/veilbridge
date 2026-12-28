@@ -7,7 +7,7 @@
 
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command as Command_, ExitCode};
+use std::process::{Command as Command_, ExitCode, Stdio};
 use std::sync::{Arc, Mutex};
 
 pub mod agents;
@@ -56,7 +56,7 @@ Quick start:
 /// enum by `grouped_help_lists_every_command`.
 const HELP_FOOTER: &str = "\
 Commands (each has its own --help; `veilbridge help <command>` prints it):
-  Everyday:     run, shell, secret, status, doctor
+  Everyday:     run, shell, secret, status, doctor, setup
   Agents:       hooks, mcp, skill
   Text tools:   scan, sanitize, scrub, display
   Broker:       exec, approvals
@@ -259,8 +259,30 @@ enum Command {
         #[arg(long)]
         no_activate: bool,
     },
+    /// Set up the daemon, boot service and the coding agents on this machine.
+    Setup {
+        /// Comma-separated agent ids (default: the agents installed here).
+        #[arg(long, value_name = "A,B")]
+        agents: Option<String>,
+        /// Do not ask anything: detect agents and boot service, never import secrets.
+        #[arg(long)]
+        yes: bool,
+        /// Do not install the boot service.
+        #[arg(long)]
+        no_service: bool,
+        /// Import secrets from this file (never done automatically).
+        #[arg(long, value_name = "FILE")]
+        import: Option<PathBuf>,
+    },
     /// Remove Veilbridge from every agent on this machine: its hooks, MCP registration and skill.
-    Uninstall,
+    Uninstall {
+        /// Also remove the boot service, the installed binary and the PATH lines the installer added.
+        #[arg(long)]
+        all: bool,
+        /// Also delete the vault and root key; ask for 'delete my secrets' on a terminal.
+        #[arg(long)]
+        purge: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -757,27 +779,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Uninstall => {
-            let keep = ask_keep("the agents' settings files and backups")?;
-            let mut changed = false;
-            for agent in agents::AGENTS {
-                let settings = agent_settings(agent, None)?;
-                let hooks = install::uninstall_for(agent, &settings, !keep)?;
-                let (mcp, _) = mcp_install_or_remove(agent, None, true, &home)?;
-                let skills = install_skill(agent, None, true)?;
-                let mut parts = Vec::new();
-                if hooks > 0 { parts.push(format!("{hooks} hook entr{}", if hooks == 1 { "y" } else { "ies" })); }
-                if mcp { parts.push("MCP registration".into()); }
-                if !skills.is_empty() { parts.push(format!("{} instruction file{}", skills.len(), if skills.len() == 1 { "" } else { "s" })); }
-                if !parts.is_empty() {
-                    changed = true;
-                    println!("{agent}: removed {}", parts.join(", "));
-                }
-            }
-            if !changed { println!("nothing to remove"); }
-            println!("The daemon, boot service and your secrets in {} are left alone.", short_home(&home));
-            Ok(ExitCode::SUCCESS)
-        }
+        Command::Setup { agents, yes, no_service, import } => setup(&home, agents, yes, no_service, import),
+        Command::Uninstall { all, purge } => uninstall(&home, all, purge),
         Command::Dashboard(DashboardCommand::ResetPassword) => {
             dashboard::reset_password(&home)?;
             Ok(ExitCode::SUCCESS)
@@ -1347,6 +1350,279 @@ fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -
 /// Whether a typed answer keeps the settings: Enter or yes keeps, anything else deletes.
 fn kept(answer: &str) -> bool {
     matches!(answer.trim().to_ascii_lowercase().as_str(), "" | "y" | "yes")
+}
+
+/// An absolute path to home even before it exists (resolving a symlinked parent such as /tmp).
+fn home_abs(home: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut cur = home;
+    loop {
+        if let Ok(mut p) = std::fs::canonicalize(cur) {
+            for part in missing.iter().rev() {
+                p.push(part);
+            }
+            return p;
+        }
+        match (cur.parent(), cur.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name.to_os_string());
+                cur = parent;
+            }
+            _ => return home.to_path_buf(),
+        }
+    }
+}
+
+/// Read one line from the controlling terminal, or `None` when there is no terminal.
+fn tty_line(prompt: &str) -> Option<String> {
+    use std::io::Write;
+    let mut tty = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty").ok()?;
+    write!(tty, "{prompt}").ok()?;
+    let mut answer = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(&mut tty), &mut answer).ok()?;
+    Some(answer.trim().to_string())
+}
+
+/// The commands a non-interactive `setup` would run, for a user without a terminal.
+fn setup_commands(agents: &[String], no_service: bool, import: Option<&Path>) -> String {
+    let mut out = String::from("veilbridge serve daemon\n");
+    if !no_service { out.push_str("veilbridge service install\n"); }
+    for agent in agents { out.push_str(&format!("veilbridge hooks install {agent}\n")); }
+    if let Some(file) = import { out.push_str(&format!("veilbridge secret import {}\n", short_home(file))); }
+    out
+}
+
+#[cfg(unix)]
+fn setup(home: &Path, agents_arg: Option<String>, yes: bool, no_service: bool, import: Option<PathBuf>) -> Result<ExitCode> {
+    let tty = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty").is_ok();
+    let requested: Vec<String> = match agents_arg {
+        Some(list) => list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect(),
+        None => agents::AGENTS.iter().filter(|a| doctor::which(&crate::launch::target(a).program).is_some()).map(|a| (*a).to_string()).collect(),
+    };
+    if !yes && !tty {
+        let mut plan = Vec::new();
+        for raw in &requested {
+            match agents::resolve_for("hooks", raw, &[]) {
+                Ok(agent) => plan.push(agent.to_string()),
+                Err(e) => {
+                    eprintln!("veilbridge: {e}.");
+                    eprintln!("fix: veilbridge setup --yes");
+                    return Ok(ExitCode::from(2));
+                }
+            }
+        }
+        print!("{}", setup_commands(&plan, no_service, import.as_deref()));
+        eprintln!("veilbridge: setup needs a terminal, or run it with --yes.");
+        eprintln!("fix: veilbridge setup --yes");
+        return Ok(ExitCode::from(2));
+    }
+    let changes = Arc::new(Mutex::new(Vec::<String>::new()));
+    // Prompts use the terminal's canonical mode, so no termios state needs restoring on Ctrl-C.
+    let list = changes.clone();
+    let _ = ctrlc::set_handler(move || {
+        eprintln!("interrupted");
+        for line in list.lock().unwrap().iter() { eprintln!("  {line}"); }
+        std::process::exit(130);
+    });
+    if !yes {
+        let answer = tty_line("Set up now? [Y/n] ").unwrap_or_default();
+        if !kept(&answer) { println!("nothing to set up"); return Ok(ExitCode::SUCCESS); }
+    }
+    let exe = std::env::current_exe().context("cannot find this program's own path")?;
+    let canonical_home = home_abs(home);
+    let mut failed = false;
+    let report = |level: &str, what: &str, detail: &str, fix: Option<&str>| {
+        println!("{level} {what}: {detail}");
+        if let Some(fix) = fix { println!("fix: {fix}"); }
+    };
+    // 1. Daemon.
+    let socket = socket_path(home);
+    let daemon_answers = || Client::connect(&socket).ok().and_then(|mut c| c.call(Body::Status).ok()).is_some();
+    let up = daemon_answers();
+    if up {
+        // No change: stay quiet.
+    } else {
+        match std::process::Command::new(&exe).arg("--home").arg(home).args(["serve", "daemon"])
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+            Ok(_) => {
+                let mut ready = false;
+                for _ in 0..100 {
+                    if daemon_answers() { ready = true; break; }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                if ready {
+                    changes.lock().unwrap().push("started the daemon".into());
+                    report("ok", "daemon", "started", None);
+                } else {
+                    failed = true;
+                    report("FAIL", "daemon", "did not answer after starting", Some("veilbridge serve daemon"));
+                }
+            }
+            Err(e) => {
+                failed = true;
+                report("FAIL", "daemon", &format!("could not start ({e})"), Some("veilbridge serve daemon"));
+            }
+        }
+    }
+    // 2. Boot service: only write and load it when the service file is missing or stale.
+    if !no_service {
+        let expected = if cfg!(target_os = "macos") {
+            service::launchd_plist(&exe, &canonical_home, &canonical_home.join("daemon.log"))
+        } else {
+            service::systemd_unit(&exe, &canonical_home)
+        };
+        let (service_file, _) = service::status(&exe, &canonical_home, None)?;
+        if std::fs::read_to_string(&service_file).ok().as_deref() == Some(expected.as_str()) {
+            // Already installed: no change.
+        } else {
+            match service::install(&exe, &canonical_home, None, true, true) {
+                Ok(_) => {
+                    changes.lock().unwrap().push("installed the boot service".into());
+                    report("ok", "boot service", "installed", None);
+                }
+                Err(e) => {
+                    failed = true;
+                    report("FAIL", "boot service", &format!("{e:#}"), Some("veilbridge service install"));
+                }
+            }
+        }
+    }
+    // 3. Detected or requested agents. Each agent is independent of the others.
+    for raw in &requested {
+        let agent = match agents::resolve_for("hooks", raw, &[]) {
+            Ok(agent) => agent,
+            Err(e) => {
+                failed = true;
+                report("FAIL", raw, &format!("{e:#}"), Some("veilbridge hooks install <agent>"));
+                continue;
+            }
+        };
+        let r = (|| -> Result<bool> {
+            let settings = agent_settings(&agent, None)?;
+            let before_hooks = file_bytes(&settings);
+            install::install_for(&agent, &settings, &exe, &canonical_home)?;
+            let hooks_changed = file_bytes(&settings) != before_hooks;
+            let (mcp, _) = mcp_install_or_remove(&agent, None, false, home)?;
+            let skills = install_skill(&agent, None, false)?;
+            Ok(hooks_changed || mcp || !skills.is_empty())
+        })();
+        match r {
+            Ok(true) => {
+                changes.lock().unwrap().push(format!("set up {agent}"));
+                report("ok", &agent, "hooks, MCP and instructions set up", None);
+                if agent == "codex" && let Err(e) = codex_trust::trust_our_hooks(&agent_settings(&agent, None)?.parent().map(Path::to_path_buf).unwrap_or_default()) {
+                    report("warn", "codex", &format!("trust failed ({e:#})"), Some("veilbridge hooks install codex"));
+                }
+            }
+            Ok(false) => {}
+            Err(e) => {
+                failed = true;
+                report("FAIL", &agent, &format!("{e:#}"), Some(&format!("veilbridge hooks install {agent}")));
+            }
+        }
+    }
+    // 4. Explicit import only: --yes never imports secrets on its own.
+    if let Some(file) = &import {
+        match std::fs::canonicalize(file).with_context(|| format!("cannot find {}", short_home(file))) {
+            Ok(abs) => match call::<SecretImportData>(home, Body::SecretImport { path: abs.display().to_string() }) {
+                Ok(r) => {
+                    if r.secrets > 0 {
+                        changes.lock().unwrap().push(format!("imported {} secrets", r.secrets));
+                        report("ok", "secrets", &format!("{} imported from {}", r.secrets, short_home(&abs)), None);
+                    }
+                }
+                Err(e) => { failed = true; report("FAIL", "secrets", &format!("{e:#}"), Some("veilbridge secret import <file>")); }
+            },
+            Err(e) => { failed = true; report("FAIL", "secrets", &format!("{e:#}"), Some("veilbridge secret import <file>")); }
+        }
+    }
+    if changes.lock().unwrap().is_empty() && !failed { println!("nothing to set up"); }
+    Ok(if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS })
+}
+
+#[cfg(not(unix))]
+fn setup(_home: &Path, _agents: Option<String>, _yes: bool, _no_service: bool, _import: Option<PathBuf>) -> Result<ExitCode> {
+    bail!("setup is only available on macOS and Linux for now")
+}
+
+fn uninstall(home: &Path, all: bool, purge: bool) -> Result<ExitCode> {
+    let all = all || purge;
+    let confirmation = if purge {
+        match tty_line("Type 'delete my secrets' to remove the vault and root key: ") {
+            Some(answer) if answer == "delete my secrets" => true,
+            Some(_) => {
+                eprintln!("veilbridge: purge was not confirmed.");
+                eprintln!("fix: veilbridge uninstall --all");
+                return Ok(ExitCode::from(2));
+            }
+            None => {
+                eprintln!("veilbridge: purge needs a terminal to confirm.");
+                eprintln!("fix: veilbridge uninstall --all");
+                return Ok(ExitCode::from(2));
+            }
+        }
+    } else { false };
+    let keep = ask_keep("the agents' settings files and backups")?;
+    let mut changed = false;
+    for agent in agents::AGENTS {
+        let settings = agent_settings(agent, None)?;
+        let hooks = install::uninstall_for(agent, &settings, !keep)?;
+        let (mcp, _) = mcp_install_or_remove(agent, None, true, home)?;
+        let skills = install_skill(agent, None, true)?;
+        let mut parts = Vec::new();
+        if hooks > 0 { parts.push(format!("{hooks} hook entr{}", if hooks == 1 { "y" } else { "ies" })); }
+        if mcp { parts.push("MCP registration".into()); }
+        if !skills.is_empty() { parts.push(format!("{} instruction file{}", skills.len(), if skills.len() == 1 { "" } else { "s" })); }
+        if !parts.is_empty() {
+            changed = true;
+            println!("{agent}: removed {}", parts.join(", "));
+        }
+    }
+    if all {
+        let canonical_home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+        match service::uninstall(None, true) {
+            Ok(lines) => if lines.iter().any(|l| l.starts_with("removed ")) { changed = true; println!("removed the boot service"); },
+            Err(e) => { eprintln!("veilbridge: could not remove the boot service ({e:#})."); eprintln!("fix: veilbridge service uninstall"); }
+        }
+        let bin = canonical_home.join("bin/veilbridge");
+        if bin.exists() && std::fs::remove_file(&bin).is_ok() {
+            changed = true;
+            println!("removed {}", short_home(&bin));
+        }
+        if remove_installer_path_lines()? { changed = true; println!("removed the installer PATH lines"); }
+    }
+    if confirmation && home.exists() {
+        std::fs::remove_dir_all(home).with_context(|| format!("cannot remove {}", short_home(home)))?;
+        changed = true;
+        println!("removed {}", short_home(home));
+    }
+    if !changed { println!("nothing to remove"); }
+    if !all { println!("The daemon, boot service and your secrets in {} are left alone.", short_home(home)); }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Delete the exact PATH lines the installer added to the user's shell files.
+fn remove_installer_path_lines() -> Result<bool> {
+    let Some(user_home) = std::env::var_os("HOME") else { return Ok(false) };
+    let user_home = PathBuf::from(user_home);
+    let mut files = vec![user_home.join(".zshrc"), user_home.join(".config/fish/config.fish")];
+    let bash = if cfg!(target_os = "macos") {
+        [".bash_profile", ".bash_login", ".profile"].iter().map(|f| user_home.join(f)).find(|f| f.exists()).unwrap_or_else(|| user_home.join(".bash_profile"))
+    } else { user_home.join(".bashrc") };
+    files.push(bash);
+    let mut changed = false;
+    for file in files {
+        let Ok(text) = std::fs::read_to_string(&file) else { continue };
+        let kept: Vec<&str> = text.lines().filter(|line| {
+            !(line.contains(".veilbridge/bin") && (line.starts_with("export PATH=\"") || line.starts_with("fish_add_path ")))
+        }).collect();
+        let next = format!("{}\n", kept.join("\n"));
+        if next != text {
+            std::fs::write(&file, next)?;
+            changed = true;
+        }
+    }
+    Ok(changed)
 }
 
 /// Asks one yes/no question about keeping something. Only a person at the terminal is

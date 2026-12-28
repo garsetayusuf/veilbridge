@@ -151,8 +151,12 @@ import sys
 out_path = sys.argv[1]
 cmd = sys.argv[2:]
 master, slave = pty.openpty()
+def no_tty():
+    os.setsid()
+
+
 with open(out_path, 'wb') as out:
-    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave, close_fds=True)
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave, close_fds=True, preexec_fn=no_tty)
     os.close(slave)
     while True:
         try:
@@ -219,6 +223,9 @@ PYRUN
 # Runs a command with a controlling terminal so /dev/tty prompts work, answering
 # the first prompt matching PROMPT with ANSWER.
 cat > "$TMP/runtty.py" <<'PYTTY'
+"""Runs a command with a controlling terminal so /dev/tty prompts work.
+Usage: runtty.py OUT PROMPT=ANSWER [PROMPT=ANSWER ...] -- CMD...
+Answers each prompt once, in order; a known prompt with no pair is answered 'n'."""
 import fcntl
 import os
 import pty
@@ -227,9 +234,13 @@ import sys
 import termios
 
 out_path = sys.argv[1]
-prompt = sys.argv[2].encode()
-answer = sys.argv[3].encode() + b"\n"
-cmd = sys.argv[4:]
+rest = sys.argv[2:]
+sep = rest.index("--")
+pairs = []
+for a in rest[:sep]:
+    k, _, v = a.partition("=")
+    pairs.append((k.encode(), v.encode()))
+cmd = rest[sep + 1:]
 master, slave = pty.openpty()
 
 
@@ -238,11 +249,12 @@ def setup_tty():
     fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
 
 
+known = [b"Remove it? ", b"Set up now? "]
+data = bytearray()
+answered = set()
 with open(out_path, "wb") as out:
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave, preexec_fn=setup_tty, close_fds=True)
     os.close(slave)
-    data = bytearray()
-    replied = False
     while True:
         try:
             chunk = os.read(master, 4096)
@@ -251,9 +263,14 @@ with open(out_path, "wb") as out:
         if not chunk:
             break
         data.extend(chunk)
-        if not replied and prompt in data:
-            os.write(master, answer)
-            replied = True
+        for i, (prompt, answer) in enumerate(pairs):
+            if i not in answered and prompt in data:
+                os.write(master, answer + b"\n")
+                answered.add(i)
+        for prompt in known:
+            if prompt in data and not any(p == prompt for p, _ in pairs) and prompt not in answered:
+                os.write(master, b"n\n")
+                answered.add(prompt)
     out.write(data.replace(b"\r", b"\n"))
 os.close(master)
 sys.exit(proc.wait())
@@ -290,6 +307,7 @@ for target in $TARGETS; do
   mkdir -p "$TMP/asset-$target"
   cat > "$TMP/asset-$target/veilbridge" <<EOF
 #!/bin/sh
+if [ -n "\$INSTALL_TEST_SETUP_LOG" ]; then printf '%s\n' "\$*" >> "\$INSTALL_TEST_SETUP_LOG"; fi
 echo "veilbridge 9.9.9 $target"
 EOF
   chmod +x "$TMP/asset-$target/veilbridge"
@@ -612,7 +630,7 @@ test_old_copy_on_path() { # A2/A3
     else
       env -i PATH="$H/.local/bin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H/home" TERM=dumb \
         VEILBRIDGE_BASE_URL="$GOOD_BASE" \
-        python3 "$TMP/runtty.py" "$OUT" "Remove it?" "$reply" sh "$INSTALL"
+        python3 "$TMP/runtty.py" "$OUT" "Remove it?=$reply" "Set up now?=n" -- sh "$INSTALL"
       RC=$?
     fi
     expect "old copy ($answer): exits 0 (rc=$RC)" test "$RC" = 0
@@ -625,6 +643,61 @@ test_old_copy_on_path() { # A2/A3
     else
       expect "old copy ($answer): leaves the old binary in place" test -x "$H/.local/bin/veilbridge"
       expect "old copy ($answer): tells the user what to do" grep -qF "$H/.local/bin/veilbridge" "$OUT"
+    fi
+  done
+}
+
+test_path_with_spaces_and_previous_versions() {
+  H="$TMP/home with space"; mkdir -p "$H"
+  run_install "$H" "$GOOD_BASE"
+  expect "path with spaces: exits 0 (rc=$RC)" test "$RC" = 0
+  expect "path with spaces: installs the binary" binary_prints "$H/.veilbridge/bin/veilbridge" "veilbridge 9.9.9 x86_64-unknown-linux-gnu"
+  expect "path with spaces: PATH line is quoted in .zshrc" grep -qF "export PATH=\"$H/.veilbridge/bin:\$PATH\"" "$H/.zshrc"
+  expect "path with spaces: PATH line is quoted in .bashrc" grep -qF "export PATH=\"$H/.veilbridge/bin:\$PATH\"" "$H/.bashrc"
+
+  H2="$TMP/h-oldver"; mkdir -p "$H2/.veilbridge/bin"
+  printf '#!/bin/sh\necho "veilbridge 0.8.5"\n' > "$H2/.veilbridge/bin/veilbridge"
+  chmod +x "$H2/.veilbridge/bin/veilbridge"
+  run_install "$H2" "$GOOD_BASE"
+  expect "older version present: exits 0 (rc=$RC)" test "$RC" = 0
+  expect "older version present: replaced with the new binary" binary_prints "$H2/.veilbridge/bin/veilbridge" "veilbridge 9.9.9 x86_64-unknown-linux-gnu"
+
+  H3="$TMP/h-keep-old"; mkdir -p "$H3/.veilbridge/bin"
+  printf '#!/bin/sh\necho "veilbridge 0.8.5"\n' > "$H3/.veilbridge/bin/veilbridge"
+  chmod +x "$H3/.veilbridge/bin/veilbridge"
+  run_install "$H3" "$NOPE_BASE"
+  expect "a failed download exits 1 (rc=$RC)" test "$RC" = 1
+  expect "a failed download leaves the previous install working" binary_prints "$H3/.veilbridge/bin/veilbridge" "veilbridge 0.8.5"
+}
+
+test_setup_prompt() {
+  for answer in yes no none; do
+    H="$TMP/h-setup-$answer"; mkdir -p "$H"
+    LOG="$TMP/setup-$answer.log"; : > "$LOG"
+    OUT="$TMP/setup-$answer.out"
+    if [ "$answer" = none ]; then
+      env -i PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H" TERM=dumb \
+        VEILBRIDGE_BASE_URL="$GOOD_BASE" INSTALL_TEST_SETUP_LOG="$LOG" \
+        "$PYTHON" "$TMP/notty.py" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
+      RC=$?
+    else
+      [ "$answer" = yes ] && reply="" || reply="n"
+      env -i PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H" TERM=dumb \
+        VEILBRIDGE_BASE_URL="$GOOD_BASE" INSTALL_TEST_SETUP_LOG="$LOG" \
+        python3 "$TMP/runtty.py" "$OUT" "Set up now?=$reply" -- sh "$INSTALL"
+      RC=$?
+    fi
+    expect "setup prompt ($answer): exits 0 (rc=$RC)" test "$RC" = 0
+    if [ "$answer" = yes ]; then
+      expect "setup prompt (yes): asks on the terminal" grep -qF "Set up now? [Y/n]" "$OUT"
+      expect "setup prompt (yes): runs setup --yes" grep -qF "setup --yes" "$LOG"
+    else
+      expect_not "setup prompt ($answer): does not run setup" grep -qF "setup --yes" "$LOG"
+      if [ "$answer" = none ]; then
+        expect_not "setup prompt (none): does not prompt without a terminal" grep -qF "Set up now?" "$OUT"
+      else
+        expect "setup prompt (no): says setup was skipped" grep -qF "setup skipped" "$OUT"
+      fi
     fi
   done
 }
@@ -647,6 +720,8 @@ test_darwin_bash_profile
 test_bad_binary_keeps_the_old_install
 test_home_folder_private
 test_old_copy_on_path
+test_path_with_spaces_and_previous_versions
+test_setup_prompt
 test_pty_progress_quiet
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

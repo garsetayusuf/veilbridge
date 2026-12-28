@@ -93,7 +93,13 @@ fetch() {
     pid=$!
     CHILD_PID=$pid
     while kill -0 "$pid" 2>/dev/null; do
-      got=$(wc -c < "$out" 2>/dev/null | tr -d ' '); got=${got:-0}
+      # The file appears only when curl starts writing; do not redirect from a missing one.
+      if [ -f "$out" ]; then
+        got=$(wc -c < "$out" 2>/dev/null | tr -d ' ')
+      else
+        got=""
+      fi
+      got=${got:-0}
       if [ "${size:-0}" -gt 0 ]; then pct=$((got * 100 / size)); else pct=0; fi
       draw "$label" "$pct" "$((got / 1024))/$((size / 1024)) KB"
       sleep 1
@@ -198,13 +204,31 @@ add_to_path() {
 # What a finished install says: where it went, and the three commands that follow.
 finish() {
   say "installed $PREFIX/veilbridge"
+  earlier=$(command -v veilbridge 2>/dev/null || true)
   case ":$PATH:" in
-    *":$PREFIX:"*) ;;
+    *":$PREFIX:"*) if [ "$earlier" != "$PREFIX/veilbridge" ]; then add_to_path; fi ;;
     *) add_to_path ;;
   esac
-  old="$HOME/.local/bin/veilbridge"
-  if [ -x "$old" ] && [ "$old" != "$PREFIX/veilbridge" ]; then
-    say "note: an older copy is at $old; remove it when you no longer need it: rm $old"
+  # An older veilbridge earlier on PATH would win after the shell reloads. Show its
+  # path and version, and ask through /dev/tty before removing it. Never delete silently.
+  if [ -n "$earlier" ] && [ "$earlier" != "$PREFIX/veilbridge" ] && [ -f "$earlier" ]; then
+    old_ver=$("$earlier" --version 2>/dev/null | head -1)
+    case "$old_ver" in
+      "veilbridge "*)
+        say "an older veilbridge is earlier on PATH: $earlier ($old_ver)"
+        if (exec 3<>/dev/tty) 2>/dev/null && printf 'Remove it? [y/N] ' > /dev/tty 2>/dev/null; then
+          answer=""
+          if IFS= read -r answer < /dev/tty; then :; else answer=""; fi
+          case "$answer" in
+            y|Y|yes|YES)
+              if rm -f "$earlier"; then say "removed $earlier"; else say "could not remove $earlier; remove it yourself"; fi ;;
+            *) say "kept $earlier; put $PREFIX first on PATH after reloading" ;;
+          esac
+        else
+          say "remove it to avoid running the old version: rm $earlier"
+        fi
+        ;;
+    esac
   fi
   "$PREFIX/veilbridge" --version
   say ""
@@ -212,6 +236,22 @@ finish() {
   say "  veilbridge doctor                      check this machine"
   say "  veilbridge hooks install claude-code   or another agent"
   say "  veilbridge serve dashboard             the web console"
+}
+
+# Create the install folder. The default folder sits inside the daemon home
+# (~/.veilbridge), which must stay private: creating it with mkdir -p alone would
+# leave it 0755 and `veilbridge doctor` would fail on it.
+make_prefix() {
+  case "$PREFIX" in
+    "$HOME/.veilbridge"|"$HOME/.veilbridge/"*)
+      if [ ! -d "$HOME/.veilbridge" ]; then
+        (umask 077 && mkdir -p "$HOME/.veilbridge")
+      fi
+      if ! chmod 700 "$HOME/.veilbridge" 2>/dev/null; then
+        say "warning: could not make $HOME/.veilbridge private (chmod 700)"
+      fi ;;
+  esac
+  mkdir -p "$PREFIX"
 }
 
 # The published binary for this machine: Linux and macOS, on x86_64 or aarch64.
@@ -258,7 +298,7 @@ install_from_release() {
     if [ -z "$err" ]; then err="(no error output)"; fi
     die "the downloaded binary did not run, so nothing was changed: $err"
   fi
-  mkdir -p "$PREFIX"
+  make_prefix
   # Install beside the old binary, then rename it into place.
   NEW_BIN="$PREFIX/.veilbridge.new.$$"
   cp "$TMP/veilbridge" "$NEW_BIN" || die "cannot write $NEW_BIN"

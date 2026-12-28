@@ -7,7 +7,7 @@ Per-agent behavior, versions tested, the harness results in full, and what is te
 | | Tested | Not tested |
 | --- | --- | --- |
 | **Surface** | The **command-line** agents | The **desktop apps** (Cursor's app, Claude, VS Code with Copilot, OpenCode Desktop) |
-| **Platform** | Linux (aarch64), in Docker; release binaries for x86_64 and aarch64 Linux | macOS and Windows. The code builds for Windows, but the daemon and hooks do not run there yet |
+| **Platform** | Linux (aarch64), in Docker; release binaries for x86_64 and aarch64 Linux | macOS agent leak baselines (the CLI, daemon, hooks and dashboard are tested there) and Windows, where the daemon and hooks do not run yet |
 | **Model** | The agent talking to a local stand-in for the provider, with scripted tool calls | A live model choosing its own tools |
 | **Policy** | Every key enforced from the user + managed layers (fail closed): `egress_allow`, `providers_allow`, `classes`, `mode`, `strict`, `restore_in_responses`; policy files shown in the dashboard; class changes reclassify stored tokens in place; `human_only` queues approvals before restoring aliases | The agent-writable project `.veilbridge.toml` is never enforced (read model only); open-vocabulary free-text entity recognition (NER) is not built |
 

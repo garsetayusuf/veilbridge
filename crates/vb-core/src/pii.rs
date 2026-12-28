@@ -1,5 +1,5 @@
 //! Which personal-data hits a sensitivity level keeps: a per-kind minimum
-//! confidence, calibrated on the PII lab corpus (`docs/team/pii/`). `standard`, the
+//! confidence, calibrated on the PII lab corpus. `standard`, the
 //! default, keeps every hit, so the default behavior is unchanged.
 
 use crate::policy::PiiSensitivity;

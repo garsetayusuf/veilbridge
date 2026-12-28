@@ -44,9 +44,8 @@ impl DetectionKind {
     }
 }
 
-/// Rule ids enforced by default: each met the numeric gate recorded in
-/// `docs/team/secrets/01-audit.md` (zero false positives on the dependency tree, the
-/// fixtures and the near-miss corpus) and has a structural or contextual
+/// Rule ids enforced by default: each met the numeric gate (zero false positives on the
+/// dependency tree, the fixtures and the near-miss corpus) and has a structural or contextual
 /// confirmation. Weaker shapes stay report-only.
 pub const ENFORCED_RULES: &[&str] = &["header:basic-auth", "flag:password", "provider-format:aws-secret-access-key"];
 

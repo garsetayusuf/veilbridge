@@ -1,6 +1,6 @@
 //! The secret-detection audit, pinned as fixtures: what the engine catches today and
 //! what it still lets through. A "gap" case that starts being detected means the gap
-//! was closed - flip its assertion and update docs/team/secrets/01-audit.md.
+//! was closed - flip its assertion.
 //!
 //! Values are built at run time (or split) so no fixture is a literal secret-shaped
 //! string that push protection or Veilbridge's own hooks would flag.

@@ -52,3 +52,20 @@ docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR
 - **Owner-only file permissions are set on Unix only.** On Windows the file gets default permissions.
 - **Look-alike stand-ins and the broker's sink checks are not here.** `resolve_alias` returns the class so the broker can apply them.
 - **Windows is type-checked, not run.**
+
+## Use from Rust
+
+Not on crates.io; depend on it by path or from git.
+
+```rust
+use vb_vault::{Keys, ValueClass, Vault};
+
+// A real caller keeps the root key somewhere safe and passes the same one every run.
+let vault = Vault::open_in_memory(Keys::generate())?;
+let token = vault.tokenize("my-project", "repo", "database_url",
+                           "postgres://app:s3cret@db.internal/prod", ValueClass::UseOnly)?;
+let alias = vault.alias("session-1", &token)?;                  // "<S1>": what the model sees
+let original = vault.resolve_alias("session-1", "my-project", &alias)?;
+assert_eq!(original.value(), "postgres://app:s3cret@db.internal/prod");
+// Another session, another project, or a revoked token: the same call fails.
+```

@@ -107,7 +107,7 @@ docker run --rm -v "$PWD:/src:ro" -v vb-cargo-target:/target -e CARGO_TARGET_DIR
 | address | -- | a numbered street address with a capitalized suffix; a country format (US, UK, German `...straße Nr., PLZ Stadt`, Indonesian `Jl. ... No. ... Kel./Kec.`); or a mailing-context key (`address`, `billing`, `shipping`, `Anschrift`, `Adresse`, `Alamat`, ...) with an address-shaped value - never an IP, hex or URL value; confidence 0.7–0.75 |
 | name | -- | after an honorific (Mr, Mrs, Ms, Miss, Dr, Prof, Sir, Mx, Herr, Frau, Bapak, Ibu) or an explicit label (`full/legal/first/last/patient/customer/client/employee/holder/emergency contact name`, or `full_name`-style, followed by `:` or `=`), or behind a human parent key (`author:`, `Customer:`, `Kontakt:`, `Nama pelanggan:`); bare `name:` is not matched, a type word (`first_name: String`) is not a name, and a package manifest's `author`/`owner` is skipped; confidence 0.7–0.75 |
 
-`name` and `address` are **shadow kinds**: detected and counted (`veilbridge status`, `scan --explain`) but not replaced or blocked until their measured gate passes (Track B; the numbers are in `docs/team/pii/`). They are rule-based PII recognition, not open-vocabulary entity recognition. When enforced, a name or address is `use_only` (an agent must read and edit it, and the broker restores it inside a command) and identity personal data is `redact`; `pii_sensitivity` selects per-kind confidence thresholds (`low` keeps only the calibrated high-precision end).
+`name` and `address` are **shadow kinds**: detected and counted (`veilbridge status`, `scan --explain`) but not replaced or blocked until their measured gate passes (Track B). They are rule-based PII recognition, not open-vocabulary entity recognition. When enforced, a name or address is `use_only` (an agent must read and edit it, and the broker restores it inside a command) and identity personal data is `redact`; `pii_sensitivity` selects per-kind confidence thresholds (`low` keeps only the calibrated high-precision end).
 
 Input is normalized before matching: zero-width and soft-hyphen characters are dropped, common Cyrillic and Greek homoglyphs folded to ASCII, one wrapped line is joined where a value can wrap, and base64 runs under a data key (`data:`, `payload=`, ...) are decoded and scanned. Invalid UTF-8 is not normalized. Hits are mapped back to the original offsets.
 
@@ -118,3 +118,26 @@ Input is normalized before matching: zero-width and soft-hyphen characters are d
 ## Large corpora
 
 `tests/corpus.rs` checks recall at a size that means something. A thousand registered secrets, each hidden in every encoding the harness knows (8,750 variants), run in a normal test; twenty-five thousand secrets (218,750 variants, all found) run with `cargo test --release -p vb-detect --test corpus -- --ignored`, in about 5 seconds on one aarch64 container. The same file generates 25,200 provider keys in 28 documented shapes (AWS, GitHub, Slack, Stripe, Anthropic, OpenAI, Google, JWT, private-key blocks, connection-string passwords) that the engine has never been told about, and every one is found. `tests/pattern_recall.rs` generates per format across 15 formats, 2,000 keys each (the 8 original ones plus the 7 added in 0.7.0: GitLab, npm, PyPI, Hugging Face, SendGrid, Slack webhook and Databricks tokens). `tests/fuzz.rs` throws tens of thousands of random and mangled inputs at the engine and checks that nothing panics, every range lies inside the input, and a secret is found wherever it sits.
+
+## Speed
+
+| Speed (release, one Linux container) | Measured |
+| --- | --- |
+| Detection, 100 KB | ~0.8 ms per 100 KB with PII (0.6-1.0 ms p99 without) |
+| A hook process | ~0.9 ms p50, ~3 ms p99 |
+| Daemon sanitize, 7 KB | ~0.27 ms p50 |
+
+## Use from Rust
+
+Not on crates.io; depend on it by path or from git.
+
+```rust
+use vb_detect::{Engine, KnownSecrets};
+
+let mut known = KnownSecrets::new();
+known.add("OPENAI_API_KEY", ".env", "sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP")?;
+let engine = Engine::new(known);
+for d in engine.scan(b"curl -H 'Authorization: Bearer sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP' ...") {
+    println!("bytes {}..{}: {:?} (confidence {:.2})", d.start, d.end, d.kind, d.confidence);
+}
+```

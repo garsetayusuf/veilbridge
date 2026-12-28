@@ -562,10 +562,13 @@ fn the_menu_runs_every_action_and_returns_to_the_menu() {
     assert!(text.contains("Apply fixes? [y/N]"), "doctor was not offered:\n{text}");
     assert!(text.matches("Choose [q]: ").count() >= 10, "the menu did not come back:\n{text}");
 
-    // With agents on PATH, the run prompt names them.
-    let (rc, text) = cli_pty(&home, &temp_home, &[], &[("Choose [q]:", b"4\n"), ("Agent or program to run", b"\n"), ("Choose [q]:", b"q\n")], Duration::from_secs(20));
+    // With an agent on PATH, the run prompt names it.
+    let fake_bin = d.path().join("fake-bin");
+    fake_tool(&fake_bin, "claude", "echo 'claude 1.0'");
+    let path = fake_bin.display().to_string();
+    let (rc, text) = cli_pty_env(&home, &temp_home, &[], &[("Choose [q]:", b"4\n"), ("Agent or program to run", b"\n"), ("Choose [q]:", b"q\n")], Duration::from_secs(20), &[("PATH", &path)]);
     assert_eq!(rc, 0, "{text}");
-    assert!(text.contains("Agent or program to run ("), "{text}");
+    assert!(text.contains("Agent or program to run (claude-code)"), "{text}");
 }
 
 #[test]

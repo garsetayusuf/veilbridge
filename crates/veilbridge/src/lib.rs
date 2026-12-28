@@ -813,7 +813,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 None => println!("FAIL {agent}: no Veilbridge hooks found"),
             }
             for p in &v.problems {
-                println!("warn {agent}: {p}");
+                println!("warn {agent}: {}", short_text(p));
             }
             if !v.ok() { println!("fix: veilbridge hooks install {agent}"); }
             Ok(if v.ok() { ExitCode::SUCCESS } else { ExitCode::from(1) })
@@ -1382,6 +1382,18 @@ fn short_home(path: &Path) -> String {
             Err(_) => path.display().to_string(),
         },
         None => path.display().to_string(),
+    }
+}
+
+/// Replace the user's home folder prefix with `~` inside a human message.
+pub(crate) fn short_text(text: &str) -> String {
+    match std::env::var_os("HOME") {
+        Some(home) => {
+            let home = home.to_string_lossy();
+            let prefix = format!("{home}/");
+            text.replace(&prefix, "~/")
+        }
+        None => text.to_string(),
     }
 }
 

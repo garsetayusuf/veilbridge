@@ -148,13 +148,15 @@ pub fn render(lines: &[Line]) -> (String, bool) {
         let head = format!("{mark} {:<22} ", l.what);
         let head_width = 4 + 1 + 22 + 1;
         s.push_str(&head);
-        s.push_str(&wrap(&l.detail, head_width, &" ".repeat(head_width)));
+        let detail = crate::short_text(&l.detail);
+        s.push_str(&wrap(&detail, head_width, &" ".repeat(head_width)));
         s.push('\n');
         if let Some(fix) = &l.fix && l.level != Level::Ok {
             let head = format!("     {:<22} fix: ", "");
             let head_width = 5 + 22 + 5;
             s.push_str(&head);
-            s.push_str(&wrap(fix, head_width, &" ".repeat(head_width)));
+            let fix = crate::short_text(fix);
+            s.push_str(&wrap(&fix, head_width, &" ".repeat(head_width)));
             s.push('\n');
         }
     }

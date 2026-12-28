@@ -554,6 +554,26 @@ test_platform_targets() {
   done
 }
 
+test_link_into_path() {
+  H="$TMP/h-link"; mkdir -p "$H/home/.local/bin"
+  env -i PATH="$H/home/.local/bin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H/home" TERM=dumb \
+    VEILBRIDGE_BASE_URL="$GOOD_BASE" "$PYTHON" "$TMP/notty.py" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
+  rc=$?
+  expect "link into PATH: exits 0 (rc=$rc)" test "$rc" = 0
+  expect "link into PATH: says it linked" grep -qF "so this terminal can run it now" "$OUT"
+  expect "link into PATH: the same shell's PATH finds it" test -x "$H/home/.local/bin/veilbridge"
+  got=$("$H/home/.local/bin/veilbridge" --version 2>&1)
+  expect "link into PATH: it runs the installed version (got: $got)" test "$got" = "veilbridge 9.9.9 x86_64-unknown-linux-gnu"
+
+  # A file already there is never overwritten.
+  H2="$TMP/h-link2"; mkdir -p "$H2/home/.local/bin"
+  printf '#!/bin/sh\necho keep-me\n' > "$H2/home/.local/bin/veilbridge"
+  chmod +x "$H2/home/.local/bin/veilbridge"
+  env -i PATH="$H2/home/.local/bin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H2/home" TERM=dumb \
+    VEILBRIDGE_BASE_URL="$GOOD_BASE" "$PYTHON" "$TMP/notty.py" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
+  expect "link into PATH: an existing binary is kept" grep -qF "keep-me" "$H2/home/.local/bin/veilbridge"
+}
+
 test_darwin_bash_profile() { # uname saying Darwin; the mock release has the Darwin archive
   H="$TMP/h-darwin"; mkdir -p "$H"
   printf 'export KEEP_ME=1\n' > "$H/.profile"
@@ -726,6 +746,7 @@ test_download_errors
 test_truncation
 test_platform_targets
 test_darwin_bash_profile
+test_link_into_path
 test_bad_binary_keeps_the_old_install
 test_home_folder_private
 test_old_copy_on_path

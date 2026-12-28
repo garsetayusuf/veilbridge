@@ -208,6 +208,35 @@ add_to_path() {
   fi
 }
 
+# Makes the just-installed binary usable in the shell that ran the installer. A
+# script cannot change its parent's PATH, so link it into a folder that is already
+# on PATH (one under your home, never overwriting anything) until the shell reloads.
+link_into_path() {
+  if [ "$(command -v veilbridge 2>/dev/null || true)" = "$PREFIX/veilbridge" ]; then
+    return 0
+  fi
+  case ":$PATH:" in *":$PREFIX:"*) return 0 ;; esac
+  old_ifs=$IFS; IFS=:
+  linked=""
+  for dir in $PATH; do
+    IFS=$old_ifs
+    case "$dir" in
+      "$HOME"/*) ;;
+      *) continue ;;
+    esac
+    if [ ! -d "$dir" ] || [ ! -w "$dir" ]; then continue; fi
+    [ -e "$dir/veilbridge" ] && continue
+    if ln -s "$PREFIX/veilbridge" "$dir/veilbridge" 2>/dev/null; then
+      linked=$dir
+      break
+    fi
+  done
+  IFS=$old_ifs
+  if [ -n "$linked" ]; then
+    say "linked $(short "$linked/veilbridge") so this terminal can run it now"
+  fi
+}
+
 # What a finished install says: where it went, and the three commands that follow.
 finish() {
   say "installed $(short "$PREFIX/veilbridge")"
@@ -237,6 +266,7 @@ finish() {
         ;;
     esac
   fi
+  link_into_path
   "$PREFIX/veilbridge" --version
   say ""
   say "next:"

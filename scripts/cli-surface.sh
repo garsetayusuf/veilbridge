@@ -52,8 +52,11 @@ os.makedirs(env["HOME"], exist_ok=True)
 p = subprocess.Popen([B, "--home", os.path.join(base, "vb"), "setup"], stdin=s, stdout=s, stderr=s, env=env, preexec_fn=pre)
 os.close(s)
 buf = b""
-deadline = time.time() + 10
-while b"Set up now?" not in buf and time.time() < deadline:
+answers = [(b"Agents to set up", b"none\n"), (b"Install the boot service", b"n\n"), (b"Import secrets from a file?", b"\n")]
+answered = set()
+interrupted = False
+deadline = time.time() + 15
+while time.time() < deadline:
     r, _, _ = select.select([m], [], [], 0.2)
     if r:
         try:
@@ -63,22 +66,17 @@ while b"Set up now?" not in buf and time.time() < deadline:
         if not chunk:
             break
         buf += chunk
-p.send_signal(signal.SIGINT)
-rc = None
-deadline = time.time() + 5
-while time.time() < deadline:
-    r, _, _ = select.select([m], [], [], 0.1)
-    if r:
-        try:
-            chunk = os.read(m, 4096)
-        except OSError:
-            break
-        if not chunk:
-            break
-        buf += chunk
-    rc = p.poll()
-    if rc is not None:
+        for i, (prompt, answer) in enumerate(answers):
+            if i not in answered and prompt in buf:
+                os.write(m, answer)
+                answered.add(i)
+        # The wizard asks this last; interrupt it there.
+        if b"Set up now?" in buf and not interrupted:
+            p.send_signal(signal.SIGINT)
+            interrupted = True
+    if p.poll() is not None:
         break
+rc = p.poll()
 if rc is None:
     deadline = time.time() + 2
     while time.time() < deadline:
@@ -86,8 +84,6 @@ if rc is None:
         if rc is not None:
             break
         time.sleep(0.05)
-if rc is None:
-    rc = p.poll()
 if rc is None:
     p.kill()
     rc = -999
@@ -98,6 +94,47 @@ sys.exit(0 if rc == 130 and b"interrupted" in buf else 1)
 PYINT
 r=$?
 if [ "$r" = 0 ]; then ok 0 "setup Ctrl-C exits 130 and reports interruption" "$(cat "$T/int.txt")"; else ok 1 "setup Ctrl-C exits 130 and reports interruption" "$(cat "$T/int.txt")"; fi
+
+echo "## front-door menu"
+python3 - "$B" "$T/vb-menu" <<'PYMENU' > "$T/menu.txt" 2>&1
+import fcntl, os, pty, select, subprocess, sys, termios, time
+B, base = sys.argv[1], sys.argv[2]
+os.makedirs(base, exist_ok=True)
+m, s = pty.openpty()
+def pre():
+    os.setsid()
+    fcntl.ioctl(s, termios.TIOCSCTTY, 0)
+env = dict(os.environ)
+env["HOME"] = base
+env["VEILBRIDGE_HOME"] = os.path.join(base, ".veilbridge")
+p = subprocess.Popen([B], stdin=s, stdout=s, stderr=s, env=env, preexec_fn=pre)
+os.close(s)
+buf = b""
+time.sleep(0.3)
+os.write(m, b"q\n")
+deadline = time.time() + 10
+while time.time() < deadline:
+    r, _, _ = select.select([m], [], [], 0.2)
+    if r:
+        try:
+            chunk = os.read(m, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        buf += chunk
+    if p.poll() is not None:
+        break
+if p.poll() is None:
+    p.kill()
+rc = p.wait()
+os.close(m)
+menus = all(label in buf for label in [b"Manage secrets", b"Run doctor", b"q. Quit"])
+print("rc=%s menu=%s" % (rc, menus))
+sys.exit(0 if rc == 0 and menus else 1)
+PYMENU
+r=$?
+if [ "$r" = 0 ]; then ok 0 "menu on a pty shows the menu and q exits 0" "$(cat "$T/menu.txt")"; else ok 1 "menu on a pty shows the menu and q exits 0" "$(cat "$T/menu.txt")"; fi
 
 echo "## secrets"
 printf '%s\n' "$FAKE" | "$B" secret add uo > /dev/null 2>&1; ok $? "secret add uo (use_only, stdin)" ""

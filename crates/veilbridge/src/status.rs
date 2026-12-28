@@ -171,7 +171,7 @@ fn render(s: &Snapshot) -> String {
     let mut row = |label: &str, value: String| out.push_str(&format!("{label:<12}{value}\n"));
     match &s.daemon {
         Some(d) => row("Daemon", format!("running · up {}", uptime(d.uptime_secs))),
-        None => row("Daemon", "offline · veilbridge serve daemon (or veilbridge service install)".into()),
+        None => row("Daemon", "offline · veilbridge serve daemon".into()),
     }
     row(
         "Service",
@@ -219,9 +219,10 @@ fn render(s: &Snapshot) -> String {
         }
         None => row("Refusals", "-".into()),
     }
-    out.push_str("\nAgents      hooks          scope\n");
+    out.push_str(&format!("\n  {:<14}{:<15}scope\n", "Agents", "hooks"));
     for a in &s.agents {
-        out.push_str(&format!("  {:<14}{:<15}{}\n", a.id, a.hooks, a.scope.unwrap_or("")));
+        out.push_str(format!("  {:<14}{:<15}{}", a.id, a.hooks, a.scope.unwrap_or("")).trim_end());
+        out.push('\n');
     }
     let unhealthy = s.daemon.is_none() || s.daemon.as_ref().and_then(|d| d.policy_errors).unwrap_or(0) > 0 || s.agents.iter().any(|a| matches!(a.hooks, "withheld" | "unknown"));
     if unhealthy {

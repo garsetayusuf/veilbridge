@@ -129,9 +129,9 @@ fn setup_yes_detects_agents_is_idempotent_and_never_imports_secrets() {
 
     let o = cli_isolated(&home, &temp_home, &["setup", "--yes"], "", Some(&fake_bin));
     assert_eq!(code(&o), 0, "{} {}", err(&o), out(&o));
-    assert!(out(&o).contains("ok daemon: started"), "{}", out(&o));
-    assert!(out(&o).contains("ok boot service: installed"), "{}", out(&o));
-    assert!(out(&o).contains("ok claude-code:"), "{}", out(&o));
+    assert!(out(&o).contains("ok   daemon: started"), "{}", out(&o));
+    assert!(out(&o).contains("ok   boot service: installed"), "{}", out(&o));
+    assert!(out(&o).contains("ok   claude-code:"), "{}", out(&o));
     let o = cli_isolated(&home, &temp_home, &["secret", "list"], "", Some(&fake_bin));
     assert_eq!(code(&o), 0, "{}", err(&o));
     assert!(out(&o).contains("no secrets") || out(&o).contains("0 secrets"), "--yes must not import secrets: {}", out(&o));
@@ -157,7 +157,7 @@ fn setup_reports_a_bad_agent_and_continues_with_the_others() {
     assert_eq!(code(&o), 1, "{} {}", err(&o), out(&o));
     let text = out(&o);
     assert!(text.contains("FAIL not-an-agent:"), "expected the bad agent reported: {text}");
-    assert!(text.contains("ok claude-code:"), "expected claude-code still set up: {text}");
+    assert!(text.contains("ok   claude-code:"), "expected claude-code still set up: {text}");
     assert!(temp_home.join(".claude/settings.json").exists(), "claude-code settings should be written");
 }
 
@@ -184,6 +184,293 @@ fn cli_isolated(home: &Path, temp_home: &Path, args: &[&str], stdin: &str, path:
     let mut child = c.spawn().unwrap();
     let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
     child.wait_with_output().unwrap()
+}
+
+/// The CLI with no arguments at all (the global `--home` would count as one), an
+/// isolated home in the environment and piped standard input and output.
+fn cli_no_args(home: &Path, temp_home: &Path) -> Output {
+    Command::new(BIN)
+        .env("VEILBRIDGE_HOME", home)
+        .env("HOME", temp_home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap()
+}
+
+/// Run the real binary on a pseudo-terminal, so `/dev/tty` prompts work, answering
+/// each prompt in order as it appears (answers are raw bytes, so Ctrl-D can be sent).
+/// Returns the exit code and everything printed.
+#[allow(unsafe_code)]
+fn cli_pty(home: &Path, temp_home: &Path, args: &[&str], answers: &[(&str, &[u8])], timeout: Duration) -> (i32, String) {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::process::CommandExt;
+    let (mut master, mut slave): (libc::c_int, libc::c_int) = (-1, -1);
+    let rc = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+    assert_eq!(rc, 0, "openpty failed");
+    let slave = unsafe { std::fs::File::from_raw_fd(slave) };
+    let mut cmd = Command::new(BIN);
+    cmd.args(args)
+        .env("VEILBRIDGE_HOME", home)
+        .env("HOME", temp_home)
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::from(slave.try_clone().unwrap()))
+        .stdout(Stdio::from(slave.try_clone().unwrap()))
+        .stderr(Stdio::from(slave));
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if libc::ioctl(0, libc::TIOCSCTTY.into(), 0) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().unwrap();
+    let mut master = unsafe { std::fs::File::from_raw_fd(master) };
+    let mut out = Vec::new();
+    let mut next = 0;
+    // Only output after the last answer counts, so a repeated prompt really appears again.
+    let mut from = 0;
+    let mut buf = [0u8; 4096];
+    let deadline = Instant::now() + timeout;
+    loop {
+        let mut poll = libc::pollfd { fd: master.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        if unsafe { libc::poll(&mut poll, 1, 100) } > 0 {
+            match std::io::Read::read(&mut master, &mut buf) {
+                Ok(0) => {}
+                Ok(n) => {
+                    out.extend_from_slice(&buf[..n]);
+                    if next < answers.len() && String::from_utf8_lossy(&out[from..]).contains(answers[next].0) {
+                        let _ = master.write_all(answers[next].1);
+                        next += 1;
+                        from = out.len();
+                    }
+                }
+                Err(e) if e.raw_os_error() == Some(libc::EIO) => {}
+                Err(e) => panic!("pty read: {e}"),
+            }
+        }
+        if let Some(status) = child.try_wait().unwrap() {
+            // What the child wrote is still in the pty buffer; drain it without blocking.
+            loop {
+                let mut poll = libc::pollfd { fd: master.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+                if unsafe { libc::poll(&mut poll, 1, 0) } <= 0 {
+                    break;
+                }
+                match std::io::Read::read(&mut master, &mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => out.extend_from_slice(&buf[..n]),
+                }
+            }
+            return (status.code().unwrap_or(-1), String::from_utf8_lossy(&out).into_owned());
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the pty command did not finish: {}", String::from_utf8_lossy(&out));
+        }
+    }
+}
+
+#[test]
+fn no_arguments_in_a_pipe_prints_the_help_and_exits_2() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let o = cli_no_args(&home, &temp_home);
+    assert_eq!(code(&o), 2);
+    assert!(out(&o).contains("Quick start:") && out(&o).contains("veilbridge setup"), "{}", out(&o));
+    assert!(err(&o).is_empty(), "no error prefix for the no-args help: {}", err(&o));
+}
+
+#[test]
+fn a_missing_argument_names_it_and_points_at_the_command_help() {
+    let (_d, home) = setup();
+    for (args, missing, fix) in [
+        (&["run"][..], "<TARGET>", "fix: veilbridge run --help"),
+        (&["hooks", "install"], "<AGENT>", "fix: veilbridge hooks install --help"),
+    ] {
+        let o = cli(&home, args, "");
+        assert_eq!(code(&o), 2, "{args:?}");
+        let e = err(&o);
+        assert!(e.contains(missing), "{args:?} lost the argument name: {e}");
+        assert!(e.contains(fix), "{args:?}: {e}");
+        assert!(!e.contains(":."), "{args:?} has the doubled colon: {e}");
+    }
+}
+
+#[test]
+fn hooks_check_prints_one_summary_one_detail_and_one_fix() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let (cfg, sys, managed) = (d.path().join("cfg"), d.path().join("sys"), d.path().join("m"));
+    let o = cli_isolated(
+        &home,
+        &temp_home,
+        &["hooks", "check", "claude-code", "--config-dir", cfg.to_str().unwrap(), "--system-dir", sys.to_str().unwrap(), "--managed-dir", managed.to_str().unwrap()],
+        "",
+        None,
+    );
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    let text = out(&o);
+    assert_eq!(text.matches("no Veilbridge hooks").count(), 1, "the reason is repeated:\n{text}");
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines[0].starts_with("FAIL claude-code: no Veilbridge hooks found"), "{text}");
+    assert!(lines[1].starts_with("  ") && !lines[1].contains("claude-code:"), "the detail repeats the agent:\n{text}");
+    assert_eq!(lines.iter().filter(|l| l.starts_with("fix: ")).count(), 1, "{text}");
+    assert!(text.contains("fix: veilbridge hooks install claude-code"), "{text}");
+}
+
+#[test]
+fn doctor_wraps_at_80_columns_and_puts_fixes_in_the_detail_column() {
+    let (d, _) = setup();
+    let temp_home = d.path().join("user");
+    let home = temp_home.join(".veilbridge");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    // The home and the working folder are under HOME, so every path can be shortened.
+    let o = Command::new(BIN)
+        .arg("--home")
+        .arg(&home)
+        .arg("doctor")
+        .env("HOME", &temp_home)
+        .current_dir(&temp_home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    let text = out(&o);
+    let mut fixes = 0;
+    for line in text.lines() {
+        assert!(line.chars().count() <= 80, "over 80 columns ({}): {line}", line.chars().count());
+        if let Some(col) = line.find("fix:") {
+            assert_eq!(col, 28, "fix is not in the detail column: {line}");
+            fixes += 1;
+        }
+        if line.starts_with("ok  ") || line.starts_with("warn") || line.starts_with("FAIL") {
+            assert!(!line.chars().nth(28).is_some_and(|c| c == ' '), "detail is not at column 28: {line}");
+        }
+    }
+    assert!(fixes > 0, "no fix lines to check:\n{text}");
+}
+
+#[test]
+fn service_status_says_installed_at_without_a_double_colon() {
+    let (d, home) = setup();
+    let dir = d.path().join("svc");
+    let o = cli(&home, &["service", "install", "--dir", dir.to_str().unwrap(), "--no-activate"], "");
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let o = cli(&home, &["service", "status", "--dir", dir.to_str().unwrap()], "");
+    let text = out(&o);
+    assert!(text.contains("service: installed at "), "{text}");
+    assert!(!text.contains("installed:"), "the double colon is back: {text}");
+}
+
+#[test]
+fn the_status_agent_table_has_no_trailing_spaces() {
+    let (_d, home) = setup();
+    let _daemon = Daemon::start(&home);
+    let o = cli(&home, &["status"], "");
+    for line in out(&o).lines() {
+        assert_eq!(line, line.trim_end(), "trailing space: {line:?}");
+    }
+}
+
+#[test]
+fn the_menu_appears_on_a_terminal_and_q_quits() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let (rc, text) = cli_pty(&home, &temp_home, &[], &[("Choose [q]:", b"q\n")], Duration::from_secs(20));
+    assert_eq!(rc, 0, "{text}");
+    for label in ["Set up Veilbridge", "Show status", "Run doctor", "Run an agent", "Manage secrets", "Manage agents", "Uninstall Veilbridge", "q. Quit"] {
+        assert!(text.contains(label), "{label} missing:\n{text}");
+    }
+    assert!(text.contains(&format!("veilbridge {}", env!("CARGO_PKG_VERSION"))), "the header is missing:\n{text}");
+}
+
+#[test]
+fn setup_on_a_terminal_shows_the_plan_and_changes_nothing_when_declined() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let (rc, text) = cli_pty(
+        &home,
+        &temp_home,
+        &["setup"],
+        &[("Agents to set up", b"none\n"), ("Install the boot service", b"n\n"), ("Import secrets from a file?", b"\n"), ("Set up now?", b"n\n")],
+        Duration::from_secs(30),
+    );
+    assert_eq!(rc, 0, "{text}");
+    assert!(text.contains("Plan:"), "{text}");
+    assert!(text.contains("Set up now? [Y/n]"), "{text}");
+    assert!(text.contains("Nothing was changed."), "{text}");
+    assert!(!home.exists(), "a declined setup must not create anything");
+}
+
+#[test]
+fn setup_ends_cleanly_on_eof_at_the_agent_prompt() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let (rc, text) = cli_pty(&home, &temp_home, &["setup"], &[("Agents to set up", b"\x04")], Duration::from_secs(20));
+    assert_eq!(rc, 0, "{text}");
+    assert!(text.contains("Nothing was changed."), "{text}");
+    assert!(!home.exists(), "EOF must not start setting up");
+}
+
+#[test]
+fn the_menu_stores_secret_values_exactly_and_never_echoes_them() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let _daemon = Daemon::start(&home);
+    // Leading and trailing spaces, and an interior newline: both must survive.
+    let spaced = "  leading and trailing  ";
+    let multiline = "first line\nsecond line";
+    let hidden_prompt = "Value (not shown";
+    let script: Vec<(&str, Vec<u8>)> = vec![
+        ("Choose [q]:", b"5\n".to_vec()),
+        ("Choose [b]:", b"2\n".to_vec()),
+        ("Secret name:", b"SPACED\n".to_vec()),
+        (hidden_prompt, format!("{spaced}\n\x04").into_bytes()),
+        ("Choose [b]:", b"2\n".to_vec()),
+        ("Secret name:", b"MULTI\n".to_vec()),
+        (hidden_prompt, format!("{multiline}\n\x04").into_bytes()),
+        ("Choose [b]:", b"b\n".to_vec()),
+        ("Choose [q]:", b"q\n".to_vec()),
+    ];
+    let answers: Vec<(&str, &[u8])> = script.iter().map(|(prompt, bytes)| (*prompt, bytes.as_slice())).collect();
+    let (rc, text) = cli_pty(&home, &temp_home, &[], &answers, Duration::from_secs(30));
+    assert_eq!(rc, 0, "{text}");
+    // Echo was off while the values were typed, so they are not in the terminal output.
+    assert!(!text.contains("leading and trailing"), "a value was echoed:\n{text}");
+    assert!(!text.contains("first line") && !text.contains("second line"), "a value was echoed:\n{text}");
+
+    // The daemon stored both values exactly: scanning the exact text finds them.
+    for (input, name) in [(spaced, "SPACED"), (multiline, "MULTI")] {
+        let o = cli(&home, &["scan"], input);
+        assert_eq!(code(&o), 1, "{name} was not stored as typed: {}", out(&o));
+        assert!(out(&o).contains(name), "{name} missing from {}", out(&o));
+    }
+}
+
+#[test]
+fn purge_at_eof_is_not_confirmed_and_deletes_nothing() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    let (rc, text) = cli_pty(&home, &temp_home, &["uninstall", "--purge"], &[("delete my secrets", b"\x04")], Duration::from_secs(20));
+    assert_eq!(rc, 2, "{text}");
+    assert!(text.contains("purge was not confirmed."), "{text}");
+    assert!(text.contains("fix: veilbridge uninstall --purge"), "{text}");
+    assert!(home.exists(), "nothing may be deleted without the phrase");
 }
 
 #[test]
@@ -1154,7 +1441,7 @@ fn status_reports_a_snapshot_without_leaking_names_or_values() {
         "Policy      mode ",
         "Approvals   ",
         "Refusals    ",
-        "Agents      hooks          scope",
+        "Agents        hooks          scope",
     ] {
         assert!(text.contains(row), "{row:?} missing from status:\n{text}");
     }
@@ -1209,7 +1496,7 @@ fn human_output_follows_the_quiet_console_style() {
     let o = cli_isolated(&home, &temp_home, &["status"], "", None);
     assert_eq!(code(&o), 0, "{}", err(&o));
     let text = out(&o);
-    assert!(text.starts_with("veilbridge 0.8.7 · ~/.veilbridge\n"), "unexpected status header: {text}");
+    assert!(text.starts_with(&format!("veilbridge {} · ~/.veilbridge\n", env!("CARGO_PKG_VERSION"))), "unexpected status header: {text}");
     assert!(!text.contains(&temp_home.display().to_string()), "status should shorten home: {text}");
 
     let o = cli_isolated(&home, &temp_home, &["definitely-not-a-command"], "", None);
@@ -1219,7 +1506,7 @@ fn human_output_follows_the_quiet_console_style() {
 
     let o = cli_isolated(&home, &temp_home, &["setu"], "", None);
     assert_eq!(code(&o), 2);
-    assert!(err(&o).contains("fix: veilbridge status"), "unexpected suggestion: {}", err(&o));
+    assert!(err(&o).contains("fix: veilbridge setup"), "unexpected suggestion: {}", err(&o));
 
     let o = cli_isolated(&home, &temp_home, &["doctor"], "", None);
     let text = out(&o);

@@ -189,7 +189,9 @@ pub fn install(exe: &Path, home: &Path, dir: Option<&Path>, activate: bool, alre
 pub fn uninstall(dir: Option<&Path>, deactivate: bool) -> Result<Vec<String>> {
     let file = service_file(dir)?;
     let mut done = Vec::new();
-    if deactivate {
+    // Only tell the service manager about a service that is actually installed: with a
+    // temp home there may be nothing of ours to stop, and the real one must be left alone.
+    if deactivate && file.exists() {
         if cfg!(target_os = "macos") {
             let uid = String::from_utf8_lossy(&Command::new("id").arg("-u").output().map(|o| o.stdout).unwrap_or_default()).trim().to_string();
             let _ = run("launchctl", &["bootout", &format!("gui/{uid}/{PLIST_LABEL}")]);

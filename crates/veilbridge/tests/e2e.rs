@@ -535,11 +535,12 @@ fn human_only_exec_waits_for_an_approval_and_then_runs_once() {
 }
 
 /// The release asset target for this machine (the test runs on Linux in Docker and macOS
-/// locally; only Linux is a release platform, so the name is spelled the same way here).
+/// locally, and both publish binaries for x86_64 and aarch64).
 fn update_target() -> String {
-    match std::env::consts::ARCH {
-        "aarch64" => "aarch64-unknown-linux-gnu".into(),
-        other => format!("{other}-unknown-linux-gnu"),
+    if std::env::consts::OS == "macos" {
+        format!("{}-apple-darwin", std::env::consts::ARCH)
+    } else {
+        format!("{}-unknown-linux-gnu", std::env::consts::ARCH)
     }
 }
 
@@ -587,13 +588,6 @@ fn serve_release(archive: Vec<u8>, sums: String) -> u16 {
 
 #[test]
 fn update_replaces_the_binary_only_after_the_checksum_matches() {
-    if !cfg!(target_os = "linux") {
-        // `update` is Linux-only by design, so the refusal is what macOS gets.
-        let o = std::process::Command::new(BIN).args(["update", "--check"]).output().unwrap();
-        assert_eq!(o.status.code(), Some(2));
-        assert!(String::from_utf8_lossy(&o.stderr).contains("no published binary"), "{}", String::from_utf8_lossy(&o.stderr));
-        return;
-    }
     let d = tempfile::tempdir().unwrap();
     let dest = d.path().join("veilbridge");
     std::fs::write(&dest, "old").unwrap();

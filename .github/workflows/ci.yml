@@ -11,11 +11,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The same Docker image developers use, so a change that passes here passes there.
+      # Pinned to the Rust version the release workflow uses, so clippy sees the same lints.
       # vb-harness is left out: it runs inside the harness image, which installs the agents.
       - name: Test and lint
         run: |
           docker run --rm -v "$PWD:/src:ro" -v veilbridge-cargo:/target \
-            -e CARGO_TARGET_DIR=/target -e CARGO_NET_RETRY=3 -e CARGO_HTTP_TIMEOUT=30 -w /src rust:1-bookworm bash -c '
+            -e CARGO_TARGET_DIR=/target -e CARGO_NET_RETRY=3 -e CARGO_HTTP_TIMEOUT=30 -w /src rust:1.100.1-bookworm bash -c '
               rustup component add clippy &&
               cargo test -p vb-ipc -p vb-vault -p vb-core -p vb-detect -p vb-registry -p vb-canary -p veilbridge &&
               cargo clippy -p vb-ipc -p vb-vault -p vb-core -p vb-detect -p vb-registry -p vb-canary -p veilbridge --all-targets -- -D warnings'
@@ -25,7 +26,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macos-15 rather than macos-latest: the macos-latest label sat queued with no runner
+        # and was cancelled twice; macos-15 gets a runner.
+        os: [ubuntu-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +44,9 @@ jobs:
         run: shellcheck -s sh install.sh scripts/test-install.sh
       - name: Installer tests
         run: sh scripts/test-install.sh
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
       - name: Build
         run: cargo build --release -p veilbridge
       - name: Workspace tests
@@ -65,6 +70,49 @@ jobs:
         with:
           name: coverage
           path: coverage.txt
+
+  binaries:
+    # Builds the four release archives with the real dashboard and smoke-tests each one
+    # through install.sh from a local mock release, the same way release.yml does.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build dashboard
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Build release binary
+        run: cargo build --release --locked -p veilbridge --target "${{ matrix.target }}"
+      - name: Package
+        run: tar -czf "veilbridge-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/release" veilbridge
+      - name: Smoke test the archive
+        run: sh scripts/smoke-binary.sh "veilbridge-${{ matrix.target }}.tar.gz" "${{ matrix.target }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: veilbridge-${{ matrix.target }}
+          path: veilbridge-${{ matrix.target }}.tar.gz
 
   frontend:
     runs-on: ubuntu-latest

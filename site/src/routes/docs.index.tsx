@@ -92,7 +92,7 @@ function DocsOverview() {
 
       <DocH2 id="quick-start">Quick start</DocH2>
       <DocP>
-        <InlineCode>v0.8.4</InlineCode> is out on GitHub Releases and installs on Linux (x86_64 or aarch64), or builds from source on macOS:
+        <InlineCode>v0.8.5</InlineCode> is out on GitHub Releases and installs on Linux (x86_64 or aarch64), or builds from source on macOS:
       </DocP>
       <CommandBlock label="install" command={INSTALL_COMMAND} />
       <DocP>

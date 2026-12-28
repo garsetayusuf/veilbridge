@@ -1,26 +1,49 @@
 <div align="center">
 
+<img src="site/public/icon-192.png" alt="Veilbridge logo" width="96" height="96">
+
 # Veilbridge
 
-**A local privacy boundary for AI coding agents.**<br>
-Secrets are swapped for placeholders before they reach the model.
+### Your AI agent sees `<S1>`, never your secret.
 
-[![CI](https://github.com/garsetayusuf/veilbridge/actions/workflows/ci.yml/badge.svg)](https://github.com/garsetayusuf/veilbridge/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/garsetayusuf/veilbridge)](https://github.com/garsetayusuf/veilbridge/releases)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+A local privacy boundary for AI coding agents.
 
-[Install](#install) · [How it works](#how-it-works) · [Agents](#agents) · [Commands](#commands) · [Limits](#limits) · [Docs](#documentation)
+[![CI](https://img.shields.io/github/actions/workflow/status/garsetayusuf/veilbridge/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/garsetayusuf/veilbridge/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/garsetayusuf/veilbridge?style=flat-square&color=22d3ee)](https://github.com/garsetayusuf/veilbridge/releases/latest)
+![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey?style=flat-square)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square)](LICENSE)
+
+[**Install**](#install) · [**How it works**](#how-it-works) · [**Agents**](#agents) · [**Commands**](#commands) · [**Limits**](#limits) · [**Docs**](#documentation)
 
 </div>
 
-```sh
-export OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP   # what you have
-export OPENAI_API_KEY=<S1>                                             # what the model sees
-```
+<br>
+
+<table>
+<tr>
+<th width="50%">What you have</th>
+<th width="50%">What the model sees</th>
+</tr>
+<tr>
+<td><code>OPENAI_API_KEY=sk-proj-Zx81KqL0…</code></td>
+<td><code>OPENAI_API_KEY=&lt;S1&gt;</code></td>
+</tr>
+</table>
 
 > [!NOTE]
 > **Early release.** Tested on Linux and macOS. The published agent leak counts were measured on Linux (Docker).
 > Cursor has one known gap with pasted prompts. See [Limits](#limits).
+
+## Features
+
+| Protection | What it covers |
+| --- | --- |
+| 🛑 **Stops** | Prompts, mentioned files and tool calls that hold a secret |
+| ✏️ **Rewrites** | Tool results and model requests to placeholders, where the agent allows it |
+| 🧹 **Scrubs** | Credentials from the agent's environment before launch |
+| 🔒 **Fails closed** | With the daemon down, the answer is no |
+
+Some personal data is replaced too ([details](crates/vb-detect/README.md#personal-data)).
 
 ## Install
 
@@ -33,7 +56,19 @@ curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/instal
 | Linux x86_64 / aarch64 | Downloads the release binary and verifies its SHA-256 checksum |
 | macOS | Builds from source (needs Rust and git) |
 
-It installs to `~/.veilbridge/bin` and adds that folder to your PATH. Set `VEILBRIDGE_PREFIX` to change the folder, or `VEILBRIDGE_VERSION` to pin a release.
+<details>
+<summary>Install options</summary>
+
+<br>
+
+It installs to `~/.veilbridge/bin` and adds that folder to your PATH.
+
+| Variable | Effect |
+| --- | --- |
+| `VEILBRIDGE_PREFIX` | Install to another folder |
+| `VEILBRIDGE_VERSION` | Pin a release |
+
+</details>
 
 ## Quick start
 
@@ -59,13 +94,6 @@ flowchart LR
     A -.->|"other network traffic<br/>(where wired)"| E["Egress proxy<br/>allowlist + plain-HTTP scan"]
     E --> N["Other hosts"]
 ```
-
-- **Stops** prompts, mentioned files and tool calls that hold a secret.
-- **Rewrites** tool results and model requests to placeholders, where the agent allows it.
-- **Scrubs** credentials from the agent's environment before launch.
-- **Fails closed**: with the daemon down, the answer is no.
-
-Some personal data is replaced too ([details](crates/vb-detect/README.md#personal-data)).
 
 ## Agents
 
@@ -113,7 +141,8 @@ All seven have hooks and a system-wide install. Counts are scenarios that ran: a
 | [Evidence](EVIDENCE.md) · [Test harness](harness/README.md) | What was tested, and how |
 | [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) | Project |
 
-## Development
+<details>
+<summary><b>Development and testing</b></summary>
 
 | Piece | What it does |
 | --- | --- |
@@ -137,6 +166,8 @@ The web dashboard is built and tested separately ([web/README.md](web/README.md)
 docker build -f harness/Dockerfile -t vb-harness .
 docker run --rm -e ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key -v "$PWD/out:/out" vb-harness run --agent claude-code --out /out
 ```
+
+</details>
 
 ## License
 

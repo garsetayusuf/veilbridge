@@ -89,6 +89,91 @@ fn setup() -> (tempfile::TempDir, PathBuf) {
     (dir, home)
 }
 
+/// `setup` without a terminal prints the equivalent commands and exits 2.
+#[test]
+fn setup_without_a_terminal_prints_the_equivalent_commands() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    let fake_bin = d.path().join("fake-bin");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    std::fs::create_dir_all(&fake_bin).unwrap();
+    let o = cli_isolated(&home, &temp_home, &["setup"], "", Some(&fake_bin));
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    let text = out(&o);
+    assert!(text.contains("veilbridge serve daemon"), "{text}");
+    assert!(text.contains("veilbridge service install"), "{text}");
+    assert!(err(&o).contains("fix: veilbridge setup --yes"), "{}", err(&o));
+    assert!(!home.exists(), "setup must not change anything without a terminal");
+}
+
+/// `setup --yes` starts the daemon, installs the boot service and detected agents,
+/// never imports secrets, and is idempotent.
+#[test]
+fn setup_yes_detects_agents_is_idempotent_and_never_imports_secrets() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    let fake_bin = d.path().join("fake-bin");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    std::fs::create_dir_all(&fake_bin).unwrap();
+    for tool in ["launchctl", "systemctl"] {
+        let f = fake_bin.join(tool);
+        std::fs::write(&f, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&f, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    let claude = fake_bin.join("claude");
+    std::fs::write(&claude, "#!/bin/sh\necho 'claude 1.0'\n").unwrap();
+    std::fs::set_permissions(&claude, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    // A credential file in the current folder must not be imported by --yes.
+    let env_file = temp_home.join(".env");
+    std::fs::write(&env_file, "FAKE=sk-ant-fake-setup-0001\n").unwrap();
+
+    let o = cli_isolated(&home, &temp_home, &["setup", "--yes"], "", Some(&fake_bin));
+    assert_eq!(code(&o), 0, "{} {}", err(&o), out(&o));
+    assert!(out(&o).contains("ok daemon: started"), "{}", out(&o));
+    assert!(out(&o).contains("ok boot service: installed"), "{}", out(&o));
+    assert!(out(&o).contains("ok claude-code:"), "{}", out(&o));
+    let o = cli_isolated(&home, &temp_home, &["secret", "list"], "", Some(&fake_bin));
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains("no secrets") || out(&o).contains("0 secrets"), "--yes must not import secrets: {}", out(&o));
+
+    let o = cli_isolated(&home, &temp_home, &["setup", "--yes"], "", Some(&fake_bin));
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains("nothing to set up"), "second setup should be a no-op: {}", out(&o));
+}
+
+/// A bad agent id is reported as a failed step; the other agents are still set up, exit 1.
+#[test]
+fn setup_reports_a_bad_agent_and_continues_with_the_others() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    let fake_bin = d.path().join("fake-bin");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    std::fs::create_dir_all(&fake_bin).unwrap();
+    let claude = fake_bin.join("claude");
+    std::fs::write(&claude, "#!/bin/sh\necho 'claude 1.0'\n").unwrap();
+    std::fs::set_permissions(&claude, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+
+    let o = cli_isolated(&home, &temp_home, &["setup", "--yes", "--no-service", "--agents", "not-an-agent,claude-code"], "", Some(&fake_bin));
+    assert_eq!(code(&o), 1, "{} {}", err(&o), out(&o));
+    let text = out(&o);
+    assert!(text.contains("FAIL not-an-agent:"), "expected the bad agent reported: {text}");
+    assert!(text.contains("ok claude-code:"), "expected claude-code still set up: {text}");
+    assert!(temp_home.join(".claude/settings.json").exists(), "claude-code settings should be written");
+}
+
+/// `uninstall --purge` refuses without a terminal and leaves the vault intact.
+#[test]
+fn uninstall_purge_refuses_without_a_terminal() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let _daemon = Daemon::start(&home);
+    let o = cli_isolated(&home, &temp_home, &["uninstall", "--purge"], "n\n", None);
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    assert!(err(&o).contains("purge needs a terminal"), "{}", err(&o));
+    assert!(home.exists(), "vault must survive a refused purge");
+}
+
 /// Runs the CLI with an isolated HOME (agent config paths and the daemon home both temp).
 fn cli_isolated(home: &Path, temp_home: &Path, args: &[&str], stdin: &str, path: Option<&Path>) -> Output {
     let mut c = Command::new(BIN);
@@ -1124,7 +1209,7 @@ fn human_output_follows_the_quiet_console_style() {
     let o = cli_isolated(&home, &temp_home, &["status"], "", None);
     assert_eq!(code(&o), 0, "{}", err(&o));
     let text = out(&o);
-    assert!(text.starts_with("veilbridge 0.8.6 · ~/.veilbridge\n"), "unexpected status header: {text}");
+    assert!(text.starts_with("veilbridge 0.8.7 · ~/.veilbridge\n"), "unexpected status header: {text}");
     assert!(!text.contains(&temp_home.display().to_string()), "status should shorten home: {text}");
 
     let o = cli_isolated(&home, &temp_home, &["definitely-not-a-command"], "", None);

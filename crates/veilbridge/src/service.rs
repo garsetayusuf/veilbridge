@@ -3,7 +3,7 @@
 //! them only when asked to (`--no-activate` writes the file and stops there).
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
@@ -86,7 +86,7 @@ pub fn service_file(dir: Option<&Path>) -> Result<PathBuf> {
 }
 
 fn run(program: &str, args: &[&str]) -> Result<bool> {
-    match Command::new(program).args(args).status() {
+    match Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status() {
         Ok(s) => Ok(s.success()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e).with_context(|| format!("cannot run {program}")),

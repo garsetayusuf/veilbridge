@@ -39,7 +39,7 @@ sha_of() {
 # A mock release holding just this archive and its checksum list.
 MOCK="$TMP/mock/releases/latest/download"
 mkdir -p "$MOCK" "$TMP/home"
-ASSET="veilbridge-$TARGET.tar.gz"
+ASSET=$(basename "$ARCHIVE")
 cp "$ARCHIVE" "$MOCK/$ASSET"
 printf '%s  %s\n' "$(sha_of "$MOCK/$ASSET")" "$ASSET" > "$MOCK/SHASUMS256.txt"
 

@@ -301,7 +301,16 @@ closed_port() {
 }
 
 # One archive per OS/processor pair, each naming its target so a test can see
-# which asset was downloaded.
+# which asset was downloaded. The readable name is the one 0.8.8 and later publish.
+asset_for() {
+  case "$1" in
+    x86_64-unknown-linux-gnu) printf 'veilbridge-linux-x86_64.tar.gz' ;;
+    aarch64-unknown-linux-gnu) printf 'veilbridge-linux-aarch64.tar.gz' ;;
+    x86_64-apple-darwin) printf 'veilbridge-macos-x86_64.tar.gz' ;;
+    aarch64-apple-darwin) printf 'veilbridge-macos-aarch64.tar.gz' ;;
+    *) printf 'veilbridge-%s.tar.gz' "$1" ;;
+  esac
+}
 TARGETS="x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin"
 for target in $TARGETS; do
   mkdir -p "$TMP/asset-$target"
@@ -313,15 +322,15 @@ EOF
   chmod +x "$TMP/asset-$target/veilbridge"
   for d in "$TMP/good" "$TMP/bad"; do
     mkdir -p "$d/releases/latest/download"
-    tar -czf "$d/releases/latest/download/veilbridge-$target.tar.gz" -C "$TMP/asset-$target" veilbridge
-    printf '%s  %s\n' "$(sha_of "$d/releases/latest/download/veilbridge-$target.tar.gz")" "veilbridge-$target.tar.gz" >> "$d/releases/latest/download/SHASUMS256.txt"
+    tar -czf "$d/releases/latest/download/$(asset_for "$target")" -C "$TMP/asset-$target" veilbridge
+    printf '%s  %s\n' "$(sha_of "$d/releases/latest/download/$(asset_for "$target")")" "$(asset_for "$target")" >> "$d/releases/latest/download/SHASUMS256.txt"
   done
 done
 # The bad release has checksums that do not match.
 zeros=$(printf '%064s' '' | tr ' ' '0')
 : > "$TMP/bad/releases/latest/download/SHASUMS256.txt.new"
 for target in $TARGETS; do
-  printf '%s  %s\n' "$zeros" "veilbridge-$target.tar.gz" >> "$TMP/bad/releases/latest/download/SHASUMS256.txt.new"
+  printf '%s  %s\n' "$zeros" "$(asset_for "$target")" >> "$TMP/bad/releases/latest/download/SHASUMS256.txt.new"
 done
 mv "$TMP/bad/releases/latest/download/SHASUMS256.txt.new" "$TMP/bad/releases/latest/download/SHASUMS256.txt"
 
@@ -554,6 +563,19 @@ test_platform_targets() {
   done
 }
 
+test_legacy_asset_names() {
+  H="$TMP/h-legacy"; mkdir -p "$H"
+  OLD="$TMP/legacy/releases/latest/download"; mkdir -p "$OLD"
+  cp "$TMP/asset-x86_64-unknown-linux-gnu/veilbridge" "$TMP/legacy-bin"
+  ( cd "$TMP/asset-x86_64-unknown-linux-gnu" && tar -czf "$OLD/veilbridge-x86_64-unknown-linux-gnu.tar.gz" veilbridge )
+  printf '%s  %s\n' "$(sha_of "$OLD/veilbridge-x86_64-unknown-linux-gnu.tar.gz")" "veilbridge-x86_64-unknown-linux-gnu.tar.gz" > "$OLD/SHASUMS256.txt"
+  OLD_PORT=$(start_server "$TMP/legacy" "$TMP/legacy.port")
+  run_install "$H" "http://127.0.0.1:$(cat "$TMP/legacy.port")/releases"
+  expect "legacy asset names: exits 0 (rc=$RC)" test "$RC" = 0
+  expect "legacy asset names: installs the binary" binary_prints "$H/.veilbridge/bin/veilbridge" "veilbridge 9.9.9 x86_64-unknown-linux-gnu"
+  kill "$OLD_PORT" 2>/dev/null || :
+}
+
 test_darwin_bash_profile() { # uname saying Darwin; the mock release has the Darwin archive
   H="$TMP/h-darwin"; mkdir -p "$H"
   printf 'export KEEP_ME=1\n' > "$H/.profile"
@@ -726,6 +748,7 @@ test_download_errors
 test_truncation
 test_platform_targets
 test_darwin_bash_profile
+test_legacy_asset_names
 test_bad_binary_keeps_the_old_install
 test_home_folder_private
 test_old_copy_on_path

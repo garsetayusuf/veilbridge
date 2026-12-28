@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
+## [Unreleased]
+
+### Changed
+
+- **Readable release asset names:** releases publish `veilbridge-linux-x86_64.tar.gz`, `veilbridge-linux-aarch64.tar.gz`, `veilbridge-macos-aarch64.tar.gz` and `veilbridge-macos-x86_64.tar.gz` instead of the Rust target triples. `install.sh` and `veilbridge update` still read the old triple names from earlier releases.
+
 ## [0.8.7] - 2026-12-28
 
 ### Added

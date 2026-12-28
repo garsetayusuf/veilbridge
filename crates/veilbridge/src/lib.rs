@@ -2124,6 +2124,9 @@ fn uninstall(home: &Path, all: bool, purge: bool) -> Result<ExitCode> {
             Ok(lines) => if lines.iter().any(|l| l.starts_with("removed ")) { changed = true; println!("removed the boot service"); },
             Err(e) => { eprintln!("veilbridge: could not remove the boot service ({e:#})."); eprintln!("fix: veilbridge service uninstall"); }
         }
+        if remove_path_links(&canonical_home)? {
+            changed = true;
+        }
         let bin = canonical_home.join("bin/veilbridge");
         if bin.exists() && std::fs::remove_file(&bin).is_ok() {
             changed = true;
@@ -2142,6 +2145,31 @@ fn uninstall(home: &Path, all: bool, purge: bool) -> Result<ExitCode> {
     if !changed { println!("nothing to remove"); }
     if !all { println!("The daemon, boot service and your secrets in {} are left alone.", short_home(home)); }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Remove the symlinks the installer put in PATH folders under the user's home,
+/// when they point at this home's binary. Never removes a file that is not ours.
+fn remove_path_links(home: &Path) -> Result<bool> {
+    let Some(user_home) = std::env::var_os("HOME").map(PathBuf::from) else { return Ok(false) };
+    let bin = home.join("bin/veilbridge");
+    let mut changed = false;
+    for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+        if !dir.starts_with(&user_home) {
+            continue;
+        }
+        let link = dir.join("veilbridge");
+        let Ok(meta) = std::fs::symlink_metadata(&link) else { continue };
+        if !meta.file_type().is_symlink() {
+            continue;
+        }
+        let Ok(target) = std::fs::read_link(&link) else { continue };
+        let target = if target.is_absolute() { target } else { dir.join(target) };
+        if target == bin && std::fs::remove_file(&link).is_ok() {
+            changed = true;
+            println!("removed {}", short_home(&link));
+        }
+    }
+    Ok(changed)
 }
 
 /// Delete the exact PATH lines the installer added to the user's shell files.

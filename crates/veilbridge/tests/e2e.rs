@@ -908,15 +908,20 @@ fn the_uninstall_chooser_machine_removal_keeps_the_vault() {
     std::fs::write(&bin, "fake binary").unwrap();
     let zshrc = temp_home.join(".zshrc");
     std::fs::write(&zshrc, "export PATH=\"$HOME/.veilbridge/bin:$PATH\"\nkeep me\n").unwrap();
+    // The installer's link into a folder already on PATH.
+    let local_bin = temp_home.join(".local/bin");
+    std::fs::create_dir_all(&local_bin).unwrap();
+    std::os::unix::fs::symlink(&bin, local_bin.join("veilbridge")).unwrap();
     // Fake service tools: the real launchctl/systemctl is never run.
     let fake_bin = d.path().join("fake-bin");
     fake_tool(&fake_bin, "launchctl", "exit 0");
     fake_tool(&fake_bin, "systemctl", "exit 0");
-    let path = fake_bin.display().to_string();
+    let path = format!("{}:{}:/usr/bin:/bin", fake_bin.display(), local_bin.display());
     let (rc, text) = cli_pty_env(&home, &temp_home, &["uninstall"], &[("Remove [q]:", b"2\n")], Duration::from_secs(20), &[("PATH", &path)]);
     assert_eq!(rc, 0, "{text}");
     assert!(!service_file.exists(), "the boot service file was not removed:\n{text}");
     assert!(!bin.exists(), "the managed binary was not removed:\n{text}");
+    assert!(!local_bin.join("veilbridge").exists(), "the installer's PATH link was not removed:\n{text}");
     let shell_text = std::fs::read_to_string(&zshrc).unwrap();
     assert!(!shell_text.contains(".veilbridge/bin"), "the installer PATH line was not removed: {shell_text}");
     assert!(shell_text.contains("keep me"), "the rest of the shell file was touched: {shell_text}");

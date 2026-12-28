@@ -428,7 +428,7 @@ fn dni_ok(s: &str) -> bool {
 
 fn nie_ok(s: &str) -> bool {
     let b = s.as_bytes();
-    if b.len() != 9 || !matches!(b[0], b'X' | b'Y' | b'Z') || !b[1..8].iter().all(u8::is_ascii_digit) {
+    if b.len() != 9 || !matches!(b[0], b'X'..=b'Z') || !b[1..8].iter().all(u8::is_ascii_digit) {
         return false;
     }
     let lead = u32::from(b[0] - b'X');
@@ -1349,7 +1349,7 @@ impl PiiSet {
                         if self.dni.is_match(b) && dni_ok(s()) {
                             push("dni", "ES", start, i, 0.6);
                         }
-                    } else if matches!(b[0], b'X' | b'Y' | b'Z') {
+                    } else if matches!(b[0], b'X'..=b'Z') {
                         if self.nie.is_match(b) && nie_ok(s()) {
                             push("nie", "ES", start, i, 0.8);
                         }

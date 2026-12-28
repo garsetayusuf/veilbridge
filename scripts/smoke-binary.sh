@@ -58,10 +58,11 @@ done
 
 # Install with the repository's install.sh against that mock release.
 PREFIX="$TMP/prefix"
+# No controlling terminal, so the installer never asks "Set up now?" here.
 env -i PATH="$PATH" HOME="$TMP/home" TERM=dumb \
   VEILBRIDGE_BASE_URL="http://127.0.0.1:$PORT/releases" \
   VEILBRIDGE_PREFIX="$PREFIX" \
-  sh "$INSTALL" >"$TMP/install.log" 2>&1 || {
+  python3 -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' sh "$INSTALL" >"$TMP/install.log" 2>&1 || {
     cat "$TMP/install.log" >&2
     fail "install.sh failed"
   }

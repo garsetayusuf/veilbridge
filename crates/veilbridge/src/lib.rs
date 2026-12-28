@@ -35,7 +35,7 @@ pub mod update;
 pub mod managed;
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{ColorChoice, CommandFactory, FromArgMatches, Parser, Subcommand};
 use vb_core::Core;
 use vb_ipc::{
     Body, Client, DiscoverData, IpcError, Outcome, PROTOCOL_VERSION, Response, SanitizeData, ScanData, SecretAddData, SecretImportData, SecretListData,
@@ -544,7 +544,14 @@ enum SecretCommand {
 /// Everything `veilbridge` does, as the program's entry point: parse the command line, run it, and
 /// turn the result into an exit code. The binary is a one-line call to this.
 pub fn run_cli() -> ExitCode {
-    let cli = Cli::parse();
+    let matches = match Cli::command().color(ColorChoice::Never).try_get_matches() {
+        Ok(m) => m,
+        Err(e) => return report_clap_error(e),
+    };
+    let cli = match Cli::from_arg_matches(&matches) {
+        Ok(c) => c,
+        Err(e) => return report_clap_error(e),
+    };
     // The hook has its own exit-code contract with the agent, so it never goes through `run`.
     if let Command::Hook { agent, event } = &cli.command {
         return run_hook(agent, event.as_deref(), cli.home.clone());
@@ -552,10 +559,41 @@ pub fn run_cli() -> ExitCode {
     match run(cli) {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("veilbridge: {e:#}");
+            let what = format!("{e:#}");
+            let what = what.trim().trim_end_matches('.');
+            eprintln!("veilbridge: {what}.");
+            eprintln!("fix: {}", runtime_fix(what));
             ExitCode::from(2)
         }
     }
+}
+
+fn report_clap_error(e: clap::Error) -> ExitCode {
+    use clap::error::ErrorKind;
+    if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) {
+        let _ = e.print();
+        return ExitCode::SUCCESS;
+    }
+    let rendered = e.to_string();
+    let what = rendered.lines().next().unwrap_or("").trim().trim_start_matches("error: ").trim_end_matches('.');
+    let suggestion = rendered.lines().find_map(|line| {
+        let line = line.trim();
+        if line.starts_with("tip:") && line.contains("similar subcommand") {
+            line.split('\'').nth(1).map(str::to_string)
+        } else {
+            None
+        }
+    });
+    eprintln!("veilbridge: {what}.");
+    eprintln!("fix: {}", suggestion.map(|s| format!("veilbridge {s}")).unwrap_or_else(|| "veilbridge --help".into()));
+    ExitCode::from(2)
+}
+
+fn runtime_fix(what: &str) -> &'static str {
+    if what.contains("daemon is not running") || what.contains("daemon did not start") { "veilbridge serve daemon" }
+    else if what.contains("boot service") { "veilbridge service install" }
+    else if what.contains("no published binary") || what.contains("update failed") { "veilbridge update --check" }
+    else { "veilbridge doctor" }
 }
 
 fn run(cli: Cli) -> Result<ExitCode> {
@@ -637,7 +675,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let settings = agent_settings(&agent, config_dir)?;
             let exe = std::env::current_exe().context("cannot find this program's own path")?;
             let n = install::install_for(&agent, &settings, &exe, &std::fs::canonicalize(&home).unwrap_or(home.clone()))?;
-            println!("hooked {n} events in {}", settings.display());
+            println!("ok {agent}: hooked {n} events in {}", short_home(&settings));
             if agent == "codex" {
                 let codex_home = settings.parent().map(Path::to_path_buf).unwrap_or_default();
                 match codex_trust::trust_our_hooks(&codex_home) {
@@ -663,7 +701,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let agent = agents::resolve_for("hooks", &agent, &[])?;
             let managed = managed_hooks_active(&agent, system_dir, &managed_dir);
             let settings = agent_settings(&agent, config_dir)?;
-            println!("removed {} hook entries from {}", install::uninstall_for(&agent, &settings, !keep_settings(&settings)?)?, settings.display());
+            println!("ok {agent}: removed {} hook entries from {}", install::uninstall_for(&agent, &settings, !keep_settings(&settings)?)?, short_home(&settings));
             if managed {
                 println!("{agent} still has system-wide (managed) hooks installed; user-level commands cannot remove them.");
                 println!("To remove them as root: sudo veilbridge hooks uninstall {agent} --managed");
@@ -746,7 +784,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Command::Skill(SkillCommand::Install { agent, config_dir }) => {
             let files = install_skill(&agents::resolve_for("skill", &agent, &agents::SKILL_EXTRAS)?, config_dir, false)?;
-            println!("added instructions to {}", short_home(&files[0]));
+            if files.is_empty() { println!("instructions are already up to date"); } else { println!("added instructions to {}", short_home(&files[0])); }
             Ok(ExitCode::SUCCESS)
         }
         Command::Skill(SkillCommand::Remove { agent, config_dir }) => {
@@ -767,16 +805,17 @@ fn run(cli: Cli) -> Result<ExitCode> {
             match v.layer {
                 Some(l) => {
                     if l == integrity::Layer::Managed {
-                        println!("{agent}: hooks installed as managed hooks (system-wide; user-level hooks cannot override them)");
+                        println!("ok {agent}: hooks installed as managed hooks (system-wide; user-level hooks cannot override them)");
                     } else {
-                        println!("{agent}: hooks installed as user-level hooks");
+                        println!("ok {agent}: hooks installed as user-level hooks");
                     }
                 }
-                None => println!("{agent}: no Veilbridge hooks found"),
+                None => println!("FAIL {agent}: no Veilbridge hooks found"),
             }
             for p in &v.problems {
-                println!("  problem: {p}");
+                println!("warn {agent}: {p}");
             }
+            if !v.ok() { println!("fix: veilbridge hooks install {agent}"); }
             Ok(if v.ok() { ExitCode::SUCCESS } else { ExitCode::from(1) })
         }
         #[cfg(not(unix))]
@@ -804,9 +843,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 ServiceAction::Status => {
                     let (file, state) = service::status(&exe, &home, dir.as_deref())?;
                     match state {
-                        None => println!("not installed ({} would be created)", file.display()),
-                        Some(true) => println!("installed: {}", file.display()),
-                        Some(false) => println!("installed, but for a different program or home: {}", file.display()),
+                        None => println!("warn service: not installed ({} would be created)", short_home(&file)),
+                        Some(true) => println!("ok service: installed: {}", short_home(&file)),
+                        Some(false) => println!("warn service: installed, but for a different program or home: {}", short_home(&file)),
                     }
                     if state.is_some() {
                         match service::manager_state() {
@@ -990,7 +1029,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             for path in paths {
                 let abs = std::fs::canonicalize(&path).with_context(|| format!("cannot find {}", path.display()))?;
                 let r: SecretImportData = call(&home, Body::SecretImport { path: abs.display().to_string() })?;
-                println!("{}: {} entries, {} secrets ({} uncertain), {} ignored", abs.display(), r.entries, r.secrets, r.uncertain, r.ignored);
+                println!("{}: {} entries, {} secrets ({} uncertain), {} ignored", short_home(&abs), r.entries, r.secrets, r.uncertain, r.ignored);
                 for name in r.unindexable {
                     eprintln!("veilbridge: warning: {name} is under 12 bytes and cannot be found in text by its value");
                 }
@@ -1029,7 +1068,7 @@ fn discover(home: &Path, dir: Option<PathBuf>, include_home: bool) -> Result<Exi
         println!("no credential files found");
     }
     for c in &r.candidates {
-        println!("{:<16} {}", c.kind, c.path);
+        println!("{:<16} {}", c.kind, short_home(Path::new(&c.path)));
     }
     if !r.candidates.is_empty() {
         eprintln!("veilbridge: nothing was read. Use `veilbridge secret import <file>` for the ones you want.");
@@ -1071,7 +1110,7 @@ fn daemon(home: &Path) -> Result<()> {
     ctrlc::set_handler(move || {
         let _ = tx.send(());
     })?;
-    eprintln!("veilbridge: daemon listening on {} ({} secrets loaded). Press Ctrl-C to stop.", socket.display(), core.lock().map(|c| c.secret_count()).unwrap_or(0));
+    eprintln!("ok daemon: listening on {} ({} secrets loaded). Press Ctrl-C to stop.", short_home(&socket), core.lock().map(|c| c.secret_count()).unwrap_or(0));
     let _ = rx.recv();
     eprintln!("veilbridge: stopping");
     server.stop();
@@ -1311,7 +1350,7 @@ fn kept(answer: &str) -> bool {
 }
 
 /// Asks one yes/no question about keeping something. Only a person at the terminal is
-/// asked; scripts and the dashboard get the default (no, which means the cleanup).
+/// asked; without one the files are kept.
 fn ask_keep(what: &str) -> Result<bool> {
     let tty = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty");
     let Ok(mut tty) = tty else { return Ok(true) };
@@ -1361,7 +1400,11 @@ fn agent_dir(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
     Ok(p)
 }
 
-/// Write or remove the instructions for one agent, or (`all`) for every one of them.
+/// The file's bytes, or `None` when it cannot be read.
+fn file_bytes(file: &Path) -> Option<Vec<u8>> {
+    std::fs::read(file).ok()
+}
+
 /// Registers or removes the MCP server for one agent. Returns whether it changed anything
 /// and the file it wrote. Prints nothing; callers report one line.
 fn mcp_install_or_remove(agent: &str, config_dir: Option<PathBuf>, remove: bool, home: &Path) -> Result<(bool, PathBuf)> {
@@ -1370,11 +1413,11 @@ fn mcp_install_or_remove(agent: &str, config_dir: Option<PathBuf>, remove: bool,
     match agent {
         "claude-code" => {
             let file = claude_mcp_file(config_dir)?;
-            if remove { Ok((install::uninstall_mcp_claude(&file)?, file)) } else { install::install_mcp_claude(&file, &exe, &home)?; Ok((true, file)) }
+            if remove { Ok((install::uninstall_mcp_claude(&file)?, file)) } else { let before = file_bytes(&file); install::install_mcp_claude(&file, &exe, &home)?; Ok((file_bytes(&file) != before, file)) }
         }
         "codex" => {
             let file = agent_settings(agent, config_dir)?.with_file_name("config.toml");
-            if remove { Ok((install::uninstall_mcp_codex(&file)?, file)) } else { install::install_mcp_codex(&file, &exe, &home)?; Ok((true, file)) }
+            if remove { Ok((install::uninstall_mcp_codex(&file)?, file)) } else { let before = file_bytes(&file); install::install_mcp_codex(&file, &exe, &home)?; Ok((file_bytes(&file) != before, file)) }
         }
         other => {
             let major = opencode_major();
@@ -1386,14 +1429,17 @@ fn mcp_install_or_remove(agent: &str, config_dir: Option<PathBuf>, remove: bool,
                 let old = match legacy { Some(p) => install::uninstall_mcp_json(&file, &p)?, None => false };
                 Ok((gone || old, file))
             } else {
+                let before = file_bytes(&file);
                 if let Some(p) = legacy { install::uninstall_mcp_json(&file, &p)?; }
                 install::install_mcp_json(&file, &path, entry)?;
-                Ok((true, file))
+                Ok((file_bytes(&file) != before, file))
             }
         }
     }
 }
 
+/// Write or remove the instructions for one agent, or (`all`) for every one of them.
+/// Returns the files that changed. Prints nothing; callers report one line.
 /// Write or remove the instructions for one agent, or (`all`) for every one of them.
 /// Returns the files that changed. Prints nothing; callers report one line.
 fn install_skill(agent: &str, config_dir: Option<PathBuf>, remove: bool) -> Result<Vec<PathBuf>> {
@@ -1423,11 +1469,16 @@ fn install_skill(agent: &str, config_dir: Option<PathBuf>, remove: bool) -> Resu
     };
     match (remove, whole) {
         (false, Some(text)) => {
+            if std::fs::read_to_string(&file).ok().as_deref() == Some(text.as_str()) { return Ok(vec![]); }
             if let Some(parent) = file.parent() { std::fs::create_dir_all(parent)?; }
             std::fs::write(&file, text)?;
             Ok(vec![file])
         }
-        (false, None) => { instructions::install_block(&file)?; Ok(vec![file]) }
+        (false, None) => {
+            let before = std::fs::read_to_string(&file).ok();
+            instructions::install_block(&file)?;
+            Ok(if std::fs::read_to_string(&file).ok() == before { vec![] } else { vec![file] })
+        }
         (true, Some(_)) => {
             if file.exists() { std::fs::remove_file(&file)?; Ok(vec![file]) } else { Ok(vec![]) }
         }

@@ -61,7 +61,7 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
     let key = home.join("root.key");
     match mode(&key) {
         None => {}
-        Some(m) if m & 0o077 != 0 => out.push(line(Level::Problem, "root key", format!("{} is {m:o}", key.display()), Some(&format!("chmod 600 {}", key.display())))),
+        Some(m) if m & 0o077 != 0 => out.push(line(Level::Problem, "root key", format!("{} is {m:o}", crate::short_home(&key)), Some(&format!("chmod 600 {}", crate::short_home(&key))))),
         Some(_) => out.push(line(Level::Ok, "root key", "owner only", None)),
     }
     // The daemon and its secrets.
@@ -110,22 +110,52 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
     out
 }
 
+/// Break a line at whitespace so the rendered output stays within 80 columns.
+fn wrap(text: &str, start_col: usize, indent: &str) -> String {
+    let mut out = String::new();
+    let mut col = start_col;
+    let mut fresh = true;
+    for word in text.split_whitespace() {
+        let needed = word.len() + if fresh { 0 } else { 1 };
+        if !fresh && col + needed > 80 {
+            out.push('\n');
+            out.push_str(indent);
+            col = indent.len();
+            fresh = true;
+        }
+        if !fresh {
+            out.push(' ');
+            col += 1;
+        }
+        out.push_str(word);
+        col += word.len();
+        fresh = false;
+    }
+    out
+}
+
 pub fn render(lines: &[Line]) -> (String, bool) {
     let mut s = String::new();
     let mut bad = false;
+    let color = std::io::IsTerminal::is_terminal(&std::io::stdout()) && std::env::var_os("NO_COLOR").is_none();
+    let paint = |mark: &str, code: &str| if color { format!("\x1b[{code}m{mark}\x1b[0m") } else { mark.to_string() };
     for l in lines {
         let mark = match l.level {
-            Level::Ok => "ok  ",
-            Level::Warn => "warn",
-            Level::Problem => {
-                bad = true;
-                "FAIL"
-            }
-            Level::Info => "    ",
+            Level::Ok => paint("ok  ", "32"),
+            Level::Warn | Level::Info => paint("warn", "33"),
+            Level::Problem => { bad = true; paint("FAIL", "31") }
         };
-        s.push_str(&format!("{mark} {:<22} {}\n", l.what, l.detail));
-        if let (Some(fix), Level::Warn | Level::Problem | Level::Info) = (&l.fix, l.level) {
-            s.push_str(&format!("     {:<22} fix: {fix}\n", ""));
+        let head = format!("{mark} {:<22} ", l.what);
+        let head_width = 4 + 1 + 22 + 1;
+        s.push_str(&head);
+        s.push_str(&wrap(&l.detail, head_width, &" ".repeat(head_width)));
+        s.push('\n');
+        if let Some(fix) = &l.fix && l.level != Level::Ok {
+            let head = format!("     {:<22} fix: ", "");
+            let head_width = 5 + 22 + 5;
+            s.push_str(&head);
+            s.push_str(&wrap(fix, head_width, &" ".repeat(head_width)));
+            s.push('\n');
         }
     }
     (s, bad)

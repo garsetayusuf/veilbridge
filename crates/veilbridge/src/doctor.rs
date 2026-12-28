@@ -74,7 +74,7 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
                 out.push(line(Level::Ok, "secrets", format!("{n} registered"), None));
             }
         }
-        None => out.push(line(Level::Problem, "daemon", "not running; every hook blocks until it is", Some("veilbridge serve daemon   (or: veilbridge service install)"))),
+        None => out.push(line(Level::Problem, "daemon", "not running; every hook blocks until it is", Some("veilbridge serve daemon"))),
     }
     match service {
         None => {}
@@ -110,55 +110,83 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
     out
 }
 
-/// Break a line at whitespace so the rendered output stays within 80 columns.
-fn wrap(text: &str, start_col: usize, indent: &str) -> String {
-    let mut out = String::new();
-    let mut col = start_col;
-    let mut fresh = true;
-    for word in text.split_whitespace() {
-        let needed = word.len() + if fresh { 0 } else { 1 };
-        if !fresh && col + needed > 80 {
-            out.push('\n');
-            out.push_str(indent);
-            col = indent.len();
-            fresh = true;
-        }
-        if !fresh {
-            out.push(' ');
-            col += 1;
-        }
-        out.push_str(word);
-        col += word.len();
-        fresh = false;
-    }
-    out
-}
-
 pub fn render(lines: &[Line]) -> (String, bool) {
+    use crate::ui;
     let mut s = String::new();
     let mut bad = false;
-    let color = std::io::IsTerminal::is_terminal(&std::io::stdout()) && std::env::var_os("NO_COLOR").is_none();
-    let paint = |mark: &str, code: &str| if color { format!("\x1b[{code}m{mark}\x1b[0m") } else { mark.to_string() };
+    let style = ui::Style::stdout();
     for l in lines {
         let mark = match l.level {
-            Level::Ok => paint("ok  ", "32"),
-            Level::Warn | Level::Info => paint("warn", "33"),
-            Level::Problem => { bad = true; paint("FAIL", "31") }
+            Level::Ok => style.ok(ui::OK),
+            Level::Warn => style.warn(ui::WARN),
+            // Info is still a mark, but it is not a warning about anything.
+            Level::Info => ui::WARN.to_string(),
+            Level::Problem => {
+                bad = true;
+                style.fail(ui::FAIL)
+            }
         };
-        let head = format!("{mark} {:<22} ", l.what);
-        let head_width = 4 + 1 + 22 + 1;
+        // The detail column follows a long name too, so nothing shifts there.
+        let what_width = l.what.chars().count().max(22);
+        let head_width = 4 + 1 + what_width + 1;
+        let head = format!("{mark} {:<what_width$} ", l.what);
         s.push_str(&head);
         let detail = crate::short_text(&l.detail);
-        s.push_str(&wrap(&detail, head_width, &" ".repeat(head_width)));
+        s.push_str(&ui::wrap(&detail, head_width, &" ".repeat(head_width)));
         s.push('\n');
-        if let Some(fix) = &l.fix && l.level != Level::Ok {
-            let head = format!("     {:<22} fix: ", "");
-            let head_width = 5 + 22 + 5;
+        if let Some(fix) = &l.fix
+            && l.level != Level::Ok
+        {
+            // `fix:` starts in the detail column and its text hangs under it.
+            let indent = " ".repeat(head_width);
+            let head = format!("{indent}fix: ");
             s.push_str(&head);
             let fix = crate::short_text(fix);
-            s.push_str(&wrap(&fix, head_width, &" ".repeat(head_width)));
+            s.push_str(&ui::wrap(&fix, head_width + 5, &" ".repeat(head_width + 5)));
             s.push('\n');
         }
     }
     (s, bad)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Drop ANSI SGR sequences so columns can be counted as the eye sees them.
+    fn plain(text: &str) -> String {
+        let mut out = String::new();
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            if c == '\x1b' {
+                for c in chars.by_ref() {
+                    if c == 'm' {
+                        break;
+                    }
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_long_name_moves_the_detail_and_fix_columns_together() {
+        let lines = vec![Line {
+            level: Level::Warn,
+            what: "claude-code (hardening)".into(),
+            detail: "an agent running as you can switch user-level hooks off".into(),
+            fix: Some("sudo veilbridge hooks install claude-code --managed".into()),
+        }];
+        let (text, bad) = render(&lines);
+        assert!(!bad);
+        let text = plain(&text);
+        let detail = text.lines().next().unwrap();
+        let fix = text.lines().find(|l| l.trim_start().starts_with("fix:")).unwrap();
+        // 4 mark + 1 space + the 23-char name + 1 space.
+        assert_eq!(detail.find("an agent"), Some(29), "{detail}");
+        assert!(fix.starts_with(&format!("{}fix: ", " ".repeat(29))), "{fix:?}");
+        assert!(text.lines().all(|l| l.chars().count() <= 80), "{text}");
+    }
 }

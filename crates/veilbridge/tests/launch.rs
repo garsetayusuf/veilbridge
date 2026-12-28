@@ -477,7 +477,7 @@ fn the_boot_service_can_be_written_inspected_and_removed() {
     assert!(o.status.success(), "{}", text(&o));
     let unit = std::fs::read_to_string(dir.join(if cfg!(target_os = "macos") { "dev.veilbridge.daemon.plist" } else { "veilbridge.service" })).unwrap();
     assert!(unit.contains(BIN) && unit.contains("serve") && unit.contains("daemon"), "{unit}");
-    assert!(text(&run(&["status"])).contains("installed:"));
+    assert!(text(&run(&["status"])).contains("installed at"));
     assert!(run(&["uninstall", "--no-activate"]).status.success());
     assert!(text(&run(&["status"])).contains("not installed"));
     assert_eq!(run(&["bogus"]).status.code(), Some(2));

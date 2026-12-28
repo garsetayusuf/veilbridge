@@ -53,7 +53,7 @@ veilbridge run claude-code             # start it, protected
 
 Linux and macOS (x86_64, aarch64) download a checksum-verified binary. The Linux binaries need glibc 2.35 or newer.
 
-The default folder is `~/.veilbridge/bin`, added to your PATH. Use `VEILBRIDGE_PREFIX` to change it, or `VEILBRIDGE_VERSION` to pin a release.
+The default folder is `~/.veilbridge/bin`, added to your PATH. Use `VEILBRIDGE_PREFIX` to change it, or `VEILBRIDGE_VERSION` to pin a release. The installer keeps `~/.veilbridge` private (0700) and installs the boot service so the daemon starts now and at every login.
 
 </details>
 

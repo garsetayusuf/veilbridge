@@ -10,6 +10,11 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 - **A shorter README**, with files, environment variables and policy keys moved to the command reference.
 - **Internal team notes and audit reports are no longer tracked.**
+- **The installer starts the daemon at login and keeps its home private:** it creates (or fixes) `~/.veilbridge` to 0700, runs `veilbridge service install` so the daemon is running and starts at login, and removes the older `~/.local/bin/veilbridge` copy that would shadow the new binary.
+
+### Fixed
+
+- **The progress bar no longer prints a shell "No such file or directory" error** before curl has created the download file.
 
 ## [0.8.6] - 2026-12-28
 

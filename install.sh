@@ -93,7 +93,13 @@ fetch() {
     pid=$!
     CHILD_PID=$pid
     while kill -0 "$pid" 2>/dev/null; do
-      got=$(wc -c < "$out" 2>/dev/null | tr -d ' '); got=${got:-0}
+      # The file appears only when curl starts writing; do not redirect from a missing one.
+      if [ -f "$out" ]; then
+        got=$(wc -c < "$out" 2>/dev/null | tr -d ' ')
+      else
+        got=""
+      fi
+      got=${got:-0}
       if [ "${size:-0}" -gt 0 ]; then pct=$((got * 100 / size)); else pct=0; fi
       draw "$label" "$pct" "$((got / 1024))/$((size / 1024)) KB"
       sleep 1
@@ -203,15 +209,43 @@ finish() {
     *) add_to_path ;;
   esac
   old="$HOME/.local/bin/veilbridge"
-  if [ -x "$old" ] && [ "$old" != "$PREFIX/veilbridge" ]; then
-    say "note: an older copy is at $old; remove it when you no longer need it: rm $old"
+  if [ -f "$old" ] && [ "$old" != "$PREFIX/veilbridge" ]; then
+    # An older copy there would shadow this one in a shell that has not reloaded.
+    if rm -f "$old" 2>/dev/null; then
+      say "removed the older copy at $old"
+    else
+      say "note: an older copy is at $old; remove it: rm $old"
+    fi
   fi
   "$PREFIX/veilbridge" --version
+  # Start the daemon now and at every login, as the user's service manager allows.
+  if "$PREFIX/veilbridge" service install > "$TMP/service.log" 2>&1; then
+    say "boot service: installed; the daemon is running and starts at login"
+  else
+    say "boot service: not installed; run: veilbridge service install"
+    tail -3 "$TMP/service.log" >&2
+  fi
   say ""
   say "next:"
   say "  veilbridge doctor                      check this machine"
   say "  veilbridge hooks install claude-code   or another agent"
   say "  veilbridge serve dashboard             the web console"
+}
+
+# Create the install folder. The default folder sits inside the daemon home
+# (~/.veilbridge), which must stay private: creating it with mkdir -p alone would
+# leave it 0755 and `veilbridge doctor` would fail on it.
+make_prefix() {
+  case "$PREFIX" in
+    "$HOME/.veilbridge"|"$HOME/.veilbridge/"*)
+      if [ ! -d "$HOME/.veilbridge" ]; then
+        (umask 077 && mkdir -p "$HOME/.veilbridge")
+      fi
+      if ! chmod 700 "$HOME/.veilbridge" 2>/dev/null; then
+        say "warning: could not make $HOME/.veilbridge private (chmod 700)"
+      fi ;;
+  esac
+  mkdir -p "$PREFIX"
 }
 
 # The published binary for this machine: Linux and macOS, on x86_64 or aarch64.
@@ -258,7 +292,7 @@ install_from_release() {
     if [ -z "$err" ]; then err="(no error output)"; fi
     die "the downloaded binary did not run, so nothing was changed: $err"
   fi
-  mkdir -p "$PREFIX"
+  make_prefix
   # Install beside the old binary, then rename it into place.
   NEW_BIN="$PREFIX/.veilbridge.new.$$"
   cp "$TMP/veilbridge" "$NEW_BIN" || die "cannot write $NEW_BIN"

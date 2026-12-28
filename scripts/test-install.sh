@@ -38,6 +38,9 @@ binary_prints() { # binary substring
   got=$("$1" --version 2>&1) || return 1
   case "$got" in *"$2"*) return 0 ;; *) return 1 ;; esac
 }
+mode_of() { # file -> octal mode
+  if stat -c %a "$1" >/dev/null 2>&1; then stat -c %a "$1"; else stat -f %Lp "$1"; fi
+}
 dir_list() { find "$1" -mindepth 1 -maxdepth 1 -print 2>/dev/null | tr '\n' ' '; }
 
 # --- fake tools on PATH ----------------------------------------------------------
@@ -85,8 +88,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _serve(self, body):
         path = self.path.split('?', 1)[0]
+        delayed = path.startswith('/delayed/')
+        if delayed:
+            path = path[len('/delayed'):]
         if path.startswith('/e500/'):
             return self._plain(500)
+        if delayed:
+            time.sleep(0.4)
         if path.startswith('/slow/'):
             self.send_response(200)
             self.send_header('Content-Length', str(50 * 1024 * 1024))
@@ -236,7 +244,14 @@ closed_port() {
 TARGETS="x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin"
 for target in $TARGETS; do
   mkdir -p "$TMP/asset-$target"
-  printf '#!/bin/sh\necho "veilbridge 9.9.9 %s"\n' "$target" > "$TMP/asset-$target/veilbridge"
+  cat > "$TMP/asset-$target/veilbridge" <<EOF
+#!/bin/sh
+if [ "\${1:-}" = service ] && [ -n "\${INSTALL_TEST_LOG:-}" ]; then
+  printf '%s\n' "\$*" >> "\$INSTALL_TEST_LOG"
+  exit 0
+fi
+echo "veilbridge 9.9.9 $target"
+EOF
   chmod +x "$TMP/asset-$target/veilbridge"
   for d in "$TMP/good" "$TMP/bad"; do
     mkdir -p "$d/releases/latest/download"
@@ -267,6 +282,7 @@ BAD_BASE="http://127.0.0.1:$BAD_PORT/releases"
 BADRUN_BASE="http://127.0.0.1:$GOOD_PORT/badrun/releases"
 NOPE_BASE="http://127.0.0.1:$GOOD_PORT/nope/releases"
 E500_BASE="http://127.0.0.1:$GOOD_PORT/e500/releases"
+DELAYED_BASE="http://127.0.0.1:$GOOD_PORT/delayed/releases"
 SLOW_BASE="http://127.0.0.1:$GOOD_PORT/slow/releases"
 TLS_BASE="https://127.0.0.1:$GOOD_PORT/releases"
 SLOW_PORT="$GOOD_PORT"
@@ -282,7 +298,7 @@ run_any() { # script home [base_url]
   OUT="$TMP/out.txt"
   env -i PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$home" TERM=dumb \
     FAKE_OS="${FAKE_OS:-Linux}" FAKE_ARCH="${FAKE_ARCH:-x86_64}" \
-    VEILBRIDGE_BASE_URL="$base" \
+    VEILBRIDGE_BASE_URL="$base" INSTALL_TEST_LOG="$TMP/service.log" \
     sh "$script" > "$OUT" 2>&1 < /dev/null
   RC=$?
 }
@@ -296,7 +312,7 @@ run_install_pty() { # home [base_url]
   OUT="$TMP/out.txt"
   env -i PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$home" TERM=dumb \
     FAKE_OS="${FAKE_OS:-Linux}" FAKE_ARCH="${FAKE_ARCH:-x86_64}" \
-    VEILBRIDGE_BASE_URL="$base" \
+    VEILBRIDGE_BASE_URL="$base" INSTALL_TEST_LOG="$TMP/service.log" \
     python3 "$TMP/runpty.py" "$OUT" sh "$INSTALL"
   RC=$?
 }
@@ -322,8 +338,10 @@ path_lines() { # home label
 # --- tests ---------------------------------------------------------------------------
 test_install_twice() {
   H="$TMP/h1"; mkdir -p "$H"
+  : > "$TMP/service.log"
   run_install "$H" "$GOOD_BASE"
   cp "$OUT" "$TMP/run1.out"
+  expect "run 1 asks the binary to install the boot service" grep -qF "service install" "$TMP/service.log"
   expect "run 1 exits 0 (rc=$RC)" test "$RC" = 0
   expect "run 1 says where it installed" grep -qF "installed $H/.veilbridge/bin/veilbridge" "$TMP/run1.out"
   expect "run 1 prints the version" grep -qF "veilbridge 9.9.9" "$TMP/run1.out"
@@ -514,6 +532,30 @@ test_bad_binary_keeps_the_old_install() {
   expect "bad binary: no temp file left beside it" no_new_bin "$H/.veilbridge/bin"
 }
 
+test_home_folder_private() {
+  H="$TMP/h-perm"; mkdir -p "$H/.veilbridge"; chmod 755 "$H/.veilbridge"
+  run_install "$H" "$GOOD_BASE"
+  expect "home folder: installing fixes an existing 0755 ~/.veilbridge to 0700 (got $(mode_of "$H/.veilbridge"))" test "$(mode_of "$H/.veilbridge")" = 700
+  H2="$TMP/h-perm2"; mkdir -p "$H2"
+  run_install "$H2" "$GOOD_BASE"
+  expect "home folder: a fresh ~/.veilbridge is created 0700 (got $(mode_of "$H2/.veilbridge"))" test "$(mode_of "$H2/.veilbridge")" = 700
+  expect "home folder: the binary is installed inside it" test -x "$H2/.veilbridge/bin/veilbridge"
+  H3="$TMP/h-oldcopy"; mkdir -p "$H3/.local/bin"
+  printf '#!/bin/sh\necho "veilbridge 0.1.0"\n' > "$H3/.local/bin/veilbridge"
+  chmod +x "$H3/.local/bin/veilbridge"
+  run_install "$H3" "$GOOD_BASE"
+  expect_not "older ~/.local/bin copy is removed so it cannot shadow the new binary" test -e "$H3/.local/bin/veilbridge"
+}
+
+test_pty_progress_quiet() {
+  H="$TMP/h-delayed"; mkdir -p "$H"
+  run_install_pty "$H" "$DELAYED_BASE"
+  expect "pty download: exits 0 (rc=$RC)" test "$RC" = 0
+  expect "pty download: installs the binary" test -x "$H/.veilbridge/bin/veilbridge"
+  expect "pty download: shows the finished bar" grep -qF "100% done" "$OUT"
+  expect_not "pty download: no 'No such file or directory' from the progress loop" grep -qF "No such file or directory" "$OUT"
+}
+
 test_install_twice
 test_signals
 test_download_errors
@@ -521,6 +563,8 @@ test_truncation
 test_platform_targets
 test_darwin_bash_profile
 test_bad_binary_keeps_the_old_install
+test_home_folder_private
+test_pty_progress_quiet
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

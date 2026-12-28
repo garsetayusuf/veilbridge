@@ -141,6 +141,7 @@ pub fn run(config: DashboardConfig) -> Result<()> {
             .route("/api/secrets/import-content", post(api_secret_import_content))
             .route("/api/discover", get(api_discover))
             .route("/api/display-policy", get(api_display_policy).put(api_set_display_policy))
+            .route("/api/policy-settings", get(api_policy_settings).put(api_set_policy_settings))
             .route("/api/scan", post(api_scan))
             .route("/api/sanitize", post(api_sanitize))
             .route("/api/display", post(api_display))
@@ -897,6 +898,129 @@ async fn api_set_display_policy(State(state): State<Arc<AppState>>, headers: Hea
     Json(display_policy_view(&state.home)).into_response()
 }
 
+/// The managed policy folder: the system one, or `VEILBRIDGE_POLICY_DIR` (a test knob,
+/// like the dashboard timeouts, and for alternate installs).
+fn managed_policy_dir() -> PathBuf {
+    std::env::var_os("VEILBRIDGE_POLICY_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(vb_core::policy::MANAGED_POLICY_DIR))
+}
+
+/// The user-level keys the dashboard may edit, read the enforced way (user + managed
+/// layers only, like the launcher): each value with its source and whether this page may
+/// change it. A managed layer owns every key it sets, and any policy error makes the
+/// whole view untrusted, so neither is editable from here.
+fn policy_settings_view(home: &Path, managed: &Path) -> serde_json::Value {
+    let loaded = vb_core::policy::load_with(Path::new(""), home, managed);
+    let entry = |key: &str| {
+        let found = loaded.entries.iter().find(|e| e.key == key);
+        let source = found.map(|e| e.source.as_str()).unwrap_or("default");
+        let value = found.map(|e| e.value.clone()).unwrap_or_default();
+        serde_json::json!({
+            "value": value,
+            "source": source,
+            "editable": source != "managed" && loaded.errors.is_empty(),
+        })
+    };
+    serde_json::json!({
+        "strict": entry("strict"),
+        "egress_allow": entry("egress_allow"),
+        "errors": loaded.errors,
+    })
+}
+
+async fn api_policy_settings(State(state): State<Arc<AppState>>) -> Response {
+    Json(policy_settings_view(&state.home, &managed_policy_dir())).into_response()
+}
+
+#[derive(Deserialize)]
+struct PolicySettingsRequest {
+    /// The new strict mode, when it is being changed.
+    strict: Option<String>,
+    /// The new allowed hosts, when they are being changed.
+    egress_allow: Option<Vec<String>>,
+    /// A fresh confirmation of the account's password: a policy write always needs one.
+    password: String,
+}
+
+/// The allowed hosts as the policy takes them: each a hostname the loader accepts,
+/// duplicates dropped, the rest in the order given.
+fn clean_hosts(hosts: &[String]) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for host in hosts {
+        if !vb_core::policy::valid_host(host) {
+            return Err(format!("{host:?} is not a hostname (lowercase, no scheme, path, port or space)"));
+        }
+        if !out.contains(host) {
+            out.push(host.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// Change `strict` and/or `egress_allow` in the user policy file. The password comes from
+/// the JSON body (never a query string) and is verified again, like a password change. A
+/// managed layer that sets a key keeps it read-only here (409). The file is read on the
+/// daemon's next request or launch, so the change applies to the next run.
+async fn api_set_policy_settings(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json(&headers) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the request as application/json");
+    }
+    let Ok(req) = serde_json::from_slice::<PolicySettingsRequest>(&body) else { return error(StatusCode::BAD_REQUEST, "invalid request body") };
+    if req.strict.is_none() && req.egress_allow.is_none() {
+        return error(StatusCode::BAD_REQUEST, "send strict, egress_allow or both");
+    }
+    if let Some(strict) = &req.strict
+        && !matches!(strict.as_str(), "off" | "preferred" | "required")
+    {
+        return error(StatusCode::BAD_REQUEST, "strict must be off, preferred or required");
+    }
+    let hosts = match req.egress_allow.as_deref().map(clean_hosts) {
+        None => None,
+        Some(Ok(hosts)) => Some(hosts),
+        Some(Err(why)) => return error(StatusCode::BAD_REQUEST, &why),
+    };
+    let Some(account) = load_account(&state.home) else { return error(StatusCode::CONFLICT, "no account exists yet") };
+    let hash = account.password_hash.clone();
+    let password = req.password;
+    let verified = tokio::task::spawn_blocking(move || verify_password(&password, &hash)).await.unwrap_or(false);
+    if !verified {
+        return error(StatusCode::UNAUTHORIZED, "invalid password");
+    }
+    let managed = managed_policy_dir();
+    let loaded = vb_core::policy::load_with(Path::new(""), &state.home, &managed);
+    if !loaded.errors.is_empty() {
+        return error(StatusCode::CONFLICT, "the policy has errors; fix policy.toml or the managed policy files first");
+    }
+    for key in [req.strict.is_some().then_some("strict"), hosts.is_some().then_some("egress_allow")].into_iter().flatten() {
+        if loaded.entries.iter().any(|e| e.key == key && e.source == vb_core::policy::Source::Managed) {
+            return error(StatusCode::CONFLICT, &format!("{key} is set by the managed policy in {}; edit it there", managed.display()));
+        }
+    }
+    let file = state.home.join(vb_core::policy::USER_POLICY_FILE);
+    let mut doc = match std::fs::read_to_string(&file) {
+        Ok(text) => match text.parse::<toml_edit::DocumentMut>() {
+            Ok(doc) => doc,
+            Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "the policy file is not valid TOML"),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml_edit::DocumentMut::new(),
+        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "cannot read the policy file"),
+    };
+    if let Some(strict) = req.strict {
+        doc["strict"] = toml_edit::value(strict);
+    }
+    if let Some(hosts) = hosts {
+        let mut array = toml_edit::Array::new();
+        for host in hosts {
+            array.push(host);
+        }
+        doc["egress_allow"] = toml_edit::value(array);
+    }
+    if write_private(&file, doc.to_string().as_bytes()).is_err() {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "cannot write the policy file");
+    }
+    append_auth(&state.home, "policy change");
+    Json(policy_settings_view(&state.home, &managed)).into_response()
+}
+
 #[derive(Deserialize)]
 struct ScanRequest {
     text: String,
@@ -1366,9 +1490,48 @@ fn agents_report() -> Vec<serde_json::Value> {
                 }
                 Err(e) => (None, vec![format!("{e:#}")]),
             };
-            serde_json::json!({ "agent": agent, "layer": layer, "problems": problems, "mcp": crate::mcp_registered(agent), "instructions": crate::skill_installed(agent) })
+            serde_json::json!({ "agent": agent, "layer": layer, "problems": problems, "mcp": crate::mcp_registered(agent), "instructions": crate::skill_installed(agent), "paths": agent_paths(agent) })
         })
         .collect()
+}
+
+/// Where one agent keeps its files, by kind, with whether an environment variable moved
+/// them. The path helpers are the CLI's own, so the dashboard reports exactly what a
+/// terminal command on this machine would use (a local path is not a secret).
+#[cfg(unix)]
+fn agent_paths(agent: &str) -> serde_json::Value {
+    // The same marker as the UI expects: "default", or the variable that moved it.
+    let variable = config_source(agent);
+    let source = if variable == "default" { variable.to_string() } else { format!("env:{variable}") };
+    let entries: [(&str, Result<PathBuf>); 4] = [
+        ("config", crate::agent_dir(agent, None)),
+        ("settings", crate::agent_settings(agent, None)),
+        ("mcp", crate::mcp_file(agent)),
+        ("instructions", crate::skill_file(agent, None).map(|(file, _)| file)),
+    ];
+    let mut out = serde_json::Map::new();
+    for (kind, path) in entries {
+        let entry = match path {
+            Ok(path) => serde_json::json!({ "path": path.display().to_string(), "source": source }),
+            Err(e) => serde_json::json!({ "error": format!("{e:#}"), "source": source }),
+        };
+        out.insert(kind.to_string(), entry);
+    }
+    serde_json::Value::Object(out)
+}
+
+/// The variable that moved this agent's config folder, if one did: the agent's own
+/// config variable, or `XDG_CONFIG_HOME` where it follows it (OpenCode).
+#[cfg(unix)]
+fn config_source(agent: &str) -> &'static str {
+    let Some(spec) = crate::agents::spec(agent) else { return "default" };
+    if std::env::var_os(spec.config_env).is_some() {
+        return spec.config_env;
+    }
+    if spec.xdg_subdir.is_some() && std::env::var_os("XDG_CONFIG_HOME").is_some() {
+        return "XDG_CONFIG_HOME";
+    }
+    "default"
 }
 
 /// The tail of the denial log the hooks write, newest first. Each line was already
@@ -1569,6 +1732,15 @@ mod tests {
             exchange_failures: Mutex::new(0),
             idle: Duration::from_secs(900),
             max: Duration::from_secs(8 * 3600),
+        }
+    }
+
+    #[test]
+    fn hosts_are_validated_deduped_and_kept_in_order() {
+        let hosts = clean_hosts(&["github.com".into(), "github.com".into(), "registry.npmjs.org".into()]).unwrap();
+        assert_eq!(hosts, ["github.com", "registry.npmjs.org"]);
+        for bad in ["", "GitHub.com", "https://github.com", "github.com/api", "github.com:443", "github.com 443"] {
+            assert!(clean_hosts(&[bad.into()]).is_err(), "{bad:?} was accepted");
         }
     }
 

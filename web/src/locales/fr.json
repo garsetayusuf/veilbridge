@@ -182,7 +182,8 @@
     "serviceInstalled": "Service de démarrage installé.",
     "serviceRemoved": "Service de démarrage retiré.",
     "snippetSaved": "Extrait \"{{name}}\" enregistré.",
-    "agentSaved": "Enregistré pour {{agent}}. Redémarrez l’agent pour l’appliquer."
+    "agentSaved": "Enregistré pour {{agent}}. Redémarrez l’agent pour l’appliquer.",
+    "policySaved": "Politique enregistrée."
   },
   "settings": {
     "account": "Compte",
@@ -247,7 +248,10 @@
     "mcp": "Serveur MCP",
     "instructions": "Instructions",
     "add": "Ajouter",
-    "remove": "Retirer"
+    "remove": "Retirer",
+    "folders": "Dossiers",
+    "envFolders": "Certains dossiers viennent de variables d'environnement définies dans ce terminal.",
+    "fromEnv": "Défini par {{variable}}"
   },
   "overview": {
     "agentsProtected": "Agents protégés",
@@ -521,7 +525,27 @@
     "sourceProject": "projet",
     "sourceUser": "utilisateur",
     "sourceManaged": "géré",
-    "sourceDefault": "défaut"
+    "sourceDefault": "défaut",
+    "settingsHeading": "Mode strict et hôtes autorisés",
+    "strictTitle": "Mode strict",
+    "strictHelp": "À quel point le lanceur insiste sur une exécution scellée : désactivé, préféré ou obligatoire.",
+    "strictOff": "Désactivé",
+    "strictPreferred": "Préféré",
+    "strictRequired": "Obligatoire",
+    "hostsTitle": "Hôtes autorisés",
+    "hostsHelp": "Le trafic sortant est limité à ces hôtes. Noms d'hôte en minuscules uniquement : sans schéma, chemin ni port.",
+    "hostsEmpty": "Aucun hôte listé : les hôtes sortants par défaut de l'agent s'appliquent.",
+    "hostPlaceholder": "github.com",
+    "hostInvalid": "Saisissez un nom d'hôte en minuscules, comme github.com.",
+    "addHost": "Ajouter l'hôte",
+    "removeHost": "Retirer {{host}}",
+    "managedBadge": "géré",
+    "managedNote": "Un fichier de politique géré le définit : il ne peut pas être modifié ici.",
+    "saveChanges": "Enregistrer les modifications",
+    "confirmTitle": "Confirmez avec votre mot de passe",
+    "confirmBody": "Modifier la politique exige à nouveau votre mot de passe.",
+    "confirmPassword": "Mot de passe",
+    "confirmWrongPassword": "Ce mot de passe n'est pas correct."
   },
   "sessions": {
     "loading": "sessions",

@@ -33,6 +33,20 @@ fn start_dashboard(home: &Path) -> Dashboard {
 }
 
 fn start_dashboard_with(home: &Path, envs: &[(&str, &str)]) -> Dashboard {
+    start_dashboard_env(home, envs, &[])
+}
+
+/// Start with the agent folder variables removed first, for a test that must not see
+/// whatever the outer environment has set; `envs` are applied after.
+fn start_dashboard_clean(home: &Path, envs: &[(&str, &str)]) -> Dashboard {
+    start_dashboard_env(
+        home,
+        envs,
+        &["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "COPILOT_HOME", "CURSOR_CONFIG_DIR", "OPENCODE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME"],
+    )
+}
+
+fn start_dashboard_env(home: &Path, envs: &[(&str, &str)], remove: &[&str]) -> Dashboard {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_veilbridge"));
     cmd.arg("--home")
         .arg(home)
@@ -40,6 +54,9 @@ fn start_dashboard_with(home: &Path, envs: &[(&str, &str)]) -> Dashboard {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    for name in remove {
+        cmd.env_remove(name);
+    }
     for (name, value) in envs {
         cmd.env(name, value);
     }
@@ -969,6 +986,165 @@ fn a_policy_layer_setting_owns_restore_in_responses_and_blocks_dashboard_writes(
 }
 
 #[test]
+fn policy_settings_round_trip_and_stay_private() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let auth = bearer(&dashboard.token);
+    let file = home.join("policy.toml");
+    let get = || request(dashboard.port, "/api/policy-settings", &[("authorization", &auth)]);
+    let put = |body: serde_json::Value| put_json(dashboard.port, "/api/policy-settings", &body.to_string(), &[("authorization", &auth)]);
+    // The defaults, editable, with nothing on disk.
+    let (status, body) = get();
+    assert_eq!(status, 200);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((v["strict"]["value"].as_str(), v["strict"]["source"].as_str(), v["strict"]["editable"].as_bool()), (Some("off"), Some("default"), Some(true)), "{body}");
+    assert_eq!((v["egress_allow"]["value"].clone(), v["egress_allow"]["editable"].as_bool()), (serde_json::json!([]), Some(true)), "{body}");
+    // No account yet: the write is refused before anything is written.
+    let (status, _, body) = put(serde_json::json!({ "strict": "preferred", "password": "whatever" }));
+    assert_eq!(status, 409, "{body}");
+    assert!(!file.exists());
+    let (status, _, body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{body}");
+    // A body with no key, an unknown strict value, a bad host: all refused, nothing written.
+    for bad in [
+        serde_json::json!({ "password": "correct horse battery" }),
+        serde_json::json!({ "strict": "always", "password": "correct horse battery" }),
+        serde_json::json!({ "egress_allow": ["https://github.com"], "password": "correct horse battery" }),
+        serde_json::json!({ "egress_allow": [""], "password": "correct horse battery" }),
+    ] {
+        let (status, _, body) = put(bad.clone());
+        assert_eq!(status, 400, "{bad}: {body}");
+        assert!(!file.exists(), "{bad} wrote the file");
+    }
+    // The wrong password is a 401 with one message, and writes nothing.
+    let (status, _, body) = put(serde_json::json!({ "strict": "required", "password": "wrong password" }));
+    assert_eq!(status, 401, "{body}");
+    assert!(body.contains("invalid password"), "{body}");
+    assert!(!file.exists());
+    // The right password writes both keys, privately, deduped in order.
+    let (status, _, body) = put(serde_json::json!({ "strict": "required", "egress_allow": ["github.com", "github.com", "registry.npmjs.org"], "password": "correct horse battery" }));
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((v["strict"]["value"].as_str(), v["strict"]["source"].as_str()), (Some("required"), Some("user")), "{body}");
+    assert_eq!(v["egress_allow"]["value"], serde_json::json!(["github.com", "registry.npmjs.org"]), "{body}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    // Another key in the file survives the next write.
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{text}[classes]\nFOO = \"redact\"\n")).unwrap();
+    let (status, _, _) = put(serde_json::json!({ "strict": "off", "password": "correct horse battery" }));
+    assert_eq!(status, 200);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("FOO = \"redact\""), "{text}");
+    assert!(text.contains("strict = \"off\""), "{text}");
+    assert!(text.contains("registry.npmjs.org"), "the untouched key must stay: {text}");
+    assert!(!text.contains("correct horse battery"), "the password must never be stored: {text}");
+    // The edited file still parses as the loader reads it: strict stays a root key.
+    let (_, body) = get();
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["strict"]["value"].as_str(), Some("off"), "{body}");
+    assert!(v["errors"].as_array().unwrap().is_empty(), "{body}");
+    // Even when a table comes first in the file, a new root key is not swallowed by it.
+    std::fs::write(&file, "[classes]\nFOO = \"redact\"\n").unwrap();
+    let (status, _, body) = put(serde_json::json!({ "strict": "preferred", "egress_allow": ["github.com"], "password": "correct horse battery" }));
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["strict"]["value"].as_str(), Some("preferred"), "{body}");
+    assert!(v["errors"].as_array().unwrap().is_empty(), "{body}");
+    // An empty allowlist is a real value, not "leave it".
+    let (status, _, body) = put(serde_json::json!({ "egress_allow": [], "password": "correct horse battery" }));
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["egress_allow"]["value"], serde_json::json!([]), "{body}");
+}
+
+#[test]
+fn policy_settings_writes_need_a_same_origin_session_csrf_and_the_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dashboard = start_dashboard(&home);
+    let (status, headers, body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{body}");
+    let cookie = format!("vb_session={}", session_cookie(&headers).unwrap());
+    let csrf = csrf_of(&body);
+    let origin = format!("http://127.0.0.1:{}", dashboard.port);
+    let file = home.join("policy.toml");
+    let policy = serde_json::json!({ "strict": "preferred", "password": "correct horse battery" }).to_string();
+    // No credential at all.
+    let (status, _, _) = put_json(dashboard.port, "/api/policy-settings", &policy, &[]);
+    assert_eq!(status, 401);
+    // Another site's page.
+    let (status, _, body) = put_json(dashboard.port, "/api/policy-settings", &policy, &[("cookie", &cookie), ("origin", "https://evil.example"), ("x-vb-csrf", &csrf)]);
+    assert_eq!(status, 403, "{body}");
+    assert!(body.contains("cross-origin request refused"), "{body}");
+    // No Origin, but a cross-site Sec-Fetch-Site.
+    let (status, _, _) = put_json(dashboard.port, "/api/policy-settings", &policy, &[("cookie", &cookie), ("sec-fetch-site", "cross-site"), ("x-vb-csrf", &csrf)]);
+    assert_eq!(status, 403);
+    // Our own origin, but no CSRF token (or a wrong one).
+    let (status, _, body) = put_json(dashboard.port, "/api/policy-settings", &policy, &[("cookie", &cookie), ("origin", &origin)]);
+    assert_eq!(status, 403, "{body}");
+    let (status, _, _) = put_json(dashboard.port, "/api/policy-settings", &policy, &[("cookie", &cookie), ("origin", &origin), ("x-vb-csrf", &"0".repeat(64))]);
+    assert_eq!(status, 403);
+    assert!(!file.exists(), "a refused write must not create the file");
+    // All the signals, but the wrong password still stops it.
+    let wrong = serde_json::json!({ "strict": "preferred", "password": "nope nope nope" }).to_string();
+    let (status, _, body) = put_json(dashboard.port, "/api/policy-settings", &wrong, &[("cookie", &cookie), ("origin", &origin), ("x-vb-csrf", &csrf)]);
+    assert_eq!(status, 401, "{body}");
+    assert!(!file.exists());
+    // The full, right request goes through.
+    let (status, _, body) = put_json(dashboard.port, "/api/policy-settings", &policy, &[("cookie", &cookie), ("origin", &origin), ("x-vb-csrf", &csrf)]);
+    assert_eq!(status, 200, "{body}");
+    assert!(std::fs::read_to_string(&file).unwrap().contains("strict = \"preferred\""));
+}
+
+#[test]
+fn a_managed_policy_file_locks_the_settings_the_dashboard_may_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let managed = dir.path().join("managed");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&managed).unwrap();
+    std::fs::write(managed.join("10-strict.toml"), "strict = \"required\"\n").unwrap();
+    let dashboard = start_dashboard_with(&home, &[("VEILBRIDGE_POLICY_DIR", managed.to_str().unwrap())]);
+    let auth = bearer(&dashboard.token);
+    let (status, _, body) = setup_account(&dashboard, "Ada", "ada@example.com", "correct horse battery");
+    assert_eq!(status, 201, "{body}");
+    let get = || {
+        let (_, body) = request(dashboard.port, "/api/policy-settings", &[("authorization", &auth)]);
+        serde_json::from_str::<serde_json::Value>(&body).unwrap()
+    };
+    let put = |body: serde_json::Value| put_json(dashboard.port, "/api/policy-settings", &body.to_string(), &[("authorization", &auth)]);
+    // The managed value wins and is shown as managed, not editable.
+    let v = get();
+    assert_eq!((v["strict"]["value"].as_str(), v["strict"]["source"].as_str(), v["strict"]["editable"].as_bool()), (Some("required"), Some("managed"), Some(false)), "{v}");
+    assert_eq!(v["egress_allow"]["editable"].as_bool(), Some(true), "{v}");
+    let file = home.join("policy.toml");
+    let (status, _, body) = put(serde_json::json!({ "strict": "off", "password": "correct horse battery" }));
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("managed"), "{body}");
+    assert!(!file.exists(), "a refused write must not create the file");
+    // The other key is still editable.
+    let (status, _, body) = put(serde_json::json!({ "egress_allow": ["github.com"], "password": "correct horse battery" }));
+    assert_eq!(status, 200, "{body}");
+    assert!(std::fs::read_to_string(&file).unwrap().contains("github.com"));
+    // A broken managed file makes the whole view untrusted and uneditable.
+    std::fs::write(managed.join("20-bad.toml"), "strict = \"sometimes\"\n").unwrap();
+    let v = get();
+    assert!(!v["errors"].as_array().unwrap().is_empty(), "{v}");
+    assert_eq!((v["strict"]["editable"].as_bool(), v["egress_allow"]["editable"].as_bool()), (Some(false), Some(false)), "{v}");
+    let (status, _, body) = put(serde_json::json!({ "egress_allow": ["example.com"], "password": "correct horse battery" }));
+    assert_eq!(status, 409, "{body}");
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("example.com"));
+}
+
+#[test]
 fn cookie_writes_need_a_same_origin_signal_but_bearer_writes_do_not() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
@@ -1095,6 +1271,66 @@ fn agents_report_whether_the_mcp_server_is_registered() {
     let (_, body) = request(dashboard.port, "/api/agents", &[("authorization", &auth)]);
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(mcp_of(&v, "codex"), Some(false), "{body}");
+}
+
+#[test]
+fn agents_report_their_folders_and_whether_an_env_var_moved_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let user_home = dir.path().join("user");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&user_home).unwrap();
+    let paths_of = |v: &serde_json::Value, agent: &str| v["agents"].as_array().unwrap().iter().find(|a| a["agent"] == agent).unwrap()["paths"].clone();
+    let all = |dashboard: &Dashboard| -> serde_json::Value {
+        let auth = bearer(&dashboard.token);
+        let (status, body) = request(dashboard.port, "/api/agents", &[("authorization", &auth)]);
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str(&body).unwrap()
+    };
+
+    // A plain environment: every path is the default under the (temp) HOME.
+    let plain = start_dashboard_clean(&home, &[("HOME", user_home.to_str().unwrap())]);
+    let v = all(&plain);
+    let claude = paths_of(&v, "claude-code");
+    assert_eq!(claude["config"]["path"], user_home.join(".claude").display().to_string(), "{claude}");
+    assert_eq!(claude["settings"]["path"], user_home.join(".claude/settings.json").display().to_string(), "{claude}");
+    assert_eq!(claude["mcp"]["path"], user_home.join(".claude.json").display().to_string(), "{claude}");
+    assert_eq!(claude["instructions"]["path"], user_home.join(".claude/skills/veilbridge/SKILL.md").display().to_string(), "{claude}");
+    for kind in ["config", "settings", "mcp", "instructions"] {
+        assert_eq!(claude[kind]["source"], "default", "{kind}: {claude}");
+    }
+    assert_eq!(paths_of(&v, "codex")["config"]["path"], user_home.join(".codex").display().to_string());
+    // Every agent answers all four kinds with an absolute path.
+    for agent in v["agents"].as_array().unwrap() {
+        for kind in ["config", "settings", "mcp", "instructions"] {
+            let path = agent["paths"][kind]["path"].as_str().unwrap_or_else(|| panic!("{} {kind}: {agent}", agent["agent"]));
+            assert!(path.starts_with('/'), "{} {kind}: {path}", agent["agent"]);
+        }
+    }
+
+    // The variable moves the folder exactly as it would for a terminal command, and the
+    // entry says where it came from.
+    let cfg = dir.path().join("cfg");
+    let xdg = dir.path().join("xdg");
+    let custom = start_dashboard_clean(
+        &home,
+        &[("HOME", user_home.to_str().unwrap()), ("CLAUDE_CONFIG_DIR", cfg.to_str().unwrap()), ("XDG_CONFIG_HOME", xdg.to_str().unwrap())],
+    );
+    let v = all(&custom);
+    let claude = paths_of(&v, "claude-code");
+    assert_eq!(claude["config"]["path"], cfg.display().to_string(), "{claude}");
+    assert_eq!(claude["settings"]["path"], cfg.join("settings.json").display().to_string(), "{claude}");
+    assert_eq!(claude["mcp"]["path"], cfg.join(".claude.json").display().to_string(), "{claude}");
+    assert_eq!(claude["instructions"]["path"], cfg.join("skills/veilbridge/SKILL.md").display().to_string(), "{claude}");
+    for kind in ["config", "settings", "mcp", "instructions"] {
+        assert_eq!(claude[kind]["source"], "env:CLAUDE_CONFIG_DIR", "{kind}: {claude}");
+    }
+    // OpenCode follows XDG_CONFIG_HOME, and the entry names that variable.
+    let opencode = paths_of(&v, "opencode");
+    assert_eq!(opencode["config"]["path"], xdg.join("opencode").display().to_string(), "{opencode}");
+    assert_eq!(opencode["config"]["source"], "env:XDG_CONFIG_HOME", "{opencode}");
+    // A variable another agent reads moves only that agent.
+    assert_eq!(paths_of(&v, "codex")["config"]["source"], "default");
 }
 
 #[test]

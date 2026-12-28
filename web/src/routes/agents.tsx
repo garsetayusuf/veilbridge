@@ -13,7 +13,7 @@ import { Card } from '@/components/ui/card'
 import { Dialog } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { ApiError, getAgents, installHooks, repairHooks, setInstructions, setMcp, uninstallHooks, type AgentEntry } from '@/lib/api'
+import { ApiError, getAgents, installHooks, repairHooks, setInstructions, setMcp, uninstallHooks, type AgentEntry, type AgentPath } from '@/lib/api'
 import { toastError, toastMessage } from '@/lib/toast'
 import i18n from '@/lib/i18n'
 
@@ -33,6 +33,7 @@ function AgentsPage() {
   })
 
   const agents = query.data?.agents ?? []
+  const envMoved = agents.some((agent) => Object.values(agent.paths ?? {}).some((entry) => entry.source?.startsWith('env:')))
 
   return (
     <div className="space-y-6">
@@ -44,6 +45,8 @@ function AgentsPage() {
           <code className="font-mono text-[13px]">sudo veilbridge hooks install &lt;agent&gt; --managed</code>
         </Alert>
       ) : null}
+
+      {envMoved ? <p className="text-[13px] text-muted-foreground">{i18n.t('agents.envFolders')}</p> : null}
 
       <Card className="overflow-hidden">
         {query.isPending ? (
@@ -62,10 +65,11 @@ function AgentsPage() {
             }
           />
         ) : (
-          <Table className="min-w-[960px]">
+          <Table className="min-w-[1120px]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>{i18n.t('agents.agent')}</TableHead>
+                <TableHead className={headClass}>{i18n.t('agents.folders')}</TableHead>
                 <TableHead className={headClass}>{i18n.t('agents.layer')}</TableHead>
                 <TableHead className={headClass}>{i18n.t('agents.problems')}</TableHead>
                 <TableHead className={headClass}>{i18n.t('agents.actions')}</TableHead>
@@ -93,6 +97,9 @@ function AgentRow({ agent }: { agent: AgentEntry }) {
   return (
     <TableRow className="group hover:bg-surface-raised">
       <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-[13px] group-hover:bg-surface-raised">{agent.agent}</TableCell>
+      <TableCell className="px-4 whitespace-normal">
+        <AgentPaths paths={agent.paths} />
+      </TableCell>
       <TableCell className="px-4">
         <StatusBadge tone={layer.tone}>{layer.label}</StatusBadge>
       </TableCell>
@@ -261,6 +268,29 @@ function AgentActions({ agent }: { agent: AgentEntry }) {
         {i18n.t('agents.removeAsRoot')}{' '}
         <code className="font-mono text-xs text-foreground">sudo veilbridge hooks uninstall {agent.agent} --managed</code>
       </p>
+    </div>
+  )
+}
+
+const pathOrder = ['config', 'settings', 'mcp', 'instructions'] as const
+
+/**
+ * The folders and files one agent uses, as one truncated mono line: the full list stays
+ * in the DOM (and in the tooltip), so a narrow column hides nothing from a screen reader.
+ */
+function AgentPaths({ paths }: { paths?: AgentEntry['paths'] }) {
+  if (!paths) return null
+  const entries = pathOrder.map((kind) => paths[kind]).filter((entry): entry is AgentPath => Boolean(entry))
+  if (entries.length === 0) return null
+  const lines = entries.map((entry) => entry.path ?? entry.error ?? '').filter(Boolean)
+  const variable = entries.find((entry) => entry.source?.startsWith('env:'))?.source?.slice('env:'.length)
+
+  return (
+    <div className="max-w-[300px] space-y-1">
+      <p className="truncate font-mono text-xs text-muted-foreground" title={lines.join('\n')}>
+        {lines.join(' · ')}
+      </p>
+      {variable ? <p className="text-[11px] text-muted-foreground">{i18n.t('agents.fromEnv', { variable })}</p> : null}
     </div>
   )
 }

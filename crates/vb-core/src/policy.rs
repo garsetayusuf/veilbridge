@@ -602,7 +602,7 @@ fn valid_provider(p: &str) -> bool {
 }
 
 /// A hostname as the egress allow list takes it: lowercase, no scheme, path, port or space.
-fn valid_host(h: &str) -> bool {
+pub fn valid_host(h: &str) -> bool {
     !h.is_empty()
         && h == h.to_ascii_lowercase()
         && !h.contains("://")

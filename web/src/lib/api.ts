@@ -133,6 +133,16 @@ export interface HookUninstallResponse {
   removed: boolean
 }
 
+/** One folder or file an agent uses, and where its location came from. */
+export interface AgentPath {
+  /** Absolute path; absent when the helper could not resolve it. */
+  path?: string
+  /** default, or env:<VARIABLE> when an environment variable moved it. */
+  source?: string
+  /** Why the path could not be resolved. */
+  error?: string
+}
+
 export interface AgentEntry {
   agent: string
   layer: 'managed' | 'user' | null
@@ -141,6 +151,8 @@ export interface AgentEntry {
   mcp?: boolean
   /** Whether the agent's instructions are in place; newer daemons report it. */
   instructions?: boolean
+  /** The folders and files it uses, by kind: config, settings, mcp, instructions. */
+  paths?: Record<string, AgentPath>
 }
 
 export interface AgentsResponse {
@@ -412,6 +424,34 @@ export const decideApproval = (id: number, approve: boolean): Promise<ApprovalDa
 export const getDisplayPolicy = (): Promise<DisplayPolicy> => getJson<DisplayPolicy>('/api/display-policy')
 export const updateDisplayPolicy = (restore: RestoreInResponses): Promise<void> =>
   writeJson<void>('PUT', '/api/display-policy', { restore_in_responses: restore })
+
+export type StrictMode = 'off' | 'preferred' | 'required'
+
+/** One editable policy key: its effective value, where it came from and whether it may be changed here. */
+export interface PolicyKeyView<T> {
+  value: T
+  /** default, user or managed */
+  source: string
+  /** False when a managed layer sets the key or the policy has errors. */
+  editable: boolean
+}
+
+export interface PolicySettings {
+  strict: PolicyKeyView<StrictMode>
+  egress_allow: PolicyKeyView<string[]>
+  errors: string[]
+}
+
+export interface PolicySettingsInput {
+  strict?: StrictMode
+  egress_allow?: string[]
+  /** A fresh confirmation of the account's password: every policy write needs one. */
+  password: string
+}
+
+export const getPolicySettings = (): Promise<PolicySettings> => getJson<PolicySettings>('/api/policy-settings')
+export const updatePolicySettings = (input: PolicySettingsInput): Promise<PolicySettings> =>
+  writeJson<PolicySettings>('PUT', '/api/policy-settings', input)
 
 export const scanText = (text: string): Promise<ScanResponse> => writeJson<ScanResponse>('POST', '/api/scan', { text })
 export const sanitizeText = (text: string, session?: string): Promise<SanitizeResponse> =>

@@ -182,7 +182,8 @@
     "serviceInstalled": "Boot service installed.",
     "serviceRemoved": "Boot service removed.",
     "snippetSaved": "Snippet \"{{name}}\" saved.",
-    "agentSaved": "Saved for {{agent}}. Restart the agent to apply it."
+    "agentSaved": "Saved for {{agent}}. Restart the agent to apply it.",
+    "policySaved": "Policy saved."
   },
   "settings": {
     "account": "Account",
@@ -247,7 +248,10 @@
     "mcp": "MCP server",
     "instructions": "Instructions",
     "add": "Add",
-    "remove": "Remove"
+    "remove": "Remove",
+    "folders": "Folders",
+    "envFolders": "Some folders come from environment variables set in this terminal.",
+    "fromEnv": "Set by {{variable}}"
   },
   "overview": {
     "agentsProtected": "Agents protected",
@@ -521,7 +525,27 @@
     "sourceProject": "project",
     "sourceUser": "user",
     "sourceManaged": "managed",
-    "sourceDefault": "default"
+    "sourceDefault": "default",
+    "settingsHeading": "Strict mode and allowed hosts",
+    "strictTitle": "Strict mode",
+    "strictHelp": "How hard the launcher pushes for a sealed run: off, preferred or required.",
+    "strictOff": "Off",
+    "strictPreferred": "Preferred",
+    "strictRequired": "Required",
+    "hostsTitle": "Allowed hosts",
+    "hostsHelp": "Outbound traffic is limited to these hosts. Lowercase hostnames only - no scheme, path or port.",
+    "hostsEmpty": "No hosts listed: the agent's default egress hosts apply.",
+    "hostPlaceholder": "github.com",
+    "hostInvalid": "Enter a lowercase hostname, like github.com.",
+    "addHost": "Add host",
+    "removeHost": "Remove {{host}}",
+    "managedBadge": "managed",
+    "managedNote": "A managed policy file sets this, so it cannot be changed here.",
+    "saveChanges": "Save changes",
+    "confirmTitle": "Confirm with your password",
+    "confirmBody": "Changing the policy needs your password again.",
+    "confirmPassword": "Password",
+    "confirmWrongPassword": "That password is not correct."
   },
   "sessions": {
     "loading": "sessions",

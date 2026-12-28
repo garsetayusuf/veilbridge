@@ -182,7 +182,8 @@
     "serviceInstalled": "Startdienst installiert.",
     "serviceRemoved": "Startdienst entfernt.",
     "snippetSaved": "Schnipsel \"{{name}}\" gespeichert.",
-    "agentSaved": "Für {{agent}} gespeichert. Starte den Agenten neu, damit es wirkt."
+    "agentSaved": "Für {{agent}} gespeichert. Starte den Agenten neu, damit es wirkt.",
+    "policySaved": "Richtlinie gespeichert."
   },
   "settings": {
     "account": "Konto",
@@ -247,7 +248,10 @@
     "mcp": "MCP-Server",
     "instructions": "Anweisungen",
     "add": "Hinzufügen",
-    "remove": "Entfernen"
+    "remove": "Entfernen",
+    "folders": "Ordner",
+    "envFolders": "Einige Ordner stammen aus Umgebungsvariablen, die in diesem Terminal gesetzt sind.",
+    "fromEnv": "Gesetzt durch {{variable}}"
   },
   "overview": {
     "agentsProtected": "Geschützte Agenten",
@@ -521,7 +525,27 @@
     "sourceProject": "Projekt",
     "sourceUser": "Benutzer",
     "sourceManaged": "verwaltet",
-    "sourceDefault": "Standard"
+    "sourceDefault": "Standard",
+    "settingsHeading": "Strikter Modus und erlaubte Hosts",
+    "strictTitle": "Strikter Modus",
+    "strictHelp": "Wie sehr der Launcher auf einen versiegelten Lauf drängt: aus, bevorzugt oder erforderlich.",
+    "strictOff": "Aus",
+    "strictPreferred": "Bevorzugt",
+    "strictRequired": "Erforderlich",
+    "hostsTitle": "Erlaubte Hosts",
+    "hostsHelp": "Ausgehender Verkehr ist auf diese Hosts beschränkt. Nur Hostnamen in Kleinschreibung - kein Schema, Pfad oder Port.",
+    "hostsEmpty": "Keine Hosts eingetragen: Die Standard-Hosts des Agenten gelten.",
+    "hostPlaceholder": "github.com",
+    "hostInvalid": "Gib einen Hostnamen in Kleinschreibung ein, z. B. github.com.",
+    "addHost": "Host hinzufügen",
+    "removeHost": "{{host}} entfernen",
+    "managedBadge": "verwaltet",
+    "managedNote": "Eine verwaltete Richtliniendatei setzt dies; hier kann es nicht geändert werden.",
+    "saveChanges": "Änderungen speichern",
+    "confirmTitle": "Mit deinem Passwort bestätigen",
+    "confirmBody": "Das Ändern der Richtlinie erfordert dein Passwort erneut.",
+    "confirmPassword": "Passwort",
+    "confirmWrongPassword": "Dieses Passwort ist nicht korrekt."
   },
   "sessions": {
     "loading": "Sitzungen",

@@ -182,7 +182,8 @@
     "serviceInstalled": "起動サービスをインストールしました。",
     "serviceRemoved": "起動サービスを削除しました。",
     "snippetSaved": "スニペット \"{{name}}\" を保存しました。",
-    "agentSaved": "{{agent}} に保存しました。反映するにはエージェントを再起動してください。"
+    "agentSaved": "{{agent}} に保存しました。反映するにはエージェントを再起動してください。",
+    "policySaved": "ポリシーを保存しました。"
   },
   "settings": {
     "account": "アカウント",
@@ -247,7 +248,10 @@
     "mcp": "MCPサーバー",
     "instructions": "指示ファイル",
     "add": "追加",
-    "remove": "削除"
+    "remove": "削除",
+    "folders": "フォルダー",
+    "envFolders": "一部のフォルダーはこのターミナルで設定された環境変数に由来します。",
+    "fromEnv": "{{variable}} により設定"
   },
   "overview": {
     "agentsProtected": "保護済みエージェント",
@@ -521,7 +525,27 @@
     "sourceProject": "プロジェクト",
     "sourceUser": "ユーザー",
     "sourceManaged": "管理",
-    "sourceDefault": "既定"
+    "sourceDefault": "既定",
+    "settingsHeading": "厳格モードと許可ホスト",
+    "strictTitle": "厳格モード",
+    "strictHelp": "ランチャーが封印された実行をどれだけ求めるか: オフ、推奨、必須。",
+    "strictOff": "オフ",
+    "strictPreferred": "推奨",
+    "strictRequired": "必須",
+    "hostsTitle": "許可ホスト",
+    "hostsHelp": "外向き通信はこれらのホストに限定されます。小文字のホスト名のみ - スキーム、パス、ポートは不可。",
+    "hostsEmpty": "ホストの登録なし: エージェントの既定の外向きホストが適用されます。",
+    "hostPlaceholder": "github.com",
+    "hostInvalid": "github.com のような小文字のホスト名を入力してください。",
+    "addHost": "ホストを追加",
+    "removeHost": "{{host}} を削除",
+    "managedBadge": "管理",
+    "managedNote": "管理ポリシーファイルで設定されているため、ここでは変更できません。",
+    "saveChanges": "変更を保存",
+    "confirmTitle": "パスワードで確認",
+    "confirmBody": "ポリシーの変更にはパスワードが再度必要です。",
+    "confirmPassword": "パスワード",
+    "confirmWrongPassword": "そのパスワードは正しくありません。"
   },
   "sessions": {
     "loading": "セッション",

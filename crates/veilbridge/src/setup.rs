@@ -45,7 +45,7 @@ pub(crate) fn menu() -> ExitCode {
             "" | "q" => return ExitCode::SUCCESS,
             "?" => ui::say("veilbridge --help\n"),
             "1" => {
-                let _ = setup(&home, None, false, false, None);
+                let _ = setup(&home, false);
                 menu_again();
             }
             "2" => {
@@ -285,13 +285,12 @@ fn setup_commands(agents: &[String], no_service: bool, import: Option<&Path>) ->
 }
 
 #[cfg(unix)]
-pub(crate) fn setup(home: &Path, agents_arg: Option<String>, yes: bool, no_service: bool, import: Option<PathBuf>) -> Result<ExitCode> {
-    let mut no_service = no_service;
-    let mut import = import;
-    let mut requested: Vec<String> = match &agents_arg {
-        Some(list) => list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect(),
-        None => detected_agents(),
-    };
+pub(crate) fn setup(home: &Path, yes: bool) -> Result<ExitCode> {
+    // The wizard asks about the boot service and an import; --yes takes the defaults
+    // (install the service, import nothing).
+    let mut no_service = false;
+    let mut import: Option<PathBuf> = None;
+    let mut requested: Vec<String> = detected_agents();
     if !yes && !ui::interactive() {
         let mut plan = Vec::new();
         for raw in &requested {
@@ -312,31 +311,15 @@ pub(crate) fn setup(home: &Path, agents_arg: Option<String>, yes: bool, no_servi
     // The one handler: it reports what was changed if the user interrupts a prompt.
     ui::install_interrupt_handler();
     if !yes {
-        if agents_arg.is_none() {
-            let detected: Vec<bool> = agents::AGENTS.iter().map(|s| doctor::which(&crate::launch::target(s.id).program).is_some()).collect();
-            let ids: Vec<&str> = agents::AGENTS.iter().map(|s| s.id).collect();
-            match ui::select_agents(&ids, &detected) {
-                Some(list) => requested = list,
-                // EOF on the terminal: stop without changing anything.
-                None => {
-                    println!("Nothing was changed.");
-                    return Ok(ExitCode::SUCCESS);
-                }
+        let detected: Vec<bool> = agents::AGENTS.iter().map(|s| doctor::which(&crate::launch::target(s.id).program).is_some()).collect();
+        let ids: Vec<&str> = agents::AGENTS.iter().map(|s| s.id).collect();
+        match ui::select_agents(&ids, &detected) {
+            Some(list) => requested = list,
+            // EOF on the terminal: stop without changing anything.
+            None => {
+                println!("Nothing was changed.");
+                return Ok(ExitCode::SUCCESS);
             }
-        } else {
-            // Explicit agents are resolved before the plan, so a typo fails the whole command.
-            let mut resolved = Vec::new();
-            for raw in &requested {
-                match agents::resolve_for("hooks", raw, &[]) {
-                    Ok(agent) => resolved.push(agent),
-                    Err(e) => {
-                        eprintln!("veilbridge: {e}.");
-                        eprintln!("fix: veilbridge setup --yes");
-                        return Ok(ExitCode::from(2));
-                    }
-                }
-            }
-            requested = resolved;
         }
         // Only ask about the boot service when there is something to install.
         let service_current = boot_service_current(home)?;
@@ -491,6 +474,6 @@ pub(crate) fn setup(home: &Path, agents_arg: Option<String>, yes: bool, no_servi
 }
 
 #[cfg(not(unix))]
-pub(crate) fn setup(_home: &Path, _agents: Option<String>, _yes: bool, _no_service: bool, _import: Option<PathBuf>) -> Result<ExitCode> {
+pub(crate) fn setup(_home: &Path, _yes: bool) -> Result<ExitCode> {
     bail!("setup is only available on macOS and Linux for now")
 }

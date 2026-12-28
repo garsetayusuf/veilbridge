@@ -13,16 +13,37 @@ Quick start:
   veilbridge run claude-code
 ";
 
-/// The command groups shown after the options by `--help`. The
-/// hidden `hook` command (agents run it) is left out on purpose. Kept in sync with the
-/// enum by `grouped_help_lists_every_command`.
+/// The command groups and the environment variables shown after the options by
+/// `--help`. The hidden `hook` command (agents run it) is left out on purpose. Kept in
+/// sync with the enum by `grouped_help_lists_every_command`.
 pub(crate) const HELP_FOOTER: &str = "\
 Commands (each has its own --help; `veilbridge help <command>` prints it):
   Start:      setup, status, doctor
   Use:        run, shell, secret, approvals
   Agents:     agent
   Tools:      scan, sanitize, scrub, display, exec
-  System:     serve, service, dashboard, update, uninstall";
+  System:     serve, service, dashboard, update, uninstall
+
+Environment (read by the CLI):
+  HOME, USERPROFILE               your home folder: agent settings and the default ~/.veilbridge
+  VEILBRIDGE_HOME                 the daemon's folder, like --home
+  VEILBRIDGE_SESSION              the session `exec` resolves aliases for, and the one `run` sets
+  VEILBRIDGE_SYSTEM_DIR           the system-wide hooks and policy folder (the --managed default)
+  VEILBRIDGE_MANAGED_DIR          where the managed hook program and wrappers live
+  VEILBRIDGE_SERVICE_DIR          where the boot service file goes
+  VEILBRIDGE_SERVICE_NO_ACTIVATE  =1: write the service file without telling systemd or launchd
+  VEILBRIDGE_GATEWAY_UPSTREAM_ANTHROPIC,
+  VEILBRIDGE_GATEWAY_UPSTREAM_OPENAI,
+  VEILBRIDGE_GATEWAY_UPSTREAM_GOOGLE
+                                 the gateway's upstream base URLs
+  VEILBRIDGE_BASE_URL             the releases URL `update` reads
+  VEILBRIDGE_VERSION              the release tag `update` installs
+  VEILBRIDGE_OPENCODE_MAJOR       the OpenCode layout to assume: 1 or 2
+  XDG_CONFIG_HOME                where OpenCode's config folder lives, when set
+  CLAUDE_CONFIG_DIR, CODEX_HOME, GEMINI_CLI_HOME, COPILOT_HOME, CURSOR_CONFIG_DIR,
+  OPENCODE_CONFIG_DIR, PI_CODING_AGENT_DIR
+                                 each agent's own config folder
+  NO_COLOR, TERM                 color output: off with NO_COLOR, or TERM=dumb";
 
 /// Keep secrets and personal data on this machine while using AI coding agents.
 #[derive(Parser)]
@@ -183,50 +204,20 @@ pub(crate) enum Command {
     /// Check the whole setup (home folder, daemon, boot service, every agent) and say how to fix
     /// what is wrong. Exits 1 if something is.
     Doctor,
-    /// Replace this program with a published release (checksum-verified), without reinstalling.
-    Update {
-        /// Only report whether a newer release exists; change nothing.
-        #[arg(long)]
-        check: bool,
-        /// The release tag to install (default: latest; pre-releases must be named).
-        #[arg(long)]
-        version: Option<String>,
-        /// The releases URL (for mirrors and tests).
-        #[arg(long)]
-        base_url: Option<String>,
-        /// Install here instead of replacing this binary.
-        #[arg(long)]
-        dest: Option<PathBuf>,
-        /// Restart the installed daemon service after updating.
-        #[arg(long)]
-        restart: bool,
-    },
+    /// Replace this program with a published release (checksum-verified) and restart its
+    /// service, without reinstalling.
+    Update,
     /// Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS.
     Service {
         /// What to do: install, uninstall or status.
         #[arg(value_enum)]
         action: ServiceAction,
-        /// Write the service file here instead of the usual folder (for tests and packaging).
-        #[arg(long, value_name = "DIR")]
-        dir: Option<PathBuf>,
-        /// Write the file but do not tell systemd or launchd about it.
-        #[arg(long)]
-        no_activate: bool,
     },
     /// Set up the daemon, boot service and the coding agents on this machine.
     Setup {
-        /// Comma-separated agent ids (default: the agents installed here).
-        #[arg(long, value_name = "A,B")]
-        agents: Option<String>,
-        /// Do not ask anything: detect agents and boot service. Imports only with --import.
+        /// Do not ask anything: detect agents and boot service, and never import secrets.
         #[arg(long)]
         yes: bool,
-        /// Do not install the boot service.
-        #[arg(long)]
-        no_service: bool,
-        /// Import secrets from this file (never done automatically).
-        #[arg(long, value_name = "FILE")]
-        import: Option<PathBuf>,
     },
     /// Remove Veilbridge from every agent on this machine: its hooks, MCP registration and skill.
     Uninstall {
@@ -308,15 +299,6 @@ pub(crate) enum ServeCommand {
         /// Port to listen on (0 = ephemeral; the chosen port is printed).
         #[arg(long, default_value_t = 0)]
         port: u16,
-        /// Anthropic upstream base URL.
-        #[arg(long)]
-        upstream_anthropic: Option<String>,
-        /// OpenAI upstream base URL.
-        #[arg(long)]
-        upstream_openai: Option<String>,
-        /// Google upstream base URL.
-        #[arg(long)]
-        upstream_google: Option<String>,
     },
     /// Run the Cursor gateway: Cursor's Connect-RPC traffic is sanitized, then
     /// forwarded to its endpoint. `veilbridge run cursor` starts one per run.
@@ -334,9 +316,6 @@ pub(crate) enum ServeCommand {
         /// Port to listen on (0 = ephemeral; the chosen port is printed).
         #[arg(long, default_value_t = 0)]
         port: u16,
-        /// A host the agent may reach directly (repeatable; subdomains included).
-        #[arg(long = "allow", value_name = "HOST")]
-        allow: Vec<String>,
     },
     /// Run the local web dashboard: a loopback-only page and API for the daemon.
     /// `veilbridge run` starts one per run.
@@ -385,27 +364,57 @@ pub(crate) struct LaunchArgs {
     pub(crate) dry_run: bool,
 }
 
-/// The `run`/`shell` flags removed in 0.9.0, each with the exact replacement to suggest.
-/// Protection is no longer a flag: it is always on, and stricter behavior comes from
-/// the policy file.
-pub(crate) const REMOVED_LAUNCH_FLAGS: &[(&str, &str)] = &[
-    ("--config-dir", "set the agent's own variable (CLAUDE_CONFIG_DIR, CODEX_HOME, GEMINI_CLI_HOME, COPILOT_HOME, CURSOR_CONFIG_DIR, OPENCODE_CONFIG_DIR, PI_CODING_AGENT_DIR)"),
-    ("--system-dir", "VEILBRIDGE_SYSTEM_DIR"),
-    ("--managed-dir", "VEILBRIDGE_MANAGED_DIR"),
-    ("--strict", "policy strict = \"required\""),
-    ("--require-seal", "policy strict = \"required\""),
-    ("--require-managed", "policy require_managed = true"),
-    ("--allow-unprotected", "protection is always on; veilbridge run --help"),
-    ("--no-landlock", "protection is always on; veilbridge run --help"),
-    ("--no-gateway", "the gateway always starts with run; veilbridge run --help"),
-    ("--no-dashboard", "the dashboard always starts with run; veilbridge run --help"),
-    ("--egress-allow", "policy egress_allow"),
-    ("--register", "veilbridge secret discover, then veilbridge secret import"),
-    ("--no-register", "veilbridge secret discover, then veilbridge secret import"),
-    ("--include-home", "veilbridge secret discover, then veilbridge secret import"),
-    ("--remove", "veilbridge run --help"),
-    ("--keep-daemon", "veilbridge run --help"),
-    ("--check-secs", "veilbridge run --help"),
+/// Flags removed in 0.9.0, each with the command that had it and the exact replacement
+/// to suggest. The command path keeps a flag that another command still takes (such as
+/// `--config-dir` on `agent`) from being reported.
+pub(crate) const REMOVED_FLAGS: &[(&str, &str, &str)] = &[
+    ("run", "--config-dir", "set the agent's own variable (CLAUDE_CONFIG_DIR, CODEX_HOME, GEMINI_CLI_HOME, COPILOT_HOME, CURSOR_CONFIG_DIR, OPENCODE_CONFIG_DIR, PI_CODING_AGENT_DIR)"),
+    ("run", "--system-dir", "VEILBRIDGE_SYSTEM_DIR"),
+    ("run", "--managed-dir", "VEILBRIDGE_MANAGED_DIR"),
+    ("run", "--strict", "policy strict = \"required\""),
+    ("run", "--require-seal", "policy strict = \"required\""),
+    ("run", "--require-managed", "policy require_managed = true"),
+    ("run", "--allow-unprotected", "protection is always on; veilbridge run --help"),
+    ("run", "--no-landlock", "protection is always on; veilbridge run --help"),
+    ("run", "--no-gateway", "the gateway always starts with run; veilbridge run --help"),
+    ("run", "--no-dashboard", "the dashboard always starts with run; veilbridge run --help"),
+    ("run", "--egress-allow", "policy egress_allow"),
+    ("run", "--register", "veilbridge secret discover, then veilbridge secret import"),
+    ("run", "--no-register", "veilbridge secret discover, then veilbridge secret import"),
+    ("run", "--include-home", "veilbridge secret discover, then veilbridge secret import"),
+    ("run", "--remove", "veilbridge run --help"),
+    ("run", "--keep-daemon", "veilbridge run --help"),
+    ("run", "--check-secs", "veilbridge run --help"),
+    ("shell", "--config-dir", "set the agent's own variable (CLAUDE_CONFIG_DIR, CODEX_HOME, GEMINI_CLI_HOME, COPILOT_HOME, CURSOR_CONFIG_DIR, OPENCODE_CONFIG_DIR, PI_CODING_AGENT_DIR)"),
+    ("shell", "--system-dir", "VEILBRIDGE_SYSTEM_DIR"),
+    ("shell", "--managed-dir", "VEILBRIDGE_MANAGED_DIR"),
+    ("shell", "--strict", "policy strict = \"required\""),
+    ("shell", "--require-seal", "policy strict = \"required\""),
+    ("shell", "--require-managed", "policy require_managed = true"),
+    ("shell", "--allow-unprotected", "protection is always on; veilbridge shell --help"),
+    ("shell", "--no-landlock", "protection is always on; veilbridge shell --help"),
+    ("shell", "--no-gateway", "the gateway always starts; veilbridge shell --help"),
+    ("shell", "--no-dashboard", "the dashboard always starts; veilbridge shell --help"),
+    ("shell", "--egress-allow", "policy egress_allow"),
+    ("shell", "--register", "veilbridge secret discover, then veilbridge secret import"),
+    ("shell", "--no-register", "veilbridge secret discover, then veilbridge secret import"),
+    ("shell", "--include-home", "veilbridge secret discover, then veilbridge secret import"),
+    ("shell", "--remove", "veilbridge shell --help"),
+    ("shell", "--keep-daemon", "veilbridge shell --help"),
+    ("shell", "--check-secs", "veilbridge shell --help"),
+    ("setup", "--agents", "veilbridge setup"),
+    ("setup", "--no-service", "veilbridge setup"),
+    ("setup", "--import", "veilbridge secret import <file>"),
+    ("update", "--check", "veilbridge update"),
+    ("update", "--restart", "veilbridge update"),
+    ("update", "--base-url", "VEILBRIDGE_BASE_URL"),
+    ("update", "--dest", "veilbridge update"),
+    ("service", "--dir", "VEILBRIDGE_SERVICE_DIR"),
+    ("service", "--no-activate", "VEILBRIDGE_SERVICE_NO_ACTIVATE=1"),
+    ("serve gateway", "--upstream-anthropic", "VEILBRIDGE_GATEWAY_UPSTREAM_ANTHROPIC"),
+    ("serve gateway", "--upstream-openai", "VEILBRIDGE_GATEWAY_UPSTREAM_OPENAI"),
+    ("serve gateway", "--upstream-google", "VEILBRIDGE_GATEWAY_UPSTREAM_GOOGLE"),
+    ("serve egress", "--allow", "policy egress_allow"),
 ];
 
 /// The commands merged into `agent` in 0.9.0, with the replacement each form suggests.
@@ -452,34 +461,51 @@ pub(crate) fn removed_command(args: impl IntoIterator<Item = std::ffi::OsString>
     }
 }
 
-/// Before clap parses: a `run` or `shell` command that still passes a removed flag gets
-/// the 0.9.0 removal notice (and its replacement) instead of clap's "unexpected
-/// argument". Flags after `--` belong to the agent, and the other commands keep their
-/// own flags (hooks and mcp still take `--config-dir`), so both are left alone.
-pub(crate) fn removed_launch_flag(args: impl IntoIterator<Item = std::ffi::OsString>) -> Option<(&'static str, &'static str)> {
-    let mut args = args.into_iter();
-    let mut launch = false;
-    while let Some(arg) = args.next() {
-        let arg = arg.to_string_lossy();
-        if launch {
-            if arg == "--" {
-                return None;
-            }
-            let flag = arg.split('=').next().unwrap_or(&arg);
-            if let Some(&(flag, fix)) = REMOVED_LAUNCH_FLAGS.iter().find(|(f, _)| *f == flag) {
-                return Some((flag, fix));
-            }
+/// Before clap parses: a flag that was removed in 0.9.0 gets the removal notice with
+/// its replacement instead of clap's "unexpected argument". Flags after `--` belong to
+/// a launched program, and a flag another command still takes is left alone.
+pub(crate) fn removed_flag(args: impl IntoIterator<Item = std::ffi::OsString>) -> Option<(&'static str, &'static str)> {
+    let args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();
+    // The command path: the words before the first flag (clap wants the subcommands first).
+    let mut path = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "--" {
+            break;
+        }
+        if a == "--home" {
+            it.next();
             continue;
         }
-        // The one global option with a value: skip it so its value is not read as a command.
-        if arg == "--home" {
-            args.next();
+        if a.starts_with('-') {
+            break;
+        }
+        path.push(a.as_str());
+    }
+    let matches_path = |command: &str| {
+        let want: Vec<&str> = command.split_whitespace().collect();
+        path.len() >= want.len() && want.iter().zip(&path).all(|(w, p)| w == p)
+    };
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "--" {
+            break;
+        }
+        if a == "--home" {
+            it.next();
             continue;
         }
-        if arg.starts_with('-') {
+        if !a.starts_with('-') {
             continue;
         }
-        launch = arg == "run" || arg == "shell";
+        let flag = a.split('=').next().unwrap_or(a);
+        let found = REMOVED_FLAGS
+            .iter()
+            .filter(|(command, f, _)| *f == flag && matches_path(command))
+            .max_by_key(|(command, _, _)| command.split_whitespace().count());
+        if let Some(&(_, flag, fix)) = found {
+            return Some((flag, fix));
+        }
     }
     None
 }

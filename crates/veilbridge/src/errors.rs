@@ -125,6 +125,6 @@ pub(crate) fn report_removed(what: &str, fix: &str) -> ExitCode {
 fn runtime_fix(what: &str) -> &'static str {
     if what.contains("daemon is not running") || what.contains("daemon did not start") { "veilbridge serve daemon" }
     else if what.contains("boot service") { "veilbridge service install" }
-    else if what.contains("no published binary") || what.contains("update failed") { "veilbridge update --check" }
+    else if what.contains("no published binary") || what.contains("update failed") { "veilbridge update" }
     else { "veilbridge --help" }
 }

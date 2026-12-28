@@ -202,11 +202,11 @@ done
 
 echo "## serve subcommands"
 "$B" serve gateway --port 0 > "$T/gw.log" 2>&1 & GP=$!
-"$B" serve egress --port 0 --allow example.com > "$T/eg.log" 2>&1 & EP=$!
+"$B" serve egress --port 0 > "$T/eg.log" 2>&1 & EP=$!
 "$B" serve dashboard --port 0 --no-open > "$T/dash.log" 2>&1 & DP=$!
 sleep 2
 grep -c . "$T/gw.log" > /dev/null; ok $? "serve gateway --port 0 starts" "$(head -1 "$T/gw.log")"
-ok $? "serve egress --port 0 --allow starts" "$(head -1 "$T/eg.log")"
+ok $? "serve egress --port 0 starts" "$(head -1 "$T/eg.log")"
 ok $? "serve dashboard --port 0 --no-open starts" "$(head -1 "$T/dash.log")"
 kill "$GP" "$EP" "$DP" 2>/dev/null
 printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}\n' > "$T/mcp-in.txt"
@@ -220,17 +220,21 @@ FOO=$FAKE "$B" run --dry-run --keep 'FO*' true > /dev/null 2>&1; ok $? "run --dr
 "$B" shell --dry-run > "$T/sh.txt" 2>&1; ok $? "shell --dry-run" "$(head -2 "$T/sh.txt" | tr '\n' ' ')"
 "$B" run --require-seal false > "$T/rs.txt" 2>&1; r=$?; if [ "$r" = 2 ] && grep -q "was removed" "$T/rs.txt"; then ok 0 "a removed run flag exits 2 with its notice" "rc=$r $(head -1 "$T/rs.txt")"; else ok 1 "a removed run flag exits 2 with its notice" "rc=$r $(head -1 "$T/rs.txt")"; fi
 
-echo "## service (temp dir, --no-activate: nothing is loaded)"
+echo "## service (temp dir, no activation: nothing is loaded)"
+export VEILBRIDGE_SERVICE_DIR="$T/launchd"
+mkdir -p "$VEILBRIDGE_SERVICE_DIR"
 "$B" service status > "$T/svc.txt" 2>&1; r=$?
 if [ "$r" = 0 ] || [ "$r" = 1 ]; then ok 0 "service status" "$(head -1 "$T/svc.txt")"; else ok 1 "service status" "$(head -1 "$T/svc.txt")"; fi
-mkdir -p "$T/launchd"
-find "$T/launchd" -mindepth 1 -delete
-"$B" service install --dir "$T/launchd" --no-activate > "$T/svc2.txt" 2>&1; ok $? "service install --dir --no-activate" "$(find "$T/launchd" -mindepth 1 -maxdepth 1 -exec basename {} \; | tr '\n' ' ')"
-"$B" service status --dir "$T/launchd" > /dev/null 2>&1; r=$?; if [ "$r" = 0 ] || [ "$r" = 1 ]; then ok 0 "service status --dir" "rc=$r"; else ok 1 "service status --dir" "rc=$r"; fi
+find "$VEILBRIDGE_SERVICE_DIR" -mindepth 1 -delete
+VEILBRIDGE_SERVICE_NO_ACTIVATE=1 "$B" service install > "$T/svc2.txt" 2>&1; ok $? "service install (not activated)" "$(find "$VEILBRIDGE_SERVICE_DIR" -mindepth 1 -maxdepth 1 -exec basename {} \; | tr '\n' ' ')"
+"$B" service status > /dev/null 2>&1; r=$?; if [ "$r" = 0 ] || [ "$r" = 1 ]; then ok 0 "service status (temp dir)" "rc=$r"; else ok 1 "service status (temp dir)" "rc=$r"; fi
+VEILBRIDGE_SERVICE_NO_ACTIVATE=1 "$B" service uninstall > /dev/null 2>&1; ok $? "service uninstall (not activated)" ""
+unset VEILBRIDGE_SERVICE_DIR
 
 echo "## update, dashboard reset-password"
-"$B" update --check > "$T/up.txt" 2>&1; echo "      update --check rc=$? : $(head -1 "$T/up.txt")"
-"$B" update --dest "$T/newbin" --base-url http://127.0.0.1:9 > "$T/up2.txt" 2>&1; r=$?; detail="rc=$r $(head -1 "$T/up2.txt")"; if [ "$r" != 0 ]; then ok 0 "update --dest --base-url unreachable fails cleanly" "$detail"; else ok 1 "update --dest --base-url unreachable fails cleanly" "$detail"; fi
+# A copy, so a (never expected) successful download cannot touch the built binary.
+cp "$B" "$T/upd-veilbridge"
+VEILBRIDGE_BASE_URL=http://127.0.0.1:9 "$T/upd-veilbridge" update > "$T/up2.txt" 2>&1; r=$?; detail="rc=$r $(head -1 "$T/up2.txt")"; if [ "$r" != 0 ]; then ok 0 "update with an unreachable releases URL fails cleanly" "$detail"; else ok 1 "update with an unreachable releases URL fails cleanly" "$detail"; fi
 printf 'new-password-1\nnew-password-1\n' | "$B" dashboard reset-password > "$T/rp.txt" 2>&1; echo "      reset-password rc=$? : $(head -1 "$T/rp.txt")"
 printf 'x\ny\n' | "$B" dashboard reset-password > /dev/null 2>&1; r=$?; if [ "$r" != 0 ]; then ok 0 "reset-password with mismatched input fails" ""; else ok 1 "reset-password with mismatched input fails" ""; fi
 

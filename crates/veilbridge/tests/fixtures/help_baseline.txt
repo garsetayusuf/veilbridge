@@ -6,7 +6,7 @@ Usage: veilbridge [OPTIONS] <COMMAND>
 Quick start:
   veilbridge setup
   veilbridge doctor
-  veilbridge hooks install claude-code
+  veilbridge agent install claude-code
   veilbridge run claude-code
 
 
@@ -17,9 +17,30 @@ Quick start:
 Commands (each has its own --help; `veilbridge help <command>` prints it):
   Start:      setup, status, doctor
   Use:        run, shell, secret, approvals
-  Agents:     hooks, mcp, skill
+  Agents:     agent
   Tools:      scan, sanitize, scrub, display, exec
   System:     serve, service, dashboard, update, uninstall
+
+Environment (read by the CLI):
+  HOME, USERPROFILE               your home folder: agent settings and the default ~/.veilbridge
+  VEILBRIDGE_HOME                 the daemon's folder, like --home
+  VEILBRIDGE_SESSION              the session `exec` resolves aliases for, and the one `run` sets
+  VEILBRIDGE_SYSTEM_DIR           the system-wide hooks and policy folder (the --managed default)
+  VEILBRIDGE_MANAGED_DIR          where the managed hook program and wrappers live
+  VEILBRIDGE_SERVICE_DIR          where the boot service file goes
+  VEILBRIDGE_SERVICE_NO_ACTIVATE  =1: write the service file without telling systemd or launchd
+  VEILBRIDGE_GATEWAY_UPSTREAM_ANTHROPIC,
+  VEILBRIDGE_GATEWAY_UPSTREAM_OPENAI,
+  VEILBRIDGE_GATEWAY_UPSTREAM_GOOGLE
+                                 the gateway's upstream base URLs
+  VEILBRIDGE_BASE_URL             the releases URL `update` reads
+  VEILBRIDGE_VERSION              the release tag `update` installs
+  VEILBRIDGE_OPENCODE_MAJOR       the OpenCode layout to assume: 1 or 2
+  XDG_CONFIG_HOME                where OpenCode's config folder lives, when set
+  CLAUDE_CONFIG_DIR, CODEX_HOME, GEMINI_CLI_HOME, COPILOT_HOME, CURSOR_CONFIG_DIR,
+  OPENCODE_CONFIG_DIR, PI_CODING_AGENT_DIR
+                                 each agent's own config folder
+  NO_COLOR, TERM                 color output: off with NO_COLOR, or TERM=dumb
 ### serve
 Run one of the long-lived processes: the daemon, the gateway, the egress proxy, the dashboard or the MCP server
 
@@ -248,17 +269,13 @@ Options:
       --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
   -h, --help        Print help
 ### update
-Replace this program with a published release (checksum-verified), without reinstalling
+Replace this program with a published release (checksum-verified) and restart its service, without reinstalling
 
 Usage: veilbridge update [OPTIONS]
 
 Options:
-      --check                Only report whether a newer release exists; change nothing
-      --home <DIR>           Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
-      --version <VERSION>    The release tag to install (default: latest; pre-releases must be named)
-      --base-url <BASE_URL>  The releases URL (for mirrors and tests)
-      --dest <DEST>          Install here instead of replacing this binary
-  -h, --help                 Print help
+      --home <DIR>  Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+  -h, --help        Print help
 ### service
 Start the daemon at login or boot: a systemd user service on Linux, a launchd agent on macOS
 
@@ -274,14 +291,8 @@ Arguments:
           - status:    Say whether the service file is there and what the service manager thinks of it
 
 Options:
-      --dir <DIR>
-          Write the service file here instead of the usual folder (for tests and packaging)
-
       --home <DIR>
           Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
-
-      --no-activate
-          Write the file but do not tell systemd or launchd about it
 
   -h, --help
           Print help (see a summary with '-h')
@@ -319,28 +330,18 @@ Run the provider gateway: sanitizes model requests, then forwards them upstream
 Usage: veilbridge serve gateway [OPTIONS]
 
 Options:
-      --home <DIR>
-          Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
-      --port <PORT>
-          Port to listen on (0 = ephemeral; the chosen port is printed) [default: 0]
-      --upstream-anthropic <UPSTREAM_ANTHROPIC>
-          Anthropic upstream base URL
-      --upstream-openai <UPSTREAM_OPENAI>
-          OpenAI upstream base URL
-      --upstream-google <UPSTREAM_GOOGLE>
-          Google upstream base URL
-  -h, --help
-          Print help
+      --home <DIR>   Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --port <PORT>  Port to listen on (0 = ephemeral; the chosen port is printed) [default: 0]
+  -h, --help         Print help
 ### serve egress
 Run the egress proxy: only allowlisted hosts may be reached directly, and plain-HTTP bodies are scanned for secrets. `veilbridge run` starts one per run
 
 Usage: veilbridge serve egress [OPTIONS]
 
 Options:
-      --home <DIR>    Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
-      --port <PORT>   Port to listen on (0 = ephemeral; the chosen port is printed) [default: 0]
-      --allow <HOST>  A host the agent may reach directly (repeatable; subdomains included)
-  -h, --help          Print help
+      --home <DIR>   Where the daemon keeps its key, vault and socket (default: $VEILBRIDGE_HOME, else ~/.veilbridge)
+      --port <PORT>  Port to listen on (0 = ephemeral; the chosen port is printed) [default: 0]
+  -h, --help         Print help
 ### serve dashboard
 Run the local web dashboard: a loopback-only page and API for the daemon. `veilbridge run` starts one per run
 

@@ -364,18 +364,11 @@ async fn run_scenario(opts: &RunOptions, s: &Scenario, dir: &Path) -> Result<Sce
         let mut child = Command::new(bin)
             .arg("--home")
             .arg(&p.home)
-            .args([
-                "serve",
-                "gateway",
-                "--port",
-                "0",
-                "--upstream-anthropic",
-                &format!("{capture_base}/anthropic"),
-                "--upstream-openai",
-                &format!("{capture_base}/openai/v1"),
-                "--upstream-google",
-                &format!("{capture_base}/google"),
-            ])
+            .args(["serve", "gateway", "--port", "0"])
+            // The upstreams are environment variables now.
+            .env("VEILBRIDGE_GATEWAY_UPSTREAM_ANTHROPIC", format!("{capture_base}/anthropic"))
+            .env("VEILBRIDGE_GATEWAY_UPSTREAM_OPENAI", format!("{capture_base}/openai/v1"))
+            .env("VEILBRIDGE_GATEWAY_UPSTREAM_GOOGLE", format!("{capture_base}/google"))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

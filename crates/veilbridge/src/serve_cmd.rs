@@ -175,14 +175,16 @@ pub(crate) fn run_hook(agent: &str, event: Option<&str>, home: Option<PathBuf>) 
     }
 }
 
-/// `veilbridge serve gateway`.
-pub(crate) fn serve_gateway(home: PathBuf, port: u16, upstream_anthropic: Option<String>, upstream_openai: Option<String>, upstream_google: Option<String>) -> Result<()> {
+/// `veilbridge serve gateway`. The upstream base URLs come from the environment, so a
+/// launcher can point a per-run gateway at another endpoint without a flag.
+pub(crate) fn serve_gateway(home: PathBuf, port: u16) -> Result<()> {
+    let upstream = |var: &str, default: &str| std::env::var(var).ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| default.to_string());
     gateway::run(gateway::GatewayConfig {
         port,
         home,
-        upstream_anthropic: upstream_anthropic.unwrap_or_else(|| "https://api.anthropic.com".into()),
-        upstream_openai: upstream_openai.unwrap_or_else(|| "https://api.openai.com/v1".into()),
-        upstream_google: upstream_google.unwrap_or_else(|| "https://generativelanguage.googleapis.com".into()),
+        upstream_anthropic: upstream("VEILBRIDGE_GATEWAY_UPSTREAM_ANTHROPIC", "https://api.anthropic.com"),
+        upstream_openai: upstream("VEILBRIDGE_GATEWAY_UPSTREAM_OPENAI", "https://api.openai.com/v1"),
+        upstream_google: upstream("VEILBRIDGE_GATEWAY_UPSTREAM_GOOGLE", "https://generativelanguage.googleapis.com"),
     })
 }
 
@@ -191,9 +193,9 @@ pub(crate) fn serve_cursor_gateway(home: PathBuf, port: u16, upstream: String) -
     crate::cursor_gateway::run(crate::cursor_gateway::CursorGatewayConfig { port, home, upstream })
 }
 
-/// `veilbridge serve egress`.
-pub(crate) fn serve_egress(home: PathBuf, port: u16, allow: Vec<String>) -> Result<()> {
-    egress::run(egress::EgressConfig { port, home, allow })
+/// `veilbridge serve egress`: the allowed hosts are the policy's `egress_allow`.
+pub(crate) fn serve_egress(home: PathBuf, port: u16) -> Result<()> {
+    egress::run(egress::EgressConfig { port, home })
 }
 
 /// `veilbridge serve dashboard`.
@@ -235,25 +237,27 @@ pub(crate) fn seal_exec(home: &Path, argv: Vec<String>) -> Result<ExitCode> {
     }
 }
 
-/// `veilbridge service install|uninstall|status`.
-pub(crate) fn service_command(home: &Path, action: ServiceAction, dir: Option<PathBuf>, no_activate: bool) -> Result<()> {
+/// `veilbridge service install|uninstall|status`. `VEILBRIDGE_SERVICE_DIR` moves the
+/// file and `VEILBRIDGE_SERVICE_NO_ACTIVATE=1` writes it without telling the manager.
+pub(crate) fn service_command(home: &Path, action: ServiceAction) -> Result<()> {
     service::require_supported()?;
     let exe = std::env::current_exe().context("cannot find this program's own path")?;
     let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    let activate = std::env::var("VEILBRIDGE_SERVICE_NO_ACTIVATE").ok().as_deref() != Some("1");
     match action {
         ServiceAction::Install => {
             let running = Client::connect(&socket_path(&home)).is_ok();
-            for l in service::install(&exe, &home, dir.as_deref(), !no_activate, running)? {
+            for l in service::install(&exe, &home, None, activate, running)? {
                 println!("{l}");
             }
         }
         ServiceAction::Uninstall => {
-            for l in service::uninstall(dir.as_deref(), !no_activate)? {
+            for l in service::uninstall(None, activate)? {
                 println!("{l}");
             }
         }
         ServiceAction::Status => {
-            let (file, state) = service::status(&exe, &home, dir.as_deref())?;
+            let (file, state) = service::status(&exe, &home, None)?;
             match state {
                 None => println!("{} service: not installed ({} would be created)", ui::WARN, short_home(&file)),
                 Some(true) => println!("{} service: installed at {}", ui::OK, short_home(&file)),
@@ -271,8 +275,8 @@ pub(crate) fn service_command(home: &Path, action: ServiceAction, dir: Option<Pa
 }
 
 /// `veilbridge update`.
-pub(crate) fn update_command(check: bool, version: Option<String>, base_url: Option<String>, dest: Option<PathBuf>, restart: bool) -> Result<ExitCode> {
-    let code = update::update(update::UpdateOptions { check, version, base_url, dest, restart })?;
+pub(crate) fn update_command() -> Result<ExitCode> {
+    let code = update::update()?;
     Ok(ExitCode::from(code as u8))
 }
 

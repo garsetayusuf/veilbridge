@@ -46,21 +46,12 @@ fn stub_upstream() -> (u16, mpsc::Receiver<String>) {
 }
 
 fn start_gateway(upstream_port: u16, home: &std::path::Path) -> (Child, u16) {
+    let upstream = format!("http://127.0.0.1:{upstream_port}");
     let mut child = Command::new(env!("CARGO_BIN_EXE_veilbridge"))
-        .args([
-            "--home",
-            &home.display().to_string(),
-            "serve",
-            "gateway",
-            "--port",
-            "0",
-            "--upstream-anthropic",
-            &format!("http://127.0.0.1:{upstream_port}"),
-            "--upstream-openai",
-            &format!("http://127.0.0.1:{upstream_port}"),
-            "--upstream-google",
-            &format!("http://127.0.0.1:{upstream_port}"),
-        ])
+        .args(["--home", &home.display().to_string(), "serve", "gateway", "--port", "0"])
+        .env("VEILBRIDGE_GATEWAY_UPSTREAM_ANTHROPIC", &upstream)
+        .env("VEILBRIDGE_GATEWAY_UPSTREAM_OPENAI", &upstream)
+        .env("VEILBRIDGE_GATEWAY_UPSTREAM_GOOGLE", &upstream)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -78,8 +69,8 @@ fn start_gateway_with(
 ) -> (Child, u16) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_veilbridge"));
     cmd.args(["--home", &home.display().to_string(), "serve", "gateway", "--port", "0"]);
-    for (flag, url) in ["--upstream-anthropic", "--upstream-openai", "--upstream-google"].iter().zip(upstreams) {
-        cmd.arg(flag).arg(url);
+    for (var, url) in ["VEILBRIDGE_GATEWAY_UPSTREAM_ANTHROPIC", "VEILBRIDGE_GATEWAY_UPSTREAM_OPENAI", "VEILBRIDGE_GATEWAY_UPSTREAM_GOOGLE"].iter().zip(upstreams) {
+        cmd.env(var, url);
     }
     for (k, v) in envs {
         cmd.env(k, v);

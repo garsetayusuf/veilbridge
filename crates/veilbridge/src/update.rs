@@ -7,7 +7,6 @@
 //! replaces the old one with an atomic rename.
 
 use std::io::Read as _;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -15,19 +14,6 @@ use sha2::{Digest, Sha256};
 
 const REPO: &str = "garsetayusuf/veilbridge";
 const DEFAULT_BASE: &str = "https://github.com/garsetayusuf/veilbridge/releases";
-
-pub struct UpdateOptions {
-    /// Report the release version and change nothing.
-    pub check: bool,
-    /// A release tag to install; `latest` (the default) skips pre-releases.
-    pub version: Option<String>,
-    /// The releases URL, for mirrors and tests.
-    pub base_url: Option<String>,
-    /// Install here instead of replacing this binary.
-    pub dest: Option<PathBuf>,
-    /// Restart the installed daemon service after updating.
-    pub restart: bool,
-}
 
 /// The Rust target triple for this machine.
 fn target() -> Result<&'static str> {
@@ -96,7 +82,7 @@ fn extract_binary(archive: &[u8]) -> Result<Vec<u8>> {
 }
 
 async fn fetch(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
-    let reply = client.get(url).send().await.with_context(|| format!("no release at {url} - that version does not exist, or no release has been published yet. GitHub's 'latest' skips pre-releases; pin one with --version <tag> (see https://github.com/{REPO}/releases)"))?;
+    let reply = client.get(url).send().await.with_context(|| format!("no release at {url} - that version does not exist, or no release has been published yet. GitHub's 'latest' skips pre-releases; pin one with VEILBRIDGE_VERSION=<tag> (see https://github.com/{REPO}/releases)"))?;
     let reply = reply.error_for_status().with_context(|| format!("downloading {url} failed"))?;
     Ok(reply.bytes().await.with_context(|| format!("reading {url} failed"))?.to_vec())
 }
@@ -108,23 +94,16 @@ fn binary_version(path: &std::path::Path) -> Option<String> {
     text.split_whitespace().find(|w| w.chars().next().is_some_and(|c| c.is_ascii_digit())).map(str::to_string)
 }
 
-pub fn update(opts: UpdateOptions) -> Result<i32> {
-    let version = opts
-        .version
-        .or_else(|| std::env::var("VEILBRIDGE_VERSION").ok().filter(|v| !v.is_empty()))
-        .unwrap_or_else(|| "latest".into());
-    let base = opts
-        .base_url
-        .or_else(|| std::env::var("VEILBRIDGE_BASE_URL").ok().filter(|v| !v.is_empty()))
-        .unwrap_or_else(|| DEFAULT_BASE.into());
+/// Check, download, verify and install the release, then restart the daemon service.
+/// `VEILBRIDGE_VERSION` and `VEILBRIDGE_BASE_URL` are the only ways to point it elsewhere.
+pub fn update() -> Result<i32> {
+    let version = std::env::var("VEILBRIDGE_VERSION").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "latest".into());
+    let base = std::env::var("VEILBRIDGE_BASE_URL").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| DEFAULT_BASE.into());
     let root = release_root(&version, &base);
     let (friendly, legacy) = asset_names()?;
     let sums_url = format!("{root}/SHASUMS256.txt");
     let current = env!("CARGO_PKG_VERSION").to_string();
-    let dest = match opts.dest {
-        Some(path) => path,
-        None => std::env::current_exe().context("cannot find this program's own path")?,
-    };
+    let dest = std::env::current_exe().context("cannot find this program's own path")?;
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async move {
         let client = reqwest::Client::builder()
@@ -147,9 +126,7 @@ pub fn update(opts: UpdateOptions) -> Result<i32> {
         // Put the new binary beside the destination, read its version, then rename it into
         // place: a reader never sees a half-written file, and a failed check leaves the old
         // one untouched.
-        // --check writes nothing near the destination (which may be read-only), only
-        // runs the new binary from a temp file to report its version.
-        let dir = if opts.check { std::env::temp_dir() } else { dest.parent().context("the destination has no folder")?.to_path_buf() };
+        let dir = dest.parent().context("the destination has no folder")?.to_path_buf();
         let tmp = dir.join(format!(".veilbridge-update-{}", std::process::id()));
         std::fs::write(&tmp, &binary).with_context(|| format!("cannot write {} (run with sudo, or install with install.sh)", tmp.display()))?;
         #[cfg(unix)]
@@ -157,24 +134,14 @@ pub fn update(opts: UpdateOptions) -> Result<i32> {
             use std::os::unix::fs::PermissionsExt;
             // Keep the installed mode, but the result must be executable even if the
             // destination was not (an update always installs a program).
-            let mode = if opts.check { 0o755 } else { std::fs::metadata(&dest).map(|m| m.permissions().mode() & 0o777).unwrap_or(0o755) };
+            let mode = std::fs::metadata(&dest).map(|m| m.permissions().mode() & 0o777).unwrap_or(0o755);
             let mode = if mode & 0o111 == 0 { 0o755 } else { mode };
             std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode)).ok();
         }
         let found = binary_version(&tmp);
-        // The version to compare against is the destination's own (it may be another
-        // installation, with --dest), not this process's.
+        // The version to compare against is the destination's own, not this process's.
         let installed = if dest.is_file() { binary_version(&dest) } else { None };
         let reference = installed.clone().unwrap_or_else(|| current.clone());
-        if opts.check {
-            let _ = std::fs::remove_file(&tmp);
-            match &found {
-                Some(v) if *v == reference => println!("veilbridge {reference} is up to date"),
-                Some(v) => println!("veilbridge {v} is available (you have {reference}); run `veilbridge update` to install it"),
-                None => println!("a release is available for {asset}, but its version cannot be read; you have {reference}"),
-            }
-            return Ok(0);
-        }
         if found.as_deref() == Some(reference.as_str()) {
             let _ = std::fs::remove_file(&tmp);
             println!("veilbridge {reference} is already up to date");
@@ -200,13 +167,9 @@ pub fn update(opts: UpdateOptions) -> Result<i32> {
             (Some(v), None) => println!("installed veilbridge {v} at {}", dest.display()),
             (None, _) => println!("updated {} (was {reference})", dest.display()),
         }
-        if opts.restart {
-            match crate::service::restart(None)? {
-                Some(line) => println!("{line}"),
-                None => println!("no boot service is installed, so there was nothing to restart"),
-            }
-        } else {
-            println!("a running daemon or dashboard keeps the old version until it is restarted");
+        match crate::service::restart(None)? {
+            Some(line) => println!("{line}"),
+            None => println!("no boot service is installed, so there was nothing to restart"),
         }
         Ok(0)
     })

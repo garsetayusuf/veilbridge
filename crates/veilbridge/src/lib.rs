@@ -80,7 +80,7 @@ pub fn run_cli() -> ExitCode {
     if let Some((what, fix)) = removed_command(std::env::args_os().skip(1)) {
         return report_removed(what, fix);
     }
-    if let Some((flag, fix)) = removed_launch_flag(std::env::args_os().skip(1)) {
+    if let Some((flag, fix)) = removed_flag(std::env::args_os().skip(1)) {
         return report_removed(flag, fix);
     }
     let matches = match Cli::command().color(ColorChoice::Never).try_get_matches() {
@@ -108,9 +108,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let home = home_dir(cli.home)?;
     match cli.command {
         Command::Serve(ServeCommand::Daemon) => serve_cmd::daemon(&home).map(|()| ExitCode::SUCCESS),
-        Command::Serve(ServeCommand::Gateway { port, upstream_anthropic, upstream_openai, upstream_google }) => {
-            serve_cmd::serve_gateway(home, port, upstream_anthropic, upstream_openai, upstream_google).map(|()| ExitCode::SUCCESS)
-        }
+        Command::Serve(ServeCommand::Gateway { port }) => serve_cmd::serve_gateway(home, port).map(|()| ExitCode::SUCCESS),
         Command::Hook { .. } => unreachable!("handled in main"),
         Command::Agent(AgentCommand::Install { agent, managed, config_dir, system_dir, managed_dir, register, no_register, include_home }) => {
             agents_cmd::agent_install(&home, agent, managed, config_dir, system_dir, managed_dir, register, no_register, include_home).map(|()| ExitCode::SUCCESS)
@@ -120,12 +118,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Command::Agent(AgentCommand::Check { agent, config_dir, system_dir, managed_dir }) => agents_cmd::agent_check(agent, config_dir, system_dir, managed_dir),
         Command::Serve(ServeCommand::CursorGateway { port, upstream }) => serve_cmd::serve_cursor_gateway(home, port, upstream).map(|()| ExitCode::SUCCESS),
-        Command::Serve(ServeCommand::Egress { port, allow }) => serve_cmd::serve_egress(home, port, allow).map(|()| ExitCode::SUCCESS),
+        Command::Serve(ServeCommand::Egress { port }) => serve_cmd::serve_egress(home, port).map(|()| ExitCode::SUCCESS),
         Command::Serve(ServeCommand::Dashboard { port, no_open }) => serve_cmd::serve_dashboard(home, port, no_open).map(|()| ExitCode::SUCCESS),
         Command::Serve(ServeCommand::Mcp) => serve_cmd::serve_mcp(&home).map(|()| ExitCode::SUCCESS),
         Command::SealExec { argv } => serve_cmd::seal_exec(&home, argv),
         Command::Run { target, args, launch } => setup::run_launcher(&home, agents::resolve_program(&target), args, launch),
-        Command::Setup { agents, yes, no_service, import } => setup::setup(&home, agents, yes, no_service, import),
+        Command::Setup { yes } => setup::setup(&home, yes),
         Command::Uninstall { all, purge } => uninstall(&home, all, purge),
         Command::Dashboard(DashboardCommand::ResetPassword) => serve_cmd::reset_password(&home).map(|()| ExitCode::SUCCESS),
         #[cfg(unix)]
@@ -139,9 +137,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Agent(AgentCommand::Install { managed: true, .. }) | Command::Agent(AgentCommand::Remove { managed: true, .. }) | Command::Run { .. } | Command::Shell { .. } => {
             bail!("this command is only available on macOS and Linux for now")
         }
-        Command::Service { action, dir, no_activate } => serve_cmd::service_command(&home, action, dir, no_activate).map(|()| ExitCode::SUCCESS),
+        Command::Service { action } => serve_cmd::service_command(&home, action).map(|()| ExitCode::SUCCESS),
         Command::Doctor => doctor_cmd::doctor_command(&home),
-        Command::Update { check, version, base_url, dest, restart } => serve_cmd::update_command(check, version, base_url, dest, restart),
+        Command::Update => serve_cmd::update_command(),
         Command::Exec { session, env, argv } => text_tools::exec(&home, session, env, argv),
         Command::Approvals(ApprovalsCommand::List) => text_tools::approvals_list(&home).map(|()| ExitCode::SUCCESS),
         Command::Approvals(ApprovalsCommand::Approve { id }) => text_tools::approvals_approve(&home, id).map(|()| ExitCode::SUCCESS),
@@ -229,18 +227,25 @@ mod tests {
     }
 
     #[test]
-    fn every_removed_launch_flag_is_reported_with_its_replacement() {
+    fn every_removed_flag_is_reported_with_its_replacement() {
         let argv = |a: &[&str]| a.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
-        for (flag, fix) in super::cli::REMOVED_LAUNCH_FLAGS {
-            assert_eq!(super::cli::removed_launch_flag(argv(&["run", flag])), Some((*flag, *fix)), "{flag}");
-            assert_eq!(super::cli::removed_launch_flag(argv(&["shell", &format!("{flag}=value")])), Some((*flag, *fix)), "{flag}");
-            // After `--` it belongs to the agent, and the other commands keep their own flags.
-            assert_eq!(super::cli::removed_launch_flag(argv(&["run", "--", flag])), None, "{flag}");
-            assert_eq!(super::cli::removed_launch_flag(argv(&["hooks", "install", flag])), None, "{flag}");
+        for (command, flag, fix) in super::cli::REMOVED_FLAGS {
+            let mut words: Vec<&str> = command.split_whitespace().collect();
+            words.push(flag);
+            assert_eq!(super::cli::removed_flag(argv(&words)), Some((*flag, *fix)), "{command} {flag}");
+            let with_value = format!("{flag}=value");
+            *words.last_mut().unwrap() = &with_value;
+            assert_eq!(super::cli::removed_flag(argv(&words)), Some((*flag, *fix)), "{command} {with_value}");
+            // After `--` it belongs to a launched program.
+            words.pop();
+            words.push("--");
+            words.push(flag);
+            assert_eq!(super::cli::removed_flag(argv(&words)), None, "{command} -- {flag}");
         }
-        assert_eq!(super::cli::removed_launch_flag(argv(&["run", "--dry-run", "--keep", "X"])), None);
         // A global option's value is not read as the command.
-        assert_eq!(super::cli::removed_launch_flag(argv(&["--home", "run", "status"])), None);
+        assert_eq!(super::cli::removed_flag(argv(&["--home", "run", "--dry-run"])), None);
+        // A flag another command still takes is not reported.
+        assert_eq!(super::cli::removed_flag(argv(&["agent", "install", "claude-code", "--config-dir", "/tmp/x"])), None);
     }
 
     #[test]
@@ -255,6 +260,32 @@ mod tests {
     }
 
     #[test]
+    fn short_and_long_help_list_the_same_flags_for_every_command() {
+        use clap::CommandFactory;
+        fn options(text: &str) -> Vec<String> {
+            text.lines()
+                .filter_map(|line| {
+                    let line = line.trim_start();
+                    line.starts_with("--").then(|| line.split_whitespace().next().unwrap().trim_end_matches(',').to_string())
+                })
+                .collect()
+        }
+        fn walk(cmd: &clap::Command, path: &str) {
+            let short = options(&cmd.clone().render_help().to_string());
+            let long = options(&cmd.clone().render_long_help().to_string());
+            assert_eq!(short, long, "{path}: -h and --help list different flags");
+            for sub in cmd.get_subcommands() {
+                // clap's own help subcommand has nothing to compare.
+                if sub.get_name() == "help" {
+                    continue;
+                }
+                walk(sub, &format!("{path} {}", sub.get_name()));
+            }
+        }
+        walk(&super::Cli::command(), "veilbridge");
+    }
+
+    #[test]
     fn grouped_help_lists_every_command() {
         use clap::CommandFactory;
         let mut cmd = super::Cli::command();
@@ -266,6 +297,9 @@ mod tests {
             .collect();
         expected.sort();
         let help = cmd.render_help().to_string();
+        // The footer now also lists the environment variables; only the commands part
+        // is compared with the enum.
+        let help = help.split("Environment (read by the CLI):").next().unwrap_or(&help).to_string();
         let mut listed: Vec<String> = help
             .lines()
             .filter_map(|l| l.strip_prefix("  "))

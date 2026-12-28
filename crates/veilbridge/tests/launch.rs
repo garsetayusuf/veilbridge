@@ -496,14 +496,16 @@ fn a_secret_in_the_agents_arguments_stops_the_launch() {
 fn the_boot_service_can_be_written_inspected_and_removed() {
     let d = tempfile::tempdir().unwrap();
     let (home, dir) = (d.path().join("h"), d.path().join("svc"));
-    let run = |args: &[&str]| vb(&home).arg("service").args(args).args(["--dir"]).arg(&dir).output().unwrap();
+    let run = |args: &[&str]| {
+        vb(&home).arg("service").args(args).env("VEILBRIDGE_SERVICE_DIR", &dir).env("VEILBRIDGE_SERVICE_NO_ACTIVATE", "1").output().unwrap()
+    };
     assert!(text(&run(&["status"])).contains("not installed"));
-    let o = run(&["install", "--no-activate"]);
+    let o = run(&["install"]);
     assert!(o.status.success(), "{}", text(&o));
     let unit = std::fs::read_to_string(dir.join(if cfg!(target_os = "macos") { "dev.veilbridge.daemon.plist" } else { "veilbridge.service" })).unwrap();
     assert!(unit.contains(BIN) && unit.contains("serve") && unit.contains("daemon"), "{unit}");
     assert!(text(&run(&["status"])).contains("installed at"));
-    assert!(run(&["uninstall", "--no-activate"]).status.success());
+    assert!(run(&["uninstall"]).status.success());
     assert!(text(&run(&["status"])).contains("not installed"));
     assert_eq!(run(&["bogus"]).status.code(), Some(2));
 }

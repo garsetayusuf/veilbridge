@@ -103,18 +103,6 @@ fn setup_without_a_terminal_prints_the_equivalent_commands() {
     assert!(text.contains("veilbridge serve daemon"), "{text}");
     assert!(text.contains("veilbridge service install"), "{text}");
     assert!(err(&o).contains("fix: veilbridge setup --yes"), "{}", err(&o));
-    // The plan names an import, and --no-service leaves the service out.
-    let o = cli_isolated(&home, &temp_home, &["setup", "--no-service", "--import", ".env", "--agents", "claude-code"], "", Some(&fake_bin));
-    assert_eq!(code(&o), 2, "{}", err(&o));
-    let text = out(&o);
-    assert!(text.contains("veilbridge secret import .env"), "{text}");
-    assert!(text.contains("veilbridge agent install claude-code"), "{text}");
-    assert!(!text.contains("veilbridge service install"), "{text}");
-    // A bad agent is named, and nothing is planned.
-    let o = cli_isolated(&home, &temp_home, &["setup", "--agents", "not-an-agent"], "", Some(&fake_bin));
-    assert_eq!(code(&o), 2, "{}", err(&o));
-    assert!(err(&o).contains("fix: veilbridge setup --yes"), "{}", err(&o));
-    assert!(out(&o).is_empty(), "a bad agent must plan nothing: {}", out(&o));
     assert!(!home.exists(), "setup must not change anything without a terminal");
 }
 
@@ -151,26 +139,6 @@ fn setup_yes_detects_agents_is_idempotent_and_never_imports_secrets() {
     let o = cli_isolated(&home, &temp_home, &["setup", "--yes"], "", Some(&fake_bin));
     assert_eq!(code(&o), 0, "{}", err(&o));
     assert!(out(&o).contains("nothing to set up"), "second setup should be a no-op: {}", out(&o));
-}
-
-/// A bad agent id is reported as a failed step; the other agents are still set up, exit 1.
-#[test]
-fn setup_reports_a_bad_agent_and_continues_with_the_others() {
-    let (d, home) = setup();
-    let temp_home = d.path().join("user");
-    let fake_bin = d.path().join("fake-bin");
-    std::fs::create_dir_all(&temp_home).unwrap();
-    std::fs::create_dir_all(&fake_bin).unwrap();
-    let claude = fake_bin.join("claude");
-    std::fs::write(&claude, "#!/bin/sh\necho 'claude 1.0'\n").unwrap();
-    std::fs::set_permissions(&claude, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-
-    let o = cli_isolated(&home, &temp_home, &["setup", "--yes", "--no-service", "--agents", "not-an-agent,claude-code"], "", Some(&fake_bin));
-    assert_eq!(code(&o), 1, "{} {}", err(&o), out(&o));
-    let text = out(&o);
-    assert!(text.contains("FAIL not-an-agent:"), "expected the bad agent reported: {text}");
-    assert!(text.contains("ok   claude-code:"), "expected claude-code still set up: {text}");
-    assert!(temp_home.join(".claude/settings.json").exists(), "claude-code settings should be written");
 }
 
 /// `uninstall --purge` refuses without a terminal and leaves the vault intact.
@@ -443,9 +411,14 @@ fn doctor_applies_the_safe_fixes_and_renders_again() {
 fn service_status_says_installed_at_without_a_double_colon() {
     let (d, home) = setup();
     let dir = d.path().join("svc");
-    let o = cli(&home, &["service", "install", "--dir", dir.to_str().unwrap(), "--no-activate"], "");
+    let env = |args: &[&str]| {
+        let mut c = Command::new(BIN);
+        c.arg("--home").arg(&home).args(args).env("VEILBRIDGE_SERVICE_DIR", &dir).env("VEILBRIDGE_SERVICE_NO_ACTIVATE", "1").stdin(Stdio::null());
+        c.output().unwrap()
+    };
+    let o = env(&["service", "install"]);
     assert_eq!(code(&o), 0, "{}", err(&o));
-    let o = cli(&home, &["service", "status", "--dir", dir.to_str().unwrap()], "");
+    let o = env(&["service", "status"]);
     let text = out(&o);
     assert!(text.contains("service: installed at "), "{text}");
     assert!(!text.contains("installed:"), "the double colon is back: {text}");
@@ -697,29 +670,16 @@ fn setup_on_a_terminal_accepts_the_defaults_and_sets_everything_up() {
     assert_eq!(rc, 0, "{text}");
     assert!(text.contains("Nothing to set up."), "{text}");
 
-    // An explicit agent list skips the agents prompt; an agent already done is a no-op.
+    // An import the daemon refuses (a file that is not a credential file) is reported
+    // as a failed step, and the run exits 1.
+    let not_creds = d.path().join("notes.txt");
+    std::fs::write(&not_creds, "nothing to see\n").unwrap();
+    let not_creds_answer = format!("{}\n", not_creds.display()).into_bytes();
     let (rc, text) = cli_pty_env(
         &home,
         &temp_home,
-        &["setup", "--agents", "claude-code"],
-        &[("Import secrets from a file?", b"\n"), ("Set up now?", b"\n")],
-        Duration::from_secs(30),
-        &env,
-    );
-    assert_eq!(rc, 0, "{text}");
-    assert!(text.contains("nothing to set up"), "{text}");
-
-    // An explicit bad agent is refused before any prompt.
-    let (rc, text) = cli_pty_env(&home, &temp_home, &["setup", "--agents", "not-an-agent"], &[], Duration::from_secs(20), &env);
-    assert_eq!(rc, 2, "{text}");
-    assert!(text.contains("fix: veilbridge setup --yes"), "{text}");
-
-    // An import that the daemon refuses is reported as a failed step, and the run exits 1.
-    let (rc, text) = cli_pty_env(
-        &home,
-        &temp_home,
-        &["setup", "--import", d.path().to_str().unwrap()],
-        &[("Agents to set up", b"none\n"), ("Set up now?", b"\n")],
+        &["setup"],
+        &[("Agents to set up", b"none\n"), ("Import secrets from a file?", &not_creds_answer), ("Set up now?", b"\n")],
         Duration::from_secs(30),
         &env,
     );
@@ -742,11 +702,10 @@ fn setup_on_a_terminal_accepts_the_defaults_and_sets_everything_up() {
     } else {
         std::fs::write(blocked_user.join(".config"), "not a folder").unwrap();
     }
-    let missing = d.path().join("nope.env");
-    let o = cli_isolated(&blocked_home, &blocked_user, &["setup", "--yes", "--agents", "claude-code", "--import", missing.to_str().unwrap()], "", Some(&fake_bin));
+    let o = cli_isolated(&blocked_home, &blocked_user, &["setup", "--yes"], "", Some(&fake_bin));
     assert_eq!(code(&o), 1, "{} {}", err(&o), out(&o));
     let text = out(&o);
-    for line in ["FAIL daemon:", "FAIL boot service:", "FAIL claude-code:", "FAIL secrets:", "next: veilbridge doctor"] {
+    for line in ["FAIL daemon:", "FAIL boot service:", "FAIL claude-code:", "next: veilbridge doctor"] {
         assert!(text.contains(line), "{line} missing:\n{text}");
     }
 }
@@ -1463,77 +1422,65 @@ fn serve_release(archive: Vec<u8>, sums: String) -> u16 {
 #[test]
 fn update_replaces_the_binary_only_after_the_checksum_matches() {
     let d = tempfile::tempdir().unwrap();
-    let dest = d.path().join("veilbridge");
-    std::fs::write(&dest, "old").unwrap();
+    let user_home = d.path().join("home");
+    std::fs::create_dir_all(&user_home).unwrap();
     let asset = format!("veilbridge-{}.tar.gz", update_target());
     let archive = tar_gz("veilbridge", "#!/bin/sh\necho veilbridge 9.9.9\n");
     let sums = format!("{}  {asset}\n", sha256_hex(&archive));
     let base = |port: u16| format!("http://127.0.0.1:{port}/releases");
-    let run = |args: &[&str]| std::process::Command::new(BIN).arg("update").args(args).output().unwrap();
+    // Each case runs a fresh copy of the binary: it updates itself, so a successful
+    // update replaces the copy with the release's stand-in.
+    let fresh = |name: &str| {
+        let p = d.path().join(name);
+        std::fs::copy(BIN, &p).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    };
+    let run = |exe: &Path, base_url: &str| {
+        std::process::Command::new(exe).arg("update").env("VEILBRIDGE_BASE_URL", base_url).env("HOME", &user_home).output().unwrap()
+    };
+    let version_of = |exe: &Path| String::from_utf8_lossy(&std::process::Command::new(exe).arg("--version").output().unwrap().stdout).trim().to_string();
 
-    // --check reports the available version and changes nothing.
-    let port = serve_release(archive.clone(), sums.clone());
-    let o = run(&["--check", "--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
-    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(String::from_utf8_lossy(&o.stdout).contains("9.9.9"), "{}", String::from_utf8_lossy(&o.stdout));
-    assert_eq!(std::fs::read_to_string(&dest).unwrap(), "old");
-
-    // A checksum that does not match refuses and leaves the old binary.
+    // A checksum that does not match refuses and leaves the binary.
+    let dest = fresh("vb-bad-sum");
     let port = serve_release(archive.clone(), format!("{}  {asset}\n", "0".repeat(64)));
-    let o = run(&["--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
+    let o = run(&dest, &base(port));
     assert_eq!(o.status.code(), Some(2), "{}", String::from_utf8_lossy(&o.stdout));
     assert!(String::from_utf8_lossy(&o.stderr).contains("checksum mismatch"), "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(std::fs::read_to_string(&dest).unwrap(), "old");
+    assert!(version_of(&dest).contains("veilbridge"), "the binary was replaced: {}", version_of(&dest));
 
-    // A verified archive replaces the destination.
+    // A verified archive replaces the running binary.
+    let dest = fresh("vb-good");
     let port = serve_release(archive.clone(), sums.clone());
-    let o = run(&["--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
+    let o = run(&dest, &base(port));
     assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(String::from_utf8_lossy(&o.stdout).contains("installed"), "{}", String::from_utf8_lossy(&o.stdout));
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    assert!(stdout.contains("updated") && stdout.contains(&format!("was {}", env!("CARGO_PKG_VERSION"))), "{stdout}");
     assert!(std::fs::read_to_string(&dest).unwrap().contains("9.9.9"));
-
     // No backup is left behind after a successful update.
     assert!(!std::fs::read_dir(d.path()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with(".veilbridge-previous-")));
 
-    // A release whose binary does not run is rolled back: the destination keeps the old one.
+    // A release whose binary does not run is rolled back: the binary keeps working.
+    let dest = fresh("vb-broken");
     let broken = tar_gz("veilbridge", "#!/bin/sh\nexit 1\n");
     let broken_sums = format!("{}  {asset}\n", sha256_hex(&broken));
     let port = serve_release(broken, broken_sums);
-    let before = std::fs::read_to_string(&dest).unwrap();
-    let o = run(&["--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
+    let o = run(&dest, &base(port));
     assert_eq!(o.status.code(), Some(2), "{}", String::from_utf8_lossy(&o.stdout));
     assert!(String::from_utf8_lossy(&o.stderr).contains("previous one was restored"), "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(std::fs::read_to_string(&dest).unwrap(), before);
+    assert!(version_of(&dest).contains("veilbridge"), "the broken binary stayed: {}", version_of(&dest));
 
-    // The destination's own version decides what is new, not this process's: an older
-    // install behind --dest is updated even though the running binary is newer.
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::write(&dest, "#!/bin/sh\necho veilbridge 1.0.0\n").unwrap();
-        std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let port = serve_release(archive.clone(), sums.clone());
-    let o = run(&["--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
-    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
-    let stdout = String::from_utf8_lossy(&o.stdout);
-    assert!(stdout.contains("updated") && stdout.contains("was 1.0.0"), "{stdout}");
-    assert!(std::fs::read_to_string(&dest).unwrap().contains("9.9.9"));
-
-    // A destination already at that version is left alone.
-    let port = serve_release(archive, sums);
-    let o = run(&["--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
-    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(String::from_utf8_lossy(&o.stdout).contains("already up to date"), "{}", String::from_utf8_lossy(&o.stdout));
-
-    // The same version is not downloaded again over itself.
+    // The installed version decides what is new: a release at that version is left alone.
+    let dest = fresh("vb-same");
     let same = tar_gz("veilbridge", &format!("#!/bin/sh\necho veilbridge {}\n", env!("CARGO_PKG_VERSION")));
     let sums = format!("{}  {asset}\n", sha256_hex(&same));
     let port = serve_release(same, sums);
-    std::fs::write(&dest, "old").unwrap();
-    let o = run(&["--base-url", &base(port), "--dest", dest.to_str().unwrap()]);
+    let before = std::fs::read(&dest).unwrap();
+    let o = run(&dest, &base(port));
     assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(String::from_utf8_lossy(&o.stdout).contains("already up to date"), "{}", String::from_utf8_lossy(&o.stdout));
-    assert_eq!(std::fs::read_to_string(&dest).unwrap(), "old");
+    assert_eq!(std::fs::read(&dest).unwrap(), before);
 }
 
 /// Every screen in the committed baseline, split into (arguments, help text).
@@ -1809,6 +1756,33 @@ fn agent_install_check_remove_round_trips_for_every_agent() {
             let o = with_major("remove", "2");
             assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
         }
+    }
+}
+
+#[test]
+fn removed_flags_of_the_other_commands_name_their_replacement() {
+    let (_d, home) = setup();
+    let cases: &[(&[&str], &str, &str)] = &[
+        (&["setup", "--agents", "claude-code"], "--agents", "veilbridge setup"),
+        (&["setup", "--no-service"], "--no-service", "veilbridge setup"),
+        (&["setup", "--import", ".env"], "--import", "veilbridge secret import <file>"),
+        (&["update", "--check"], "--check", "veilbridge update"),
+        (&["update", "--restart"], "--restart", "veilbridge update"),
+        (&["update", "--base-url", "http://x"], "--base-url", "VEILBRIDGE_BASE_URL"),
+        (&["update", "--dest", "/tmp/x"], "--dest", "veilbridge update"),
+        (&["service", "install", "--dir", "/tmp/x"], "--dir", "VEILBRIDGE_SERVICE_DIR"),
+        (&["service", "status", "--no-activate"], "--no-activate", "VEILBRIDGE_SERVICE_NO_ACTIVATE=1"),
+        (&["serve", "gateway", "--upstream-anthropic", "http://x"], "--upstream-anthropic", "VEILBRIDGE_GATEWAY_UPSTREAM_ANTHROPIC"),
+        (&["serve", "gateway", "--upstream-openai", "http://x"], "--upstream-openai", "VEILBRIDGE_GATEWAY_UPSTREAM_OPENAI"),
+        (&["serve", "gateway", "--upstream-google", "http://x"], "--upstream-google", "VEILBRIDGE_GATEWAY_UPSTREAM_GOOGLE"),
+        (&["serve", "egress", "--allow", "example.com"], "--allow", "policy egress_allow"),
+    ];
+    for (args, flag, fix) in cases {
+        let o = cli(&home, args, "");
+        assert_eq!(code(&o), 2, "{args:?}: {}{}", out(&o), err(&o));
+        let e = err(&o);
+        assert!(e.contains(&format!("veilbridge: {flag} was removed.")), "{args:?}: {e}");
+        assert!(e.contains(&format!("fix: {fix}")), "{args:?}: {e}");
     }
 }
 

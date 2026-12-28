@@ -367,6 +367,7 @@ fn dry_run_lists_names_and_starts_nothing() {
     assert!(!String::from_utf8_lossy(&o.stdout).contains("SHOULD-NOT-RUN"));
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("DB_PASSWORD") && !err.contains(PASSWORD), "{err}");
+    assert!(!err.contains("http://127.0.0.1"), "a dry run started a helper: {err}");
 }
 
 #[test]
@@ -477,7 +478,7 @@ fn the_boot_service_can_be_written_inspected_and_removed() {
     assert!(o.status.success(), "{}", text(&o));
     let unit = std::fs::read_to_string(dir.join(if cfg!(target_os = "macos") { "dev.veilbridge.daemon.plist" } else { "veilbridge.service" })).unwrap();
     assert!(unit.contains(BIN) && unit.contains("serve") && unit.contains("daemon"), "{unit}");
-    assert!(text(&run(&["status"])).contains("installed:"));
+    assert!(text(&run(&["status"])).contains("installed at"));
     assert!(run(&["uninstall", "--no-activate"]).status.success());
     assert!(text(&run(&["status"])).contains("not installed"));
     assert_eq!(run(&["bogus"]).status.code(), Some(2));

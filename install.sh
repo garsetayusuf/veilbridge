@@ -21,8 +21,11 @@ TMP=""
 CHILD_PID=""
 NEW_BIN=""
 
-say() { printf '%s\n' "$*" >&2; }
-die() { say "veilbridge install: $*"; exit 1; }
+say() { printf '%s\n' "$*"; }
+progress() { printf '%s\n' "$*" >&2; }
+# shellcheck disable=SC2088
+short() { case "$1" in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac; }
+die() { progress "veilbridge: $(printf '%s' "$*" | sed 's/\.$//')."; progress "fix: veilbridge doctor"; exit 1; }
 
 cleanup() {
   if [ -n "$NEW_BIN" ]; then
@@ -93,7 +96,13 @@ fetch() {
     pid=$!
     CHILD_PID=$pid
     while kill -0 "$pid" 2>/dev/null; do
-      got=$(wc -c < "$out" 2>/dev/null | tr -d ' '); got=${got:-0}
+      # The file appears only when curl starts writing; do not redirect from a missing one.
+      if [ -f "$out" ]; then
+        got=$(wc -c 2>/dev/null < "$out" | tr -d ' ')
+      else
+        got=""
+      fi
+      got=${got:-0}
       if [ "${size:-0}" -gt 0 ]; then pct=$((got * 100 / size)); else pct=0; fi
       draw "$label" "$pct" "$((got / 1024))/$((size / 1024)) KB"
       sleep 1
@@ -107,7 +116,7 @@ fetch() {
     fi
     return $rc
   fi
-  if [ -n "$label" ]; then say "downloading $(basename "$out")"; fi
+  if [ -n "$label" ]; then progress "downloading $(basename "$out")"; fi
   curl -fsSL --retry 3 -o "$out" -w '%{http_code}' "$url" > "$TMP/curl.code" 2> "$TMP/curl.err" &
   CHILD_PID=$!
   if wait "$CHILD_PID"; then rc=0; else rc=$?; fi
@@ -184,12 +193,16 @@ add_to_path() {
   if command -v zsh >/dev/null 2>&1; then write "$HOME/.zshrc" "export PATH=\"$ref:\$PATH\""; fi
   if command -v bash >/dev/null 2>&1; then write "$bash_file" "export PATH=\"$ref:\$PATH\""; fi
   if command -v fish >/dev/null 2>&1; then write "$HOME/.config/fish/config.fish" "fish_add_path \"$ref\""; fi
-  if [ -n "$CHANGED" ]; then say "added $ref to PATH in:$CHANGED"; fi
-  if [ -z "$CHANGED" ] && [ -n "$FAILED" ]; then say "add it to PATH yourself: export PATH=\"$ref:\$PATH\""; fi
+  if [ -n "$CHANGED" ]; then
+    shown=""
+    for f in $CHANGED; do shown="$shown $(short "$f")"; done
+    say "added $(short "$ref") to PATH in:$shown"
+  fi
+  if [ -z "$CHANGED" ] && [ -n "$FAILED" ]; then progress "add it to PATH yourself: export PATH=\"$(short "$ref"):\$PATH\""; fi
   if [ -n "$CHANGED" ]; then
     case "$(basename "${SHELL:-sh}")" in
-      fish) say "reload it now: source $HOME/.config/fish/config.fish" ;;
-      bash) say "reload it now: source $bash_file" ;;
+      fish) say "reload it now: source ~/.config/fish/config.fish" ;;
+      bash) say "reload it now: source $(short "$bash_file")" ;;
       *) say "reload it now: exec \$SHELL   (or open a new terminal)" ;;
     esac
   fi
@@ -197,14 +210,32 @@ add_to_path() {
 
 # What a finished install says: where it went, and the three commands that follow.
 finish() {
-  say "installed $PREFIX/veilbridge"
+  say "installed $(short "$PREFIX/veilbridge")"
+  earlier=$(command -v veilbridge 2>/dev/null || true)
   case ":$PATH:" in
-    *":$PREFIX:"*) ;;
+    *":$PREFIX:"*) if [ "$earlier" != "$PREFIX/veilbridge" ]; then add_to_path; fi ;;
     *) add_to_path ;;
   esac
-  old="$HOME/.local/bin/veilbridge"
-  if [ -x "$old" ] && [ "$old" != "$PREFIX/veilbridge" ]; then
-    say "note: an older copy is at $old; remove it when you no longer need it: rm $old"
+  # An older veilbridge earlier on PATH would win after the shell reloads. Show its
+  # path and version, and ask through /dev/tty before removing it. Never delete silently.
+  if [ -n "$earlier" ] && [ "$earlier" != "$PREFIX/veilbridge" ] && [ -f "$earlier" ]; then
+    old_ver=$("$earlier" --version 2>/dev/null | head -1)
+    case "$old_ver" in
+      "veilbridge "*)
+        say "warn: an older veilbridge is earlier on PATH: $(short "$earlier") ($old_ver)"
+        if (exec 3<>/dev/tty) 2>/dev/null && printf 'Remove it? [y/N] ' > /dev/tty 2>/dev/null; then
+          answer=""
+          if IFS= read -r answer < /dev/tty; then :; else answer=""; fi
+          case "$answer" in
+            y|Y|yes|YES)
+              if rm -f "$earlier"; then say "removed $(short "$earlier")"; else progress "could not remove $(short "$earlier"); remove it yourself"; fi ;;
+            *) say "kept $(short "$earlier"); put $(short "$PREFIX") first on PATH after reloading" ;;
+          esac
+        else
+          progress "remove it to avoid running the old version: rm $(short "$earlier")"
+        fi
+        ;;
+    esac
   fi
   "$PREFIX/veilbridge" --version
   say ""
@@ -212,6 +243,30 @@ finish() {
   say "  veilbridge doctor                      check this machine"
   say "  veilbridge hooks install claude-code   or another agent"
   say "  veilbridge serve dashboard             the web console"
+  if (exec 3<>/dev/tty) 2>/dev/null && printf 'Set up now? [Y/n] ' > /dev/tty 2>/dev/null; then
+    answer=""
+    if IFS= read -r answer < /dev/tty; then :; else answer=""; fi
+    case "$answer" in
+      n|N|no|NO) say "setup skipped; run: veilbridge setup" ;;
+      *) "$PREFIX/veilbridge" setup --yes ;;
+    esac
+  fi
+}
+
+# Create the install folder. The default folder sits inside the daemon home
+# (~/.veilbridge), which must stay private: creating it with mkdir -p alone would
+# leave it 0755 and `veilbridge doctor` would fail on it.
+make_prefix() {
+  case "$PREFIX" in
+    "$HOME/.veilbridge"|"$HOME/.veilbridge/"*)
+      if [ ! -d "$HOME/.veilbridge" ]; then
+        (umask 077 && mkdir -p "$HOME/.veilbridge")
+      fi
+      if ! chmod 700 "$HOME/.veilbridge" 2>/dev/null; then
+        progress "warn: could not make ~/.veilbridge private (chmod 700)"
+      fi ;;
+  esac
+  mkdir -p "$PREFIX"
 }
 
 # The published binary for this machine: Linux and macOS, on x86_64 or aarch64.
@@ -258,7 +313,7 @@ install_from_release() {
     if [ -z "$err" ]; then err="(no error output)"; fi
     die "the downloaded binary did not run, so nothing was changed: $err"
   fi
-  mkdir -p "$PREFIX"
+  make_prefix
   # Install beside the old binary, then rename it into place.
   NEW_BIN="$PREFIX/.veilbridge.new.$$"
   cp "$TMP/veilbridge" "$NEW_BIN" || die "cannot write $NEW_BIN"

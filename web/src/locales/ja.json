@@ -181,7 +181,8 @@
     "snippetLoaded": "スニペットを読み込みました",
     "serviceInstalled": "起動サービスをインストールしました。",
     "serviceRemoved": "起動サービスを削除しました。",
-    "snippetSaved": "スニペット \"{{name}}\" を保存しました。"
+    "snippetSaved": "スニペット \"{{name}}\" を保存しました。",
+    "agentSaved": "{{agent}} に保存しました。反映するにはエージェントを再起動してください。"
   },
   "settings": {
     "account": "アカウント",
@@ -242,7 +243,11 @@
     "uninstallBody": "フックを再度インストールするまで、エージェントは Veilbridge に保護されません。",
     "managedNote": "システム全体のフックはシステムが管理します。ユーザーレベルのインストール、修復、アンインストールでは上書きできません。",
     "updateAsRoot": "root で更新:",
-    "removeAsRoot": "root で削除:"
+    "removeAsRoot": "root で削除:",
+    "mcp": "MCPサーバー",
+    "instructions": "指示ファイル",
+    "add": "追加",
+    "remove": "削除"
   },
   "overview": {
     "agentsProtected": "保護済みエージェント",

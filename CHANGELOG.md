@@ -10,6 +10,19 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 - **A shorter README**, with files, environment variables and policy keys moved to the command reference.
 - **Internal team notes and audit reports are no longer tracked.**
+- **The installer keeps `~/.veilbridge` private** (0700 even under a permissive umask) and asks before removing an older `veilbridge` found earlier on PATH; without a terminal it warns and shows the command to remove it.
+
+### Added
+
+- **A guided CLI:** `veilbridge` on a terminal is a small menu; `veilbridge setup` walks through agent selection, the boot service and an optional import with a plan before it changes anything; `veilbridge doctor` can apply its safe fixes; `veilbridge uninstall` asks how much to remove. Errors now keep the missing argument and suggest the closest command, each with one exact `fix:` line.
+
+- **`veilbridge setup`:** sets up the daemon, boot service and detected coding agents; `--agents a,b`, `--yes`, `--no-service` and `--import FILE` are supported. `--yes` never imports secrets. Without a terminal it prints the equivalent commands and exits 2.
+- **`uninstall --all` and `uninstall --purge`:** `--all` also removes the boot service, installed binary and installer PATH lines; `--purge` also removes the vault and root key after confirming `delete my secrets` on a terminal.
+
+### Fixed
+
+- **The progress bar no longer prints a shell "No such file or directory" error** before curl has created the download file.
+- **Quiet uninstall and status:** no-ops stay silent, `status` reports a missing `codex` as `not installed` rather than `unknown`, and human output is styled as a quiet console (one line per result, `~` for home paths, `ok`/`warn`/`FAIL`, errors with a `fix:` line).
 
 ## [0.8.6] - 2026-12-28
 

@@ -3,7 +3,7 @@
 //! them only when asked to (`--no-activate` writes the file and stops there).
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
@@ -86,11 +86,17 @@ pub fn service_file(dir: Option<&Path>) -> Result<PathBuf> {
 }
 
 fn run(program: &str, args: &[&str]) -> Result<bool> {
-    match Command::new(program).args(args).status() {
+    match Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status() {
         Ok(s) => Ok(s.success()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e).with_context(|| format!("cannot run {program}")),
     }
+}
+
+/// Whether the service file is in place. `systemctl` answers `inactive` for a unit that
+/// does not exist, so the manager's answer cannot tell.
+pub fn installed() -> bool {
+    service_file(None).is_ok_and(|file| file.is_file())
 }
 
 /// What the service manager reports, or `None` when it cannot be asked.
@@ -189,7 +195,9 @@ pub fn install(exe: &Path, home: &Path, dir: Option<&Path>, activate: bool, alre
 pub fn uninstall(dir: Option<&Path>, deactivate: bool) -> Result<Vec<String>> {
     let file = service_file(dir)?;
     let mut done = Vec::new();
-    if deactivate {
+    // Only tell the service manager about a service that is actually installed: with a
+    // temp home there may be nothing of ours to stop, and the real one must be left alone.
+    if deactivate && file.exists() {
         if cfg!(target_os = "macos") {
             let uid = String::from_utf8_lossy(&Command::new("id").arg("-u").output().map(|o| o.stdout).unwrap_or_default()).trim().to_string();
             let _ = run("launchctl", &["bootout", &format!("gui/{uid}/{PLIST_LABEL}")]);

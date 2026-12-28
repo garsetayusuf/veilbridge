@@ -181,7 +181,8 @@
     "snippetLoaded": "Extrait chargé",
     "serviceInstalled": "Service de démarrage installé.",
     "serviceRemoved": "Service de démarrage retiré.",
-    "snippetSaved": "Extrait \"{{name}}\" enregistré."
+    "snippetSaved": "Extrait \"{{name}}\" enregistré.",
+    "agentSaved": "Enregistré pour {{agent}}. Redémarrez l’agent pour l’appliquer."
   },
   "settings": {
     "account": "Compte",
@@ -242,7 +243,11 @@
     "uninstallBody": "L'agent n'est plus protégé par Veilbridge tant que les hooks ne sont pas réinstallés.",
     "managedNote": "Les hooks à l'échelle du système sont gérés par le système ; l'installation, la réparation et la désinstallation au niveau utilisateur ne peuvent pas les remplacer.",
     "updateAsRoot": "Mettre à jour en tant que root :",
-    "removeAsRoot": "Supprimer en tant que root :"
+    "removeAsRoot": "Supprimer en tant que root :",
+    "mcp": "Serveur MCP",
+    "instructions": "Instructions",
+    "add": "Ajouter",
+    "remove": "Retirer"
   },
   "overview": {
     "agentsProtected": "Agents protégés",

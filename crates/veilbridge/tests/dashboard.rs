@@ -1613,3 +1613,52 @@ fn display_api_is_guarded_and_proxied_to_the_display_path() {
     let (status, _, _) = post_json(dashboard.port, "/api/display", &body, &[("cookie", &cookie), ("origin", &origin), ("x-vb-csrf", &csrf)]);
     assert_eq!(status, 200);
 }
+
+#[test]
+fn mcp_and_instructions_are_switched_from_the_dashboard_and_terminal_changes_show() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let cfg = dir.path().join("cfg");
+    let user_home = dir.path().join("user");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&user_home).unwrap();
+    let envs = [("HOME", user_home.to_str().unwrap()), ("CLAUDE_CONFIG_DIR", cfg.to_str().unwrap())];
+    let dashboard = start_dashboard_with(&home, &envs);
+    let auth = bearer(&dashboard.token);
+    let get = |path: &str| -> serde_json::Value {
+        let (status, body) = request(dashboard.port, path, &[("authorization", &auth)]);
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str(&body).unwrap()
+    };
+    let claude = || get("/api/agents")["agents"].as_array().unwrap().iter().find(|a| a["agent"] == "claude-code").unwrap().clone();
+    let revision = || get("/api/changes")["revision"].as_str().unwrap().to_string();
+    let post = |path: &str| {
+        let (status, _, body) = post_json(dashboard.port, path, &serde_json::json!({ "agent": "claude-code" }).to_string(), &[("authorization", &auth)]);
+        assert_eq!(status, 200, "{body}");
+    };
+
+    // Nothing changed, so the number stays.
+    let before = revision();
+    assert_eq!(revision(), before);
+    for (kind, field) in [("mcp", "mcp"), ("instructions", "instructions")] {
+        assert_eq!(claude()[field], false);
+        let before = revision();
+        post(&format!("/api/{kind}/install"));
+        assert_eq!(claude()[field], true, "{kind}");
+        assert_ne!(revision(), before, "{kind}");
+        post(&format!("/api/{kind}/uninstall"));
+        assert_eq!(claude()[field], false, "{kind}");
+    }
+    // A change made in the terminal moves it too.
+    let before = revision();
+    let mut cli = common::vb(&home);
+    cli.args(["mcp", "install", "claude-code"]);
+    for (name, value) in envs {
+        cli.env(name, value);
+    }
+    assert!(cli.output().unwrap().status.success());
+    assert_ne!(revision(), before);
+    assert_eq!(claude()["mcp"], true);
+    // And the endpoint needs a credential like every other.
+    assert_eq!(request(dashboard.port, "/api/changes", &[]).0, 401);
+}

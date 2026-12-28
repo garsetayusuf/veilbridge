@@ -181,7 +181,8 @@
     "snippetLoaded": "Snippet loaded",
     "serviceInstalled": "Boot service installed.",
     "serviceRemoved": "Boot service removed.",
-    "snippetSaved": "Snippet \"{{name}}\" saved."
+    "snippetSaved": "Snippet \"{{name}}\" saved.",
+    "agentSaved": "Saved for {{agent}}. Restart the agent to apply it."
   },
   "settings": {
     "account": "Account",
@@ -242,7 +243,11 @@
     "uninstallBody": "The agent stops being protected by Veilbridge until hooks are installed again.",
     "managedNote": "System-wide hooks are managed by the system; user-level install, repair and uninstall cannot override them.",
     "updateAsRoot": "Update as root:",
-    "removeAsRoot": "Remove as root:"
+    "removeAsRoot": "Remove as root:",
+    "mcp": "MCP server",
+    "instructions": "Instructions",
+    "add": "Add",
+    "remove": "Remove"
   },
   "overview": {
     "agentsProtected": "Agents protected",

@@ -4,9 +4,9 @@ Keep secrets and personal data on this machine while using AI coding agents
 Usage: veilbridge [OPTIONS] <COMMAND>
 
 Quick start:
+  veilbridge setup
   veilbridge doctor
   veilbridge hooks install claude-code
-  veilbridge secret import .env
   veilbridge run claude-code
 
 
@@ -15,12 +15,11 @@ Quick start:
   -V, --version     Print version
 
 Commands (each has its own --help; `veilbridge help <command>` prints it):
-  Everyday:     run, shell, secret, status, doctor
-  Agents:       hooks, mcp, skill
-  Text tools:   scan, sanitize, scrub, display
-  Broker:       exec, approvals
-  Processes:    serve, service, dashboard
-  Maintenance:  update, uninstall
+  Start:      setup, status, doctor
+  Use:        run, shell, secret, approvals
+  Agents:     hooks, mcp, skill
+  Tools:      scan, sanitize, scrub, display, exec
+  System:     serve, service, dashboard, update, uninstall
 
 ### serve
 Run one of the long-lived processes: the daemon, the gateway, the egress proxy, the dashboard or the MCP server

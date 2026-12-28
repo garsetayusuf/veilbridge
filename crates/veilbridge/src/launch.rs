@@ -479,7 +479,8 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     // agent would start unprotected: refuse rather than run with no checks.
     let strips_plugin = if t.agent == Some("opencode") { "--pure" } else if t.agent == Some("omp") { "--no-extensions" } else { "" };
     if !strips_plugin.is_empty() && opts.args.iter().any(|a| a == strips_plugin || a.starts_with(&format!("{strips_plugin}="))) {
-        eprintln!("veilbridge: not starting {}: {strips_plugin} disables the plugin that carries Veilbridge's hooks. Drop it to run under Veilbridge.", opts.target);
+        eprintln!("veilbridge: not starting {}: {strips_plugin} disables the plugin that carries Veilbridge's hooks.", opts.target);
+        eprintln!("fix: veilbridge run {}", opts.target);
         return Ok(ExitCode::from(2));
     }
     let project = opts.where_.project.display().to_string();
@@ -496,6 +497,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         Ok(s) => s,
         Err(why) => {
             eprintln!("veilbridge: not starting {}: {why}.", opts.target);
+            eprintln!("fix: veilbridge run --help");
             return Ok(ExitCode::from(2));
         }
     };
@@ -507,6 +509,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let gateway_wanted = opts.gateway && (matches!(t.agent, Some("claude-code" | "codex" | "gemini-cli" | "opencode" | "omp" | "cursor")) || copilot_byok.is_some());
     if strict == Strict::Required && !gateway_wanted {
         eprintln!("veilbridge: not starting {}: strict = required needs a gateway-mediated run, and this target has none.", opts.target);
+        eprintln!("fix: veilbridge run {}", opts.target);
         return Ok(ExitCode::from(2));
     }
     // 1. The hooks must be in place, unless the user said to go on without them.
@@ -520,13 +523,15 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
                 eprintln!("veilbridge: {p}");
             }
             if managed_missing && v.problems.is_empty() {
-                eprintln!("veilbridge: the hooks are not installed as managed hooks (sudo veilbridge hooks install {agent} --managed)");
+                eprintln!("veilbridge: the hooks are not installed as managed hooks.");
+                eprintln!("fix: sudo veilbridge hooks install {agent} --managed");
             }
             if !seal_opts.allow_unprotected {
-                eprintln!("veilbridge: not starting {}: its hooks are not in place. Fix that with `veilbridge hooks install {agent}` (or add --managed, as root), or pass --allow-unprotected.", opts.target);
+                eprintln!("veilbridge: not starting {}: its hooks are not in place.", opts.target);
+                eprintln!("fix: veilbridge hooks install {agent}");
                 return Ok(ExitCode::from(2));
             }
-            eprintln!("veilbridge: going on without protection, as asked");
+            eprintln!("veilbridge: going on without protection, as asked.");
             layer = None;
         }
         if seal_opts.warn_unsealed && layer != Some(integrity::Layer::Managed) {
@@ -535,7 +540,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
             );
         }
     } else if !seal_opts.allow_unprotected && opts.target != "shell" {
-        eprintln!("veilbridge: {} has no hooks Veilbridge knows, so only its environment is scrubbed", opts.target);
+        eprintln!("veilbridge: {} has no hooks Veilbridge knows, so only its environment is scrubbed.", opts.target);
     }
 
     // 2. The daemon, then the environment.
@@ -554,7 +559,8 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
             let mut names: Vec<String> = firm.iter().map(|d| if d.kind == "known" { d.detail.clone() } else { format!("a {}", d.detail.replace('_', "-")) }).collect();
             names.sort();
             names.dedup();
-            eprintln!("veilbridge: not starting {}: its arguments contain {} ({}). Nothing was sent. Refer to the value by name instead.", opts.target, if firm.len() == 1 { "a secret".to_string() } else { format!("{} secrets", firm.len()) }, names.join(", "));
+            eprintln!("veilbridge: not starting {}: its arguments contain {} ({}). Nothing was sent.", opts.target, if firm.len() == 1 { "a secret".to_string() } else { format!("{} secrets", firm.len()) }, names.join(", "));
+            eprintln!("fix: refer to the secret by name instead of pasting its value");
             stop_daemon(started, opts.keep_daemon, socket);
             return Ok(ExitCode::from(2));
         }
@@ -585,7 +591,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         None
     };
     let mut gateway_child: Option<std::process::Child> = None;
-    let gateway_port: Option<u16> = if gateway_wanted {
+    let gateway_port: Option<u16> = if gateway_wanted && !opts.dry_run {
         let gateway_started = match &cursor_upstream {
             Some(upstream) => start_cursor_gateway(&opts.home, upstream),
             None => start_gateway(&opts.home, copilot_byok.as_deref()),
@@ -607,7 +613,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         eprintln!("veilbridge: the gateway is off, so Cursor's traffic is not sanitized: a secret pasted into a prompt reaches its backend (see the Cursor limits).");
     }
     let mut egress_child: Option<std::process::Child> = None;
-    let egress_port: Option<u16> = if egress_wanted {
+    let egress_port: Option<u16> = if egress_wanted && !opts.dry_run {
         let byok_host = copilot_byok.as_deref().and_then(host_of);
         let allow = egress_allowlist(&t, &opts.egress_allow, gateway_port.is_some(), byok_host.as_deref(), &policy);
         match start_egress(&opts.home, &allow) {
@@ -625,17 +631,16 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         None
     };
     let mut dashboard_child: Option<std::process::Child> = None;
-    let dashboard_url: Option<String> = if opts.dashboard {
+    let dashboard_url: Option<String> = if opts.dashboard && !opts.dry_run {
+        // The dashboard protects nothing, so the agent starts without it if it fails.
         match start_dashboard(&opts.home) {
             Ok((child, url)) => {
                 dashboard_child = Some(child);
                 Some(url)
             }
             Err(e) => {
-                stop_gateway(&mut egress_child);
-                stop_gateway(&mut gateway_child);
-                stop_daemon(started, opts.keep_daemon, socket);
-                return Err(e);
+                eprintln!("veilbridge: no dashboard for this run: {e:#}");
+                None
             }
         }
     } else {
@@ -644,7 +649,9 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     eprintln!("{}", banner(&session, layer, &plan, gateway_port, egress_port));
     if let Some(url) = &dashboard_url {
         eprintln!("veilbridge: dashboard {url}");
-        if !opts.dry_run {
+        // Only the first visit needs the browser: the account can only be created
+        // through this one-time link. After that the URL is enough.
+        if !crate::dashboard::has_account(&opts.home) {
             crate::dashboard::open_browser(url);
         }
     }
@@ -652,9 +659,6 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         for s in &plan.report {
             eprintln!("  {} ({}){}", s.name, s.why, s.placeholder.as_ref().map(|p| format!(" -> {p}")).unwrap_or_else(|| " -> removed".into()));
         }
-        stop_gateway(&mut dashboard_child);
-        stop_gateway(&mut gateway_child);
-        stop_gateway(&mut egress_child);
         stop_daemon(started, opts.keep_daemon, socket);
         return Ok(ExitCode::SUCCESS);
     }
@@ -677,6 +681,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     let seal = seal_opts.landlock && crate::landlock::abi().is_some();
     if seal_opts.require_seal && !seal {
         eprintln!("veilbridge: not starting {}: file sealing is unavailable here (Linux with Landlock is needed), and --require-seal was given.", opts.target);
+        eprintln!("fix: veilbridge run --help");
         stop_gateway(&mut dashboard_child);
         stop_gateway(&mut gateway_child);
         stop_gateway(&mut egress_child);

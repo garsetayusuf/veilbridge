@@ -8,6 +8,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 INSTALL=${1:-"$ROOT/install.sh"}
 [ -f "$INSTALL" ] || { echo "test-install: no install.sh at $INSTALL" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "test-install: python3 is needed" >&2; exit 2; }
+PYTHON=$(command -v python3)
 
 TMP=$(mktemp -d)
 BIN="$TMP/bin"
@@ -37,6 +38,9 @@ no_new_bin() { [ -z "$(find "$1" -maxdepth 1 -name '.veilbridge.new.*' -print 2>
 binary_prints() { # binary substring
   got=$("$1" --version 2>&1) || return 1
   case "$got" in *"$2"*) return 0 ;; *) return 1 ;; esac
+}
+mode_of() { # file -> octal mode
+  if stat -c %a "$1" >/dev/null 2>&1; then stat -c %a "$1"; else stat -f %Lp "$1"; fi
 }
 dir_list() { find "$1" -mindepth 1 -maxdepth 1 -print 2>/dev/null | tr '\n' ' '; }
 
@@ -85,8 +89,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _serve(self, body):
         path = self.path.split('?', 1)[0]
+        delayed = path.startswith('/delayed/')
+        if delayed:
+            path = path[len('/delayed'):]
         if path.startswith('/e500/'):
             return self._plain(500)
+        if delayed:
+            time.sleep(0.4)
         if path.startswith('/slow/'):
             self.send_response(200)
             self.send_header('Content-Length', str(50 * 1024 * 1024))
@@ -142,8 +151,12 @@ import sys
 out_path = sys.argv[1]
 cmd = sys.argv[2:]
 master, slave = pty.openpty()
+def no_tty():
+    os.setsid()
+
+
 with open(out_path, 'wb') as out:
-    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave, close_fds=True)
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave, close_fds=True, preexec_fn=no_tty)
     os.close(slave)
     while True:
         try:
@@ -207,6 +220,62 @@ with open(rcfile, "w") as fh:
     fh.write(str(rc))
 PYRUN
 
+# Runs a command with a controlling terminal so /dev/tty prompts work, answering
+# the first prompt matching PROMPT with ANSWER.
+cat > "$TMP/runtty.py" <<'PYTTY'
+"""Runs a command with a controlling terminal so /dev/tty prompts work.
+Usage: runtty.py OUT PROMPT=ANSWER [PROMPT=ANSWER ...] -- CMD...
+Answers each prompt once, in order; a known prompt with no pair is answered 'n'."""
+import fcntl
+import os
+import pty
+import subprocess
+import sys
+import termios
+
+out_path = sys.argv[1]
+rest = sys.argv[2:]
+sep = rest.index("--")
+pairs = []
+for a in rest[:sep]:
+    k, _, v = a.partition("=")
+    pairs.append((k.encode(), v.encode()))
+cmd = rest[sep + 1:]
+master, slave = pty.openpty()
+
+
+def setup_tty():
+    os.setsid()
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+
+known = [b"Remove it? ", b"Set up now? "]
+data = bytearray()
+answered = set()
+with open(out_path, "wb") as out:
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave, preexec_fn=setup_tty, close_fds=True)
+    os.close(slave)
+    while True:
+        try:
+            chunk = os.read(master, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        data.extend(chunk)
+        for i, (prompt, answer) in enumerate(pairs):
+            if i not in answered and prompt in data:
+                os.write(master, answer + b"\n")
+                answered.add(i)
+        for prompt in known:
+            if prompt in data and not any(p == prompt for p, _ in pairs) and prompt not in answered:
+                os.write(master, b"n\n")
+                answered.add(prompt)
+    out.write(data.replace(b"\r", b"\n"))
+os.close(master)
+sys.exit(proc.wait())
+PYTTY
+
 start_server() { # root portfile -> prints the port
   python3 "$TMP/mockserver.py" "$1" "$2" >"$TMP/server.log" 2>&1 &
   SERVER_PIDS="$SERVER_PIDS $!"
@@ -236,7 +305,11 @@ closed_port() {
 TARGETS="x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin"
 for target in $TARGETS; do
   mkdir -p "$TMP/asset-$target"
-  printf '#!/bin/sh\necho "veilbridge 9.9.9 %s"\n' "$target" > "$TMP/asset-$target/veilbridge"
+  cat > "$TMP/asset-$target/veilbridge" <<EOF
+#!/bin/sh
+if [ -n "\$INSTALL_TEST_SETUP_LOG" ]; then printf '%s\n' "\$*" >> "\$INSTALL_TEST_SETUP_LOG"; fi
+echo "veilbridge 9.9.9 $target"
+EOF
   chmod +x "$TMP/asset-$target/veilbridge"
   for d in "$TMP/good" "$TMP/bad"; do
     mkdir -p "$d/releases/latest/download"
@@ -267,6 +340,7 @@ BAD_BASE="http://127.0.0.1:$BAD_PORT/releases"
 BADRUN_BASE="http://127.0.0.1:$GOOD_PORT/badrun/releases"
 NOPE_BASE="http://127.0.0.1:$GOOD_PORT/nope/releases"
 E500_BASE="http://127.0.0.1:$GOOD_PORT/e500/releases"
+DELAYED_BASE="http://127.0.0.1:$GOOD_PORT/delayed/releases"
 SLOW_BASE="http://127.0.0.1:$GOOD_PORT/slow/releases"
 TLS_BASE="https://127.0.0.1:$GOOD_PORT/releases"
 SLOW_PORT="$GOOD_PORT"
@@ -277,14 +351,22 @@ CLOSED_BASE="http://127.0.0.1:$CLOSED_PORT/releases"
 OUT="$TMP/out.txt"
 RC=0
 
+# Runs a command with no controlling terminal (so /dev/tty prompts are skipped).
+cat > "$TMP/notty.py" <<'PYNOTTY'
+import os, sys
+os.setsid()
+os.execvp(sys.argv[1], sys.argv[1:])
+PYNOTTY
+
 run_any() { # script home [base_url]
   script=$1; home=$2; base=${3:-}
   OUT="$TMP/out.txt"
   env -i PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$home" TERM=dumb \
     FAKE_OS="${FAKE_OS:-Linux}" FAKE_ARCH="${FAKE_ARCH:-x86_64}" \
     VEILBRIDGE_BASE_URL="$base" \
-    sh "$script" > "$OUT" 2>&1 < /dev/null
+    "$PYTHON" "$TMP/notty.py" sh "$script" > "$OUT" 2>&1 < /dev/null
   RC=$?
+  printf '%s' "$RC" > "$TMP/rc"
 }
 
 run_install() { # home [base_url]
@@ -325,7 +407,7 @@ test_install_twice() {
   run_install "$H" "$GOOD_BASE"
   cp "$OUT" "$TMP/run1.out"
   expect "run 1 exits 0 (rc=$RC)" test "$RC" = 0
-  expect "run 1 says where it installed" grep -qF "installed $H/.veilbridge/bin/veilbridge" "$TMP/run1.out"
+  expect "run 1 says where it installed" grep -qF "installed ~/.veilbridge/bin/veilbridge" "$TMP/run1.out"
   expect "run 1 prints the version" grep -qF "veilbridge 9.9.9" "$TMP/run1.out"
   expect "run 1 prints the next steps" grep -qF "next:" "$TMP/run1.out"
   expect "run 1 installs an executable" test -x "$H/.veilbridge/bin/veilbridge"
@@ -514,6 +596,130 @@ test_bad_binary_keeps_the_old_install() {
   expect "bad binary: no temp file left beside it" no_new_bin "$H/.veilbridge/bin"
 }
 
+test_home_folder_private() {
+  for mask in 022 002; do
+    H="$TMP/h-perm-$mask"; mkdir -p "$H/.veilbridge"; chmod 755 "$H/.veilbridge"
+    ( umask "$mask"; run_install "$H" "$GOOD_BASE" )
+    expect "home folder (umask $mask): fixes an existing 0755 ~/.veilbridge to 0700 (got $(mode_of "$H/.veilbridge"))" test "$(mode_of "$H/.veilbridge")" = 700
+    H2="$TMP/h-perm2-$mask"; mkdir -p "$H2"
+    ( umask "$mask"; run_install "$H2" "$GOOD_BASE" )
+    expect "home folder (umask $mask): a fresh ~/.veilbridge is created 0700 (got $(mode_of "$H2/.veilbridge"))" test "$(mode_of "$H2/.veilbridge")" = 700
+    expect "home folder (umask $mask): the binary is installed inside it" test -x "$H2/.veilbridge/bin/veilbridge"
+  done
+  H3="$TMP/h-oldcopy"; mkdir -p "$H3/.local/bin"
+  printf '#!/bin/sh\necho "veilbridge 0.1.0"\n' > "$H3/.local/bin/veilbridge"
+  chmod +x "$H3/.local/bin/veilbridge"
+  env -i PATH="$H3/.local/bin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H3/home" TERM=dumb \
+    VEILBRIDGE_BASE_URL="$GOOD_BASE" "$PYTHON" "$TMP/notty.py" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
+  expect "older ~/.local/bin copy is kept without a terminal" test -e "$H3/.local/bin/veilbridge"
+  expect "older ~/.local/bin copy is reported without a terminal" grep -qF "an older veilbridge is earlier on PATH: $H3/.local/bin/veilbridge (veilbridge 0.1.0)" "$OUT"
+  expect "older copy: shows the command to remove it" grep -qF "rm $H3/.local/bin/veilbridge" "$OUT"
+}
+
+test_old_copy_on_path() { # A2/A3
+  for answer in y n none; do
+    H="$TMP/h-old-$answer"; mkdir -p "$H/.local/bin" "$H/home"
+    printf '#!/bin/sh\necho "veilbridge 0.8.3"\n' > "$H/.local/bin/veilbridge"
+    chmod +x "$H/.local/bin/veilbridge"
+    [ "$answer" = y ] && reply=y || reply=n
+    OUT="$TMP/old-$answer.out"
+    if [ "$answer" = none ]; then
+      env -i PATH="$H/.local/bin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H/home" TERM=dumb \
+        VEILBRIDGE_BASE_URL="$GOOD_BASE" "$PYTHON" "$TMP/notty.py" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
+      RC=$?
+    else
+      env -i PATH="$H/.local/bin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H/home" TERM=dumb \
+        VEILBRIDGE_BASE_URL="$GOOD_BASE" \
+        python3 "$TMP/runtty.py" "$OUT" "Remove it?=$reply" "Set up now?=n" -- sh "$INSTALL"
+      RC=$?
+    fi
+    expect "old copy ($answer): exits 0 (rc=$RC)" test "$RC" = 0
+    expect "old copy ($answer): shows the old path and version" grep -qF "$H/.local/bin/veilbridge (veilbridge 0.8.3)" "$OUT"
+    if [ "$answer" = y ]; then
+      expect_not "old copy (y): the old binary is removed" test -e "$H/.local/bin/veilbridge"
+      expect "old copy (y): says what it removed" grep -qF "removed $H/.local/bin/veilbridge" "$OUT"
+      resolved=$(env -i PATH="$H/.local/bin:$H/home/.veilbridge/bin:/usr/bin:/bin" sh -c 'command -v veilbridge')
+      expect "old copy (y): after reload, veilbridge is the new binary" test "$resolved" = "$H/home/.veilbridge/bin/veilbridge"
+    else
+      expect "old copy ($answer): leaves the old binary in place" test -x "$H/.local/bin/veilbridge"
+      expect "old copy ($answer): tells the user what to do" grep -qF "$H/.local/bin/veilbridge" "$OUT"
+    fi
+  done
+}
+
+test_path_with_spaces_and_previous_versions() {
+  H="$TMP/home with space"; mkdir -p "$H" "$TMP/shellbin"
+  for shname in zsh fish; do
+    printf '#!/bin/sh\nexit 0\n' > "$TMP/shellbin/$shname"
+    chmod +x "$TMP/shellbin/$shname"
+  done
+  OUT="$TMP/out.txt"
+  env -i PATH="$TMP/shellbin:$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H" TERM=dumb \
+    FAKE_OS=Linux FAKE_ARCH=x86_64 VEILBRIDGE_BASE_URL="$GOOD_BASE" \
+    "$PYTHON" "$TMP/notty.py" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
+  RC=$?
+  expect "path with spaces: exits 0 (rc=$RC)" test "$RC" = 0
+  expect "path with spaces: installs the binary" binary_prints "$H/.veilbridge/bin/veilbridge" "veilbridge 9.9.9 x86_64-unknown-linux-gnu"
+  expect "path with spaces: PATH line is quoted in .zshrc" grep -qF "export PATH=\"$H/.veilbridge/bin:\$PATH\"" "$H/.zshrc"
+  expect "path with spaces: PATH line is quoted in .bashrc" grep -qF "export PATH=\"$H/.veilbridge/bin:\$PATH\"" "$H/.bashrc"
+  expect "path with spaces: PATH line is quoted in fish config" grep -qF "fish_add_path \"$H/.veilbridge/bin\"" "$H/.config/fish/config.fish"
+
+  H2="$TMP/h-oldver"; mkdir -p "$H2/.veilbridge/bin"
+  printf '#!/bin/sh\necho "veilbridge 0.8.5"\n' > "$H2/.veilbridge/bin/veilbridge"
+  chmod +x "$H2/.veilbridge/bin/veilbridge"
+  run_install "$H2" "$GOOD_BASE"
+  expect "older version present: exits 0 (rc=$RC)" test "$RC" = 0
+  expect "older version present: replaced with the new binary" binary_prints "$H2/.veilbridge/bin/veilbridge" "veilbridge 9.9.9 x86_64-unknown-linux-gnu"
+
+  H3="$TMP/h-keep-old"; mkdir -p "$H3/.veilbridge/bin"
+  printf '#!/bin/sh\necho "veilbridge 0.8.5"\n' > "$H3/.veilbridge/bin/veilbridge"
+  chmod +x "$H3/.veilbridge/bin/veilbridge"
+  run_install "$H3" "$NOPE_BASE"
+  expect "a failed download exits 1 (rc=$RC)" test "$RC" = 1
+  expect "a failed download leaves the previous install working" binary_prints "$H3/.veilbridge/bin/veilbridge" "veilbridge 0.8.5"
+}
+
+test_setup_prompt() {
+  for answer in yes no none; do
+    H="$TMP/h-setup-$answer"; mkdir -p "$H"
+    LOG="$TMP/setup-$answer.log"; : > "$LOG"
+    OUT="$TMP/setup-$answer.out"
+    if [ "$answer" = none ]; then
+      env -i PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H" TERM=dumb \
+        VEILBRIDGE_BASE_URL="$GOOD_BASE" INSTALL_TEST_SETUP_LOG="$LOG" \
+        "$PYTHON" "$TMP/notty.py" sh "$INSTALL" > "$OUT" 2>&1 < /dev/null
+      RC=$?
+    else
+      [ "$answer" = yes ] && reply="" || reply="n"
+      env -i PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$H" TERM=dumb \
+        VEILBRIDGE_BASE_URL="$GOOD_BASE" INSTALL_TEST_SETUP_LOG="$LOG" \
+        python3 "$TMP/runtty.py" "$OUT" "Set up now?=$reply" -- sh "$INSTALL"
+      RC=$?
+    fi
+    expect "setup prompt ($answer): exits 0 (rc=$RC)" test "$RC" = 0
+    if [ "$answer" = yes ]; then
+      expect "setup prompt (yes): asks on the terminal" grep -qF "Set up now? [Y/n]" "$OUT"
+      expect "setup prompt (yes): runs setup --yes" grep -qF "setup --yes" "$LOG"
+    else
+      expect_not "setup prompt ($answer): does not run setup" grep -qF "setup --yes" "$LOG"
+      if [ "$answer" = none ]; then
+        expect_not "setup prompt (none): does not prompt without a terminal" grep -qF "Set up now?" "$OUT"
+      else
+        expect "setup prompt (no): says setup was skipped" grep -qF "setup skipped" "$OUT"
+      fi
+    fi
+  done
+}
+
+test_pty_progress_quiet() {
+  H="$TMP/h-delayed"; mkdir -p "$H"
+  run_install_pty "$H" "$DELAYED_BASE"
+  expect "pty download: exits 0 (rc=$RC)" test "$RC" = 0
+  expect "pty download: installs the binary" test -x "$H/.veilbridge/bin/veilbridge"
+  expect "pty download: shows the finished bar" grep -qF "100% done" "$OUT"
+  expect_not "pty download: no 'No such file or directory' from the progress loop" grep -qF "No such file or directory" "$OUT"
+}
+
 test_install_twice
 test_signals
 test_download_errors
@@ -521,6 +727,11 @@ test_truncation
 test_platform_targets
 test_darwin_bash_profile
 test_bad_binary_keeps_the_old_install
+test_home_folder_private
+test_old_copy_on_path
+test_path_with_spaces_and_previous_versions
+test_setup_prompt
+test_pty_progress_quiet
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

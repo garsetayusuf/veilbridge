@@ -266,7 +266,7 @@ fn the_install_and_uninstall_commands_edit_claude_codes_settings() {
     std::fs::create_dir_all(&cfg).unwrap();
     std::fs::write(cfg.join("settings.json"), r#"{"model":"opus"}"#).unwrap();
 
-    let o = run(&home, &["hooks", "install", "claude-code", "--config-dir", cfg.to_str().unwrap()], "");
+    let o = run(&home, &["agent", "install", "claude-code", "--config-dir", cfg.to_str().unwrap()], "");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(String::from_utf8_lossy(&o.stdout).contains("hooked 4 events"));
     let settings: Value = serde_json::from_str(&std::fs::read_to_string(cfg.join("settings.json")).unwrap()).unwrap();
@@ -274,15 +274,15 @@ fn the_install_and_uninstall_commands_edit_claude_codes_settings() {
     let command = settings["hooks"]["PostToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
     assert!(command.ends_with("hook claude-code") && command.contains(BIN), "{command}");
 
-    let o = run(&home, &["hooks", "uninstall", "claude-code", "--config-dir", cfg.to_str().unwrap()], "");
+    let o = run(&home, &["agent", "remove", "claude-code", "--config-dir", cfg.to_str().unwrap()], "");
     assert!(String::from_utf8_lossy(&o.stdout).contains("removed 4 hook entries"));
     assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(cfg.join("settings.json")).unwrap()).unwrap(), json!({"model": "opus"}));
 
     // An alias resolves to its agent (and says so); an unknown name is still refused.
-    let o = run(&home, &["hooks", "install", "gemini", "--config-dir", cfg.to_str().unwrap()], "");
+    let o = run(&home, &["agent", "install", "gemini", "--config-dir", cfg.to_str().unwrap()], "");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(String::from_utf8_lossy(&o.stderr).contains("gemini -> gemini-cli"));
-    assert_eq!(run(&home, &["hooks", "install", "fish", "--config-dir", cfg.to_str().unwrap()], "").status.code(), Some(2));
+    assert_eq!(run(&home, &["agent", "install", "fish", "--config-dir", cfg.to_str().unwrap()], "").status.code(), Some(2));
 }
 
 

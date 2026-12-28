@@ -65,11 +65,13 @@ fn start_egress(home: &std::path::Path, allow: &[&str]) -> (Child, u16) {
 }
 
 fn start_egress_env(home: &std::path::Path, allow: &[&str], envs: &[(&str, &str)]) -> (Child, u16) {
+    // The proxy's allowlist is the policy's now; --allow is gone.
+    if !allow.is_empty() {
+        let list = allow.iter().map(|a| format!("{a:?}")).collect::<Vec<_>>().join(", ");
+        std::fs::write(home.join("policy.toml"), format!("egress_allow = [{list}]\n")).unwrap();
+    }
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_veilbridge"));
     cmd.arg("--home").arg(home).args(["serve", "egress", "--port", "0"]);
-    for a in allow {
-        cmd.arg("--allow").arg(a);
-    }
     for (k, v) in envs {
         cmd.env(k, v);
     }
@@ -181,7 +183,7 @@ fn non_allowlisted_hosts_are_denied() {
 }
 
 #[test]
-fn the_policy_allowlist_is_enforced_without_cli_allow() {
+fn policy_egress_allow_allows_a_host_and_refuses_another() {
     let (up_port, rx) = stub();
     let (_dir, home, _daemon) = setup();
     std::fs::write(home.join("policy.toml"), "egress_allow = [\"127.0.0.1\"]\n").unwrap();

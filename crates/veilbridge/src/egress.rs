@@ -12,7 +12,6 @@ use vb_core::policy::{MANAGED_POLICY_DIR, Policy, load_enforced};
 pub struct EgressConfig {
     pub port: u16,
     pub home: PathBuf,
-    pub allow: Vec<String>,
 }
 
 /// Loopback names the agent always needs (the daemon, the gateway): a policy
@@ -95,7 +94,7 @@ pub fn run(config: EgressConfig) -> Result<()> {
     // means nothing can be trusted, so the proxy refuses to start.
     let policy = load_enforced(&config.home, Path::new(MANAGED_POLICY_DIR))
         .map_err(|errors| anyhow::anyhow!("the policy has errors, so the egress proxy refuses to start: {}", errors.join("; ")))?;
-    let allow = effective_allow(&config.allow, &policy);
+    let allow = effective_allow(&policy);
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async move {
         let listener = TcpListener::bind(("127.0.0.1", config.port)).await.context("binding egress proxy")?;
@@ -117,15 +116,11 @@ pub fn run(config: EgressConfig) -> Result<()> {
     })
 }
 
-/// The hosts the proxy allows: the CLI list, and when the policy names any, the
-/// policy's list plus loopback (the policy can only restrict, never be widened by
-/// the agent's own defaults; the CLI may still add hosts).
-fn effective_allow(cli: &[String], policy: &Policy) -> Vec<String> {
-    if policy.egress_allow.is_empty() {
-        return cli.to_vec();
-    }
+/// The hosts the proxy allows: the policy's `egress_allow`, plus loopback, which the
+/// daemon and the gateway need and a policy must never cut off. Nothing else is
+/// allowed, so an empty policy leaves only loopback.
+fn effective_allow(policy: &Policy) -> Vec<String> {
     let mut allow = policy.egress_allow.clone();
-    allow.extend(cli.iter().cloned());
     allow.extend(LOOPBACK.iter().map(|h| h.to_string()));
     allow.sort();
     allow.dedup();
@@ -398,12 +393,12 @@ mod tests {
     }
 
     #[test]
-    fn a_policy_allowlist_adds_loopback_and_keeps_the_cli_hosts() {
-        let cli = vec!["cli.example".to_string()];
-        assert_eq!(effective_allow(&cli, &Policy::default()), cli);
+    fn the_policy_allowlist_is_the_proxy_allowlist_plus_loopback() {
+        let empty = effective_allow(&Policy::default());
+        assert_eq!(empty.len(), 3, "{empty:?}");
         let policy = Policy { egress_allow: vec!["policy.example".to_string()], ..Default::default() };
-        let allow = effective_allow(&cli, &policy);
-        for host in ["policy.example", "cli.example", "127.0.0.1", "localhost", "::1"] {
+        let allow = effective_allow(&policy);
+        for host in ["policy.example", "127.0.0.1", "localhost", "::1"] {
             assert!(allow.contains(&host.to_string()), "{host} missing: {allow:?}");
         }
     }

@@ -70,8 +70,11 @@ pub fn launchd_plist(exe: &Path, home: &Path, log: &Path) -> String {
     )
 }
 
-/// Where the service file goes, unless the caller names a folder.
+/// Where the service file goes: the caller's folder, else `VEILBRIDGE_SERVICE_DIR`, else
+/// the usual one under the home folder.
 pub fn service_file(dir: Option<&Path>) -> Result<PathBuf> {
+    let dir = dir.map(Path::to_path_buf).or_else(|| std::env::var_os("VEILBRIDGE_SERVICE_DIR").map(PathBuf::from));
+    let dir = dir.as_deref();
     let home = || std::env::var_os("HOME").map(PathBuf::from).context("cannot find your home folder");
     if cfg!(target_os = "macos") {
         let d = match dir { Some(d) => d.to_path_buf(), None => home()?.join("Library/LaunchAgents") };

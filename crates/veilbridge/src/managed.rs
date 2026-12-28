@@ -463,7 +463,7 @@ fn resolve_real_omp(system_dir: &Path) -> Option<PathBuf> {
     if let Some(p) = find_real(system_dir, "omp") {
         return Some(p);
     }
-    // `sudo veilbridge hooks install omp --managed` runs with sudo's secure PATH, which
+    // `sudo veilbridge agent install omp --managed` runs with sudo's secure PATH, which
     // usually lacks the invoking user's ~/.local/bin where the official installer puts omp.
     if let Some(home) = sudo_user_home() {
         let candidate = home.join(".local/bin/omp");

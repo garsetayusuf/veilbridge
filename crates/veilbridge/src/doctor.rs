@@ -94,15 +94,15 @@ pub fn run(home: &Path, daemon_up: Option<usize>, where_for: &dyn Fn(&str) -> Wh
         let installed = found.as_ref().map(|p| version(p).unwrap_or_else(|| p.display().to_string()));
         match (&installed, v.layer, v.ok()) {
             (None, None, _) => absent.push(agent),
-            (Some(ver), None, _) => out.push(line(Level::Warn, agent, format!("{ver}: no Veilbridge hooks"), Some(&format!("veilbridge hooks install {agent}")))),
+            (Some(ver), None, _) => out.push(line(Level::Warn, agent, format!("{ver}: no Veilbridge hooks"), Some(&format!("veilbridge agent install {agent}")))),
             (found, Some(layer), true) => {
                 let kind = if layer == Layer::Managed { "system-wide hooks" } else { "user-level hooks (the agent can edit these)" };
                 out.push(line(Level::Ok, agent, format!("{}: {kind}, intact", found.clone().unwrap_or_else(|| "program not on PATH".into())), None));
                 if layer == Layer::User {
-                    out.push(line(Level::Info, format!("{agent} (hardening)"), "an agent running as you can switch user-level hooks off", Some(&format!("sudo veilbridge hooks install {agent} --managed"))));
+                    out.push(line(Level::Info, format!("{agent} (hardening)"), "an agent running as you can switch user-level hooks off", Some(&format!("sudo veilbridge agent install {agent} --managed"))));
                 }
             }
-            (_, Some(_), false) => out.push(line(Level::Problem, agent, v.problems.join("; "), Some(&format!("veilbridge hooks install {agent}")))),
+            (_, Some(_), false) => out.push(line(Level::Problem, agent, v.problems.join("; "), Some(&format!("veilbridge agent install {agent}")))),
         }
     }
     if !absent.is_empty() {
@@ -178,7 +178,7 @@ mod tests {
             level: Level::Warn,
             what: "claude-code (hardening)".into(),
             detail: "an agent running as you can switch user-level hooks off".into(),
-            fix: Some("sudo veilbridge hooks install claude-code --managed".into()),
+            fix: Some("sudo veilbridge agent install claude-code --managed".into()),
         }];
         let (text, bad) = render(&lines);
         assert!(!bad);

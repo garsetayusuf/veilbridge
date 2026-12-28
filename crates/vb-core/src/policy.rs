@@ -9,14 +9,14 @@
 //!
 //! The highest layer that defines a key wins; a key set by the managed layer is locked.
 //!
-//! `egress_allow` and `providers_allow` are enforced, by the launcher, the egress proxy
-//! and the gateway, from the user and managed layers only ([`load_enforced`]): the
-//! project file is agent-writable and must never widen or weaken a control. Enforcement
-//! fails closed. A layer file that cannot be read, parsed or validated is reported in
-//! [`Loaded::errors`] and its keys are not applied: a consumer must refuse to run when
-//! there is any error rather than trust the entries. `mode`, `strict`,
-//! `restore_in_responses` and `classes` are still a read model: merged and reported,
-//! never applied.
+//! `egress_allow`, `providers_allow` and `require_managed` are enforced, by the
+//! launcher, the egress proxy and the gateway, from the user and managed layers only
+//! ([`load_enforced`]): the project file is agent-writable and must never widen or
+//! weaken a control. Enforcement fails closed. A layer file that cannot be read, parsed
+//! or validated is reported in [`Loaded::errors`] and its keys are not applied: a
+//! consumer must refuse to run when there is any error rather than trust the entries.
+//! `mode`, `strict`, `restore_in_responses` and `classes` are still a read model: merged
+//! and reported, never applied.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -200,13 +200,15 @@ pub fn effective_restore(home: &Path, managed: &Path) -> EffectiveRestore {
 
 /// The effective policy values.
 ///
-/// `egress_allow` and `providers_allow` are enforced (user and managed layers only,
-/// fail closed) by the launcher, the egress proxy and the gateway. The other keys are a
-/// read model: nothing reads them to make decisions yet.
+/// `egress_allow`, `providers_allow` and `require_managed` are enforced (user and
+/// managed layers only, fail closed) by the launcher, the egress proxy and the gateway.
+/// The other keys are a read model: nothing reads them to make decisions yet.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Policy {
     pub mode: Mode,
     pub strict: Strict,
+    /// Refuse to launch an agent unless its hooks are installed as managed hooks.
+    pub require_managed: bool,
     pub restore_in_responses: Restore,
     pub providers_allow: Vec<String>,
     pub egress_allow: Vec<String>,
@@ -429,6 +431,12 @@ impl Layers {
                     }
                 }
             }
+            "require_managed" => {
+                if let Some(on) = self.boolean(path, key, value) {
+                    self.policy.require_managed = on;
+                    self.set(source, key);
+                }
+            }
             "restore_in_responses" => {
                 if let Some(s) = self.string(path, key, value) {
                     match Restore::parse(s) {
@@ -545,6 +553,17 @@ impl Layers {
         Some(out)
     }
 
+    /// A boolean value, or an error when the key is not one.
+    fn boolean(&mut self, path: &Path, key: &str, value: &toml::Value) -> Option<bool> {
+        match value.as_bool() {
+            Some(b) => Some(b),
+            None => {
+                self.error(path, Some(key), "expected true or false");
+                None
+            }
+        }
+    }
+
     fn set(&mut self, source: Source, key: &str) {
         self.sources.insert(key.to_string(), source);
     }
@@ -561,6 +580,7 @@ impl Layers {
         for (key, value) in [
             ("mode", json!(self.policy.mode.as_str())),
             ("strict", json!(self.policy.strict.as_str())),
+            ("require_managed", json!(self.policy.require_managed)),
             (
                 "restore_in_responses",
                 json!(self.policy.restore_in_responses.as_str()),
@@ -679,6 +699,7 @@ mod tests {
             [
                 "mode",
                 "strict",
+                "require_managed",
                 "restore_in_responses",
                 "pii_sensitivity",
                 "providers_allow",
@@ -950,6 +971,43 @@ mod tests {
             "{:?}",
             loaded.errors
         );
+    }
+
+    #[test]
+    fn require_managed_merges_by_layer_and_the_project_layer_never_enforces_it() {
+        let d = tempfile::tempdir().unwrap();
+        let (project, home, managed) = (d.path().join("p"), d.path().join("home"), d.path().join("managed"));
+
+        // Default is off.
+        let loaded = load_with(&project, &home, &managed);
+        assert!(!loaded.policy.require_managed);
+        assert_eq!(entry(&loaded, "require_managed").value, json!(false));
+        assert_eq!(entry(&loaded, "require_managed").source, Source::Default);
+
+        // The project layer is a read model: it shows the value, but enforcement never sees it.
+        write(&project.join(PROJECT_POLICY_FILE), "require_managed = true\n");
+        let loaded = load_with(&project, &home, &managed);
+        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+        assert!(loaded.policy.require_managed);
+        assert_eq!(entry(&loaded, "require_managed").source, Source::Project);
+        assert!(!entry(&loaded, "require_managed").locked);
+        assert!(!load_enforced(&home, &managed).unwrap().require_managed, "the project layer was enforced");
+
+        // User and managed layers do enforce it, the managed one winning and locking the key.
+        write(&home.join(USER_POLICY_FILE), "require_managed = true\n");
+        assert!(load_enforced(&home, &managed).unwrap().require_managed);
+        write(&managed.join("10-managed.toml"), "require_managed = false\n");
+        let loaded = load_with(&project, &home, &managed);
+        assert!(!loaded.policy.require_managed, "managed beats user");
+        assert_eq!(entry(&loaded, "require_managed").source, Source::Managed);
+        assert!(entry(&loaded, "require_managed").locked);
+        assert!(!load_enforced(&home, &managed).unwrap().require_managed);
+
+        // A non-boolean value is reported and not applied.
+        write(&home.join(USER_POLICY_FILE), "require_managed = \"yes\"\n");
+        let loaded = load_with(&d.path().join("empty"), &home, &d.path().join("no-managed"));
+        assert!(!loaded.policy.require_managed);
+        assert!(loaded.errors.iter().any(|e| e.contains("require_managed") && e.contains("expected true or false")), "{:?}", loaded.errors);
     }
 
     #[cfg(unix)]

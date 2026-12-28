@@ -271,7 +271,7 @@ finish() {
   say ""
   say "next:"
   say "  veilbridge doctor                      check this machine"
-  say "  veilbridge hooks install claude-code   or another agent"
+  say "  veilbridge agent install claude-code   or another agent"
   say "  veilbridge serve dashboard             the web console"
   if (exec 3<>/dev/tty) 2>/dev/null && printf 'Set up now? [Y/n] ' > /dev/tty 2>/dev/null; then
     answer=""

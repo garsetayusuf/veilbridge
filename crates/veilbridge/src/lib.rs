@@ -1376,25 +1376,27 @@ pub fn default_managed_dir() -> PathBuf {
 
 /// Shorten a path under the user's home folder to `~/...` for human output only.
 fn short_home(path: &Path) -> String {
-    match std::env::var_os("HOME") {
-        Some(home) => match path.strip_prefix(&home) {
-            Ok(rest) => format!("~/{}", rest.display()),
-            Err(_) => path.display().to_string(),
-        },
-        None => path.display().to_string(),
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        let canonical = std::fs::canonicalize(&home).unwrap_or_else(|_| home.clone());
+        for h in [home, canonical] {
+            if let Ok(rest) = path.strip_prefix(&h) {
+                return if rest.as_os_str().is_empty() { "~".into() } else { format!("~/{}", rest.display()) };
+            }
+        }
     }
+    path.display().to_string()
 }
 
 /// Replace the user's home folder prefix with `~` inside a human message.
 pub(crate) fn short_text(text: &str) -> String {
-    match std::env::var_os("HOME") {
-        Some(home) => {
-            let home = home.to_string_lossy();
-            let prefix = format!("{home}/");
-            text.replace(&prefix, "~/")
-        }
-        None => text.to_string(),
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return text.to_string() };
+    let canonical = std::fs::canonicalize(&home).unwrap_or_else(|_| home.clone());
+    let mut out = text.to_string();
+    for h in [home, canonical] {
+        let prefix = format!("{}/", h.display());
+        out = out.replace(&prefix, "~/");
     }
+    out
 }
 
 /// The folder an agent keeps its own files in.

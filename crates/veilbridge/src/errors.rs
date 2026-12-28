@@ -114,6 +114,14 @@ fn edit_distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
+/// A `run`/`shell` flag that no longer exists: the same `veilbridge:`/`fix:` shape as
+/// every other error, and the usage exit code.
+pub(crate) fn report_removed_flag(flag: &str, fix: &str) -> ExitCode {
+    eprintln!("veilbridge: {flag} was removed.");
+    eprintln!("fix: {fix}");
+    ExitCode::from(2)
+}
+
 fn runtime_fix(what: &str) -> &'static str {
     if what.contains("daemon is not running") || what.contains("daemon did not start") { "veilbridge serve daemon" }
     else if what.contains("boot service") { "veilbridge service install" }

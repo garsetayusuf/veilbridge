@@ -54,9 +54,10 @@ use cli::*;
 use agents_cmd::{default_config_dir, parse_opencode_major, system_dir_for};
 pub use agents_cmd::{agent_config_env_dir, default_managed_dir};
 #[cfg(test)]
-pub(crate) use agents_cmd::{agent_dir, mcp_json_file};
+pub(crate) use agents_cmd::mcp_json_file;
 pub(crate) use agents_cmd::{
-    agent_settings, install_skill, managed_hooks_active, mcp_file, mcp_install_or_remove, mcp_registered, skill_file, skill_installed, where_for,
+    agent_dir, agent_settings, install_skill, managed_hooks_active, mcp_file, mcp_install_or_remove, mcp_registered, skill_file, skill_installed,
+    where_for,
 };
 #[cfg(test)]
 use client::IpcDaemon;
@@ -64,7 +65,7 @@ pub(crate) use client::approval_request_id;
 use doctor_cmd::hooks_check;
 use uninstall_cmd::uninstall;
 pub(crate) use doctor_cmd::doctor_lines;
-use errors::{print_runtime_error, report_clap_error};
+use errors::{print_runtime_error, report_clap_error, report_removed_flag};
 use paths::home_dir;
 pub(crate) use paths::{sh_quote, short_home, short_text, socket_path};
 
@@ -75,6 +76,10 @@ pub fn run_cli() -> ExitCode {
     #[cfg(unix)]
     if std::env::args_os().len() == 1 && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
         return setup::menu();
+    }
+    // A flag `run`/`shell` no longer take is reported as removed, with its replacement.
+    if let Some((flag, fix)) = removed_launch_flag(std::env::args_os().skip(1)) {
+        return report_removed_flag(flag, fix);
     }
     let matches = match Cli::command().color(ColorChoice::Never).try_get_matches() {
         Ok(m) => m,
@@ -207,35 +212,45 @@ mod tests {
     #[test]
     fn every_launch_flag_still_parses() {
         use clap::Parser;
-        let argv = [
-            "veilbridge", "--home", "/tmp/h", "run", "--config-dir", "/tmp/c", "--system-dir", "/tmp/s", "--managed-dir", "/tmp/m",
-            "--keep", "A", "--keep", "B*", "--remove", "--allow-unprotected", "--require-managed", "--require-seal", "--no-landlock",
-            "--no-gateway", "--no-dashboard", "--egress-allow", "h.example", "--keep-daemon", "--check-secs", "3", "--dry-run", "claude-code",
-            "--", "-p", "hi",
-        ];
+        let argv = ["veilbridge", "--home", "/tmp/h", "run", "--keep", "A", "--keep", "B*", "--dry-run", "claude-code", "--", "-p", "hi"];
         let cli = super::Cli::try_parse_from(argv).unwrap();
         match cli.command {
             super::Command::Run { target, args, launch } => {
                 assert_eq!(target, "claude-code");
                 assert_eq!(args, ["-p", "hi"]);
                 assert_eq!(launch.keep, ["A", "B*"]);
-                assert!(launch.remove && launch.allow_unprotected && launch.require_managed && launch.require_seal && launch.no_landlock);
-                assert!(launch.no_gateway && launch.no_dashboard && launch.keep_daemon && launch.dry_run);
-                assert_eq!(launch.egress_allow, ["h.example"]);
-                assert_eq!(launch.check_secs, 3);
-                assert_eq!(launch.managed_dir, std::path::PathBuf::from("/tmp/m"));
-                assert!(!launch.strict);
+                assert!(launch.dry_run);
             }
             _ => panic!("expected run"),
         }
-        // --strict parses, and conflicts with the two opt-outs it forbids.
-        assert!(super::Cli::try_parse_from(["veilbridge", "run", "--strict", "--dry-run", "claude-code"]).is_ok());
-        for opt in ["--allow-unprotected", "--no-landlock"] {
-            let Err(err) = super::Cli::try_parse_from(["veilbridge", "run", "--strict", opt, "claude-code"]) else {
-                panic!("{opt} must conflict with --strict");
-            };
-            assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict, "{opt}");
+    }
+
+    #[test]
+    fn run_and_shell_take_exactly_keep_and_dry_run() {
+        use clap::CommandFactory;
+        let cmd = super::Cli::command();
+        assert!(cmd.get_arguments().any(|a| a.get_long() == Some("home") && a.is_global_set()), "--home must stay global");
+        for name in ["run", "shell"] {
+            let sub = cmd.get_subcommands().find(|c| c.get_name() == name).unwrap();
+            let mut longs: Vec<String> = sub.get_arguments().filter_map(clap::Arg::get_long).map(|l| format!("--{l}")).collect();
+            longs.sort();
+            assert_eq!(longs, ["--dry-run", "--keep"], "{name}");
         }
+    }
+
+    #[test]
+    fn every_removed_launch_flag_is_reported_with_its_replacement() {
+        let argv = |a: &[&str]| a.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        for (flag, fix) in super::cli::REMOVED_LAUNCH_FLAGS {
+            assert_eq!(super::cli::removed_launch_flag(argv(&["run", flag])), Some((*flag, *fix)), "{flag}");
+            assert_eq!(super::cli::removed_launch_flag(argv(&["shell", &format!("{flag}=value")])), Some((*flag, *fix)), "{flag}");
+            // After `--` it belongs to the agent, and the other commands keep their own flags.
+            assert_eq!(super::cli::removed_launch_flag(argv(&["run", "--", flag])), None, "{flag}");
+            assert_eq!(super::cli::removed_launch_flag(argv(&["hooks", "install", flag])), None, "{flag}");
+        }
+        assert_eq!(super::cli::removed_launch_flag(argv(&["run", "--dry-run", "--keep", "X"])), None);
+        // A global option's value is not read as the command.
+        assert_eq!(super::cli::removed_launch_flag(argv(&["--home", "run", "status"])), None);
     }
 
     #[test]

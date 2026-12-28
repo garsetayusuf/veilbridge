@@ -1603,7 +1603,7 @@ fn every_baseline_help_screen_keeps_its_commands_and_options() {
 }
 
 #[test]
-fn run_exports_the_config_dir_to_the_agent() {
+fn run_uses_the_agents_own_config_variable() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("cfg");
     let bin = dir.path().join("bin");
@@ -1614,7 +1614,7 @@ fn run_exports_the_config_dir_to_the_agent() {
     let seen = project.join("seen.txt");
     std::fs::create_dir_all(&cfg).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
-    // A stand-in opencode that records the variable Veilbridge must hand it.
+    // A stand-in opencode that records the config folder it was started with.
     let fake = bin.join("opencode");
     std::fs::write(&fake, format!("#!/bin/sh\necho \"OPENCODE_CONFIG_DIR=$OPENCODE_CONFIG_DIR\" > {}\n", seen.display())).unwrap();
     #[cfg(unix)]
@@ -1640,16 +1640,15 @@ fn run_exports_the_config_dir_to_the_agent() {
         .output()
         .unwrap();
     assert_eq!(code(&i), 0, "{}", err(&i));
+    // `--config-dir` is gone from run: the agent's own variable names the folder, and
+    // the launcher checks the hooks there.
     let o = Command::new(BIN)
         .arg("--home")
         .arg(&home)
-        .args(["run", "--config-dir"])
-        .arg(&cfg)
-        .args(["--system-dir"])
-        .arg(&sys)
-        .args(["--managed-dir"])
-        .arg(&managed)
-        .args(["--allow-unprotected", "--no-gateway", "--no-dashboard", "opencode"])
+        .args(["run", "opencode"])
+        .env("OPENCODE_CONFIG_DIR", &cfg)
+        .env("VEILBRIDGE_SYSTEM_DIR", &sys)
+        .env("VEILBRIDGE_MANAGED_DIR", &managed)
         .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()))
         .env("VEILBRIDGE_OPENCODE_MAJOR", "1")
         .current_dir(&project)
@@ -1722,8 +1721,9 @@ fn every_agent_alias_resolves_the_same_for_hooks_mcp_skill_and_run() {
     for (id, alias) in pairs {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
-        let (cfg, sys, managed) = (d.join("cfg"), d.join("sys"), d.join("m"));
-        let (cfg, sys, managed) = (cfg.to_str().unwrap(), sys.to_str().unwrap(), managed.to_str().unwrap());
+        // Gemini CLI's variable names the folder that holds `.gemini`, not `.gemini` itself.
+        let (cfg_path, sys_path, managed_path) = (if id == "gemini-cli" { d.join(".gemini") } else { d.join("cfg") }, d.join("sys"), d.join("m"));
+        let (cfg, sys, managed) = (cfg_path.to_str().unwrap(), sys_path.to_str().unwrap(), managed_path.to_str().unwrap());
         // hooks: installing by the alias lands where the canonical id checks.
         let o = cli(&home, &["hooks", "install", alias, "--config-dir", cfg, "--system-dir", sys, "--managed-dir", managed], "");
         assert_eq!(code(&o), 0, "{alias}: {}", err(&o));
@@ -1756,11 +1756,35 @@ fn every_agent_alias_resolves_the_same_for_hooks_mcp_skill_and_run() {
         let o = cli(&home, &["skill", "remove", id, "--config-dir", cfg], "");
         assert_eq!(code(&o), 0, "skill remove {id}: {}", err(&o));
 
-        // run resolves the same alias; nothing is started in a dry run.
-        let o = cli(&home, &["run", "--dry-run", "--allow-unprotected", "--no-dashboard", "--no-gateway", alias], "");
-        assert_eq!(code(&o), 0, "run {alias}: {}", err(&o));
-        if id != alias {
-            assert!(err(&o).contains(&format!("{alias} -> {id}")), "run {alias}: {}", err(&o));
+        // run resolves the same alias; nothing is started in a dry run. Its hooks are
+        // found through the agent's own config variable, as documented.
+        let (var, val): (&str, std::path::PathBuf) = match id {
+            "claude-code" => ("CLAUDE_CONFIG_DIR", cfg_path.clone()),
+            "codex" => ("CODEX_HOME", cfg_path.clone()),
+            "gemini-cli" => ("GEMINI_CLI_HOME", cfg_path.parent().unwrap().to_path_buf()),
+            "copilot-cli" => ("COPILOT_HOME", cfg_path.clone()),
+            "opencode" => ("OPENCODE_CONFIG_DIR", cfg_path.clone()),
+            "omp" => ("PI_CODING_AGENT_DIR", cfg_path.clone()),
+            "cursor" => ("CURSOR_CONFIG_DIR", cfg_path.clone()),
+            _ => unreachable!(),
+        };
+        if id == "codex" && !codex_available {
+            eprintln!("skip: run codex - codex is not installed here");
+        } else {
+            let o = Command::new(BIN)
+                .arg("--home")
+                .arg(&home)
+                .args(["run", "--dry-run", alias])
+                .env(var, val)
+                .env("VEILBRIDGE_SYSTEM_DIR", sys)
+                .env("VEILBRIDGE_MANAGED_DIR", managed)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            assert_eq!(code(&o), 0, "run {alias}: {}", err(&o));
+            if id != alias {
+                assert!(err(&o).contains(&format!("{alias} -> {id}")), "run {alias}: {}", err(&o));
+            }
         }
     }
     // The extra ids still work where they did.
@@ -1821,29 +1845,18 @@ fn discover_is_gone_and_secret_discover_is_unchanged() {
 }
 
 #[test]
-fn run_help_keeps_every_flag_and_the_short_help_stays_short() {
+fn run_and_shell_help_list_only_keep_and_dry_run() {
     let (_d, home) = setup();
     let long = out(&cli(&home, &["run", "--help"], ""));
-    let every = [
-        "--keep", "--remove", "--dry-run", "--strict", "--allow-unprotected", "--require-managed", "--require-seal", "--no-landlock",
-        "--no-gateway", "--no-dashboard", "--egress-allow", "--keep-daemon", "--config-dir", "--system-dir", "--managed-dir", "--check-secs",
-    ];
-    for flag in every {
-        assert!(long.contains(flag), "{flag} missing from run --help");
+    for flag in ["--keep", "--dry-run", "--home"] {
+        assert!(long.contains(flag), "{flag} missing from run --help:\n{long}");
     }
-    assert!(long.contains("[default: 5]") && long.contains("[default: /opt/veilbridge/managed]"), "{long}");
-    for heading in ["Environment:", "Protection:", "Services:", "Locations:", "Tuning:"] {
-        assert!(long.contains(heading), "{heading} missing from run --help");
+    for flag in [
+        "--remove", "--strict", "--allow-unprotected", "--require-managed", "--require-seal", "--no-landlock", "--no-gateway", "--no-dashboard",
+        "--egress-allow", "--keep-daemon", "--config-dir", "--system-dir", "--managed-dir", "--check-secs", "--register", "--include-home",
+    ] {
+        assert!(!long.contains(flag), "{flag} is still in run --help:\n{long}");
     }
-
-    let short = out(&cli(&home, &["run", "-h"], ""));
-    for flag in ["--keep", "--remove", "--dry-run", "--strict", "--allow-unprotected", "--no-gateway", "--no-dashboard", "--egress-allow"] {
-        assert!(short.contains(flag), "{flag} missing from run -h:\n{short}");
-    }
-    for flag in ["--require-managed", "--require-seal", "--no-landlock", "--keep-daemon", "--config-dir", "--system-dir", "--managed-dir", "--check-secs"] {
-        assert!(!short.contains(flag), "{flag} should stay out of run -h:\n{short}");
-    }
-    assert!(short.trim_end().ends_with("More flags (locations, sealing, tuning): veilbridge run --help"), "{short}");
 
     // shell and run share one option set, so they cannot drift.
     let shell = out(&cli(&home, &["shell", "--help"], ""));
@@ -1863,24 +1876,22 @@ fn run_help_keeps_every_flag_and_the_short_help_stays_short() {
 }
 
 #[test]
-fn strict_flag_uses_the_policy_required_path_and_conflicts_with_its_opt_outs() {
+fn strict_policy_required_refuses_a_run_without_managed_hooks() {
     let (_d, home) = setup();
     let _daemon = Daemon::start(&home);
-    // The flag and the policy key take the same path, so they refuse for the same reason
-    // with the same message (no managed hooks here).
-    let flag = cli(&home, &["run", "--strict", "--dry-run", "--no-dashboard", "claude-code"], "");
-    assert_eq!(code(&flag), 2, "{}", err(&flag));
+    let cfg = tempfile::tempdir().unwrap();
     std::fs::write(home.join("policy.toml"), "strict = \"required\"\n").unwrap();
-    let policy = cli(&home, &["run", "--dry-run", "--no-dashboard", "claude-code"], "");
-    assert_eq!(code(&policy), 2, "{}", err(&policy));
-    assert_eq!(err(&flag), err(&policy));
+    let mut c = Command::new(BIN);
+    c.arg("--home").arg(&home).args(["run", "--dry-run", "claude-code"]).env("CLAUDE_CONFIG_DIR", cfg.path()).stdin(Stdio::null());
+    let o = c.output().unwrap();
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    assert!(err(&o).contains("managed hooks"), "{}", err(&o));
     std::fs::remove_file(home.join("policy.toml")).unwrap();
-    // A flag can be stricter, never weaker: --strict stays required after the policy is gone.
-    for opt in ["--allow-unprotected", "--no-landlock"] {
-        let o = cli(&home, &["run", "--strict", opt, "--dry-run", "claude-code"], "");
-        assert_eq!(code(&o), 2, "{opt}: {}", err(&o));
-        assert!(err(&o).contains("cannot be used with"), "{opt}: {}", err(&o));
-    }
+    let mut c = Command::new(BIN);
+    c.arg("--home").arg(&home).args(["run", "--dry-run", "claude-code"]).env("CLAUDE_CONFIG_DIR", cfg.path()).stdin(Stdio::null());
+    let o = c.output().unwrap();
+    // Without the policy the run only misses the hooks themselves, not the managed requirement.
+    assert!(!err(&o).contains("managed hooks"), "{}", err(&o));
 }
 
 /// Container and scalar paths of a JSON value; arrays are `path[]` with one element shape.

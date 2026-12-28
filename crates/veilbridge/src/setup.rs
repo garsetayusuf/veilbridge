@@ -214,7 +214,8 @@ fn menu_agents(home: &Path) {
 #[cfg(unix)]
 pub(crate) fn run_launcher(home: &Path, target: String, args: Vec<String>, l: LaunchArgs) -> Result<ExitCode> {
     let agent = launch::target(&target).agent.unwrap_or("none");
-    let where_ = where_for(agent, l.config_dir.clone(), l.system_dir, l.managed_dir)?;
+    // The agent's own configuration variable names its folder; there is no flag.
+    let where_ = where_for(agent, None, None, default_managed_dir())?;
     let socket = socket_path(home);
     let mut daemon = IpcDaemon { socket: socket.clone(), client: None };
     launch::run(
@@ -223,23 +224,8 @@ pub(crate) fn run_launcher(home: &Path, target: String, args: Vec<String>, l: La
             args,
             home: std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf()),
             where_,
-            config_dir: l.config_dir.clone(),
             keep: l.keep,
-            remove_only: l.remove,
-            allow_unprotected: l.allow_unprotected,
-            require_managed: l.require_managed,
-            strict: l.strict,
             dry_run: l.dry_run,
-            keep_daemon: l.keep_daemon,
-            gateway: !l.no_gateway,
-            egress_allow: l.egress_allow.clone(),
-            dashboard: !l.no_dashboard,
-            landlock: !l.no_landlock,
-            require_seal: l.require_seal,
-            check_every: std::time::Duration::from_secs(l.check_secs.max(1)),
-            include_home: l.include_home,
-            register: l.register,
-            no_register: l.no_register,
         },
         &mut daemon,
         &socket,

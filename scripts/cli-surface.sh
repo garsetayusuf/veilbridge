@@ -222,10 +222,10 @@ perl -e 'alarm 10; exec @ARGV' "$B" serve mcp < "$T/mcp-in.txt" > "$T/mcp-out.tx
 grep -q '"result"' "$T/mcp-out.txt"; ok $? "serve mcp answers initialize" "$(head -c 80 "$T/mcp-out.txt")"
 
 echo "## run, shell (dry-run only)"
-FOO=$FAKE "$B" run --dry-run --allow-unprotected --no-gateway --no-dashboard true > "$T/run.txt" 2>&1; ok $? "run --dry-run true (scrub preview)" "$(head -2 "$T/run.txt" | tr '\n' ' ')"
-FOO=$FAKE "$B" run --dry-run --remove --keep 'FO*' --no-gateway --no-dashboard true > /dev/null 2>&1; ok $? "run --dry-run --remove --keep FO*" ""
-"$B" shell --dry-run --no-gateway --no-dashboard > "$T/sh.txt" 2>&1; ok $? "shell --dry-run" "$(head -2 "$T/sh.txt" | tr '\n' ' ')"
-"$B" run --allow-unprotected --no-gateway --no-dashboard --no-landlock --require-seal false > /dev/null 2>&1; r=$?; if [ "$r" = 2 ] || [ "$r" = 1 ]; then ok 0 "--require-seal is refused or sealed (2/1)" "rc=$r"; else ok 1 "--require-seal is refused or sealed (2/1)" "rc=$r"; fi
+FOO=$FAKE "$B" run --dry-run true > "$T/run.txt" 2>&1; ok $? "run --dry-run true (scrub preview)" "$(head -2 "$T/run.txt" | tr '\n' ' ')"
+FOO=$FAKE "$B" run --dry-run --keep 'FO*' true > /dev/null 2>&1; ok $? "run --dry-run --keep FO*" ""
+"$B" shell --dry-run > "$T/sh.txt" 2>&1; ok $? "shell --dry-run" "$(head -2 "$T/sh.txt" | tr '\n' ' ')"
+"$B" run --require-seal false > "$T/rs.txt" 2>&1; r=$?; if [ "$r" = 2 ] && grep -q "was removed" "$T/rs.txt"; then ok 0 "a removed run flag exits 2 with its notice" "rc=$r $(head -1 "$T/rs.txt")"; else ok 1 "a removed run flag exits 2 with its notice" "rc=$r $(head -1 "$T/rs.txt")"; fi
 
 echo "## service (temp dir, --no-activate: nothing is loaded)"
 "$B" service status > "$T/svc.txt" 2>&1; r=$?

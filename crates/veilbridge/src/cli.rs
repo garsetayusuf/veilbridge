@@ -160,7 +160,6 @@ pub(crate) enum Command {
     Hooks(HooksCommand),
     /// Start a coding agent with the secrets taken out of its environment, after checking
     /// that its hooks are in place, and keep checking while it runs.
-    #[command(after_help = "More flags (locations, sealing, tuning): veilbridge run --help")]
     Run {
         /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor (hooks are
         /// checked), or any other program (only its environment is scrubbed).
@@ -173,7 +172,6 @@ pub(crate) enum Command {
     },
     /// Start a shell with the secrets taken out of its environment, for agents Veilbridge
     /// has no hooks for.
-    #[command(after_help = "More flags (locations, sealing, tuning): veilbridge shell --help")]
     Shell {
         #[command(flatten)]
         launch: LaunchArgs,
@@ -416,70 +414,72 @@ pub(crate) enum ServiceAction {
     Status,
 }
 
-/// Options shared by `run` and `shell`, in five help groups. `-h` shows only the
-/// everyday ones; `--help` shows every flag.
+/// Options shared by `run` and `shell`: everything else is policy or the agent's own
+/// configuration.
 #[derive(clap::Args)]
 pub(crate) struct LaunchArgs {
-    /// The agent's config folder (default: $CLAUDE_CONFIG_DIR or ~/.claude, $CODEX_HOME or ~/.codex).
-    #[arg(long, value_name = "DIR", help_heading = "Locations", hide_short_help = true)]
-    pub(crate) config_dir: Option<PathBuf>,
-    /// Where system-wide hooks are installed (default as for `hooks install --managed`).
-    #[arg(long, value_name = "DIR", help_heading = "Locations", hide_short_help = true)]
-    pub(crate) system_dir: Option<PathBuf>,
-    #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed", help_heading = "Locations", hide_short_help = true)]
-    pub(crate) managed_dir: PathBuf,
     /// A variable to leave alone, or a prefix ending in `*`. The agent's own provider
     /// credentials are always left alone. Repeatable.
-    #[arg(long = "keep", value_name = "NAME", help_heading = "Environment")]
+    #[arg(long = "keep", value_name = "NAME")]
     pub(crate) keep: Vec<String>,
-    /// Remove scrubbed variables instead of replacing them with placeholders.
-    #[arg(long, help_heading = "Environment")]
-    pub(crate) remove: bool,
     /// Show what would be scrubbed, then stop. Prints names, never values.
-    #[arg(long, help_heading = "Environment")]
+    #[arg(long)]
     pub(crate) dry_run: bool,
-    /// The same as `strict = "required"` in the policy, for this run: managed hooks,
-    /// a gateway-mediated and file-sealed run. A policy can only be stricter.
-    #[arg(long, help_heading = "Protection", conflicts_with_all = ["allow_unprotected", "no_landlock"])]
-    pub(crate) strict: bool,
-    /// Start the agent even if its hooks are not in place.
-    #[arg(long, help_heading = "Protection")]
-    pub(crate) allow_unprotected: bool,
-    /// Refuse unless the hooks are installed as managed hooks.
-    #[arg(long, help_heading = "Protection", hide_short_help = true)]
-    pub(crate) require_managed: bool,
-    /// Refuse to start unless file sealing is in place (a strict mode).
-    #[arg(long, help_heading = "Protection", hide_short_help = true)]
-    pub(crate) require_seal: bool,
-    /// Do not seal the agent's file access with Landlock (Linux): the daemon's
-    /// key and vault are then protected only by the hooks.
-    #[arg(long, help_heading = "Protection", hide_short_help = true)]
-    pub(crate) no_landlock: bool,
-    /// Do not start the provider gateway for this run (hooks still apply).
-    #[arg(long, help_heading = "Services")]
-    pub(crate) no_gateway: bool,
-    /// Do not start the local web dashboard for this run.
-    #[arg(long, help_heading = "Services")]
-    pub(crate) no_dashboard: bool,
-    /// A host the agent may reach directly through the egress proxy (repeatable;
-    /// subdomains included). Added to the agent's default allowlist.
-    #[arg(long = "egress-allow", value_name = "HOST", help_heading = "Services")]
-    pub(crate) egress_allow: Vec<String>,
-    /// Leave a daemon that this command started running when the agent exits.
-    #[arg(long, help_heading = "Services", hide_short_help = true)]
-    pub(crate) keep_daemon: bool,
-    /// Seconds between checks of the hooks while the agent runs.
-    #[arg(long, default_value_t = 5, help_heading = "Tuning", hide_short_help = true)]
-    pub(crate) check_secs: u64,
-    /// Register the secrets of credential files found in this project (asks first on a terminal).
-    #[arg(long, help_heading = "Registration")]
-    pub(crate) register: bool,
-    /// Never register credential files.
-    #[arg(long, conflicts_with = "register", help_heading = "Registration")]
-    pub(crate) no_register: bool,
-    /// With registration: also look for credential files in your home folder.
-    #[arg(long, help_heading = "Registration")]
-    pub(crate) include_home: bool,
+}
+
+/// The `run`/`shell` flags removed in 0.9.0, each with the exact replacement to suggest.
+/// Protection is no longer a flag: it is always on, and stricter behavior comes from
+/// the policy file.
+pub(crate) const REMOVED_LAUNCH_FLAGS: &[(&str, &str)] = &[
+    ("--config-dir", "set the agent's own variable (CLAUDE_CONFIG_DIR, CODEX_HOME, GEMINI_CLI_HOME, COPILOT_HOME, CURSOR_CONFIG_DIR, OPENCODE_CONFIG_DIR, PI_CODING_AGENT_DIR)"),
+    ("--system-dir", "VEILBRIDGE_SYSTEM_DIR"),
+    ("--managed-dir", "VEILBRIDGE_MANAGED_DIR"),
+    ("--strict", "policy strict = \"required\""),
+    ("--require-seal", "policy strict = \"required\""),
+    ("--require-managed", "policy require_managed = true"),
+    ("--allow-unprotected", "protection is always on; veilbridge run --help"),
+    ("--no-landlock", "protection is always on; veilbridge run --help"),
+    ("--no-gateway", "the gateway always starts with run; veilbridge run --help"),
+    ("--no-dashboard", "the dashboard always starts with run; veilbridge run --help"),
+    ("--egress-allow", "policy egress_allow"),
+    ("--register", "veilbridge secret discover, then veilbridge secret import"),
+    ("--no-register", "veilbridge secret discover, then veilbridge secret import"),
+    ("--include-home", "veilbridge secret discover, then veilbridge secret import"),
+    ("--remove", "veilbridge run --help"),
+    ("--keep-daemon", "veilbridge run --help"),
+    ("--check-secs", "veilbridge run --help"),
+];
+
+/// Before clap parses: a `run` or `shell` command that still passes a removed flag gets
+/// the 0.9.0 removal notice (and its replacement) instead of clap's "unexpected
+/// argument". Flags after `--` belong to the agent, and the other commands keep their
+/// own flags (hooks and mcp still take `--config-dir`), so both are left alone.
+pub(crate) fn removed_launch_flag(args: impl IntoIterator<Item = std::ffi::OsString>) -> Option<(&'static str, &'static str)> {
+    let mut args = args.into_iter();
+    let mut launch = false;
+    while let Some(arg) = args.next() {
+        let arg = arg.to_string_lossy();
+        if launch {
+            if arg == "--" {
+                return None;
+            }
+            let flag = arg.split('=').next().unwrap_or(&arg);
+            if let Some(&(flag, fix)) = REMOVED_LAUNCH_FLAGS.iter().find(|(f, _)| *f == flag) {
+                return Some((flag, fix));
+            }
+            continue;
+        }
+        // The one global option with a value: skip it so its value is not read as a command.
+        if arg == "--home" {
+            args.next();
+            continue;
+        }
+        if arg.starts_with('-') {
+            continue;
+        }
+        launch = arg == "run" || arg == "shell";
+    }
+    None
 }
 
 #[derive(Subcommand)]

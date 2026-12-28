@@ -654,7 +654,7 @@ fn hooks_install_and_uninstall_through_the_dashboard() {
 }
 
 #[test]
-fn run_starts_the_dashboard_unless_asked_not_to() {
+fn run_starts_the_dashboard() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let o = common::vb(&home).args(["run", "sh", "--", "-c", "true"]).output().unwrap();
@@ -663,9 +663,10 @@ fn run_starts_the_dashboard_unless_asked_not_to() {
     assert!(err.contains("dashboard http://127.0.0.1:"), "{err}");
     let token = err.split("#token=").nth(1).unwrap().split_whitespace().next().unwrap();
     assert_eq!(token.len(), 64, "the token is 32 random bytes as hex: {token}");
+    // There is no flag to turn it off any more: asking gives the removal notice.
     let o = common::vb(&home).args(["run", "--no-dashboard", "sh", "--", "-c", "true"]).output().unwrap();
-    assert!(o.status.success(), "{}", common::text(&o));
-    assert!(!String::from_utf8_lossy(&o.stderr).contains("dashboard http://"), "{}", common::text(&o));
+    assert_eq!(o.status.code(), Some(2), "{}", common::text(&o));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("--no-dashboard was removed."), "{}", common::text(&o));
 }
 
 #[test]

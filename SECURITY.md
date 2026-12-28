@@ -8,7 +8,7 @@ Do not open a public issue for a vulnerability. Use GitHub's private "Report a v
 
 ## Supported versions
 
-The `0.2.x` line receives fixes until further notice; `0.2.2` is the current release. Fixes target the latest published release and `main`. Pre-releases are early development builds and should not be used with real secrets yet.
+Fixes target the [latest published release](https://github.com/garsetayusuf/veilbridge/releases/latest) and `main`. Pre-releases are early development builds and should not be used with real secrets yet.
 
 ## In scope
 

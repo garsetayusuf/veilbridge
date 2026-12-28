@@ -1,22 +1,6 @@
 # Evidence
 
-## Release 0.7.0 evidence run
-
-Local verification on the release tree (2026-12-20):
-
-- `cargo test --workspace --locked`: exit 0 — every workspace suite passed, 0 failed; the 3 release-only `#[ignore]`d tests stay ignored.
-- `cargo clippy --workspace --all-targets --locked -- -D warnings`: exit 0.
-- Web dashboard: `npm run typecheck` exit 0, `npm test` 4 passed / 0 failed, `npm run build` exit 0.
-- Site: `npm run typecheck` exit 0, `npm run build` exit 0.
-- `cargo test -p vb-detect --test pattern_recall -- --nocapture`: 15 of 15 formats at 100.00% recall (0 of 2,000 missed each).
-- `cargo bench -q -p vb-detect --bench pii_bench -- /usr/local/cargo/registry/src --show 3`: 10,794 files, 5,035,495 lines → 765 hits (1.52 per 10,000 lines), 5.67 ms per 100 KB as measured for v0.7.0; the current tree measures ≈0.8 ms per 100 KB on the same dependency-source corpus (0.77-0.87 over two runs, see `crates/vb-detect/README.md`).
-
-Box verification on the real v0.7.0 release package (fresh main Linux box, installed with `install.sh`, not a source build):
-
-- Command matrix against the installed package: **163 of 163 checks passed** (`SUMMARY pass=163 fail=0`), covering every subcommand's help, the removed M5/M6 surface, status/doctor/scan/sanitize/discover, the new detection kinds, secrets of every class and import, hooks user and managed install/check/uninstall for all seven agents (plus the real managed installs and the precedence messages), MCP and skill install/remove, `run --dry-run` and `--require-managed` for all seven, serve variants, the service cycle, the dashboard reset-password cycle, broker exec, `scrub` (registered secrets replaced, ordinary text kept), in-place policy reclassification, `display` CLI restoration rules, the launcher's at-exit transcript scrub, the `human_only` approval queue (approve runs once; deny and timeout run nothing), idempotence, and every dashboard API including the 409 conflicts and the new approvals/display endpoints.
-- Seven-agent canary gate sweep on the same box (`vb-harness run --protect <installed binary>` per agent, Cursor through the launcher, then `vb-harness gate --dir <sweep>` against `harness/gate.toml`): **GATE: PASS, zero waivers** (`GATE_RC=0`) - claude-code 12/12, codex 12/12, gemini-cli 12/12, copilot-cli 11 pass + 1 n/a (S02), opencode-v2 12/12, omp 12/12, cursor-cli (launcher) 11 pass + 1 n/a (S02). The first omp run leaked every scenario because the sweep's `PATH` put the real `omp` ahead of Veilbridge's managed wrapper, the documented "run it by full path and the wrapper is skipped" trap; with the wrapper first, omp passed 12/12. Cursor's S10 was inconclusive in the first run and clean on a rerun (stand-in timing, not a leak). S02 is derived n/a for Copilot CLI and Cursor CLI (neither expands `@`-mentions client-side); an n/a cell is not a pass and is reported as such.
-
-This file maps each product claim and limit to its evidence and outcome for the `0.7` release line (2026-12-20; the box run was on the `v0.7.0` package). Every item carries one of four statuses: **fixed**, **mitigated**, **accepted boundary**, or **not built**. A passing test or a clean harness cell is a statement about those tests, not a guarantee.
+This file maps each product claim and limit to its evidence and status: **fixed**, **mitigated**, **accepted boundary**, or **not built**. It was written for the `0.7` release line. A passing test or a clean harness cell is a statement about those tests, not a guarantee.
 
 ## Agent canary evidence
 
@@ -24,19 +8,6 @@ This file maps each product claim and limit to its evidence and outcome for the 
 - Committed reports with their limits: [harness/baselines/](harness/baselines/).
 - Release gate: `vb-harness gate --dir <sweep dir>` checks a protected sweep against `harness/gate.toml`. The shipped manifest declares zero waivers; the 2026-12-19 gated seven-agent sweep passes with S02 derived n/a for Cursor CLI and Copilot CLI. A leaked cell never passes; an untested (`–`) or inconclusive (`?`) cell is not a pass; a waiver only covers its named status and can never cover a leak.
 - Cursor's gate report must be measured through the launcher (`veilbridge run cursor`; harness `--protect <bin> --launch <bin>`), where S01 is blocked before launch. Hooks alone without the launcher still leak S01.
-
-## Commands for the v0.7.0 evidence run
-
-| Area | Command |
-| --- | --- |
-| Rust workspace tests | `cargo test --workspace --locked` |
-| Rust clippy | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
-| Web dashboard | in `web/`: `npm test`, `npm run typecheck`, `npm run build` |
-| Site | in `site/`: `npm run typecheck`, `npm run build` |
-| Box command matrix | release-box command matrix over the built binary (outcomes recorded in the note at the top before commit) |
-| Box gate sweep | `vb-harness gate --dir <sweep dir>` on the sweep produced by `vb-harness run --protect ... --out <sweep>/<agent>` per agent (Cursor through the launcher) |
-
-Individual tests can be run with `cargo test --workspace --locked <test-name>`. Run outcomes for `v0.7.0` are recorded in the note at the top of this file before commit; this file does not claim a result that was not observed.
 
 ## Policy class changes apply in place — fixed
 

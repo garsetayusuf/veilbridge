@@ -3,3 +3,7 @@
 .env.*
 out/
 .unlighthouse/
+
+# local-only notes
+/docs/team/
+/anti-slop/

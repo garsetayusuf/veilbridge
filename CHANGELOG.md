@@ -6,6 +6,19 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ## [Unreleased]
 
+### Changed
+
+- **A shorter README**, with files, environment variables and policy keys moved to `docs/reference.md`.
+- **Internal team notes and audit reports are no longer tracked.**
+
+### Fixed
+
+- **Re-running the installer no longer fails silently** when the PATH line is already there.
+- **Ctrl-C and SIGTERM stop the installer cleanly.**
+- **Download errors show curl's own message;** the missing-release hint is kept for HTTP 404.
+- **A truncated `curl | sh` runs nothing.**
+- **An existing macOS bash startup file is reused** instead of hiding `~/.profile`.
+
 ## [0.8.4] - 2026-12-28
 
 ### Added

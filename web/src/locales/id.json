@@ -419,7 +419,7 @@
     "subject": "rahasia",
     "tokensSubject": "token tersimpan",
     "listsLabel": "Daftar rahasia",
-    "valuesNote": "Nilai tidak pernah ditampilkan - hanya nama dan metadata. Daemon tidak memiliki endpoint yang mengembalikan nilai.",
+    "valuesNote": "Daemon tidak memiliki endpoint yang mengembalikan nilai.",
     "emptyBody": "Tambahkan satu atau impor berkas .env - rahasia muncul di sini dengan nama, tidak pernah dengan nilai.",
     "tokensEmptyBody": "Token muncul di sini setelah agen berjalan melalui Veilbridge - hanya metadata, tidak pernah nilai.",
     "tokensLimitNote": "Daemon menyimpan 10.000 baris terbaru. Gunakan filter proyek untuk mempersempit daftar.",

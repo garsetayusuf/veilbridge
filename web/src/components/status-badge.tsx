@@ -13,6 +13,13 @@ const icons: Record<Tone, LucideIcon> = {
   neutral: MinusCircle,
 }
 
+/** A verdict's badge; unknown verdicts stay neutral and keep their raw text. */
+export const verdictBadges: Record<string, { tone: Tone; labelKey: string }> = {
+  protected: { tone: 'success', labelKey: 'common.protected' },
+  blocked: { tone: 'danger', labelKey: 'common.blocked' },
+  withheld: { tone: 'warning', labelKey: 'common.withheld' },
+}
+
 const tones: Record<Tone, string> = {
   success: 'border-[#1F5C3E] bg-[#0E2A1D] text-[#5BE49B]',
   warning: 'border-[#5C431C] bg-[#2A1F0E] text-[#F5B94A]',

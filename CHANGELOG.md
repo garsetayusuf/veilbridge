@@ -28,6 +28,8 @@ Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the curren
 
 ### Added
 
+- **The dashboard follows the design standard more closely:** KPI numbers use the shared type token, status and verdict badges are consistent and translated, tables share one padding and a sticky first column, outline controls use the strong border, informational alerts are no longer assertive live regions, overlay animations work, and page padding matches the layout scale.
+
 - **Prebuilt binaries for macOS:** releases ship `veilbridge-aarch64-apple-darwin.tar.gz` and `veilbridge-x86_64-apple-darwin.tar.gz` alongside the two Linux archives, with one `SHASUMS256.txt` covering all four. `install.sh` and `veilbridge update` download the checksum-verified binary on macOS too; Rust, git and Node are not needed.
 - **Release smoke tests:** before a release is published, each real archive is installed through `install.sh` from a local mock release, run, and checked with a registered fake secret; a failure blocks the release. CI builds and smokes the same four archives on every change.
 

@@ -125,7 +125,7 @@ function Shell() {
             <AccountMenu />
           </div>
         </header>
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1280px] flex-1 scroll-mt-16 px-4 py-6 focus-visible:outline-none lg:px-5 lg:py-8">
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1280px] flex-1 scroll-mt-16 px-6 py-6 focus-visible:outline-none lg:px-8 lg:py-8">
           <div key={pathname} >
             <Outlet />
           </div>

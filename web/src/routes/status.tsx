@@ -5,6 +5,7 @@ import { Link } from '@tanstack/react-router'
 import {
   ArrowLeftRight,
   Ban,
+  Bot,
   Clock,
   Database,
   FolderOpen,
@@ -20,15 +21,16 @@ import { PageHeader } from '@/components/page-header'
 import { ConnectionBadge } from '@/components/connection'
 import { ErrorState, LoadingRows } from '@/components/query-states'
 import { StatusBadge, type Tone } from '@/components/status-badge'
+import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { getAgents, getStatus, type AgentEntry } from '@/lib/api'
+import { formatBytes } from '@/lib/format'
 import i18n from '@/lib/i18n'
+import { caption } from '@/lib/typography'
 import { formatUptime } from '@/lib/uptime'
-
-const caption = 'text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
-const headClass = 'px-4 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
 
 const layers: Record<'managed' | 'user', { tone: Tone; labelKey: string }> = {
   managed: { tone: 'success', labelKey: 'agents.managed' },
@@ -80,7 +82,7 @@ function StatusPage() {
         <ErrorState error={status.error} subject="daemon status" onRetry={() => void status.refetch()} />
       ) : null}
 
-      <section aria-label={t('status.metrics')} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <section aria-label={t('status.metrics')} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Metric label={t('status.requests')} value={data?.requests} icon={ArrowLeftRight} loading={loading}>
           <Sparkline values={requests} label={t('status.sparkline')} />
         </Metric>
@@ -142,9 +144,9 @@ function Metric({
           <Icon className="size-4 shrink-0 text-faint" aria-hidden="true" />
         </div>
         {loading ? (
-          <Skeleton className="h-8 w-20" />
+          <Skeleton className="h-10 w-20" />
         ) : (
-          <p className="font-mono text-[28px] leading-8 font-semibold tabular-nums">{value ?? '-'}</p>
+          <p className="font-mono text-kpi font-semibold tabular-nums">{value ?? '-'}</p>
         )}
         {children}
       </CardContent>
@@ -280,13 +282,13 @@ function AgentsCard({
       ) : error ? (
         <ErrorState error={error} subject="agents" onRetry={onRetry} />
       ) : agents && agents.length > 0 ? (
-        <Table className="min-w-[640px]">
+        <Table className="min-w-[720px]">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>{t('status.agent')}</TableHead>
-              <TableHead className={headClass}>{t('status.hooksLayer')}</TableHead>
-              <TableHead className={headClass}>{t('status.mcp')}</TableHead>
-              <TableHead className={`${headClass} text-right`}>{t('status.problems')}</TableHead>
+              <TableHead className="sticky left-0 z-20 bg-card">{t('status.agent')}</TableHead>
+              <TableHead>{t('status.hooksLayer')}</TableHead>
+              <TableHead>{t('status.mcp')}</TableHead>
+              <TableHead className="text-right">{t('status.problems')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -294,13 +296,13 @@ function AgentsCard({
               const layer = agent.layer ? layers[agent.layer] : null
               return (
                 <TableRow key={agent.agent} className="group h-12 hover:bg-surface-raised">
-                  <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-[13px] group-hover:bg-surface-raised">{agent.agent}</TableCell>
-                  <TableCell className="px-4">
+                  <TableCell className="sticky left-0 z-10 bg-card font-mono text-[13px] group-hover:bg-surface-raised">{agent.agent}</TableCell>
+                  <TableCell>
                     <StatusBadge tone={layer?.tone ?? 'neutral'}>
                       {layer ? t(layer.labelKey) : t('agents.notInstalled')}
                     </StatusBadge>
                   </TableCell>
-                  <TableCell className="px-4">
+                  <TableCell>
                     {agent.mcp === undefined ? (
                       <span className="text-[13px] text-muted-foreground">-</span>
                     ) : agent.mcp ? (
@@ -309,7 +311,7 @@ function AgentsCard({
                       <span className="text-[13px] text-muted-foreground">{t('status.notRegistered')}</span>
                     )}
                   </TableCell>
-                  <TableCell className="px-4 text-right font-mono text-[13px] tabular-nums">
+                  <TableCell className="text-right font-mono text-[13px] tabular-nums">
                     {agent.problems.length}
                   </TableCell>
                 </TableRow>
@@ -318,17 +320,19 @@ function AgentsCard({
           </TableBody>
         </Table>
       ) : (
-        <p className="px-6 py-10 text-center text-[13px] text-muted-foreground">{i18n.t('agents.emptyTitle')}</p>
+        <EmptyState
+          icon={<Bot className="size-5 text-muted-foreground" aria-hidden="true" />}
+          title={t('agents.emptyTitle')}
+          body={t('agents.emptyBody')}
+          action={
+            <Link to="/agents" className={buttonVariants({ variant: 'outline' })}>
+              {t('status.viewAgents')}
+            </Link>
+          }
+        />
       )}
     </Card>
   )
-}
-
-function formatBytes(bytes?: number): string {
-  if (bytes === undefined) return '-'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 function formatMemory(bytes?: number): string {

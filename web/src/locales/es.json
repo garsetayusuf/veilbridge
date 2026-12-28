@@ -419,7 +419,7 @@
     "subject": "secretos",
     "tokensSubject": "tokens almacenados",
     "listsLabel": "Listas de secretos",
-    "valuesNote": "Los valores nunca se muestran: solo nombres y metadatos. El daemon no tiene ningún endpoint que devuelva un valor.",
+    "valuesNote": "El daemon no tiene ningún endpoint que devuelva un valor.",
     "emptyBody": "Añade uno o importa un archivo .env - los secretos aparecen aquí por nombre, nunca por valor.",
     "tokensEmptyBody": "Los tokens aparecen aquí cuando un agente pasa por Veilbridge: solo metadatos, nunca un valor.",
     "tokensLimitNote": "El daemon conserva las 10.000 filas más recientes. Usa el filtro de proyecto para acotar la lista.",

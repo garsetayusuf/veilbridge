@@ -408,6 +408,28 @@ mod tests {
     }
 
     #[test]
+    fn wrapping_handles_empty_text_a_long_word_and_an_exact_fit() {
+        assert_eq!(wrap("", 0, "  "), "");
+        // A word longer than the width still prints, alone on its continuation line.
+        let long = "b".repeat(90);
+        let wrapped = wrap(&format!("a {long}"), 0, "  ");
+        let lines: Vec<&str> = wrapped.lines().collect();
+        assert_eq!(lines, ["a", &format!("  {long}")]);
+        // Exactly 80 columns fits; one more character wraps.
+        let eighty = format!("{} {}", "a".repeat(40), "b".repeat(39));
+        assert_eq!(eighty.chars().count(), 80);
+        assert_eq!(wrap(&eighty, 0, ""), eighty);
+        assert!(wrap(&format!("{eighty} c"), 0, "").contains('\n'));
+    }
+
+    #[test]
+    fn hanging_is_the_prefix_width_in_spaces() {
+        assert_eq!(hanging("fix: "), "     ");
+        assert_eq!(hanging(""), "");
+        assert_eq!(hanging("é: "), "   ", "wide characters still count as one column");
+    }
+
+    #[test]
     fn a_typed_answer_means_yes_no_or_nothing() {
         assert_eq!(yes_no("", true), Some(true));
         assert_eq!(yes_no("", false), Some(false));
@@ -416,6 +438,9 @@ mod tests {
         assert_eq!(yes_no("n", true), Some(false));
         assert_eq!(yes_no("No", true), Some(false));
         assert_eq!(yes_no("maybe", true), None);
+        assert_eq!(yes_no("yep", false), None);
+        assert_eq!(yes_no("0", true), None);
+        assert_eq!(yes_no("  ", false), Some(false), "a blank answer takes the default");
     }
 
     #[test]
@@ -426,5 +451,13 @@ mod tests {
         let colored = Style { enabled: true };
         assert_eq!(colored.ok("ok"), "\x1b[32mok\x1b[0m");
         assert_eq!(colored.accent("1."), "\x1b[1;36m1.\x1b[0m");
+    }
+
+    #[test]
+    fn the_stderr_style_is_usable_and_recorded_changes_are_listed() {
+        // No terminal in the test process: the style is plain, but every method works.
+        assert_eq!(Style::stderr().warn("warn"), "warn");
+        record_change("started the daemon");
+        assert!(changes_made().contains(&"started the daemon".to_string()));
     }
 }

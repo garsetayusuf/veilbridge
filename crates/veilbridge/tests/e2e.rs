@@ -103,6 +103,18 @@ fn setup_without_a_terminal_prints_the_equivalent_commands() {
     assert!(text.contains("veilbridge serve daemon"), "{text}");
     assert!(text.contains("veilbridge service install"), "{text}");
     assert!(err(&o).contains("fix: veilbridge setup --yes"), "{}", err(&o));
+    // The plan names an import, and --no-service leaves the service out.
+    let o = cli_isolated(&home, &temp_home, &["setup", "--no-service", "--import", ".env", "--agents", "claude-code"], "", Some(&fake_bin));
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    let text = out(&o);
+    assert!(text.contains("veilbridge secret import .env"), "{text}");
+    assert!(text.contains("veilbridge hooks install claude-code"), "{text}");
+    assert!(!text.contains("veilbridge service install"), "{text}");
+    // A bad agent is named, and nothing is planned.
+    let o = cli_isolated(&home, &temp_home, &["setup", "--agents", "not-an-agent"], "", Some(&fake_bin));
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    assert!(err(&o).contains("fix: veilbridge setup --yes"), "{}", err(&o));
+    assert!(out(&o).is_empty(), "a bad agent must plan nothing: {}", out(&o));
     assert!(!home.exists(), "setup must not change anything without a terminal");
 }
 
@@ -207,6 +219,12 @@ fn cli_no_args(home: &Path, temp_home: &Path) -> Output {
 /// Returns the exit code and everything printed.
 #[allow(unsafe_code)]
 fn cli_pty(home: &Path, temp_home: &Path, args: &[&str], answers: &[(&str, &[u8])], timeout: Duration) -> (i32, String) {
+    cli_pty_env(home, temp_home, args, answers, timeout, &[])
+}
+
+/// [`cli_pty`] with extra environment variables (an isolated PATH, XDG_CONFIG_HOME, ...).
+#[allow(unsafe_code)]
+fn cli_pty_env(home: &Path, temp_home: &Path, args: &[&str], answers: &[(&str, &[u8])], timeout: Duration, env: &[(&str, &str)]) -> (i32, String) {
     use std::os::fd::{AsRawFd, FromRawFd};
     use std::os::unix::process::CommandExt;
     let (mut master, mut slave): (libc::c_int, libc::c_int) = (-1, -1);
@@ -218,9 +236,15 @@ fn cli_pty(home: &Path, temp_home: &Path, args: &[&str], answers: &[(&str, &[u8]
         .env("VEILBRIDGE_HOME", home)
         .env("HOME", temp_home)
         .env("NO_COLOR", "1")
+        // The service file and OpenCode's folder live under XDG_CONFIG_HOME when it is
+        // set, so the real one must not leak into an isolated home.
+        .env_remove("XDG_CONFIG_HOME")
         .stdin(Stdio::from(slave.try_clone().unwrap()))
         .stdout(Stdio::from(slave.try_clone().unwrap()))
         .stderr(Stdio::from(slave));
+    for (key, value) in env {
+        cmd.env(key, value);
+    }
     unsafe {
         cmd.pre_exec(|| {
             if libc::setsid() == -1 {
@@ -366,6 +390,56 @@ fn doctor_wraps_at_80_columns_and_puts_fixes_in_the_detail_column() {
 }
 
 #[test]
+fn doctor_declining_the_fix_prompt_changes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // An empty PATH: no agent is found, so the only fixes are the folder mode, the
+    // daemon and the boot service, and none of them runs when the offer is declined.
+    let empty_bin = d.path().join("bin");
+    std::fs::create_dir_all(&empty_bin).unwrap();
+    let path = empty_bin.display().to_string();
+    let (rc, text) = cli_pty_env(&home, &temp_home, &["doctor"], &[("Apply fixes?", b"n\n")], Duration::from_secs(30), &[("PATH", &path)]);
+    assert_eq!(rc, 1, "{text}");
+    assert!(text.contains("Apply fixes? [y/N]"), "{text}");
+    let mode = std::fs::metadata(&home).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o755, "declining must change nothing:\n{text}");
+}
+
+#[test]
+fn doctor_applies_the_safe_fixes_and_renders_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Fake service tools and one agent: no real launchctl/systemctl or agent is run.
+    let fake_bin = d.path().join("fake-bin");
+    fake_tool(&fake_bin, "launchctl", "exit 0");
+    fake_tool(&fake_bin, "systemctl", "exit 0");
+    fake_tool(&fake_bin, "claude", "echo 'claude 1.0'");
+    let path = fake_bin.display().to_string();
+    let (rc, text) = cli_pty_env(&home, &temp_home, &["doctor"], &[("Apply fixes?", b"y\n")], Duration::from_secs(90), &[("PATH", &path)]);
+    assert_eq!(rc, 0, "{text}");
+    // A second run has nothing left to fix, so it does not offer.
+    let (rc, text2) = cli_pty_env(&home, &temp_home, &["doctor"], &[], Duration::from_secs(30), &[("PATH", &path)]);
+    assert_eq!(rc, 0, "{text2}");
+    assert!(!text2.contains("Apply fixes?"), "nothing is left to fix:\n{text2}");
+    // The daemon fix started one; stop it so parallel tests do not inherit it.
+    stop_daemon_by_home(&home);
+    let mode = std::fs::metadata(&home).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700, "the chmod fix was not applied:\n{text}");
+    assert!(service_file_in(&temp_home).exists(), "the boot service fix did not write the file:\n{text}");
+    assert!(temp_home.join(".claude/settings.json").exists(), "the hooks fix did not write the settings:\n{text}");
+    assert!(text.contains("ok   home folder"), "the report was not rendered again:\n{text}");
+    assert!(text.contains("next: veilbridge doctor"), "{text}");
+}
+
+#[test]
 fn service_status_says_installed_at_without_a_double_colon() {
     let (d, home) = setup();
     let dir = d.path().join("svc");
@@ -401,6 +475,120 @@ fn the_menu_appears_on_a_terminal_and_q_quits() {
 }
 
 #[test]
+fn the_menu_runs_every_action_and_returns_to_the_menu() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    let empty_bin = d.path().join("bin");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    std::fs::create_dir_all(&empty_bin).unwrap();
+    let _daemon = Daemon::start(&home);
+    // A credential file for the import action.
+    let creds = d.path().join("creds.env");
+    std::fs::write(&creds, "OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP\n").unwrap();
+    let creds_answer = format!("{}\n", creds.display()).into_bytes();
+    // A folder is not a credential file: the daemon refuses it.
+    let dir_answer = format!("{}\n", d.path().display()).into_bytes();
+    let script: Vec<(&str, Vec<u8>)> = vec![
+        // 1: the setup wizard, declined so nothing changes.
+        ("Choose [q]:", b"1\n".to_vec()),
+        ("Agents to set up", b"all\n".to_vec()),
+        ("Install the boot service", b"n\n".to_vec()),
+        ("Import secrets from a file?", b"\n".to_vec()),
+        ("Set up now?", b"n\n".to_vec()),
+        // 2: status.
+        ("Choose [q]:", b"2\n".to_vec()),
+        // 3: doctor, fixes declined.
+        ("Choose [q]:", b"3\n".to_vec()),
+        ("Apply fixes?", b"n\n".to_vec()),
+        // 4: an empty target does nothing.
+        ("Choose [q]:", b"4\n".to_vec()),
+        ("Agent or program to run", b"\n".to_vec()),
+        // 7: the uninstall chooser, quit.
+        ("Choose [q]:", b"7\n".to_vec()),
+        ("Remove [q]:", b"q\n".to_vec()),
+        // 9: not a choice.
+        ("Choose [q]:", b"9\n".to_vec()),
+        // 5: secrets: list, an empty add, an empty value, a bad import, a good one, discover, back.
+        ("Choose [q]:", b"5\n".to_vec()),
+        ("Choose [b]:", b"1\n".to_vec()),
+        ("Choose [b]:", b"2\n".to_vec()),
+        ("Secret name:", b"\n".to_vec()),
+        ("Choose [b]:", b"2\n".to_vec()),
+        ("Secret name:", b"EMPTY\n".to_vec()),
+        ("Value (not shown", b"\x04".to_vec()),
+        ("Choose [b]:", b"9\n".to_vec()),
+        ("Choose [b]:", b"3\n".to_vec()),
+        ("Credential file:", b"\n".to_vec()),
+        ("Choose [b]:", b"3\n".to_vec()),
+        ("Credential file:", dir_answer),
+        ("Choose [b]:", b"3\n".to_vec()),
+        ("Credential file:", creds_answer),
+        ("Choose [b]:", b"4\n".to_vec()),
+        ("Choose [b]:", b"b\n".to_vec()),
+        // 6: agents: set one up twice (the second is a no-op), check an empty name, a
+        // bad one and a good one, back.
+        ("Choose [q]:", b"6\n".to_vec()),
+        ("Choose [b]:", b"1\n".to_vec()),
+        ("Agents to set up", b"claude-code\n".to_vec()),
+        ("Choose [b]:", b"1\n".to_vec()),
+        ("Agents to set up", b"claude-code\n".to_vec()),
+        ("Choose [b]:", b"9\n".to_vec()),
+        ("Choose [b]:", b"2\n".to_vec()),
+        ("Agent:", b"\n".to_vec()),
+        ("Choose [b]:", b"2\n".to_vec()),
+        ("Agent:", b"not-an-agent\n".to_vec()),
+        ("Choose [b]:", b"2\n".to_vec()),
+        ("Agent:", b"claude-code\n".to_vec()),
+        ("Choose [b]:", b"b\n".to_vec()),
+        // ?: the help line, then an empty line quits.
+        ("Choose [q]:", b"?\n".to_vec()),
+        ("Choose [q]:", b"\n".to_vec()),
+    ];
+    let answers: Vec<(&str, &[u8])> = script.iter().map(|(prompt, bytes)| (*prompt, bytes.as_slice())).collect();
+    // An empty PATH: no agent is detected, so the menus list none.
+    let path = empty_bin.display().to_string();
+    let (rc, text) = cli_pty_env(&home, &temp_home, &[], &answers, Duration::from_secs(120), &[("PATH", &path)]);
+    assert_eq!(rc, 0, "{text}");
+    assert!(text.contains("Daemon      running"), "status did not run:\n{text}");
+    assert!(text.contains("no secrets"), "the secret list did not run:\n{text}");
+    assert!(text.contains("Nothing was added."), "the empty value was not reported:\n{text}");
+    assert!(text.contains("creds.env"), "the credential file was not imported:\n{text}");
+    assert!(text.contains("ok   claude-code: set up"), "the agents action did not run:\n{text}");
+    assert!(text.contains("hooks installed as user-level hooks"), "the agent check did not run:\n{text}");
+    assert!(text.contains("Choose 1-7, or q to quit."), "9 was not re-prompted:\n{text}");
+    assert!(text.contains("Choose 1-4, or b to go back."), "9 was not re-prompted in the secrets menu:\n{text}");
+    assert!(text.contains("Choose 1-2, or b to go back."), "9 was not re-prompted in the agents menu:\n{text}");
+    assert!(text.contains("veilbridge --help"), "? did not print the help line:\n{text}");
+    assert!(text.contains("Apply fixes? [y/N]"), "doctor was not offered:\n{text}");
+    assert!(text.matches("Choose [q]: ").count() >= 10, "the menu did not come back:\n{text}");
+
+    // With agents on PATH, the run prompt names them.
+    let (rc, text) = cli_pty(&home, &temp_home, &[], &[("Choose [q]:", b"4\n"), ("Agent or program to run", b"\n"), ("Choose [q]:", b"q\n")], Duration::from_secs(20));
+    assert_eq!(rc, 0, "{text}");
+    assert!(text.contains("Agent or program to run ("), "{text}");
+}
+
+#[test]
+fn the_menu_reports_a_missing_daemon_for_each_secrets_action() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let script: Vec<(&str, &[u8])> = vec![
+        ("Choose [q]:", b"5\n"),
+        ("Choose [b]:", b"1\n"), // list
+        ("Choose [b]:", b"2\n"), // add
+        ("Secret name:", b"KEY\n"),
+        ("Value (not shown", b"value\n\x04"),
+        ("Choose [b]:", b"4\n"), // discover
+        ("Choose [b]:", b"b\n"),
+        ("Choose [q]:", b"q\n"),
+    ];
+    let (rc, text) = cli_pty(&home, &temp_home, &[], &script, Duration::from_secs(30));
+    assert_eq!(rc, 0, "{text}");
+    assert!(text.matches("daemon is not running").count() >= 3, "every action should report the missing daemon:\n{text}");
+}
+
+#[test]
 fn setup_on_a_terminal_shows_the_plan_and_changes_nothing_when_declined() {
     let (d, home) = setup();
     let temp_home = d.path().join("user");
@@ -409,11 +597,20 @@ fn setup_on_a_terminal_shows_the_plan_and_changes_nothing_when_declined() {
         &home,
         &temp_home,
         &["setup"],
-        &[("Agents to set up", b"none\n"), ("Install the boot service", b"n\n"), ("Import secrets from a file?", b"\n"), ("Set up now?", b"n\n")],
+        &[
+            // Not a choice: the list is explained and asked again; a number and a name both work.
+            ("Agents to set up", b"bogus\n"),
+            ("Choose 1-", b"1,claude\n"),
+            ("Install the boot service", b"n\n"),
+            ("Import secrets from a file?", b"\n"),
+            ("Set up now?", b"n\n"),
+        ],
         Duration::from_secs(30),
     );
     assert_eq!(rc, 0, "{text}");
+    assert!(text.contains("Choose 1-7, agent names, `all` or `none`."), "{text}");
     assert!(text.contains("Plan:"), "{text}");
+    assert!(text.contains("set up claude-code"), "{text}");
     assert!(text.contains("Set up now? [Y/n]"), "{text}");
     assert!(text.contains("Nothing was changed."), "{text}");
     assert!(!home.exists(), "a declined setup must not create anything");
@@ -428,6 +625,144 @@ fn setup_ends_cleanly_on_eof_at_the_agent_prompt() {
     assert_eq!(rc, 0, "{text}");
     assert!(text.contains("Nothing was changed."), "{text}");
     assert!(!home.exists(), "EOF must not start setting up");
+}
+
+/// Stop a daemon this test did not spawn (setup starts it detached) by its command line,
+/// and wait for its socket to go: parallel tests must not inherit a leaked process.
+fn stop_daemon_by_home(home: &Path) {
+    let pattern = format!("{} serve daemon", home.display());
+    if let Ok(out) = Command::new("pgrep").args(["-f", &pattern]).output() {
+        for pid in String::from_utf8_lossy(&out.stdout).split_whitespace() {
+            let _ = Command::new("kill").arg("-TERM").arg(pid).status();
+        }
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while home.join("daemon.sock").exists() {
+        assert!(Instant::now() < deadline, "the daemon did not stop");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn setup_on_a_terminal_accepts_the_defaults_and_sets_everything_up() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    let fake_bin = d.path().join("fake-bin");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    // Fake service tools and one agent, so the defaults are: claude-code, service, yes.
+    fake_tool(&fake_bin, "launchctl", "exit 0");
+    fake_tool(&fake_bin, "systemctl", "exit 0");
+    fake_tool(&fake_bin, "claude", "echo 'claude 1.0'");
+    // A credential file to import through the wizard (the daemon knows .env files).
+    let creds_dir = d.path().join("project");
+    std::fs::create_dir_all(&creds_dir).unwrap();
+    let creds = creds_dir.join(".env");
+    std::fs::write(&creds, "OPENAI_API_KEY=sk-proj-Zx81KqL0aV3mN7pRt92BcDeF45gHiJkLmNoP\n").unwrap();
+    let creds_answer = format!("{}\n", creds.display()).into_bytes();
+    let path = fake_bin.display().to_string();
+    let env = [("PATH", path.as_str())];
+    let (rc, text) = cli_pty_env(
+        &home,
+        &temp_home,
+        &["setup"],
+        &[
+            ("Agents to set up", b"\n"),
+            ("Install the boot service", b"\n"),
+            // A file that does not exist (with a home-relative path) is reported, then the
+            // real one is taken.
+            ("Import secrets from a file?", b"~/missing.env\n"),
+            ("Import secrets from a file?", &creds_answer),
+            // A non-answer asks again.
+            ("Set up now?", b"maybe\n"),
+            ("Set up now?", b"\n"),
+        ],
+        Duration::from_secs(60),
+        &env,
+    );
+    assert_eq!(rc, 0, "{text}");
+    for line in ["ok   daemon: started", "ok   boot service: installed", "ok   claude-code: set up", "ok   secrets: 1 imported"] {
+        assert!(text.contains(line), "{line} missing:\n{text}");
+    }
+    assert!(text.contains("No file at ~/missing.env"), "{text}");
+    assert!(temp_home.join(".claude/settings.json").exists(), "the agent was not set up");
+    assert!(service_file_in(&temp_home).exists(), "the boot service file was not written");
+    let o = cli_isolated(&home, &temp_home, &["secret", "list"], "", None);
+    assert!(out(&o).contains("OPENAI_API_KEY"), "the imported secret is not in the vault: {}", out(&o));
+
+    // Nothing left to do: the daemon answers and the boot service is current.
+    let (rc, text) = cli_pty_env(&home, &temp_home, &["setup"], &[("Agents to set up", b"none\n"), ("Import secrets from a file?", b"\n")], Duration::from_secs(30), &env);
+    assert_eq!(rc, 0, "{text}");
+    assert!(text.contains("Nothing to set up."), "{text}");
+
+    // An explicit agent list skips the agents prompt; an agent already done is a no-op.
+    let (rc, text) = cli_pty_env(
+        &home,
+        &temp_home,
+        &["setup", "--agents", "claude-code"],
+        &[("Import secrets from a file?", b"\n"), ("Set up now?", b"\n")],
+        Duration::from_secs(30),
+        &env,
+    );
+    assert_eq!(rc, 0, "{text}");
+    assert!(text.contains("nothing to set up"), "{text}");
+
+    // An explicit bad agent is refused before any prompt.
+    let (rc, text) = cli_pty_env(&home, &temp_home, &["setup", "--agents", "not-an-agent"], &[], Duration::from_secs(20), &env);
+    assert_eq!(rc, 2, "{text}");
+    assert!(text.contains("fix: veilbridge setup --yes"), "{text}");
+
+    // An import that the daemon refuses is reported as a failed step, and the run exits 1.
+    let (rc, text) = cli_pty_env(
+        &home,
+        &temp_home,
+        &["setup", "--import", d.path().to_str().unwrap()],
+        &[("Agents to set up", b"none\n"), ("Set up now?", b"\n")],
+        Duration::from_secs(30),
+        &env,
+    );
+    assert_eq!(rc, 1, "{text}");
+    assert!(text.contains("FAIL secrets:"), "{text}");
+    assert!(text.contains("next: veilbridge doctor"), "{text}");
+    stop_daemon_by_home(&home);
+
+    // Every step that can fail, failing: a home that cannot be created, an agent folder
+    // that is a file, a service folder that is a file and an import that does not exist.
+    // Each is reported, and the run exits 1.
+    let blocked_home = d.path().join("blocked-home");
+    let blocked_user = d.path().join("blocked-user");
+    std::fs::create_dir_all(&blocked_user).unwrap();
+    std::fs::write(&blocked_home, "not a folder").unwrap();
+    std::fs::write(blocked_user.join(".claude"), "not a folder").unwrap();
+    if cfg!(target_os = "macos") {
+        std::fs::create_dir_all(blocked_user.join("Library")).unwrap();
+        std::fs::write(blocked_user.join("Library/LaunchAgents"), "not a folder").unwrap();
+    } else {
+        std::fs::write(blocked_user.join(".config"), "not a folder").unwrap();
+    }
+    let missing = d.path().join("nope.env");
+    let o = cli_isolated(&blocked_home, &blocked_user, &["setup", "--yes", "--agents", "claude-code", "--import", missing.to_str().unwrap()], "", Some(&fake_bin));
+    assert_eq!(code(&o), 1, "{} {}", err(&o), out(&o));
+    let text = out(&o);
+    for line in ["FAIL daemon:", "FAIL boot service:", "FAIL claude-code:", "FAIL secrets:", "next: veilbridge doctor"] {
+        assert!(text.contains(line), "{line} missing:\n{text}");
+    }
+}
+
+#[test]
+fn setup_reports_an_interrupt_and_exits_130() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let (rc, text) = cli_pty(
+        &home,
+        &temp_home,
+        &["setup"],
+        &[("Agents to set up", b"none\n"), ("Install the boot service", b"n\n"), ("Import secrets from a file?", b"\n"), ("Set up now?", b"\x03")],
+        Duration::from_secs(20),
+    );
+    assert_eq!(rc, 130, "{text}");
+    assert!(text.contains("interrupted"), "{text}");
+    assert!(!home.exists(), "an interrupted setup must not set up");
 }
 
 #[test]
@@ -491,6 +826,101 @@ fn uninstall_in_a_fresh_home_reports_only_real_changes() {
     assert!(!text.contains("removed "), "fresh uninstall reported a removal that did not happen: {text}");
 }
 
+/// Write an executable stand-in for a tool, so no real service manager is run.
+fn fake_tool(dir: &Path, name: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(dir).unwrap();
+    let f = dir.join(name);
+    std::fs::write(&f, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Where the boot service file goes for this OS, under an isolated HOME.
+fn service_file_in(temp_home: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        temp_home.join("Library/LaunchAgents/dev.veilbridge.daemon.plist")
+    } else {
+        temp_home.join(".config/systemd/user/veilbridge.service")
+    }
+}
+
+#[test]
+fn the_uninstall_chooser_quits_by_default_and_removes_nothing() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let _daemon = Daemon::start(&home);
+    let (rc, text) = cli_pty(&home, &temp_home, &["uninstall"], &[("Remove [q]:", b"9\n"), ("Remove [q]:", b"\n")], Duration::from_secs(20));
+    assert_eq!(rc, 0, "{text}");
+    assert!(text.contains("What should be removed?"), "{text}");
+    assert!(text.contains("Choose 1-3, or q to quit."), "{text}");
+    assert!(home.join("root.key").exists(), "an empty answer must remove nothing:\n{text}");
+}
+
+#[test]
+fn the_uninstall_chooser_asks_about_keeping_the_agents_settings() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let o = cli_isolated(&home, &temp_home, &["hooks", "install", "claude-code", "--no-register"], "", None);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let settings = temp_home.join(".claude/settings.json");
+    assert!(settings.exists(), "the hooks install wrote no settings file");
+    let (rc, text) = cli_pty(&home, &temp_home, &["uninstall"], &[("Remove [q]:", b"1\n"), ("Keep the agents' settings", b"n\n")], Duration::from_secs(20));
+    assert_eq!(rc, 0, "{text}");
+    assert!(text.contains("Keep the agents' settings files and backups? [Y/n]"), "{text}");
+    assert!(!settings.exists(), "answering n must clean up the settings file:\n{text}");
+}
+
+#[test]
+fn the_uninstall_chooser_purges_only_with_the_exact_phrase() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let _daemon = Daemon::start(&home);
+    // A wrong phrase is refused with exit 2 and the vault stays.
+    let (rc, text) = cli_pty(&home, &temp_home, &["uninstall"], &[("Remove [q]:", b"3\n"), ("delete my secrets", b"not it\n")], Duration::from_secs(20));
+    assert_eq!(rc, 2, "{text}");
+    assert!(text.contains("purge was not confirmed."), "{text}");
+    assert!(home.join("root.key").exists(), "a refused purge must keep the vault");
+    // The exact phrase removes the vault and root key.
+    let (rc, text) = cli_pty(&home, &temp_home, &["uninstall"], &[("Remove [q]:", b"3\n"), ("delete my secrets", b"delete my secrets\n")], Duration::from_secs(20));
+    assert_eq!(rc, 0, "{text}");
+    assert!(!home.exists(), "the confirmed purge must remove the home:\n{text}");
+    assert!(text.contains("still running"), "the running daemon is called out:\n{text}");
+}
+
+#[test]
+fn the_uninstall_chooser_machine_removal_keeps_the_vault() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let _daemon = Daemon::start(&home);
+    // A boot service file, the managed binary and an installer PATH line to remove.
+    let service_file = service_file_in(&temp_home);
+    std::fs::create_dir_all(service_file.parent().unwrap()).unwrap();
+    std::fs::write(&service_file, "fake service").unwrap();
+    let bin = home.join("bin/veilbridge");
+    std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    std::fs::write(&bin, "fake binary").unwrap();
+    let zshrc = temp_home.join(".zshrc");
+    std::fs::write(&zshrc, "export PATH=\"$HOME/.veilbridge/bin:$PATH\"\nkeep me\n").unwrap();
+    // Fake service tools: the real launchctl/systemctl is never run.
+    let fake_bin = d.path().join("fake-bin");
+    fake_tool(&fake_bin, "launchctl", "exit 0");
+    fake_tool(&fake_bin, "systemctl", "exit 0");
+    let path = fake_bin.display().to_string();
+    let (rc, text) = cli_pty_env(&home, &temp_home, &["uninstall"], &[("Remove [q]:", b"2\n")], Duration::from_secs(20), &[("PATH", &path)]);
+    assert_eq!(rc, 0, "{text}");
+    assert!(!service_file.exists(), "the boot service file was not removed:\n{text}");
+    assert!(!bin.exists(), "the managed binary was not removed:\n{text}");
+    let shell_text = std::fs::read_to_string(&zshrc).unwrap();
+    assert!(!shell_text.contains(".veilbridge/bin"), "the installer PATH line was not removed: {shell_text}");
+    assert!(shell_text.contains("keep me"), "the rest of the shell file was touched: {shell_text}");
+    assert!(home.join("root.key").exists(), "choice 2 must keep the vault");
+    assert!(text.contains("removed the boot service") && text.contains("removed the installer PATH lines"), "{text}");
+}
+
 #[test]
 fn a_missing_codex_is_reported_as_not_installed() {
     let (d, home) = setup();
@@ -513,6 +943,25 @@ fn status_reports_a_running_daemon() {
     let o = cli(&home, &["status"], "");
     assert_eq!(code(&o), 0, "{}", err(&o));
     assert!(out(&o).contains("Daemon      running") && out(&o).contains("Vault       0 secrets"), "{}", out(&o));
+}
+
+#[test]
+fn status_reports_an_agent_with_installed_hooks_as_protected() {
+    let (d, home) = setup();
+    let temp_home = d.path().join("user");
+    std::fs::create_dir_all(&temp_home).unwrap();
+    let o = cli_isolated(&home, &temp_home, &["hooks", "install", "claude-code", "--no-register"], "", None);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    // The check agrees, on its ok path.
+    let o = cli_isolated(&home, &temp_home, &["hooks", "check", "claude-code"], "", None);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains("hooks installed as user-level hooks"), "{}", out(&o));
+    // And status shows the agent protected, with the user-level scope.
+    let _daemon = Daemon::start(&home);
+    let o = cli_isolated(&home, &temp_home, &["status"], "", None);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let text = out(&o);
+    assert!(text.lines().any(|l| l.trim_start().starts_with("claude-code") && l.contains("protected") && l.contains("user-level")), "{text}");
 }
 
 #[test]
@@ -1312,6 +1761,29 @@ fn every_agent_alias_resolves_the_same_for_hooks_mcp_skill_and_run() {
     for (cmd, extra) in [("mcp", "vscode"), ("mcp", "claude-desktop"), ("skill", "agents"), ("skill", "all")] {
         let o = cli(&home, &[cmd, "install", extra, "--config-dir", d], "");
         assert_eq!(code(&o), 0, "{cmd} {extra}: {}", err(&o));
+    }
+}
+
+#[test]
+fn a_second_mcp_and_skill_install_changes_nothing() {
+    let (_d, home) = setup();
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().to_str().unwrap();
+    // MCP: the second install finds its entry already there.
+    let o = cli(&home, &["mcp", "install", "opencode", "--config-dir", cfg], "");
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let file = dir.path().join("opencode.json");
+    let first = std::fs::read_to_string(&file).unwrap();
+    let o = cli(&home, &["mcp", "install", "opencode", "--config-dir", cfg], "");
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), first, "a second MCP install changed the file");
+    // Instructions: the whole-file skill and the marked-block skill are both idempotent.
+    for agent in ["claude-code", "opencode"] {
+        let o = cli(&home, &["skill", "install", agent, "--config-dir", cfg], "");
+        assert_eq!(code(&o), 0, "{agent}: {}", err(&o));
+        let o = cli(&home, &["skill", "install", agent, "--config-dir", cfg], "");
+        assert_eq!(code(&o), 0, "{agent}: {}", err(&o));
+        assert!(out(&o).contains("instructions are already up to date"), "{agent}: {}", out(&o));
     }
 }
 

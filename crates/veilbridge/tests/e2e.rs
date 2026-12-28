@@ -223,7 +223,10 @@ fn cli_pty(home: &Path, temp_home: &Path, args: &[&str], answers: &[(&str, &[u8]
             if libc::setsid() == -1 {
                 return Err(std::io::Error::last_os_error());
             }
-            if libc::ioctl(0, libc::TIOCSCTTY.into(), 0) == -1 {
+            // The constant's type differs: macOS needs the conversion, Linux does not.
+            #[allow(clippy::useless_conversion)]
+            let request = libc::TIOCSCTTY.into();
+            if libc::ioctl(0, request, 0) == -1 {
                 return Err(std::io::Error::last_os_error());
             }
             Ok(())

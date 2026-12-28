@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::json;
 use vb_ipc::{Body, Client, IpcError, StatusData};
 
@@ -69,9 +69,8 @@ fn gather(home: &Path) -> Result<Snapshot> {
         Err(IpcError::DaemonNotRunning(_)) => None,
         Err(e) => return Err(e.into()),
     };
-    let exe = std::env::current_exe().context("cannot find this program's own path")?;
-    let (_, state) = crate::service::status(&exe, home, None).unwrap_or((PathBuf::new(), None));
-    let service = ServiceRow { installed: state.is_some(), active: if state.is_some() { crate::service::active() } else { None } };
+    let installed = crate::service::installed();
+    let service = ServiceRow { installed, active: if installed { crate::service::active() } else { None } };
     let dashboard = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], DASHBOARD_PORT)), Duration::from_millis(150)).is_ok();
     let refusals = refusals(home);
     let agents = agent_rows();

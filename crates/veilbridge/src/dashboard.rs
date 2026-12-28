@@ -148,6 +148,11 @@ pub fn run(config: DashboardConfig) -> Result<()> {
             .route("/api/hooks/install", post(api_hooks_install))
             .route("/api/hooks/uninstall", post(api_hooks_uninstall))
             .route("/api/hooks/repair", post(api_hooks_repair))
+            .route("/api/mcp/install", post(api_mcp_install))
+            .route("/api/mcp/uninstall", post(api_mcp_uninstall))
+            .route("/api/instructions/install", post(api_instructions_install))
+            .route("/api/instructions/uninstall", post(api_instructions_uninstall))
+            .route("/api/changes", get(api_changes))
             .route("/api/approvals", get(api_approvals))
             .route("/api/approvals/decide", post(api_approval_decide))
             .fallback(index)
@@ -414,6 +419,10 @@ pub(crate) const ACCOUNT_FILE: &str = "dashboard-account.json";
 
 fn account_path(home: &Path) -> PathBuf {
     home.join(ACCOUNT_FILE)
+}
+
+pub(crate) fn has_account(home: &Path) -> bool {
+    load_account(home).is_some()
 }
 
 fn load_account(home: &Path) -> Option<Account> {
@@ -1102,6 +1111,84 @@ async fn api_hooks_repair(State(state): State<Arc<AppState>>, headers: HeaderMap
     }
 }
 
+/// Register or remove the MCP server, as `veilbridge mcp install|remove` does.
+async fn api_mcp_install(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    mcp_change(state, headers, body, false).await
+}
+
+async fn api_mcp_uninstall(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    mcp_change(state, headers, body, true).await
+}
+
+async fn mcp_change(state: Arc<AppState>, headers: HeaderMap, body: Bytes, remove: bool) -> Response {
+    let req = match hook_request(&headers, &body) {
+        Ok(req) => req,
+        Err(response) => return response,
+    };
+    let home = state.home.clone();
+    match blocking(move || crate::mcp_install_or_remove(&req.agent, None, remove, &home)).await {
+        Ok((changed, _)) => Json(serde_json::json!({ "changed": changed })).into_response(),
+        Err(response) => response,
+    }
+}
+
+/// Add or remove the agent's instructions, as `veilbridge skill install|remove` does.
+async fn api_instructions_install(headers: HeaderMap, body: Bytes) -> Response {
+    instructions_change(headers, body, false).await
+}
+
+async fn api_instructions_uninstall(headers: HeaderMap, body: Bytes) -> Response {
+    instructions_change(headers, body, true).await
+}
+
+async fn instructions_change(headers: HeaderMap, body: Bytes, remove: bool) -> Response {
+    let req = match hook_request(&headers, &body) {
+        Ok(req) => req,
+        Err(response) => return response,
+    };
+    match blocking(move || crate::install_skill(&req.agent, None, remove)).await {
+        Ok(files) => Json(serde_json::json!({ "changed": !files.is_empty() })).into_response(),
+        Err(response) => response,
+    }
+}
+
+/// A number that moves when anything a page shows was changed, by this page, the CLI or
+/// an editor. The page asks often and reloads its data only when it moves, so it must
+/// stay cheap: file metadata and one short daemon call, no programs started.
+async fn api_changes(State(state): State<Arc<AppState>>) -> Response {
+    let approvals = match daemon_reply::<vb_ipc::ApprovalListData>(state.clone(), IpcBody::ApprovalList).await {
+        Ok(data) => data.approvals.iter().map(|a| format!("{}:{};", a.id, a.status)).collect::<String>(),
+        Err(_) => "no daemon".into(),
+    };
+    let home = state.home.clone();
+    match blocking(move || Ok(revision(&home, &approvals))).await {
+        Ok(revision) => Json(serde_json::json!({ "revision": revision })).into_response(),
+        Err(response) => response,
+    }
+}
+
+fn revision(home: &Path, daemon: &str) -> String {
+    let mut files: Vec<PathBuf> = Vec::new();
+    for dir in [home, Path::new(vb_core::policy::MANAGED_POLICY_DIR), crate::default_managed_dir().as_path()] {
+        files.extend(std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()));
+    }
+    for agent in AGENTS {
+        files.extend(crate::agent_settings(agent, None).ok());
+        files.extend(crate::mcp_file(agent).ok());
+        files.extend(crate::skill_file(agent, None).ok().map(|(file, _)| file));
+    }
+    files.extend(service::service_file(None).ok());
+    files.sort();
+    let mut seen = daemon.to_string();
+    for file in files {
+        if let Ok(meta) = std::fs::metadata(&file) {
+            let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+            seen.push_str(&format!("\n{} {modified} {}", file.display(), meta.len()));
+        }
+    }
+    token_hash(&seen)
+}
+
 /// `veilbridge dashboard reset-password`: the new password comes from standard input
 /// (twice), never from the command line, and only the argon2 hash in the account file
 /// changes. Sessions live in the dashboard's memory, so they end at its next restart.
@@ -1191,7 +1278,7 @@ fn settings_json(home: &Path) -> Result<serde_json::Value> {
     Ok(serde_json::json!({
         "home": canonical(home).display().to_string(),
         "version": env!("CARGO_PKG_VERSION"),
-        "service": service_json(home)?,
+        "service": service_json(),
     }))
 }
 
@@ -1201,10 +1288,8 @@ fn canonical(home: &Path) -> PathBuf {
 
 /// The boot service as `veilbridge service status` sees it, plus whether the manager
 /// reports it running (`null` where systemd/launchd cannot be asked).
-fn service_json(home: &Path) -> Result<serde_json::Value> {
-    let exe = std::env::current_exe().context("cannot find this program's own path")?;
-    let (_, state) = service::status(&exe, &canonical(home), None)?;
-    Ok(serde_json::json!({ "installed": state.is_some(), "active": service::active(), "manager": manager_name() }))
+fn service_json() -> serde_json::Value {
+    serde_json::json!({ "installed": service::installed(), "active": service::active(), "manager": manager_name() })
 }
 
 fn manager_name() -> &'static str {
@@ -1228,7 +1313,7 @@ async fn api_service_install(State(state): State<Arc<AppState>>) -> Response {
         let home = canonical(&home);
         let running = Client::connect(&crate::socket_path(&home)).is_ok();
         service::install(&exe, &home, None, true, running)?;
-        service_json(&home)
+        Ok(service_json())
     })
     .await
     {
@@ -1238,15 +1323,13 @@ async fn api_service_install(State(state): State<Arc<AppState>>) -> Response {
 }
 
 /// Stop and remove it again, as `veilbridge service uninstall` does.
-async fn api_service_uninstall(State(state): State<Arc<AppState>>) -> Response {
+async fn api_service_uninstall() -> Response {
     if let Err(e) = service::require_supported() {
         return error(StatusCode::NOT_IMPLEMENTED, &format!("{e}"));
     }
-    let home = state.home.clone();
     match blocking(move || {
-        let home = canonical(&home);
         service::uninstall(None, true)?;
-        service_json(&home)
+        Ok(service_json())
     })
     .await
     {
@@ -1283,7 +1366,7 @@ fn agents_report() -> Vec<serde_json::Value> {
                 }
                 Err(e) => (None, vec![format!("{e:#}")]),
             };
-            serde_json::json!({ "agent": agent, "layer": layer, "problems": problems, "mcp": crate::mcp_registered(agent) })
+            serde_json::json!({ "agent": agent, "layer": layer, "problems": problems, "mcp": crate::mcp_registered(agent), "instructions": crate::skill_installed(agent) })
         })
         .collect()
 }

@@ -93,6 +93,12 @@ fn run(program: &str, args: &[&str]) -> Result<bool> {
     }
 }
 
+/// Whether the service file is in place. `systemctl` answers `inactive` for a unit that
+/// does not exist, so the manager's answer cannot tell.
+pub fn installed() -> bool {
+    service_file(None).is_ok_and(|file| file.is_file())
+}
+
 /// What the service manager reports, or `None` when it cannot be asked.
 pub fn manager_state() -> Option<String> {
     let out = |program: &str, args: &[&str]| match Command::new(program).args(args).output() {

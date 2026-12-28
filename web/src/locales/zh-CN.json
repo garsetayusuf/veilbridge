@@ -181,7 +181,8 @@
     "snippetLoaded": "片段已加载",
     "serviceInstalled": "开机服务已安装。",
     "serviceRemoved": "开机服务已移除。",
-    "snippetSaved": "片段 \"{{name}}\" 已保存。"
+    "snippetSaved": "片段 \"{{name}}\" 已保存。",
+    "agentSaved": "已为 {{agent}} 保存。重启该代理后生效。"
   },
   "settings": {
     "account": "账户",
@@ -242,7 +243,11 @@
     "uninstallBody": "在重新安装钩子之前，该智能体将不再受 Veilbridge 保护。",
     "managedNote": "系统范围的钩子由系统管理；用户级安装、修复和卸载无法覆盖它们。",
     "updateAsRoot": "以 root 身份更新：",
-    "removeAsRoot": "以 root 身份移除："
+    "removeAsRoot": "以 root 身份移除：",
+    "mcp": "MCP 服务器",
+    "instructions": "指令",
+    "add": "添加",
+    "remove": "移除"
   },
   "overview": {
     "agentsProtected": "受保护的代理",

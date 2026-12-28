@@ -98,7 +98,7 @@ fetch() {
     while kill -0 "$pid" 2>/dev/null; do
       # The file appears only when curl starts writing; do not redirect from a missing one.
       if [ -f "$out" ]; then
-        got=$(wc -c < "$out" 2>/dev/null | tr -d ' ')
+        got=$(wc -c 2>/dev/null < "$out" | tr -d ' ')
       else
         got=""
       fi

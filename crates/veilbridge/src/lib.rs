@@ -2268,8 +2268,45 @@ fn mcp_install_or_remove(agent: &str, config_dir: Option<PathBuf>, remove: bool,
     }
 }
 
-/// Write or remove the instructions for one agent, or (`all`) for every one of them.
-/// Returns the files that changed. Prints nothing; callers report one line.
+/// The file that carries the instructions for one agent, and its whole text when the
+/// file is Veilbridge's own (otherwise only a marked block in it is).
+fn skill_file(agent: &str, config_dir: Option<PathBuf>) -> Result<(PathBuf, Option<String>)> {
+    let dir = if agent == "agents" {
+        // The shared folder, found like every other agent's config folder.
+        match config_dir {
+            Some(d) => d,
+            None => PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).context("cannot find your home folder; pass --config-dir")?).join(".agents"),
+        }
+    } else {
+        agent_dir(agent, config_dir)?
+    };
+    Ok(match agent {
+        "claude-code" | "agents" => (dir.join("skills/veilbridge/SKILL.md"), Some(instructions::claude_skill())),
+        "cursor" => (dir.join("rules/veilbridge.mdc"), Some(instructions::cursor_rule())),
+        "codex" | "omp" | "opencode" => (dir.join("AGENTS.md"), None),
+        "gemini-cli" => (dir.join("GEMINI.md"), None),
+        "copilot-cli" => (dir.join("copilot-instructions.md"), None),
+        other => bail!("no instructions for {other:?}"),
+    })
+}
+
+/// Whether the instructions are in place for `agent`. Read-only.
+fn skill_installed(agent: &str) -> bool {
+    skill_file(agent, None).is_ok_and(|(file, whole)| match whole {
+        Some(_) => file.is_file(),
+        None => std::fs::read_to_string(file).is_ok_and(|text| text.contains(instructions::BEGIN)),
+    })
+}
+
+/// The file [`mcp_registered`] reads for `agent`.
+fn mcp_file(agent: &str) -> Result<PathBuf> {
+    match agent {
+        "claude-code" => claude_mcp_file(None),
+        "codex" => Ok(agent_settings(agent, None)?.with_file_name("config.toml")),
+        other => mcp_json_file(other, None),
+    }
+}
+
 /// Write or remove the instructions for one agent, or (`all`) for every one of them.
 /// Returns the files that changed. Prints nothing; callers report one line.
 fn install_skill(agent: &str, config_dir: Option<PathBuf>, remove: bool) -> Result<Vec<PathBuf>> {
@@ -2280,23 +2317,7 @@ fn install_skill(agent: &str, config_dir: Option<PathBuf>, remove: bool) -> Resu
         }
         return Ok(changed);
     }
-    let dir = if agent == "agents" {
-        // The shared folder, found like every other agent's config folder.
-        match config_dir {
-            Some(d) => d,
-            None => PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).context("cannot find your home folder; pass --config-dir")?).join(".agents"),
-        }
-    } else {
-        agent_dir(agent, config_dir)?
-    };
-    let (file, whole) = match agent {
-        "claude-code" | "agents" => (dir.join("skills/veilbridge/SKILL.md"), Some(instructions::claude_skill())),
-        "cursor" => (dir.join("rules/veilbridge.mdc"), Some(instructions::cursor_rule())),
-        "codex" | "omp" | "opencode" => (dir.join("AGENTS.md"), None),
-        "gemini-cli" => (dir.join("GEMINI.md"), None),
-        "copilot-cli" => (dir.join("copilot-instructions.md"), None),
-        other => bail!("no instructions for {other:?}"),
-    };
+    let (file, whole) = skill_file(agent, config_dir)?;
     match (remove, whole) {
         (false, Some(text)) => {
             if std::fs::read_to_string(&file).ok().as_deref() == Some(text.as_str()) { return Ok(vec![]); }

@@ -367,6 +367,7 @@ fn dry_run_lists_names_and_starts_nothing() {
     assert!(!String::from_utf8_lossy(&o.stdout).contains("SHOULD-NOT-RUN"));
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("DB_PASSWORD") && !err.contains(PASSWORD), "{err}");
+    assert!(!err.contains("http://127.0.0.1"), "a dry run started a helper: {err}");
 }
 
 #[test]

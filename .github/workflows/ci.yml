@@ -50,7 +50,12 @@ jobs:
           toolchain: "1.100.1"
       - name: Build
         run: cargo build --release -p veilbridge
+      - name: Workspace tests (Intel macOS, fewer parallel tests)
+        # The 4-vCPU Intel runner spikes the p99 timing test when 60 tests run at once.
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: cargo test --workspace --no-fail-fast -- --test-threads=4
       - name: Workspace tests
+        if: ${{ !(runner.os == 'macOS' && runner.arch == 'X64') }}
         run: cargo test --workspace --no-fail-fast
       - name: Tests under a permissive umask
         if: runner.os == 'Linux'

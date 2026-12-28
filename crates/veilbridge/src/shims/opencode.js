@@ -53,8 +53,21 @@ export default {
         }
         return;
       }
-      const a = ask("scrub", { cwd, session: e.sessionID, tool: e.tool, value: e ? e.result : undefined });
-      if (a.value !== undefined) e.result = a.value;
+      // The result is an object OpenCode keeps using: scrub its text fields in place
+      // instead of replacing the whole object with a string.
+      const scrubField = (obj, key) => {
+        if (obj && typeof obj[key] === "string" && obj[key]) {
+          const a = ask("scrub", { cwd, session: e.sessionID, tool: e.tool, value: obj[key] });
+          if (a.value !== undefined) obj[key] = a.value;
+        }
+      };
+      const result = e.result;
+      if (result && typeof result === "object") {
+        for (const key of ["output", "content", "text", "stdout", "stderr"]) scrubField(result, key);
+        if (Array.isArray(result.content)) {
+          for (const part of result.content) if (part && typeof part.text === "string") scrubField(part, "text");
+        }
+      }
     });
     await ctx.session.hook("prompt", (e) => {
       const text = e.prompt && typeof e.prompt.text === "string" ? e.prompt.text : "";

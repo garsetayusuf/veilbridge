@@ -26,8 +26,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Both macOS architectures: macos-latest is Apple Silicon, macos-15-intel is x86_64.
-        os: [ubuntu-latest, macos-latest, macos-15-intel]
+        # GitHub-hosted macOS arm64 runners are capacity-constrained and queue for a long time
+        # ("The job was not acquired by Runner of type hosted"), so required tests run on
+        # Linux and Intel macOS. Apple Silicon tests are in macos-arm.yml.
+        os: [ubuntu-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -76,20 +78,24 @@ jobs:
   binaries:
     # Builds the four release archives with the real dashboard and smoke-tests each one
     # through install.sh from a local mock release, the same way release.yml does.
-    # Waits for native so a PR never asks for two macOS arm runners at once.
-    needs: [native]
+    # The arm64 macOS archive is cross-built on the Intel runner (Xcode has both SDKs);
+    # its binary cannot execute on Intel, so it is checked as an archive instead.
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            smoke: true
           - runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
-          - runner: macos-latest
-            target: aarch64-apple-darwin
+            smoke: true
           - runner: macos-15-intel
             target: x86_64-apple-darwin
+            smoke: true
+          - runner: macos-15-intel
+            target: aarch64-apple-darwin
+            smoke: false
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -112,7 +118,16 @@ jobs:
       - name: Package
         run: tar -czf "veilbridge-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/release" veilbridge
       - name: Smoke test the archive
+        if: ${{ matrix.smoke }}
         run: sh scripts/smoke-binary.sh "veilbridge-${{ matrix.target }}.tar.gz" "${{ matrix.target }}"
+      - name: Verify the cross-built archive
+        if: ${{ matrix.smoke == false }}
+        run: |
+          tar -tzf "veilbridge-${{ matrix.target }}.tar.gz" | grep -qx "veilbridge"
+          mkdir -p cross-check
+          tar -xzf "veilbridge-${{ matrix.target }}.tar.gz" -C cross-check
+          test -x cross-check/veilbridge
+          lipo -archs cross-check/veilbridge | grep -qx "arm64"
       - uses: actions/upload-artifact@v4
         with:
           name: veilbridge-${{ matrix.target }}

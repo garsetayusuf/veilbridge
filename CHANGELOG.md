@@ -4,16 +4,18 @@ All notable changes to this project are documented here. The format is [Keep a C
 
 Pre-releases ship as `0.1.0-alpha.N` / `0.1.0-beta.N` before `0.1.0`; the current final target is `2.0.0`.
 
-## [Unreleased]
+## [0.8.8] - 2026-12-28
 
 ### Changed
 
+- **Every per-agent rule now lives in one table** (`AgentSpec`): program, config variable and folder, settings file, hook events, MCP registration shape, instructions file, managed mechanism, system folders, gateway wiring, kept variables, egress hosts and transcript folders. No behavior change.
 - **Readable release asset names:** releases publish `veilbridge-linux-x86_64.tar.gz`, `veilbridge-linux-aarch64.tar.gz`, `veilbridge-macos-aarch64.tar.gz` and `veilbridge-macos-x86_64.tar.gz` instead of the Rust target triples. `install.sh` and `veilbridge update` still read the old triple names from earlier releases.
 
 ### Fixed
 
 - **The installer makes `veilbridge` usable in the terminal that ran it:** it links the binary into a writable folder that is already on PATH under your home (such as `~/.local/bin`), instead of only editing shell startup files that the current shell has not read yet.
 - **The OpenCode plugin no longer replaces a tool's result object with a string:** it scrubs the result's text fields in place, so OpenCode can keep using the result.
+- **`uninstall --all` also removes the installer's PATH link,** not only the shell startup lines.
 
 ## [0.8.7] - 2026-12-28
 

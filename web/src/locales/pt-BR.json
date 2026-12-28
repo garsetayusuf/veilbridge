@@ -181,7 +181,8 @@
     "snippetLoaded": "Trecho carregado",
     "serviceInstalled": "Serviço de inicialização instalado.",
     "serviceRemoved": "Serviço de inicialização removido.",
-    "snippetSaved": "Trecho \"{{name}}\" salvo."
+    "snippetSaved": "Trecho \"{{name}}\" salvo.",
+    "agentSaved": "Salvo para {{agent}}. Reinicie o agente para aplicar."
   },
   "settings": {
     "account": "Conta",
@@ -242,7 +243,11 @@
     "uninstallBody": "O agente deixa de ser protegido pelo Veilbridge até os hooks serem instalados novamente.",
     "managedNote": "Hooks do sistema são gerenciados pelo sistema; instalação, reparo e desinstalação no nível do usuário não podem substituí-los.",
     "updateAsRoot": "Atualizar como root:",
-    "removeAsRoot": "Remover como root:"
+    "removeAsRoot": "Remover como root:",
+    "mcp": "Servidor MCP",
+    "instructions": "Instruções",
+    "add": "Adicionar",
+    "remove": "Remover"
   },
   "overview": {
     "agentsProtected": "Agentes protegidos",

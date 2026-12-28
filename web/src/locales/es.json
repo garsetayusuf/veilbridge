@@ -181,7 +181,8 @@
     "snippetLoaded": "Fragmento cargado",
     "serviceInstalled": "Servicio de arranque instalado.",
     "serviceRemoved": "Servicio de arranque eliminado.",
-    "snippetSaved": "Fragmento \"{{name}}\" guardado."
+    "snippetSaved": "Fragmento \"{{name}}\" guardado.",
+    "agentSaved": "Guardado para {{agent}}. Reinicia el agente para aplicarlo."
   },
   "settings": {
     "account": "Cuenta",
@@ -242,7 +243,11 @@
     "uninstallBody": "El agente deja de estar protegido por Veilbridge hasta que se instalen los hooks de nuevo.",
     "managedNote": "Los hooks del sistema los gestiona el sistema; la instalación, reparación y desinstalación a nivel de usuario no pueden sobrescribirlos.",
     "updateAsRoot": "Actualizar como root:",
-    "removeAsRoot": "Eliminar como root:"
+    "removeAsRoot": "Eliminar como root:",
+    "mcp": "Servidor MCP",
+    "instructions": "Instrucciones",
+    "add": "Añadir",
+    "remove": "Quitar"
   },
   "overview": {
     "agentsProtected": "Agentes protegidos",

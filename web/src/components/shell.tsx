@@ -4,6 +4,7 @@ import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-route
 import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, Settings, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { useLiveSync } from '@/lib/live-sync'
 import { pageMeta, type PageMeta } from '@/lib/pages'
 import { useLogout, useSession } from '@/lib/session'
 import { cn } from '@/lib/utils'
@@ -45,6 +46,7 @@ function Shell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const meta = (pageMeta as Record<string, PageMeta | undefined>)[pathname]
   const { t } = useTranslation()
+  useLiveSync()
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [menuOpen, setMenuOpen] = useState(false)
 

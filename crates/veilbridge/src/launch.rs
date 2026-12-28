@@ -591,7 +591,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         None
     };
     let mut gateway_child: Option<std::process::Child> = None;
-    let gateway_port: Option<u16> = if gateway_wanted {
+    let gateway_port: Option<u16> = if gateway_wanted && !opts.dry_run {
         let gateway_started = match &cursor_upstream {
             Some(upstream) => start_cursor_gateway(&opts.home, upstream),
             None => start_gateway(&opts.home, copilot_byok.as_deref()),
@@ -613,7 +613,7 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         eprintln!("veilbridge: the gateway is off, so Cursor's traffic is not sanitized: a secret pasted into a prompt reaches its backend (see the Cursor limits).");
     }
     let mut egress_child: Option<std::process::Child> = None;
-    let egress_port: Option<u16> = if egress_wanted {
+    let egress_port: Option<u16> = if egress_wanted && !opts.dry_run {
         let byok_host = copilot_byok.as_deref().and_then(host_of);
         let allow = egress_allowlist(&t, &opts.egress_allow, gateway_port.is_some(), byok_host.as_deref(), &policy);
         match start_egress(&opts.home, &allow) {
@@ -631,17 +631,16 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         None
     };
     let mut dashboard_child: Option<std::process::Child> = None;
-    let dashboard_url: Option<String> = if opts.dashboard {
+    let dashboard_url: Option<String> = if opts.dashboard && !opts.dry_run {
+        // The dashboard protects nothing, so the agent starts without it if it fails.
         match start_dashboard(&opts.home) {
             Ok((child, url)) => {
                 dashboard_child = Some(child);
                 Some(url)
             }
             Err(e) => {
-                stop_gateway(&mut egress_child);
-                stop_gateway(&mut gateway_child);
-                stop_daemon(started, opts.keep_daemon, socket);
-                return Err(e);
+                eprintln!("veilbridge: no dashboard for this run: {e:#}");
+                None
             }
         }
     } else {
@@ -650,7 +649,9 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
     eprintln!("{}", banner(&session, layer, &plan, gateway_port, egress_port));
     if let Some(url) = &dashboard_url {
         eprintln!("veilbridge: dashboard {url}");
-        if !opts.dry_run {
+        // Only the first visit needs the browser: the account can only be created
+        // through this one-time link. After that the URL is enough.
+        if !crate::dashboard::has_account(&opts.home) {
             crate::dashboard::open_browser(url);
         }
     }
@@ -658,9 +659,6 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
         for s in &plan.report {
             eprintln!("  {} ({}){}", s.name, s.why, s.placeholder.as_ref().map(|p| format!(" -> {p}")).unwrap_or_else(|| " -> removed".into()));
         }
-        stop_gateway(&mut dashboard_child);
-        stop_gateway(&mut gateway_child);
-        stop_gateway(&mut egress_child);
         stop_daemon(started, opts.keep_daemon, socket);
         return Ok(ExitCode::SUCCESS);
     }

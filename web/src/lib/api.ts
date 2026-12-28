@@ -139,6 +139,8 @@ export interface AgentEntry {
   problems: string[]
   /** Whether the agent's MCP server entry is registered; newer daemons report it. */
   mcp?: boolean
+  /** Whether the agent's instructions are in place; newer daemons report it. */
+  instructions?: boolean
 }
 
 export interface AgentsResponse {
@@ -322,6 +324,12 @@ export const getSecrets = (): Promise<SecretsResponse> => getJson<SecretsRespons
 export const getTokens = (project?: string): Promise<TokensResponse> =>
   getJson<TokensResponse>(`/api/tokens${project ? `?project=${encodeURIComponent(project)}` : ''}`)
 export const getAgents = (): Promise<AgentsResponse> => getJson<AgentsResponse>('/api/agents')
+/** Moves whenever something a page shows was changed, here or from the terminal. */
+export const getChanges = (): Promise<{ revision: string }> => getJson<{ revision: string }>('/api/changes')
+export const setMcp = (agent: string, on: boolean): Promise<{ changed: boolean }> =>
+  writeJson<{ changed: boolean }>('POST', `/api/mcp/${on ? 'install' : 'uninstall'}`, { agent })
+export const setInstructions = (agent: string, on: boolean): Promise<{ changed: boolean }> =>
+  writeJson<{ changed: boolean }>('POST', `/api/instructions/${on ? 'install' : 'uninstall'}`, { agent })
 export const getActivity = (): Promise<LinesResponse> => getJson<LinesResponse>('/api/activity')
 export const getAudit = (): Promise<LinesResponse> => getJson<LinesResponse>('/api/audit?limit=200')
 export const getDoctor = (): Promise<DoctorResponse> => getJson<DoctorResponse>('/api/doctor')

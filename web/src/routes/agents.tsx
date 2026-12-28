@@ -13,7 +13,7 @@ import { Card } from '@/components/ui/card'
 import { Dialog } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { ApiError, getAgents, installHooks, repairHooks, uninstallHooks, type AgentEntry } from '@/lib/api'
+import { ApiError, getAgents, installHooks, repairHooks, setInstructions, setMcp, uninstallHooks, type AgentEntry } from '@/lib/api'
 import { toastError, toastMessage } from '@/lib/toast'
 import i18n from '@/lib/i18n'
 
@@ -62,13 +62,15 @@ function AgentsPage() {
             }
           />
         ) : (
-          <Table className="min-w-[720px]">
+          <Table className="min-w-[960px]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>{i18n.t('agents.agent')}</TableHead>
                 <TableHead className={headClass}>{i18n.t('agents.layer')}</TableHead>
                 <TableHead className={headClass}>{i18n.t('agents.problems')}</TableHead>
                 <TableHead className={headClass}>{i18n.t('agents.actions')}</TableHead>
+                <TableHead className={headClass}>{i18n.t('agents.mcp')}</TableHead>
+                <TableHead className={headClass}>{i18n.t('agents.instructions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -107,7 +109,34 @@ function AgentRow({ agent }: { agent: AgentEntry }) {
       <TableCell className="px-4 whitespace-normal">
         <AgentActions agent={agent} />
       </TableCell>
+      <TableCell className="px-4">
+        <Extra agent={agent.agent} label={i18n.t('agents.mcp')} on={agent.mcp} set={setMcp} />
+      </TableCell>
+      <TableCell className="px-4">
+        <Extra agent={agent.agent} label={i18n.t('agents.instructions')} on={agent.instructions} set={setInstructions} />
+      </TableCell>
     </TableRow>
+  )
+}
+
+/** One optional addition to an agent (MCP server, instructions), switched on or off. */
+function Extra({ agent, label, on, set }: { agent: string; label: string; on?: boolean; set: (agent: string, on: boolean) => Promise<unknown> }) {
+  const client = useQueryClient()
+  const change = useMutation({
+    mutationFn: () => set(agent, !on),
+    onSuccess: () => {
+      toast.success(i18n.t('toast.agentSaved', { agent }))
+      return client.invalidateQueries({ queryKey: ['agents'] })
+    },
+    onError: (error) => toastError(error, () => change.mutate()),
+  })
+
+  if (on === undefined) return null
+
+  return (
+    <Button size="sm" variant="outline" onClick={() => change.mutate()} loading={change.isPending} aria-label={`${label}: ${agent}`}>
+      {on ? i18n.t('agents.remove') : i18n.t('agents.add')}
+    </Button>
   )
 }
 

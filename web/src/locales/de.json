@@ -181,7 +181,8 @@
     "snippetLoaded": "Schnipsel geladen",
     "serviceInstalled": "Startdienst installiert.",
     "serviceRemoved": "Startdienst entfernt.",
-    "snippetSaved": "Schnipsel \"{{name}}\" gespeichert."
+    "snippetSaved": "Schnipsel \"{{name}}\" gespeichert.",
+    "agentSaved": "Für {{agent}} gespeichert. Starte den Agenten neu, damit es wirkt."
   },
   "settings": {
     "account": "Konto",
@@ -242,7 +243,11 @@
     "uninstallBody": "Der Agent wird nicht mehr von Veilbridge geschützt, bis die Hooks erneut installiert sind.",
     "managedNote": "Systemweite Hooks werden vom System verwaltet; Installieren, Reparieren und Deinstallieren auf Benutzerebene kann sie nicht überschreiben.",
     "updateAsRoot": "Als root aktualisieren:",
-    "removeAsRoot": "Als root entfernen:"
+    "removeAsRoot": "Als root entfernen:",
+    "mcp": "MCP-Server",
+    "instructions": "Anweisungen",
+    "add": "Hinzufügen",
+    "remove": "Entfernen"
   },
   "overview": {
     "agentsProtected": "Geschützte Agenten",

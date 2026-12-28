@@ -181,7 +181,8 @@
     "snippetLoaded": "Cuplikan dimuat",
     "serviceInstalled": "Layanan boot terpasang.",
     "serviceRemoved": "Layanan boot dihapus.",
-    "snippetSaved": "Cuplikan \"{{name}}\" disimpan."
+    "snippetSaved": "Cuplikan \"{{name}}\" disimpan.",
+    "agentSaved": "Tersimpan untuk {{agent}}. Mulai ulang agen agar berlaku."
   },
   "settings": {
     "account": "Akun",
@@ -242,7 +243,11 @@
     "uninstallBody": "Agen tidak lagi dilindungi Veilbridge sampai hook dipasang kembali.",
     "managedNote": "Hook system-wide dikelola oleh sistem; pemasangan, perbaikan, dan pencopotan di tingkat pengguna tidak dapat menimpanya.",
     "updateAsRoot": "Perbarui sebagai root:",
-    "removeAsRoot": "Hapus sebagai root:"
+    "removeAsRoot": "Hapus sebagai root:",
+    "mcp": "Server MCP",
+    "instructions": "Instruksi",
+    "add": "Tambah",
+    "remove": "Hapus"
   },
   "overview": {
     "agentsProtected": "Agen terlindungi",

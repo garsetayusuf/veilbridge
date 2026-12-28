@@ -414,7 +414,7 @@
     "subject": "Geheimnisse",
     "tokensSubject": "gespeicherte Tokens",
     "listsLabel": "Geheimnislisten",
-    "valuesNote": "Werte werden nie angezeigt - nur Namen und Metadaten. Der Daemon hat keinen Endpunkt, der einen Wert zurückgibt.",
+    "valuesNote": "Der Daemon hat keinen Endpunkt, der einen Wert zurückgibt.",
     "emptyBody": "Füge eines hinzu oder importiere eine .env-Datei - Geheimnisse erscheinen hier mit Namen, nie mit Wert.",
     "tokensEmptyBody": "Tokens erscheinen hier, sobald ein Agent über Veilbridge läuft - nur Metadaten, nie ein Wert.",
     "tokensLimitNote": "Der Daemon behält die 10.000 neuesten Zeilen. Nutze den Projektfilter, um die Liste einzugrenzen.",

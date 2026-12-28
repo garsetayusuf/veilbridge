@@ -24,7 +24,7 @@ function Alert({
 }) {
   return (
     <div
-      role="alert"
+      role={tone === 'danger' ? 'alert' : undefined}
       data-slot="alert"
       className={cn('rounded-md border border-border border-l-[3px] px-4 py-3', tones[tone].box, className)}
     >

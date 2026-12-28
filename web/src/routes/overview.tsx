@@ -6,7 +6,7 @@ import { Copy, FileUp, FlaskConical, Plus, ShieldCheck, Stethoscope, Wrench } fr
 
 import { PageHeader } from '@/components/page-header'
 import { ErrorState, LoadingRows } from '@/components/query-states'
-import { StatusBadge, type Tone } from '@/components/status-badge'
+import { StatusBadge, verdictBadges, type Tone } from '@/components/status-badge'
 import { Alert } from '@/components/ui/alert'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -17,16 +17,8 @@ import { getActivity, getAgents } from '@/lib/api'
 import { useConnection } from '@/lib/connection'
 import i18n from '@/lib/i18n'
 import { toast } from 'sonner'
+import { caption } from '@/lib/typography'
 import { formatUptimeCompact } from '@/lib/uptime'
-
-const caption = 'text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
-const headClass = 'px-4 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
-
-const decisionTones: Record<string, { tone: Tone; labelKey: string }> = {
-  protected: { tone: 'success', labelKey: 'common.protected' },
-  blocked: { tone: 'danger', labelKey: 'common.blocked' },
-  withheld: { tone: 'warning', labelKey: 'common.withheld' },
-}
 
 function OverviewPage() {
   const { state, status } = useConnection()
@@ -130,20 +122,16 @@ function DaemonCard({
         <p className={caption}>{i18n.t('overview.daemon')}</p>
         {loading ? (
           <>
-            <Skeleton className="h-7 w-28" />
+            <Skeleton className="h-5 w-24" />
             <Skeleton className="h-4 w-20" />
           </>
         ) : (
           <>
-            <p
-              className={`flex items-center gap-2 text-xl leading-7 font-semibold ${offline ? 'text-danger' : 'text-foreground'}`}
-            >
-              <span
-                aria-hidden="true"
-                className={`size-2 shrink-0 rounded-full ${offline ? 'bg-danger' : 'bg-success'}`}
-              />
-              {offline ? i18n.t('overview.offline') : i18n.t('overview.running')}
-            </p>
+            <div>
+              <StatusBadge tone={offline ? 'danger' : 'success'}>
+                {offline ? i18n.t('overview.offline') : i18n.t('overview.running')}
+              </StatusBadge>
+            </div>
             {offline ? null : (
               <p className="text-[13px] whitespace-nowrap text-muted-foreground">
                 {status ? i18n.t('overview.uptimeLine', { uptime: formatUptimeCompact(status.uptime_secs) }) : '-'}
@@ -175,7 +163,7 @@ function RequestsCard({
             {loading ? (
               <Skeleton className="h-10 w-20" />
             ) : (
-              <p className="font-mono text-[32px] leading-10 font-semibold tabular-nums">{status?.requests ?? '-'}</p>
+              <p className="font-mono text-kpi font-semibold tabular-nums">{status?.requests ?? '-'}</p>
             )}
           </div>
           <p className="text-[13px] text-muted-foreground">{i18n.t('overview.requestSeries')}</p>
@@ -299,15 +287,11 @@ function StatCard({
   label,
   value,
   hint,
-  badge,
-  extra,
   loading,
 }: {
   label: string
   value?: string | number
   hint?: string
-  badge?: ReactNode
-  extra?: ReactNode
   loading: boolean
 }) {
   return (
@@ -317,10 +301,8 @@ function StatCard({
         {loading ? (
           <Skeleton className="h-10 w-24" />
         ) : (
-          <p className="font-mono text-[32px] leading-10 font-semibold tabular-nums">{value ?? '-'}</p>
+          <p className="font-mono text-kpi font-semibold tabular-nums">{value ?? '-'}</p>
         )}
-        {badge}
-        {extra}
         {hint ? <p className="truncate text-[13px] text-muted-foreground">{hint}</p> : null}
       </CardContent>
     </Card>
@@ -363,25 +345,25 @@ function RecentActivity({
           className="py-10"
         />
       ) : (
-        <Table className="min-w-[640px]">
+        <Table className="min-w-[720px]">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>{i18n.t('overview.time')}</TableHead>
-              <TableHead className={headClass}>{i18n.t('overview.agent')}</TableHead>
-              <TableHead className={headClass}>{i18n.t('overview.event')}</TableHead>
-              <TableHead className={headClass}>{i18n.t('overview.decision')}</TableHead>
+              <TableHead className="sticky left-0 z-20 bg-card">{i18n.t('overview.time')}</TableHead>
+              <TableHead>{i18n.t('overview.agent')}</TableHead>
+              <TableHead>{i18n.t('overview.event')}</TableHead>
+              <TableHead>{i18n.t('overview.decision')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {lines.slice(0, 8).map((line, index) => {
               const entry = parseLine(line)
-              const decision = entry.event ? decisionTones[entry.event] : undefined
+              const decision = entry.event ? verdictBadges[entry.event.toLowerCase()] : undefined
               return (
                 <TableRow key={`${index}-${line}`} className="group h-12 hover:bg-surface-raised">
-                  <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-xs text-faint group-hover:bg-surface-raised">{entry.time}</TableCell>
-                  <TableCell className="px-4 font-mono text-[13px]">{entry.agent ?? '-'}</TableCell>
-                  <TableCell className="px-4 text-[13px] text-muted-foreground">{entry.event ?? '-'}</TableCell>
-                  <TableCell className="px-4">
+                  <TableCell className="sticky left-0 z-10 bg-card font-mono text-xs text-faint group-hover:bg-surface-raised">{entry.time}</TableCell>
+                  <TableCell className="font-mono text-[13px]">{entry.agent ?? '-'}</TableCell>
+                  <TableCell className="text-[13px] text-muted-foreground">{entry.event ?? '-'}</TableCell>
+                  <TableCell>
                     {decision ? (
                       <StatusBadge tone={decision.tone}>{i18n.t(decision.labelKey)}</StatusBadge>
                     ) : (
@@ -487,7 +469,7 @@ function QuickAction({
   return (
     <Link
       to={to}
-      className="flex h-16 flex-col justify-center gap-1 rounded-md border border-input px-3 text-left transition-colors duration-[120ms] hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="flex h-16 flex-col justify-center gap-1 rounded-md border border-border-strong px-3 text-left transition-colors duration-[120ms] hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       <span className="flex items-center gap-2 text-sm font-medium text-foreground">
         <Icon className="size-4 shrink-0" aria-hidden="true" />

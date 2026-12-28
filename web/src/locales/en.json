@@ -414,7 +414,7 @@
     "subject": "secrets",
     "tokensSubject": "stored tokens",
     "listsLabel": "Secret lists",
-    "valuesNote": "Values are never shown - only names and metadata. The daemon has no endpoint that returns a value.",
+    "valuesNote": "The daemon has no endpoint that returns a value.",
     "emptyBody": "Add one or import a .env file - secrets appear here by name, never by value.",
     "tokensEmptyBody": "Tokens appear here after an agent runs through Veilbridge - metadata only, never a value.",
     "tokensLimitNote": "The daemon keeps the 10,000 newest rows. Use the project filter to narrow the list.",

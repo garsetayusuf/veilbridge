@@ -414,7 +414,7 @@
     "subject": "secrets",
     "tokensSubject": "jetons stockés",
     "listsLabel": "Listes de secrets",
-    "valuesNote": "Les valeurs ne sont jamais affichées - uniquement les noms et les métadonnées. Le démon n'a aucun endpoint qui renvoie une valeur.",
+    "valuesNote": "Le démon n'a aucun endpoint qui renvoie une valeur.",
     "emptyBody": "Ajoutez-en un ou importez un fichier .env - les secrets apparaissent ici par leur nom, jamais par leur valeur.",
     "tokensEmptyBody": "Les jetons apparaissent ici quand un agent passe par Veilbridge - métadonnées uniquement, jamais une valeur.",
     "tokensLimitNote": "Le démon conserve les 10 000 lignes les plus récentes. Utilisez le filtre de projet pour affiner la liste.",

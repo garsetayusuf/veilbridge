@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PaginationBar } from '@/components/pagination-bar'
 import { ErrorState, LoadingRows } from '@/components/query-states'
-import { StatusBadge, type Tone } from '@/components/status-badge'
+import { StatusBadge, verdictBadges } from '@/components/status-badge'
 import { Alert } from '@/components/ui/alert'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -32,18 +32,11 @@ import {
   type SecretClass,
   type SecretEntry,
 } from '@/lib/api'
+import { formatBytes } from '@/lib/format'
 import { usePagination } from '@/lib/pagination'
 import { toastError } from '@/lib/toast'
 import i18n from '@/lib/i18n'
 import { cn } from '@/lib/utils'
-
-const headClass = 'px-4 text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase'
-
-const verdictTones: Record<string, Tone> = {
-  protected: 'success',
-  blocked: 'danger',
-  withheld: 'warning',
-}
 
 type SecretsTab = 'registered' | 'stored'
 
@@ -183,7 +176,11 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
           icon={<KeyRound className="size-5 text-muted-foreground" aria-hidden="true" />}
           title={i18n.t('secrets.emptyTitle')}
           body={i18n.t('secrets.emptyBody')}
-          action={<Button onClick={onAdd}>{i18n.t('secrets.addSecret')}</Button>}
+          action={
+            <Button variant="outline" onClick={onAdd}>
+              {i18n.t('secrets.addSecret')}
+            </Button>
+          }
         />
       ) : (
         <>
@@ -226,56 +223,62 @@ function RegisteredPanel({ onAdd }: { onAdd: () => void }) {
               <Table className="min-w-[720px]">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>{i18n.t('secrets.name')}</TableHead>
-                    <TableHead className={headClass}>{i18n.t('secrets.class')}</TableHead>
-                    <TableHead className={headClass}>{i18n.t('secrets.verdict')}</TableHead>
-                    <TableHead className={headClass}>{i18n.t('secrets.reason')}</TableHead>
-                    <TableHead className={headClass}>{i18n.t('secrets.sources')}</TableHead>
-                    <TableHead className={`${headClass} w-px`}>{i18n.t('secrets.actions')}</TableHead>
+                    <TableHead className="sticky left-0 z-20 bg-card">{i18n.t('secrets.name')}</TableHead>
+                    <TableHead>{i18n.t('secrets.class')}</TableHead>
+                    <TableHead>{i18n.t('secrets.verdict')}</TableHead>
+                    <TableHead>{i18n.t('secrets.reason')}</TableHead>
+                    <TableHead>{i18n.t('secrets.sources')}</TableHead>
+                    <TableHead className="w-px">{i18n.t('secrets.actions')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rows.map((secret) => (
-                    <TableRow key={secret.name} className="group h-12 hover:bg-surface-raised">
-                      <TableCell className="sticky left-0 z-10 bg-card px-4 font-mono text-[13px] group-hover:bg-surface-raised">
-                        {secret.name}
-                      </TableCell>
-                      <TableCell className="px-4 font-mono text-[13px] text-muted-foreground">{secret.class}</TableCell>
-                      <TableCell className="px-4">
-                        <StatusBadge tone={verdictTones[secret.verdict.toLowerCase()] ?? 'neutral'}>
-                          {secret.verdict}
-                        </StatusBadge>
-                      </TableCell>
-                      <TableCell className="max-w-72 px-4 text-[13px] whitespace-normal text-muted-foreground">
-                        {secret.reason}
-                      </TableCell>
-                      <TableCell className="px-4 font-mono text-[13px] text-muted-foreground">
-                        {secret.sources.length > 0 ? secret.sources.join(', ') : i18n.t('common.none')}
-                      </TableCell>
-                      <TableCell className="px-4">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label={i18n.t('secrets.removeSecretNamed', { name: secret.name })}
-                            >
-                              <MoreHorizontal aria-hidden="true" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                              className="text-danger focus:text-danger"
-                              onSelect={() => setRemoveTarget(secret)}
-                            >
-                              <Trash2 aria-hidden="true" />
-                              {i18n.t('secrets.remove')}
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {rows.map((secret) => {
+                    const verdict = verdictBadges[secret.verdict.toLowerCase()]
+                    return (
+                      <TableRow key={secret.name} className="group h-12 hover:bg-surface-raised">
+                        <TableCell className="sticky left-0 z-10 bg-card font-mono text-[13px] group-hover:bg-surface-raised">
+                          {secret.name}
+                        </TableCell>
+                        <TableCell className="font-mono text-[13px] text-muted-foreground">{secret.class}</TableCell>
+                        <TableCell>
+                          <StatusBadge tone={verdict?.tone ?? 'neutral'}>
+                            {verdict ? i18n.t(verdict.labelKey) : secret.verdict}
+                          </StatusBadge>
+                        </TableCell>
+                        <TableCell className="max-w-72 text-[13px] whitespace-normal text-muted-foreground">
+                          {secret.reason}
+                        </TableCell>
+                        <TableCell
+                          className="max-w-56 truncate font-mono text-[13px] text-muted-foreground"
+                          title={secret.sources.length > 0 ? secret.sources.join(', ') : undefined}
+                        >
+                          {secret.sources.length > 0 ? secret.sources.join(', ') : i18n.t('common.none')}
+                        </TableCell>
+                        <TableCell>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={i18n.t('secrets.removeSecretNamed', { name: secret.name })}
+                              >
+                                <MoreHorizontal aria-hidden="true" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                className="text-danger focus:text-danger"
+                                onSelect={() => setRemoveTarget(secret)}
+                              >
+                                <Trash2 aria-hidden="true" />
+                                {i18n.t('secrets.remove')}
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
                 </TableBody>
               </Table>
               <PaginationBar
@@ -436,40 +439,43 @@ function StoredPanel() {
             </p>
           </div>
 
-              {shown.length === 0 ? (
-                <PanelNoMatch onClear={clear} />
-              ) : (
-                <>
-                  <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
-                    {i18n.t('secrets.tokensLimitNote')}
-                  </p>
-                  <Table className="min-w-[720px]">
+          {shown.length === 0 ? (
+            <PanelNoMatch onClear={clear} />
+          ) : (
+            <>
+              <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
+                {i18n.t('secrets.tokensLimitNote')}
+              </p>
+              <Table className="min-w-[720px]">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className={`${headClass} sticky left-0 z-20 bg-card`}>{i18n.t('secrets.project')}</TableHead>
-                    <TableHead className={headClass}>{i18n.t('secrets.entity')}</TableHead>
-                    <TableHead className={headClass}>{i18n.t('secrets.class')}</TableHead>
-                    <TableHead className={headClass}>{i18n.t('secrets.created')}</TableHead>
-                    <TableHead className={headClass}>{i18n.t('secrets.status')}</TableHead>
+                    <TableHead className="sticky left-0 z-20 bg-card">{i18n.t('secrets.project')}</TableHead>
+                    <TableHead>{i18n.t('secrets.entity')}</TableHead>
+                    <TableHead>{i18n.t('secrets.class')}</TableHead>
+                    <TableHead>{i18n.t('secrets.created')}</TableHead>
+                    <TableHead>{i18n.t('secrets.status')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {rows.map((token, index) => (
-                    <TableRow key={`${token.project}-${token.entity_type}-${index}`} className="h-12 hover:bg-surface-raised">
-                      <TableCell className="px-4">
+                    <TableRow
+                      key={`${token.project}-${token.entity_type}-${index}`}
+                      className="group h-12 hover:bg-surface-raised"
+                    >
+                      <TableCell className="sticky left-0 z-10 bg-card group-hover:bg-surface-raised">
                         {index === 0 || rows[index - 1]?.project !== token.project ? (
                           <span className="rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-xs">
                             {token.project}
                           </span>
                         ) : null}
                       </TableCell>
-                      <TableCell className="px-4 font-mono text-[13px]">{token.entity_type}</TableCell>
-                      <TableCell className="px-4 font-mono text-[13px] text-muted-foreground">{token.class}</TableCell>
-                      <TableCell className="px-4">
+                      <TableCell className="font-mono text-[13px]">{token.entity_type}</TableCell>
+                      <TableCell className="font-mono text-[13px] text-muted-foreground">{token.class}</TableCell>
+                      <TableCell>
                         <CreatedAt unix={token.created_at} />
                       </TableCell>
-                      <TableCell className="px-4">
-                        <StatusBadge tone={token.revoked ? 'danger' : 'success'}>
+                      <TableCell>
+                        <StatusBadge tone={token.revoked ? 'neutral' : 'success'}>
                           {token.revoked ? i18n.t('secrets.revoked') : i18n.t('secrets.live')}
                         </StatusBadge>
                       </TableCell>
@@ -876,12 +882,6 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
       </form>
     </Dialog>
   )
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 function ImportSummaryAlert({ summary }: { summary: Record<string, number | string> }) {

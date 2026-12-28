@@ -30,10 +30,7 @@ import { EASE } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 
 const INSTALL_URL = 'https://veilbridge.seri.my.id/install.sh'
-const PRERELEASE = 'v0.1.0-beta.1'
 const INSTALL_COMMAND = `curl -fsSL ${INSTALL_URL} | sh`
-// GitHub's "latest" serves the stable release; pre-releases have to be pinned by tag.
-const INSTALL_PRERELEASE_COMMAND = `curl -fsSL ${INSTALL_URL} | VEILBRIDGE_VERSION=${PRERELEASE} sh`
 
 const AGENTS = [
   { name: 'Claude Code', mechanism: 'settings.json hooks' },
@@ -423,9 +420,6 @@ function Install() {
             </span>
           </CodeBlockContent>
         </CodeBlock>
-        <p className="mx-auto mt-3 max-w-[640px] font-mono text-xs leading-5 text-faint">
-          pre-release: {INSTALL_PRERELEASE_COMMAND}
-        </p>
         <div className="mt-4 space-y-1.5 font-mono text-[13px] leading-5 text-muted-foreground">
           <p>veilbridge hooks install claude-code</p>
           <p>veilbridge run claude-code</p>

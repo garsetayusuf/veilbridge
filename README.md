@@ -34,7 +34,7 @@ Veilbridge is a local privacy boundary for AI coding agents. It swaps secrets fo
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh
+curl -fsSL https://veilbridge.seri.my.id/install.sh | sh
 ```
 
 Then protect your first agent:

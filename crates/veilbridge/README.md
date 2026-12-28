@@ -252,14 +252,9 @@ The hooks are what enforce, and they work whether or not the agent cooperates. `
 The current stable release is `v0.8.5` (Linux x86_64 and aarch64; on macOS the installer builds from source); `v0.1.0-alpha.1` was the first public pre-release. The repository's installer verifies the download's SHA-256 checksum against the release's `SHASUMS256.txt` and puts `veilbridge` in `~/.veilbridge/bin` (`VEILBRIDGE_PREFIX` overrides the folder) and adds it to PATH in the shell files it finds. The latest release can be installed with:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh
+curl -fsSL https://veilbridge.seri.my.id/install.sh | sh
 ```
 
-GitHub's "latest" release skips pre-releases, so install a pre-release by pinning its tag:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | VEILBRIDGE_VERSION=v0.1.0-beta.1 sh
-```
 
 The release workflow builds the web dashboard, embeds it in the binary, and publishes the Linux tarballs with `SHASUMS256.txt` to GitHub Releases. To run unreleased code, use Docker (see the root README); the daemon and the CLI have to run in the same container, because they talk over a Unix socket in the daemon's home folder.
 

@@ -10,7 +10,6 @@ export const Route = createFileRoute('/docs/')({
 })
 
 const INSTALL_URL = 'https://veilbridge.seri.my.id/install.sh'
-const PRERELEASE = 'v0.1.0-beta.1'
 const INSTALL_COMMAND = `curl -fsSL ${INSTALL_URL} | sh`
 
 const NEXT_PAGES = [
@@ -98,8 +97,7 @@ function DocsOverview() {
       <DocP>
         It installs into <InlineCode>~/.veilbridge/bin</InlineCode>, adds that absolute path to PATH in the shell files
         it finds (zsh, bash, fish) and prints the command to reload your shell. On macOS it builds the same source
-        (needs Rust and git). GitHub&apos;s latest skips pre-releases; pin one with{' '}
-        <InlineCode>VEILBRIDGE_VERSION</InlineCode> (for example <InlineCode>VEILBRIDGE_VERSION={PRERELEASE}</InlineCode>).
+        (needs Rust and git).
       </DocP>
       <DocP>
         To update an installed copy in place, run <InlineCode>veilbridge update</InlineCode>: it downloads the release,

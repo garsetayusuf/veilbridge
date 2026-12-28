@@ -1,13 +1,12 @@
-//! `veilbridge hooks`, `mcp` and `skill`: the commands and the settings paths they share.
+//! `veilbridge agent`: the command, and the settings paths it shares with the dashboard.
 
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
-use std::process::Command as Command_;
+use std::process::{Command as Command_, ExitCode};
 
 use anyhow::{Context, Result, bail};
 
 use crate::agents;
-use crate::cli::McpCommand;
 use crate::client::IpcDaemon;
 use crate::codex_trust;
 use crate::install;
@@ -16,7 +15,7 @@ use crate::integrity;
 use crate::uninstall_cmd::keep_settings;
 use crate::launch;
 use crate::managed;
-use crate::paths::{short_home, socket_path};
+use crate::paths::{short_home, short_text, socket_path};
 
 pub(crate) fn agent_settings(agent: &str, config_dir: Option<PathBuf>) -> Result<PathBuf> {
     let Some(spec) = agents::spec(agent) else {
@@ -97,16 +96,21 @@ pub(crate) fn mcp_file(agent: &str) -> Result<PathBuf> {
     }
 }
 /// Whether Veilbridge's MCP server is registered for `agent`, read from the same file
-/// `mcp install` writes. Read-only; a missing or unreadable file reads as false.
+/// `agent install` writes. Read-only; a missing or unreadable file reads as false.
 pub(crate) fn mcp_registered(agent: &str) -> bool {
+    mcp_registered_in(agent, None)
+}
+
+/// [`mcp_registered`] with the config folder named.
+pub(crate) fn mcp_registered_in(agent: &str, config_dir: Option<PathBuf>) -> bool {
     match agents::spec(agent).map(|s| s.mcp.kind) {
-        Some(agents::McpKind::ClaudeJson) => claude_mcp_file(None).is_ok_and(|file| install::mcp_registered_json(&file, &["mcpServers"])),
-        Some(agents::McpKind::CodexToml) => agent_settings(agent, None).is_ok_and(|file| install::mcp_registered_codex(&file.with_file_name("config.toml"))),
+        Some(agents::McpKind::ClaudeJson) => claude_mcp_file(config_dir).is_ok_and(|file| install::mcp_registered_json(&file, &["mcpServers"])),
+        Some(agents::McpKind::CodexToml) => agent_settings(agent, config_dir).is_ok_and(|file| install::mcp_registered_codex(&file.with_file_name("config.toml"))),
         Some(agents::McpKind::OpencodeJson) => {
             // Either layout counts: 1.x keeps servers under `mcp`, 2.x under `mcp.servers`.
-            mcp_json_file(agent, None).is_ok_and(|file| install::mcp_registered_json(&file, &["mcp", "servers"]) || install::mcp_registered_json(&file, &["mcp"]))
+            mcp_json_file(agent, config_dir).is_ok_and(|file| install::mcp_registered_json(&file, &["mcp", "servers"]) || install::mcp_registered_json(&file, &["mcp"]))
         }
-        _ => mcp_json_file(agent, None)
+        _ => mcp_json_file(agent, config_dir)
             .is_ok_and(|file| install::mcp_json_path(agent, 1).is_some_and(|path| install::mcp_registered_json(&file, &path))),
     }
 }
@@ -159,7 +163,12 @@ pub(crate) fn skill_file(agent: &str, config_dir: Option<PathBuf>) -> Result<(Pa
 }
 /// Whether the instructions are in place for `agent`. Read-only.
 pub(crate) fn skill_installed(agent: &str) -> bool {
-    skill_file(agent, None).is_ok_and(|(file, whole)| match whole {
+    skill_installed_in(agent, None)
+}
+
+/// [`skill_installed`] with the config folder named.
+pub(crate) fn skill_installed_in(agent: &str, config_dir: Option<PathBuf>) -> bool {
+    skill_file(agent, config_dir).is_ok_and(|(file, whole)| match whole {
         Some(_) => file.is_file(),
         None => std::fs::read_to_string(file).is_ok_and(|text| text.contains(instructions::BEGIN)),
     })
@@ -268,7 +277,7 @@ pub(crate) fn managed_hooks_active(_agent: &str, _system_dir: Option<PathBuf>, _
     false
 }
 
-/// `veilbridge hooks install <agent> --managed`.
+/// `veilbridge agent install <agent> --managed`.
 #[cfg(unix)]
 pub(crate) fn hooks_install_managed(agent: String, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf) -> Result<()> {
     let agent = agents::resolve_for("hooks", &agent, &[])?;
@@ -290,7 +299,7 @@ pub(crate) fn hooks_install_managed(agent: String, config_dir: Option<PathBuf>, 
     Ok(())
 }
 
-/// `veilbridge hooks uninstall <agent> --managed`.
+/// `veilbridge agent remove <agent> --managed`.
 #[cfg(unix)]
 pub(crate) fn hooks_uninstall_managed(agent: String, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf) -> Result<()> {
     let agent = agents::resolve_for("hooks", &agent, &[])?;
@@ -309,14 +318,14 @@ pub(crate) fn hooks_uninstall_managed(agent: String, config_dir: Option<PathBuf>
     Ok(())
 }
 
-/// `veilbridge hooks install <agent>`: user-level hooks, and the credential-file registration.
+/// `veilbridge agent install <agent>`: user-level hooks, and the credential-file registration.
 #[allow(clippy::too_many_arguments)] // the flags of one command, passed through unchanged
 pub(crate) fn hooks_install(home: &Path, agent: String, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf, register: bool, no_register: bool, include_home: bool) -> Result<()> {
     let agent = agents::resolve_for("hooks", &agent, &[])?;
     if managed_hooks_active(&agent, system_dir, &managed_dir) {
         println!("{agent} has system-wide (managed) hooks installed; user-level hooks cannot override them, so nothing was changed.");
-        println!("To update the managed hooks: sudo veilbridge hooks install {agent} --managed");
-        println!("To remove them: sudo veilbridge hooks uninstall {agent} --managed");
+        println!("To update the managed hooks: sudo veilbridge agent install {agent} --managed");
+        println!("To remove them: sudo veilbridge agent remove {agent} --managed");
         return Ok(());
     }
     let settings = agent_settings(&agent, config_dir)?;
@@ -345,7 +354,7 @@ pub(crate) fn hooks_install(home: &Path, agent: String, config_dir: Option<PathB
     Ok(())
 }
 
-/// `veilbridge hooks uninstall <agent>`: user-level hooks only.
+/// `veilbridge agent remove <agent>`: user-level hooks only.
 pub(crate) fn hooks_uninstall(agent: String, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf) -> Result<()> {
     let agent = agents::resolve_for("hooks", &agent, &[])?;
     let managed = managed_hooks_active(&agent, system_dir, &managed_dir);
@@ -353,37 +362,157 @@ pub(crate) fn hooks_uninstall(agent: String, config_dir: Option<PathBuf>, system
     println!("ok {agent}: removed {} hook entries from {}", install::uninstall_for(&agent, &settings, !keep_settings(&settings)?)?, short_home(&settings));
     if managed {
         println!("{agent} still has system-wide (managed) hooks installed; user-level commands cannot remove them.");
-        println!("To remove them as root: sudo veilbridge hooks uninstall {agent} --managed");
+        println!("To remove them as root: sudo veilbridge agent remove {agent} --managed");
     }
     Ok(())
 }
 
-/// `veilbridge mcp install|remove`.
-pub(crate) fn mcp_command(home: &Path, cmd: McpCommand) -> Result<()> {
-    let (agent, config_dir, remove) = match cmd {
-        McpCommand::Install { agent, config_dir } => (agent, config_dir, false),
-        McpCommand::Remove { agent, config_dir } => (agent, config_dir, true),
-    };
-    let agent = agents::resolve_for("mcp", &agent, &agents::MCP_EXTRAS)?;
-    let (changed, file) = mcp_install_or_remove(&agent, config_dir, remove, home)?;
-    if remove {
-        println!("{}", if changed { format!("removed MCP server from {}", short_home(&file)) } else { "nothing to remove".into() });
-    } else {
+/// Extra ids `agent` accepts: the union of what the old `mcp` and `skill` commands
+/// took (the desktop apps' MCP files and the shared instructions folder).
+const AGENT_EXTRAS: [&str; 4] = ["claude-desktop", "vscode", "agents", "all"];
+
+fn has_hooks(agent: &str) -> bool {
+    agents::spec(agent).is_some()
+}
+
+fn has_mcp(agent: &str) -> bool {
+    agents::spec(agent).is_some() || agents::MCP_EXTRAS.contains(&agent)
+}
+
+fn has_instructions(agent: &str) -> bool {
+    agents::spec(agent).is_some() || matches!(agent, "agents" | "all")
+}
+
+/// The three install steps for one agent, shared by `agent install`, `setup` and the
+/// menu so they cannot drift. Returns whether anything changed.
+#[allow(clippy::too_many_arguments)] // the flags of one command, passed through unchanged
+pub(crate) fn install_agent(home: &Path, agent: &str, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf, register: bool, no_register: bool, include_home: bool) -> Result<bool> {
+    let mut changed = false;
+    if has_hooks(agent) {
+        let settings = agent_settings(agent, config_dir.clone())?;
+        let before = file_bytes(&settings);
+        hooks_install(home, agent.to_string(), config_dir.clone(), system_dir, managed_dir, register, no_register, include_home)?;
+        changed |= file_bytes(&settings) != before;
+    }
+    if has_mcp(agent) {
+        let (mcp, file) = mcp_install_or_remove(agent, config_dir.clone(), false, home)?;
+        changed |= mcp;
         println!("registered MCP server in {}", short_home(&file));
     }
+    if has_instructions(agent) {
+        let files = install_skill(agent, config_dir, false)?;
+        changed |= !files.is_empty();
+        if files.is_empty() { println!("instructions are already up to date"); } else { println!("added instructions to {}", short_home(&files[0])); }
+    }
+    Ok(changed)
+}
+
+/// `veilbridge agent install <agent>`. With `--managed` it is the system-wide hooks
+/// install only: MCP registration and instructions are per-user files.
+#[allow(clippy::too_many_arguments)] // the flags of one command, passed through unchanged
+pub(crate) fn agent_install(home: &Path, agent: String, managed: bool, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf, register: bool, no_register: bool, include_home: bool) -> Result<()> {
+    if managed {
+        #[cfg(unix)]
+        return hooks_install_managed(agent, config_dir, system_dir, managed_dir);
+        #[cfg(not(unix))]
+        {
+            let _ = (agent, config_dir, system_dir, managed_dir);
+            bail!("this command is only available on macOS and Linux for now")
+        }
+    }
+    let agent = agents::resolve_for("agent", &agent, &AGENT_EXTRAS)?;
+    install_agent(home, &agent, config_dir, system_dir, managed_dir, register, no_register, include_home)?;
     Ok(())
 }
 
-/// `veilbridge skill install <agent>`.
-pub(crate) fn skill_install(agent: String, config_dir: Option<PathBuf>) -> Result<()> {
-    let files = install_skill(&agents::resolve_for("skill", &agent, &agents::SKILL_EXTRAS)?, config_dir, false)?;
-    if files.is_empty() { println!("instructions are already up to date"); } else { println!("added instructions to {}", short_home(&files[0])); }
+/// `veilbridge agent remove <agent>`: the reverse of the three install steps. With
+/// `--managed` it is the system-wide hooks removal only.
+pub(crate) fn agent_remove(home: &Path, agent: String, managed: bool, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf) -> Result<()> {
+    if managed {
+        #[cfg(unix)]
+        return hooks_uninstall_managed(agent, config_dir, system_dir, managed_dir);
+        #[cfg(not(unix))]
+        {
+            let _ = (agent, config_dir, system_dir, managed_dir);
+            bail!("this command is only available on macOS and Linux for now")
+        }
+    }
+    let agent = agents::resolve_for("agent", &agent, &AGENT_EXTRAS)?;
+    if has_hooks(&agent) {
+        hooks_uninstall(agent.clone(), config_dir.clone(), system_dir, managed_dir)?;
+    }
+    if has_mcp(&agent) {
+        let (changed, file) = mcp_install_or_remove(&agent, config_dir.clone(), true, home)?;
+        println!("{}", if changed { format!("removed MCP server from {}", short_home(&file)) } else { "nothing to remove".into() });
+    }
+    if has_instructions(&agent) {
+        let files = install_skill(&agent, config_dir, true)?;
+        if files.is_empty() { println!("nothing to remove"); } else { println!("removed instructions from {}", short_home(&files[0])); }
+    }
     Ok(())
 }
 
-/// `veilbridge skill remove <agent>`.
-pub(crate) fn skill_remove(agent: String, config_dir: Option<PathBuf>) -> Result<()> {
-    let files = install_skill(&agents::resolve_for("skill", &agent, &agents::SKILL_EXTRAS)?, config_dir, true)?;
-    if files.is_empty() { println!("nothing to remove"); } else { println!("removed instructions from {}", short_home(&files[0])); }
-    Ok(())
+/// `veilbridge agent check <agent>`: one line each for hooks, MCP and instructions,
+/// then one fix line. Exits 1 unless everything is in place.
+pub(crate) fn agent_check(agent: String, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf) -> Result<ExitCode> {
+    let agent = agents::resolve_for("agent", &agent, &AGENT_EXTRAS)?;
+    let mut ok = true;
+    if has_hooks(&agent) {
+        #[cfg(unix)]
+        {
+            let w = where_for(&agent, config_dir.clone(), system_dir, managed_dir)?;
+            let v = integrity::check(&agent, &w);
+            match (v.layer, v.ok()) {
+                (Some(integrity::Layer::Managed), true) => println!("ok   {agent}: hooks installed as managed hooks"),
+                (Some(_), true) => println!("ok   {agent}: hooks installed as user-level hooks"),
+                (Some(_), false) => {
+                    ok = false;
+                    println!("FAIL {agent}: hooks are installed but not intact");
+                }
+                (None, _) => {
+                    ok = false;
+                    println!("FAIL {agent}: no Veilbridge hooks found");
+                }
+            }
+            for p in &v.problems {
+                // The summary already says "no Veilbridge hooks"; the detail keeps only where and why.
+                let p = p.strip_prefix("no Veilbridge hooks: ").unwrap_or(p);
+                println!("     {}", short_text(p));
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (system_dir, managed_dir);
+            ok = false;
+            println!("warn {agent}: hooks cannot be checked on this platform");
+        }
+    }
+    if has_mcp(&agent) {
+        if mcp_registered_in(&agent, config_dir.clone()) {
+            println!("ok   {agent}: MCP server registered");
+        } else {
+            ok = false;
+            println!("warn {agent}: MCP server not registered");
+        }
+    }
+    if has_instructions(&agent) {
+        if agent == "all" {
+            let missing: Vec<&str> = agents::AGENTS.iter().map(|s| s.id).chain(["agents"]).filter(|a| !skill_installed_in(a, config_dir.clone())).collect();
+            if missing.is_empty() {
+                println!("ok   all: instructions installed for every agent");
+            } else {
+                ok = false;
+                println!("warn all: instructions missing for {}", missing.join(", "));
+            }
+        } else if skill_installed_in(&agent, config_dir.clone()) {
+            println!("ok   {agent}: instructions installed");
+        } else {
+            ok = false;
+            println!("warn {agent}: instructions not installed");
+        }
+    }
+    if !ok {
+        println!("fix: veilbridge agent install {agent}");
+    }
+    Ok(if ok { ExitCode::SUCCESS } else { ExitCode::from(1) })
 }

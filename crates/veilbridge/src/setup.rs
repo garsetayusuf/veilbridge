@@ -10,18 +10,12 @@ use vb_ipc::{Body, SecretImportData};
 
 use crate::LaunchArgs;
 use crate::agents;
-use crate::agents_cmd::file_bytes;
-use crate::agent_settings;
 use crate::client::{IpcDaemon, call, daemon_answers};
-use crate::codex_trust;
 use crate::default_managed_dir;
 use crate::doctor;
-use crate::doctor_cmd::{doctor_command, hooks_check};
+use crate::doctor_cmd::doctor_command;
 use crate::errors::print_runtime_error;
-use crate::install;
-use crate::install_skill;
 use crate::launch;
-use crate::mcp_install_or_remove;
 use crate::paths::{expand_home, home_abs, home_dir, short_home, socket_path};
 use crate::secrets_cmd;
 use crate::service;
@@ -183,15 +177,13 @@ fn menu_agents(home: &Path) {
                 let detected: Vec<bool> = agents::AGENTS.iter().map(|s| doctor::which(&launch::target(s.id).program).is_some()).collect();
                 let ids: Vec<&str> = agents::AGENTS.iter().map(|s| s.id).collect();
                 let Some(chosen) = ui::select_agents(&ids, &detected) else { return };
-                let Ok(exe) = std::env::current_exe() else { return };
-                let canonical = home_abs(home);
                 for agent in chosen {
-                    match set_up_agent(home, &agent, &exe, &canonical) {
+                    match set_up_agent(home, &agent) {
                         Ok(true) => println!("{} {agent}: set up (hooks, MCP and instructions)", ui::OK),
                         Ok(false) => {}
                         Err(e) => {
                             println!("{} {agent}: {e:#}", ui::FAIL);
-                            println!("fix: veilbridge hooks install {agent}");
+                            println!("fix: veilbridge agent install {agent}");
                         }
                     }
                 }
@@ -202,7 +194,7 @@ fn menu_agents(home: &Path) {
                 if name.is_empty() {
                     continue;
                 }
-                if let Err(e) = hooks_check(name, None, None, default_managed_dir()) {
+                if let Err(e) = crate::agents_cmd::agent_check(name.to_string(), None, None, default_managed_dir()) {
                     print_runtime_error(&e);
                 }
             }
@@ -277,21 +269,17 @@ fn boot_service_current(home: &Path) -> Result<bool> {
 /// The commands a non-interactive `setup` would run, for a user without a terminal.
 /// Install hooks, MCP registration and instructions for one agent. Returns whether
 /// anything changed. Prints nothing; callers report.
+/// Install hooks, MCP registration and instructions for one agent, through the same code
+/// path as `veilbridge agent install`. Returns whether anything changed.
 #[cfg(unix)]
-fn set_up_agent(home: &Path, agent: &str, exe: &Path, canonical_home: &Path) -> Result<bool> {
-    let settings = agent_settings(agent, None)?;
-    let before_hooks = file_bytes(&settings);
-    install::install_for(agent, &settings, exe, canonical_home)?;
-    let hooks_changed = file_bytes(&settings) != before_hooks;
-    let (mcp, _) = mcp_install_or_remove(agent, None, false, home)?;
-    let skills = install_skill(agent, None, false)?;
-    Ok(hooks_changed || mcp || !skills.is_empty())
+fn set_up_agent(home: &Path, agent: &str) -> Result<bool> {
+    crate::agents_cmd::install_agent(home, agent, None, None, default_managed_dir(), false, true, false)
 }
 
 fn setup_commands(agents: &[String], no_service: bool, import: Option<&Path>) -> String {
     let mut out = String::from("veilbridge serve daemon\n");
     if !no_service { out.push_str("veilbridge service install\n"); }
-    for agent in agents { out.push_str(&format!("veilbridge hooks install {agent}\n")); }
+    for agent in agents { out.push_str(&format!("veilbridge agent install {agent}\n")); }
     if let Some(file) = import { out.push_str(&format!("veilbridge secret import {}\n", short_home(file))); }
     out
 }
@@ -450,26 +438,21 @@ pub(crate) fn setup(home: &Path, agents_arg: Option<String>, yes: bool, no_servi
             Ok(agent) => agent,
             Err(e) => {
                 failed = true;
-                report(ui::FAIL, raw, &format!("{e:#}"), Some("veilbridge hooks install <agent>"));
+                report(ui::FAIL, raw, &format!("{e:#}"), Some("veilbridge agent install <agent>"));
                 continue;
             }
         };
-        match set_up_agent(home, &agent, &exe, &canonical_home) {
+        match set_up_agent(home, &agent) {
             Ok(true) => {
                 changed = true;
                 ui::record_change(format!("set up {agent}"));
                 first_agent.get_or_insert_with(|| agent.clone());
                 report(ui::OK, &agent, "set up (hooks, MCP and instructions)", None);
-                if agents::spec(&agent).is_some_and(|s| s.trust == agents::TrustKind::CodexAppServer)
-                    && let Err(e) = codex_trust::trust_our_hooks(&agent_settings(&agent, None)?.parent().map(Path::to_path_buf).unwrap_or_default())
-                {
-                    report(ui::WARN, &agent, &format!("trust failed ({e:#})"), Some(&format!("veilbridge hooks install {agent}")));
-                }
             }
             Ok(false) => {}
             Err(e) => {
                 failed = true;
-                report(ui::FAIL, &agent, &format!("{e:#}"), Some(&format!("veilbridge hooks install {agent}")));
+                report(ui::FAIL, &agent, &format!("{e:#}"), Some(&format!("veilbridge agent install {agent}")));
             }
         }
     }

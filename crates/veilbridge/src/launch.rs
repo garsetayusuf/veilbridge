@@ -516,10 +516,10 @@ pub fn run(opts: RunOptions, daemon: &mut dyn Daemon, socket: &Path) -> Result<E
             }
             if managed_missing {
                 eprintln!("veilbridge: not starting {}: its hooks are not installed as managed hooks.", opts.target);
-                eprintln!("fix: sudo veilbridge hooks install {agent} --managed");
+                eprintln!("fix: sudo veilbridge agent install {agent} --managed");
             } else {
                 eprintln!("veilbridge: not starting {}: its hooks are not in place.", opts.target);
-                eprintln!("fix: veilbridge hooks install {agent}");
+                eprintln!("fix: veilbridge agent install {agent}");
             }
             return Ok(ExitCode::from(2));
         }

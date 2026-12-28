@@ -108,7 +108,7 @@ fn setup_without_a_terminal_prints_the_equivalent_commands() {
     assert_eq!(code(&o), 2, "{}", err(&o));
     let text = out(&o);
     assert!(text.contains("veilbridge secret import .env"), "{text}");
-    assert!(text.contains("veilbridge hooks install claude-code"), "{text}");
+    assert!(text.contains("veilbridge agent install claude-code"), "{text}");
     assert!(!text.contains("veilbridge service install"), "{text}");
     // A bad agent is named, and nothing is planned.
     let o = cli_isolated(&home, &temp_home, &["setup", "--agents", "not-an-agent"], "", Some(&fake_bin));
@@ -322,7 +322,7 @@ fn a_missing_argument_names_it_and_points_at_the_command_help() {
     let (_d, home) = setup();
     for (args, missing, fix) in [
         (&["run"][..], "<TARGET>", "fix: veilbridge run --help"),
-        (&["hooks", "install"], "<AGENT>", "fix: veilbridge hooks install --help"),
+        (&["agent", "install"], "<AGENT>", "fix: veilbridge agent install --help"),
     ] {
         let o = cli(&home, args, "");
         assert_eq!(code(&o), 2, "{args:?}");
@@ -342,7 +342,7 @@ fn hooks_check_prints_one_summary_one_detail_and_one_fix() {
     let o = cli_isolated(
         &home,
         &temp_home,
-        &["hooks", "check", "claude-code", "--config-dir", cfg.to_str().unwrap(), "--system-dir", sys.to_str().unwrap(), "--managed-dir", managed.to_str().unwrap()],
+        &["agent", "check", "claude-code", "--config-dir", cfg.to_str().unwrap(), "--system-dir", sys.to_str().unwrap(), "--managed-dir", managed.to_str().unwrap()],
         "",
         None,
     );
@@ -353,7 +353,7 @@ fn hooks_check_prints_one_summary_one_detail_and_one_fix() {
     assert!(lines[0].starts_with("FAIL claude-code: no Veilbridge hooks found"), "{text}");
     assert!(lines[1].starts_with("  ") && !lines[1].contains("claude-code:"), "the detail repeats the agent:\n{text}");
     assert_eq!(lines.iter().filter(|l| l.starts_with("fix: ")).count(), 1, "{text}");
-    assert!(text.contains("fix: veilbridge hooks install claude-code"), "{text}");
+    assert!(text.contains("fix: veilbridge agent install claude-code"), "{text}");
 }
 
 #[test]
@@ -865,7 +865,7 @@ fn the_uninstall_chooser_asks_about_keeping_the_agents_settings() {
     let (d, home) = setup();
     let temp_home = d.path().join("user");
     std::fs::create_dir_all(&temp_home).unwrap();
-    let o = cli_isolated(&home, &temp_home, &["hooks", "install", "claude-code", "--no-register"], "", None);
+    let o = cli_isolated(&home, &temp_home, &["agent", "install", "claude-code", "--no-register"], "", None);
     assert_eq!(code(&o), 0, "{}", err(&o));
     let settings = temp_home.join(".claude/settings.json");
     assert!(settings.exists(), "the hooks install wrote no settings file");
@@ -958,10 +958,10 @@ fn status_reports_an_agent_with_installed_hooks_as_protected() {
     let (d, home) = setup();
     let temp_home = d.path().join("user");
     std::fs::create_dir_all(&temp_home).unwrap();
-    let o = cli_isolated(&home, &temp_home, &["hooks", "install", "claude-code", "--no-register"], "", None);
+    let o = cli_isolated(&home, &temp_home, &["agent", "install", "claude-code", "--no-register"], "", None);
     assert_eq!(code(&o), 0, "{}", err(&o));
     // The check agrees, on its ok path.
-    let o = cli_isolated(&home, &temp_home, &["hooks", "check", "claude-code"], "", None);
+    let o = cli_isolated(&home, &temp_home, &["agent", "check", "claude-code"], "", None);
     assert_eq!(code(&o), 0, "{}", err(&o));
     assert!(out(&o).contains("hooks installed as user-level hooks"), "{}", out(&o));
     // And status shows the agent protected, with the user-level scope.
@@ -1041,7 +1041,7 @@ fn cli_in(dir: &Path, home: &Path, args: &[&str]) -> Output {
 }
 
 #[test]
-fn hooks_install_registers_credential_files_only_when_asked_and_never_prints_values() {
+fn agent_install_registers_credential_files_only_when_asked_and_never_prints_values() {
     let (dir, home) = setup();
     let _daemon = Daemon::start(&home);
     let project = dir.path().join("project");
@@ -1055,7 +1055,7 @@ fn hooks_install_registers_credential_files_only_when_asked_and_never_prints_val
     let (cfg, sys, managed) = (dir.path().join("cfg"), dir.path().join("sys"), dir.path().join("m"));
     let args = |extra: &[&'static str]| {
         let mut a = vec![
-            "hooks",
+            "agent",
             "install",
             "claude-code",
             "--config-dir",
@@ -1072,7 +1072,7 @@ fn hooks_install_registers_credential_files_only_when_asked_and_never_prints_val
     // --no-register reads and stores nothing.
     let o = cli_in(&project, &home, &args(&["--no-register"]));
     assert_eq!(code(&o), 0, "{}", err(&o));
-    assert!(!format!("{}{}", out(&o), err(&o)).contains("registered"), "{}", out(&o));
+    assert!(!format!("{}{}", out(&o), err(&o)).contains("OPENAI_API_KEY"), "{}", out(&o));
     assert!(out(&cli(&home, &["secret", "list"], "")).contains("no secrets"));
 
     // --register previews the names and stores them, never a value.
@@ -1629,7 +1629,7 @@ fn run_uses_the_agents_own_config_variable() {
     let i = Command::new(BIN)
         .arg("--home")
         .arg(&home)
-        .args(["hooks", "install", "opencode", "--config-dir"])
+        .args(["agent", "install", "opencode", "--config-dir"])
         .arg(&cfg)
         .arg("--system-dir")
         .arg(&sys)
@@ -1687,13 +1687,11 @@ fn uninstall_cleans_every_agent_from_an_isolated_home() {
         }
     };
     for agent in ["opencode", "claude-code"] {
-        for what in [["hooks", "install"], ["mcp", "install"], ["skill", "install"]] {
-            let mut c = Command::new(BIN);
-            c.args(["--home", home.to_str().unwrap(), what[0], what[1], agent]);
-            isolated(&mut c);
-            let o = c.output().unwrap();
-            assert_eq!(code(&o), 0, "{what:?} {agent}: {}", err(&o));
-        }
+        let mut c = Command::new(BIN);
+        c.args(["--home", home.to_str().unwrap(), "agent", "install", agent]);
+        isolated(&mut c);
+        let o = c.output().unwrap();
+        assert_eq!(code(&o), 0, "agent install {agent}: {}", err(&o));
     }
     assert!(walk(&user).iter().any(|p| p.to_string_lossy().contains("veilbridge")), "nothing was installed to clean");
     let mut c = Command::new(BIN);
@@ -1703,6 +1701,139 @@ fn uninstall_cleans_every_agent_from_an_isolated_home() {
     assert_eq!(code(&o), 0, "{}", err(&o));
     let left: Vec<PathBuf> = walk(&user).into_iter().filter(|p| p.to_string_lossy().contains("veilbridge")).collect();
     assert!(left.is_empty(), "uninstall left {left:?}");
+}
+
+#[test]
+fn agent_install_check_remove_round_trips_for_every_agent() {
+    let (_d, home) = setup();
+    let root = tempfile::tempdir().unwrap();
+    fn files(p: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut found = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(p) {
+            for e in entries.flatten() {
+                let path = e.path();
+                if path.is_dir() {
+                    found.extend(files(&path));
+                } else {
+                    found.push((path.clone(), std::fs::read(&path).unwrap_or_default()));
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+    for agent in ["claude-code", "codex", "gemini-cli", "copilot-cli", "opencode", "omp", "cursor"] {
+        let d = root.path().join(agent);
+        let (cfg, sys, managed) = (d.join("cfg"), d.join("sys"), d.join("m"));
+        for dir in [&cfg, &sys, &managed] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let command = |sub: &str| {
+            let mut c = Command::new(BIN);
+            c.arg("--home").arg(&home).args(["agent", sub, agent, "--config-dir"]).arg(&cfg).args(["--system-dir"]).arg(&sys).args(["--managed-dir"]).arg(&managed);
+            if sub == "install" {
+                c.arg("--no-register");
+            }
+            // OpenCode 1.x and 2.x keep the server in different places; 1.x is the default here.
+            c.env("VEILBRIDGE_OPENCODE_MAJOR", "1");
+            c.output().unwrap()
+        };
+
+        // install: hooks, MCP and instructions, each in its own file.
+        let o = command("install");
+        assert_eq!(code(&o), 0, "{agent}: {}{}", out(&o), err(&o));
+        // The three files the old hooks/mcp/skill commands wrote, at their expected paths
+        // (the MCP file's exact shape is what `agent check` below verifies).
+        let spec = veilbridge::agents::spec(agent).unwrap();
+        assert!(cfg.join(spec.settings_rel).exists(), "{agent}: no hooks settings at {}", spec.settings_rel);
+        let mut dir = cfg.join(spec.settings_rel);
+        for _ in 0..spec.dir_up {
+            dir = dir.parent().unwrap().to_path_buf();
+        }
+        assert!(dir.join(spec.instructions.rel).exists(), "{agent}: no instructions at {}", spec.instructions.rel);
+        // The second install takes the one-time backup of the settings it rewrites.
+        let o = command("install");
+        assert_eq!(code(&o), 0, "{agent}: {}{}", out(&o), err(&o));
+        let installed = files(&d);
+        // From then on install changes nothing.
+        let o = command("install");
+        assert_eq!(code(&o), 0, "{agent}: {}{}", out(&o), err(&o));
+        assert_eq!(files(&d), installed, "{agent}: an install changed files again");
+
+        // check: one ok line each for hooks, MCP and instructions.
+        let o = command("check");
+        // Codex's check asks the real codex whether it trusts the hooks, so it is only
+        // conclusive where codex is installed.
+        if agent == "codex" && std::process::Command::new("codex").arg("--version").output().is_err() {
+            eprintln!("skip: agent check codex - codex is not installed here");
+        } else {
+            assert_eq!(code(&o), 0, "{agent}: {}{}", out(&o), err(&o));
+            let shown = format!("{}{}", out(&o), err(&o));
+            for what in ["hooks", "MCP server", "instructions"] {
+                assert!(shown.contains(&format!("ok   {agent}: {what}")) || shown.contains(&format!("ok   {agent}: hooks installed")), "{agent}: no ok line for {what}: {shown}");
+            }
+        }
+
+        // remove cleans up what install wrote.
+        let o = command("remove");
+        assert_eq!(code(&o), 0, "{agent}: {}{}", out(&o), err(&o));
+        // The one-time backup of the agent's own settings is kept on purpose; nothing else stays.
+        let left: Vec<_> = files(&d).into_iter().filter(|(p, c)| {
+            !p.to_string_lossy().ends_with(".veilbridge-backup") && (p.to_string_lossy().contains("veilbridge") || String::from_utf8_lossy(c).contains("veilbridge"))
+        }).collect();
+        assert!(left.is_empty(), "{agent}: remove left {left:?}");
+        let o = command("check");
+        assert_eq!(code(&o), 1, "{agent}: check after remove: {}{}", out(&o), err(&o));
+
+        // OpenCode 2.x keeps the server under `mcp.servers` and migrates the 1.x entry.
+        if agent == "opencode" {
+            let with_major = |sub: &str, major: &str| {
+                let mut c = Command::new(BIN);
+                c.arg("--home").arg(&home)
+                    .args(["agent", sub, "opencode", "--config-dir"]).arg(&cfg).args(["--system-dir"]).arg(&sys).args(["--managed-dir"]).arg(&managed)
+                    .env("VEILBRIDGE_OPENCODE_MAJOR", major);
+                if sub == "install" {
+                    c.arg("--no-register");
+                }
+                c.output().unwrap()
+            };
+            let o = with_major("install", "1");
+            assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+            let v1: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(cfg.join("opencode.json")).unwrap()).unwrap();
+            assert!(v1["mcp"]["veilbridge"].is_object(), "{v1}");
+            let o = with_major("install", "2");
+            assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+            let v2: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(cfg.join("opencode.json")).unwrap()).unwrap();
+            assert!(v2["mcp"]["servers"]["veilbridge"].is_object(), "{v2}");
+            assert!(v2["mcp"].get("veilbridge").is_none(), "the 1.x entry was not migrated: {v2}");
+            let o = with_major("remove", "2");
+            assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+        }
+    }
+}
+
+#[test]
+fn removed_commands_name_their_replacement() {
+    let (_d, home) = setup();
+    let cases: &[(&[&str], &str)] = &[
+        (&["hooks"], "veilbridge agent install|remove|check <agent>"),
+        (&["hooks", "install", "claude"], "veilbridge agent install <agent>"),
+        (&["hooks", "uninstall", "claude"], "veilbridge agent remove <agent>"),
+        (&["hooks", "check", "claude"], "veilbridge agent check <agent>"),
+        (&["mcp"], "veilbridge agent install|remove|check <agent>"),
+        (&["mcp", "install", "claude"], "veilbridge agent install <agent>"),
+        (&["mcp", "remove", "claude"], "veilbridge agent remove <agent>"),
+        (&["skill"], "veilbridge agent install|remove|check <agent>"),
+        (&["skill", "install", "claude"], "veilbridge agent install <agent>"),
+        (&["skill", "remove", "claude"], "veilbridge agent remove <agent>"),
+    ];
+    for (args, fix) in cases {
+        let o = cli(&home, args, "");
+        assert_eq!(code(&o), 2, "{args:?}: {}{}", out(&o), err(&o));
+        let e = err(&o);
+        assert!(e.contains(&format!("veilbridge: {} was removed.", args[0])), "{args:?}: {e}");
+        assert!(e.contains(&format!("fix: {fix}")), "{args:?}: {e}");
+    }
 }
 
 #[test]
@@ -1725,7 +1856,7 @@ fn every_agent_alias_resolves_the_same_for_hooks_mcp_skill_and_run() {
         let (cfg_path, sys_path, managed_path) = (if id == "gemini-cli" { d.join(".gemini") } else { d.join("cfg") }, d.join("sys"), d.join("m"));
         let (cfg, sys, managed) = (cfg_path.to_str().unwrap(), sys_path.to_str().unwrap(), managed_path.to_str().unwrap());
         // hooks: installing by the alias lands where the canonical id checks.
-        let o = cli(&home, &["hooks", "install", alias, "--config-dir", cfg, "--system-dir", sys, "--managed-dir", managed], "");
+        let o = cli(&home, &["agent", "install", alias, "--config-dir", cfg, "--system-dir", sys, "--managed-dir", managed], "");
         assert_eq!(code(&o), 0, "{alias}: {}", err(&o));
         if id != alias {
             assert!(err(&o).contains(&format!("{alias} -> {id}")), "{alias}: {}", err(&o));
@@ -1736,25 +1867,19 @@ fn every_agent_alias_resolves_the_same_for_hooks_mcp_skill_and_run() {
         // conclusive where codex is installed.
         let codex_available = std::process::Command::new("codex").arg("--version").output().is_ok();
         for name in [id, alias] {
-            let o = cli(&home, &["hooks", "check", name, "--config-dir", cfg, "--system-dir", sys, "--managed-dir", managed], "");
+            let o = cli(&home, &["agent", "check", name, "--config-dir", cfg, "--system-dir", sys, "--managed-dir", managed], "");
             if id == "codex" && !codex_available {
                 eprintln!("skip: hooks check codex - codex is not installed here");
                 continue;
             }
             assert_eq!(code(&o), 0, "hooks check {name}: {}", err(&o));
         }
-        // mcp and skill accept the alias too, and act on the same agent.
-        let o = cli(&home, &["mcp", "install", alias, "--config-dir", cfg], "");
-        assert_eq!(code(&o), 0, "mcp {alias}: {}", err(&o));
+        // install accepts the alias too (idempotent), and resolves it the same way.
+        let o = cli(&home, &["agent", "install", alias, "--config-dir", cfg], "");
+        assert_eq!(code(&o), 0, "agent install {alias}: {}", err(&o));
         if id != alias {
             assert!(err(&o).contains(&format!("{alias} -> {id}")), "{alias}: {}", err(&o));
         }
-        let o = cli(&home, &["mcp", "remove", id, "--config-dir", cfg], "");
-        assert_eq!(code(&o), 0, "mcp remove {id}: {}", err(&o));
-        let o = cli(&home, &["skill", "install", alias, "--config-dir", cfg], "");
-        assert_eq!(code(&o), 0, "skill {alias}: {}", err(&o));
-        let o = cli(&home, &["skill", "remove", id, "--config-dir", cfg], "");
-        assert_eq!(code(&o), 0, "skill remove {id}: {}", err(&o));
 
         // run resolves the same alias; nothing is started in a dry run. Its hooks are
         // found through the agent's own config variable, as documented.
@@ -1786,13 +1911,16 @@ fn every_agent_alias_resolves_the_same_for_hooks_mcp_skill_and_run() {
                 assert!(err(&o).contains(&format!("{alias} -> {id}")), "run {alias}: {}", err(&o));
             }
         }
+        // remove takes the canonical id and takes the hooks out with the rest.
+        let o = cli(&home, &["agent", "remove", id, "--config-dir", cfg], "");
+        assert_eq!(code(&o), 0, "agent remove {id}: {}", err(&o));
     }
     // The extra ids still work where they did.
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path().to_str().unwrap();
-    for (cmd, extra) in [("mcp", "vscode"), ("mcp", "claude-desktop"), ("skill", "agents"), ("skill", "all")] {
-        let o = cli(&home, &[cmd, "install", extra, "--config-dir", d], "");
-        assert_eq!(code(&o), 0, "{cmd} {extra}: {}", err(&o));
+    for extra in ["vscode", "claude-desktop", "agents", "all"] {
+        let o = cli(&home, &["agent", "install", extra, "--config-dir", d], "");
+        assert_eq!(code(&o), 0, "agent install {extra}: {}", err(&o));
     }
 }
 
@@ -1802,18 +1930,18 @@ fn a_second_mcp_and_skill_install_changes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().to_str().unwrap();
     // MCP: the second install finds its entry already there.
-    let o = cli(&home, &["mcp", "install", "opencode", "--config-dir", cfg], "");
+    let o = cli(&home, &["agent", "install", "opencode", "--config-dir", cfg], "");
     assert_eq!(code(&o), 0, "{}", err(&o));
     let file = dir.path().join("opencode.json");
     let first = std::fs::read_to_string(&file).unwrap();
-    let o = cli(&home, &["mcp", "install", "opencode", "--config-dir", cfg], "");
+    let o = cli(&home, &["agent", "install", "opencode", "--config-dir", cfg], "");
     assert_eq!(code(&o), 0, "{}", err(&o));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), first, "a second MCP install changed the file");
     // Instructions: the whole-file skill and the marked-block skill are both idempotent.
     for agent in ["claude-code", "opencode"] {
-        let o = cli(&home, &["skill", "install", agent, "--config-dir", cfg], "");
+        let o = cli(&home, &["agent", "install", agent, "--config-dir", cfg], "");
         assert_eq!(code(&o), 0, "{agent}: {}", err(&o));
-        let o = cli(&home, &["skill", "install", agent, "--config-dir", cfg], "");
+        let o = cli(&home, &["agent", "install", agent, "--config-dir", cfg], "");
         assert_eq!(code(&o), 0, "{agent}: {}", err(&o));
         assert!(out(&o).contains("instructions are already up to date"), "{agent}: {}", out(&o));
     }

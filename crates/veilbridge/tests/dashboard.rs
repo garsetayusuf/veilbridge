@@ -1205,7 +1205,7 @@ fn agents_lists_all_seven_and_the_installed_one() {
     let home = dir.path().join("home");
     let cfg = dir.path().join("cfg");
     std::fs::create_dir_all(&home).unwrap();
-    let o = Command::new(env!("CARGO_BIN_EXE_veilbridge")).arg("--home").arg(&home).args(["hooks", "install", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_veilbridge")).arg("--home").arg(&home).args(["agent", "install", "claude-code", "--config-dir"]).arg(&cfg).output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     // An empty HOME, so the other agents cannot find the real user's hooks.
     let user_home = dir.path().join("user");
@@ -1247,7 +1247,7 @@ fn agents_report_whether_the_mcp_server_is_registered() {
     // Register Veilbridge's MCP server in fabricated config dirs: Claude Code's JSON
     // file and Codex's TOML.
     for (agent, cfg) in [("claude-code", &claude_cfg), ("codex", &codex_cfg)] {
-        let o = Command::new(env!("CARGO_BIN_EXE_veilbridge")).arg("--home").arg(&home).args(["mcp", "install", agent, "--config-dir"]).arg(cfg).output().unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_veilbridge")).arg("--home").arg(&home).args(["agent", "install", agent, "--config-dir"]).arg(cfg).output().unwrap();
         assert!(o.status.success(), "{agent}: {}", String::from_utf8_lossy(&o.stderr));
     }
     let user_home = dir.path().join("user");
@@ -1267,7 +1267,7 @@ fn agents_report_whether_the_mcp_server_is_registered() {
         assert_eq!(mcp_of(&v, agent), Some(false), "{agent}: {body}");
     }
     // Removing the registration flips the flag back.
-    let o = Command::new(env!("CARGO_BIN_EXE_veilbridge")).arg("--home").arg(&home).args(["mcp", "remove", "codex", "--config-dir"]).arg(&codex_cfg).output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_veilbridge")).arg("--home").arg(&home).args(["agent", "remove", "codex", "--config-dir"]).arg(&codex_cfg).output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let (_, body) = request(dashboard.port, "/api/agents", &[("authorization", &auth)]);
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -1889,7 +1889,7 @@ fn mcp_and_instructions_are_switched_from_the_dashboard_and_terminal_changes_sho
     // A change made in the terminal moves it too.
     let before = revision();
     let mut cli = common::vb(&home);
-    cli.args(["mcp", "install", "claude-code"]);
+    cli.args(["agent", "install", "claude-code"]);
     for (name, value) in envs {
         cli.env(name, value);
     }

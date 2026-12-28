@@ -62,10 +62,9 @@ pub(crate) use agents_cmd::{
 #[cfg(test)]
 use client::IpcDaemon;
 pub(crate) use client::approval_request_id;
-use doctor_cmd::hooks_check;
 use uninstall_cmd::uninstall;
 pub(crate) use doctor_cmd::doctor_lines;
-use errors::{print_runtime_error, report_clap_error, report_removed_flag};
+use errors::{print_runtime_error, report_clap_error, report_removed};
 use paths::home_dir;
 pub(crate) use paths::{sh_quote, short_home, short_text, socket_path};
 
@@ -77,9 +76,12 @@ pub fn run_cli() -> ExitCode {
     if std::env::args_os().len() == 1 && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
         return setup::menu();
     }
-    // A flag `run`/`shell` no longer take is reported as removed, with its replacement.
+    // A command or flag that no longer exists is reported as removed, with its replacement.
+    if let Some((what, fix)) = removed_command(std::env::args_os().skip(1)) {
+        return report_removed(what, fix);
+    }
     if let Some((flag, fix)) = removed_launch_flag(std::env::args_os().skip(1)) {
-        return report_removed_flag(flag, fix);
+        return report_removed(flag, fix);
     }
     let matches = match Cli::command().color(ColorChoice::Never).try_get_matches() {
         Ok(m) => m,
@@ -110,43 +112,31 @@ fn run(cli: Cli) -> Result<ExitCode> {
             serve_cmd::serve_gateway(home, port, upstream_anthropic, upstream_openai, upstream_google).map(|()| ExitCode::SUCCESS)
         }
         Command::Hook { .. } => unreachable!("handled in main"),
-        #[cfg(unix)]
-        Command::Hooks(HooksCommand::Install { agent, managed: true, config_dir, system_dir, managed_dir, .. }) => {
-            agents_cmd::hooks_install_managed(agent, config_dir, system_dir, managed_dir).map(|()| ExitCode::SUCCESS)
+        Command::Agent(AgentCommand::Install { agent, managed, config_dir, system_dir, managed_dir, register, no_register, include_home }) => {
+            agents_cmd::agent_install(&home, agent, managed, config_dir, system_dir, managed_dir, register, no_register, include_home).map(|()| ExitCode::SUCCESS)
         }
-        #[cfg(unix)]
-        Command::Hooks(HooksCommand::Uninstall { agent, managed: true, config_dir, system_dir, managed_dir, .. }) => {
-            agents_cmd::hooks_uninstall_managed(agent, config_dir, system_dir, managed_dir).map(|()| ExitCode::SUCCESS)
+        Command::Agent(AgentCommand::Remove { agent, managed, config_dir, system_dir, managed_dir }) => {
+            agents_cmd::agent_remove(&home, agent, managed, config_dir, system_dir, managed_dir).map(|()| ExitCode::SUCCESS)
         }
-        Command::Hooks(HooksCommand::Install { agent, config_dir, system_dir, managed_dir, register, no_register, include_home, .. }) => {
-            agents_cmd::hooks_install(&home, agent, config_dir, system_dir, managed_dir, register, no_register, include_home).map(|()| ExitCode::SUCCESS)
-        }
-        Command::Hooks(HooksCommand::Uninstall { agent, config_dir, system_dir, managed_dir, .. }) => {
-            agents_cmd::hooks_uninstall(agent, config_dir, system_dir, managed_dir).map(|()| ExitCode::SUCCESS)
-        }
+        Command::Agent(AgentCommand::Check { agent, config_dir, system_dir, managed_dir }) => agents_cmd::agent_check(agent, config_dir, system_dir, managed_dir),
         Command::Serve(ServeCommand::CursorGateway { port, upstream }) => serve_cmd::serve_cursor_gateway(home, port, upstream).map(|()| ExitCode::SUCCESS),
         Command::Serve(ServeCommand::Egress { port, allow }) => serve_cmd::serve_egress(home, port, allow).map(|()| ExitCode::SUCCESS),
         Command::Serve(ServeCommand::Dashboard { port, no_open }) => serve_cmd::serve_dashboard(home, port, no_open).map(|()| ExitCode::SUCCESS),
         Command::Serve(ServeCommand::Mcp) => serve_cmd::serve_mcp(&home).map(|()| ExitCode::SUCCESS),
         Command::SealExec { argv } => serve_cmd::seal_exec(&home, argv),
         Command::Run { target, args, launch } => setup::run_launcher(&home, agents::resolve_program(&target), args, launch),
-        Command::Mcp(cmd) => agents_cmd::mcp_command(&home, cmd).map(|()| ExitCode::SUCCESS),
         Command::Setup { agents, yes, no_service, import } => setup::setup(&home, agents, yes, no_service, import),
         Command::Uninstall { all, purge } => uninstall(&home, all, purge),
         Command::Dashboard(DashboardCommand::ResetPassword) => serve_cmd::reset_password(&home).map(|()| ExitCode::SUCCESS),
-        Command::Skill(SkillCommand::Install { agent, config_dir }) => agents_cmd::skill_install(agent, config_dir).map(|()| ExitCode::SUCCESS),
-        Command::Skill(SkillCommand::Remove { agent, config_dir }) => agents_cmd::skill_remove(agent, config_dir).map(|()| ExitCode::SUCCESS),
         #[cfg(unix)]
         Command::Shell { launch } => {
             let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
             setup::run_launcher(&home, shell, Vec::new(), launch)
         }
-        #[cfg(unix)]
-        Command::Hooks(HooksCommand::Check { agent, config_dir, system_dir, managed_dir }) => hooks_check(&agent, config_dir, system_dir, managed_dir),
         #[cfg(not(unix))]
         Command::Doctor => bail!("this command is only available on macOS and Linux for now"),
         #[cfg(not(unix))]
-        Command::Hooks(HooksCommand::Install { managed: true, .. }) | Command::Hooks(HooksCommand::Uninstall { managed: true, .. }) | Command::Run { .. } | Command::Shell { .. } | Command::Hooks(HooksCommand::Check { .. }) => {
+        Command::Agent(AgentCommand::Install { managed: true, .. }) | Command::Agent(AgentCommand::Remove { managed: true, .. }) | Command::Run { .. } | Command::Shell { .. } => {
             bail!("this command is only available on macOS and Linux for now")
         }
         Command::Service { action, dir, no_activate } => serve_cmd::service_command(&home, action, dir, no_activate).map(|()| ExitCode::SUCCESS),

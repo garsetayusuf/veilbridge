@@ -15,7 +15,7 @@ FAKE=sk-ant-dummy-not-a-real-key-0123456789
 
 echo "## help for every command (the golden baseline's whole tree)"
 # shellcheck disable=SC2086
-for c in "" serve "serve daemon" "serve gateway" "serve egress" "serve dashboard" "serve mcp" exec approvals "approvals list" "approvals approve" "approvals deny" status setup scan sanitize display scrub secret "secret add" "secret import" "secret list" "secret remove" "secret discover" hooks "hooks install" "hooks uninstall" "hooks check" run shell mcp "mcp install" "mcp remove" dashboard "dashboard reset-password" skill "skill install" "skill remove" doctor update service hook; do
+for c in "" serve "serve daemon" "serve gateway" "serve egress" "serve dashboard" "serve mcp" exec approvals "approvals list" "approvals approve" "approvals deny" status setup scan sanitize display scrub secret "secret add" "secret import" "secret list" "secret remove" "secret discover" agent "agent install" "agent remove" "agent check" run shell dashboard "dashboard reset-password" doctor update service hook; do
   "$B" $c --help > /dev/null 2>&1; ok $? "help: veilbridge $c --help" ""
 done
 
@@ -176,27 +176,20 @@ echo "## broker"
 "$B" approvals approve 999 > /dev/null 2>&1; r=$?; if [ "$r" != 0 ]; then ok 0 "approvals approve unknown id fails" ""; else ok 1 "approvals approve unknown id fails" ""; fi
 "$B" approvals deny 999 > /dev/null 2>&1; r=$?; if [ "$r" != 0 ]; then ok 0 "approvals deny unknown id fails" ""; else ok 1 "approvals deny unknown id fails" ""; fi
 
-echo "## hooks, mcp, skill for all seven agents (isolated dirs)"
+echo "## agent install/check/remove for all seven agents (isolated dirs)"
 for a in claude-code codex gemini-cli copilot-cli opencode omp cursor; do
   C="$CFG/$a"; mkdir -p "$C"
   [ "$a" = opencode ] && export VEILBRIDGE_OPENCODE_MAJOR=1
-  "$B" hooks install "$a" --config-dir "$C" --system-dir "$SYS" --managed-dir "$MAN" > /dev/null 2>&1; r1=$?
-  "$B" hooks check "$a" --config-dir "$C" --system-dir "$SYS" --managed-dir "$MAN" > /dev/null 2>&1; r2=$?
-  if [ "$r2" != 0 ]; then "$B" hooks check "$a" --config-dir "$C" --system-dir "$SYS" --managed-dir "$MAN" > /dev/null 2>&1; r2=$?; fi
-  "$B" hooks uninstall "$a" --config-dir "$C" --system-dir "$SYS" --managed-dir "$MAN" > /dev/null 2>&1; r3=$?
+  "$B" agent install "$a" --config-dir "$C" --system-dir "$SYS" --managed-dir "$MAN" --no-register > /dev/null 2>&1; r1=$?
+  "$B" agent check "$a" --config-dir "$C" --system-dir "$SYS" --managed-dir "$MAN" > /dev/null 2>&1; r2=$?
   if [ "$a" = codex ] && ! command -v codex > /dev/null && [ "$r2" = 1 ]; then r2=0; fi
-  if [ "$r1" = 0 ] && [ "$r2" = 0 ] && [ "$r3" = 0 ]; then ok 0 "hooks install/check/uninstall $a" "rc=$r1/$r2/$r3"; else ok 1 "hooks install/check/uninstall $a" "rc=$r1/$r2/$r3"; fi
-  "$B" mcp install "$a" --config-dir "$C" > /dev/null 2>&1; r1=$?
-  "$B" mcp remove "$a" --config-dir "$C" > /dev/null 2>&1; r2=$?
-  if [ "$r1" = 0 ] && [ "$r2" = 0 ]; then ok 0 "mcp install/remove $a" "rc=$r1/$r2"; else ok 1 "mcp install/remove $a" "rc=$r1/$r2"; fi
-  "$B" skill install "$a" --config-dir "$C" > /dev/null 2>&1; r1=$?
-  "$B" skill remove "$a" --config-dir "$C" > /dev/null 2>&1; r2=$?
-  if [ "$r1" = 0 ] && [ "$r2" = 0 ]; then ok 0 "skill install/remove $a" "rc=$r1/$r2"; else ok 1 "skill install/remove $a" "rc=$r1/$r2"; fi
-  mo=$("$B" hooks install "$a" --managed --system-dir "$T/sys-$a" --managed-dir "$T/m-$a" 2>&1); r1=$?
-  "$B" hooks uninstall "$a" --managed --system-dir "$T/sys-$a" --managed-dir "$T/m-$a" > /dev/null 2>&1; r2=$?
+  "$B" agent remove "$a" --config-dir "$C" --system-dir "$SYS" --managed-dir "$MAN" > /dev/null 2>&1; r3=$?
+  if [ "$r1" = 0 ] && [ "$r2" = 0 ] && [ "$r3" = 0 ]; then ok 0 "agent install/check/remove $a" "rc=$r1/$r2/$r3"; else ok 1 "agent install/check/remove $a" "rc=$r1/$r2/$r3"; fi
+  mo=$("$B" agent install "$a" --managed --system-dir "$T/sys-$a" --managed-dir "$T/m-$a" 2>&1); r1=$?
+  "$B" agent remove "$a" --managed --system-dir "$T/sys-$a" --managed-dir "$T/m-$a" > /dev/null 2>&1; r2=$?
   # A managed install needs the agent's real binary on PATH; without it the refusal is correct.
   if [ "$r1" != 0 ] && echo "$mo" | grep -q "cannot find the real"; then r1=0; mo="expected: $(echo "$mo" | head -1)"; fi
-  if [ "$r1" = 0 ] && [ "$r2" = 0 ]; then ok 0 "hooks --managed install/uninstall $a" "rc=$r1/$r2 $mo"; else ok 1 "hooks --managed install/uninstall $a" "rc=$r1/$r2 $mo"; fi
+  if [ "$r1" = 0 ] && [ "$r2" = 0 ]; then ok 0 "agent --managed install/remove $a" "rc=$r1/$r2 $mo"; else ok 1 "agent --managed install/remove $a" "rc=$r1/$r2 $mo"; fi
 done
 unset VEILBRIDGE_OPENCODE_MAJOR
 

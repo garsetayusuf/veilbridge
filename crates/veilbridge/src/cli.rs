@@ -9,7 +9,7 @@ pub(crate) const QUICK_START: &str = "\
 Quick start:
   veilbridge setup
   veilbridge doctor
-  veilbridge hooks install claude-code
+  veilbridge agent install claude-code
   veilbridge run claude-code
 ";
 
@@ -20,7 +20,7 @@ pub(crate) const HELP_FOOTER: &str = "\
 Commands (each has its own --help; `veilbridge help <command>` prints it):
   Start:      setup, status, doctor
   Use:        run, shell, secret, approvals
-  Agents:     hooks, mcp, skill
+  Agents:     agent
   Tools:      scan, sanitize, scrub, display, exec
   System:     serve, service, dashboard, update, uninstall";
 
@@ -155,9 +155,10 @@ pub(crate) enum Command {
         /// The event, for an agent whose payloads do not name it (copilot-cli, cursor, shim).
         event: Option<String>,
     },
-    /// Install, remove or check Veilbridge's hooks in a coding agent's settings.
+    /// Install, remove or check Veilbridge in a coding agent: its hooks, the MCP server
+    /// and the instructions it reads.
     #[command(subcommand)]
-    Hooks(HooksCommand),
+    Agent(AgentCommand),
     /// Start a coding agent with the secrets taken out of its environment, after checking
     /// that its hooks are in place, and keep checking while it runs.
     Run {
@@ -176,15 +177,9 @@ pub(crate) enum Command {
         #[command(flatten)]
         launch: LaunchArgs,
     },
-    /// The MCP server, and its registration with an agent.
-    #[command(subcommand)]
-    Mcp(McpCommand),
     /// The local web dashboard's settings.
     #[command(subcommand)]
     Dashboard(DashboardCommand),
-    /// Tell an agent to use the MCP `read_file` tool for files that may hold credentials.
-    #[command(subcommand)]
-    Skill(SkillCommand),
     /// Check the whole setup (home folder, daemon, boot service, every agent) and say how to fix
     /// what is wrong. Exits 1 if something is.
     Doctor,
@@ -245,19 +240,20 @@ pub(crate) enum Command {
 }
 
 #[derive(Subcommand)]
-pub(crate) enum HooksCommand {
-    /// Install Veilbridge's hooks into a coding agent's settings.
+pub(crate) enum AgentCommand {
+    /// Install Veilbridge into a coding agent: its hooks, the MCP server and the instructions.
     Install {
         #[arg(help = crate::agents::AGENT_HELP)]
         agent: String,
+        /// Install the hooks as managed hooks, set by the system and not by the user: an agent
+        /// running as you cannot switch them off or edit them. Needs root. All seven agents
+        /// (oh-my-pi through a root-owned wrapper). This is the setting to rely on. MCP
+        /// registration and instructions are per-user, so they are not touched here.
+        #[arg(long)]
+        managed: bool,
         /// The agent's config folder (default: its own variable, such as $CLAUDE_CONFIG_DIR or $CODEX_HOME, else its folder under your home).
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
-        /// Install as managed hooks, set by the system and not by the user: an agent
-        /// running as you cannot switch them off or edit them. Needs root. All seven
-        /// agents (oh-my-pi through a root-owned wrapper). This is the setting to rely on.
-        #[arg(long)]
-        managed: bool,
         /// With --managed: the system config folder (default /etc/claude-code, /etc/codex,
         /// /etc/gemini-cli, /etc/github-copilot or /etc/cursor, or the macOS equivalent).
         #[arg(long, value_name = "DIR")]
@@ -275,21 +271,22 @@ pub(crate) enum HooksCommand {
         #[arg(long)]
         include_home: bool,
     },
-    /// Remove Veilbridge's hooks from a coding agent's settings, leaving everything else.
-    Uninstall {
+    /// Remove Veilbridge from a coding agent: its hooks, MCP registration and instructions.
+    Remove {
         #[arg(help = crate::agents::AGENT_HELP)]
         agent: String,
-        #[arg(long, value_name = "DIR")]
-        config_dir: Option<PathBuf>,
-        /// Remove the managed hooks.
+        /// Remove the managed hooks. MCP registration and instructions are per-user, so
+        /// they are not touched here.
         #[arg(long)]
         managed: bool,
+        #[arg(long, value_name = "DIR")]
+        config_dir: Option<PathBuf>,
         #[arg(long, value_name = "DIR")]
         system_dir: Option<PathBuf>,
         #[arg(long, value_name = "DIR", default_value = "/opt/veilbridge/managed")]
         managed_dir: PathBuf,
     },
-    /// Check that an agent's hooks are installed, intact and not switched off.
+    /// Report an agent's hooks, MCP server and instructions: one line each, and how to fix it.
     Check {
         #[arg(help = crate::agents::AGENT_HELP)]
         agent: String,
@@ -357,50 +354,11 @@ pub(crate) enum ServeCommand {
 }
 
 #[derive(Subcommand)]
-pub(crate) enum McpCommand {
-    /// Register the MCP server with an agent, so it can read files with secrets replaced by placeholders.
-    Install {
-        #[arg(help = crate::agents::AGENT_HELP)]
-        agent: String,
-        #[arg(long, value_name = "DIR")]
-        config_dir: Option<PathBuf>,
-    },
-    /// Remove the MCP server from an agent, leaving everything else in its file.
-    Remove {
-        /// claude-code, codex, gemini-cli, copilot-cli, opencode, omp or cursor.
-        agent: String,
-        #[arg(long, value_name = "DIR")]
-        config_dir: Option<PathBuf>,
-    },
-}
-
-#[derive(Subcommand)]
 pub(crate) enum DashboardCommand {
     /// Reset the dashboard account's password. The new password is read twice from
     /// standard input, never from the command line; existing sessions end when the
     /// dashboard restarts.
     ResetPassword,
-}
-
-/// The instruction an agent is told to read, in the place that agent reads its standing
-/// instructions: a skill for Claude Code, a rule for Cursor, and a marked block in the
-/// instructions file of the others. This asks the agent; the hooks are what enforce.
-#[derive(Subcommand)]
-pub(crate) enum SkillCommand {
-    /// Write the instructions for an agent.
-    Install {
-        #[arg(help = crate::agents::AGENT_HELP)]
-        agent: String,
-        #[arg(long, value_name = "DIR")]
-        config_dir: Option<PathBuf>,
-    },
-    /// Remove the instructions from an agent.
-    Remove {
-        #[arg(help = crate::agents::AGENT_HELP)]
-        agent: String,
-        #[arg(long, value_name = "DIR")]
-        config_dir: Option<PathBuf>,
-    },
 }
 
 /// What to do with the boot service.
@@ -449,6 +407,50 @@ pub(crate) const REMOVED_LAUNCH_FLAGS: &[(&str, &str)] = &[
     ("--keep-daemon", "veilbridge run --help"),
     ("--check-secs", "veilbridge run --help"),
 ];
+
+/// The commands merged into `agent` in 0.9.0, with the replacement each form suggests.
+fn removed_command_fix(command: &str, sub: Option<&str>) -> Option<(&'static str, &'static str)> {
+    let command: &'static str = match command {
+        "hooks" => "hooks",
+        "mcp" => "mcp",
+        "skill" => "skill",
+        _ => return None,
+    };
+    let fix = match (command, sub) {
+        ("hooks", Some("install")) | ("mcp", Some("install")) | ("skill", Some("install")) => "veilbridge agent install <agent>",
+        ("hooks", Some("uninstall")) | ("mcp", Some("remove")) | ("skill", Some("remove")) => "veilbridge agent remove <agent>",
+        ("hooks", Some("check")) => "veilbridge agent check <agent>",
+        _ => "veilbridge agent install|remove|check <agent>",
+    };
+    Some((command, fix))
+}
+
+/// Before clap parses: `hooks`, `mcp` and `skill` (and their subcommands) were merged
+/// into `agent`, so they get the 0.9.0 removal notice with the replacement. Everything
+/// after `--` belongs to a launched program and is left alone.
+pub(crate) fn removed_command(args: impl IntoIterator<Item = std::ffi::OsString>) -> Option<(&'static str, &'static str)> {
+    // The words clap would read as commands, skipping options and the value of `--home`.
+    let mut words = Vec::new();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let arg = arg.to_string_lossy();
+        if arg == "--" {
+            break;
+        }
+        if arg == "--home" {
+            args.next();
+            continue;
+        }
+        if !arg.starts_with('-') {
+            words.push(arg.into_owned());
+        }
+    }
+    match words.first().map(String::as_str)? {
+        // `veilbridge help hooks` names the removed command too.
+        "help" => removed_command_fix(words.get(1)?, words.get(2).map(String::as_str)),
+        command => removed_command_fix(command, words.get(1).map(String::as_str)),
+    }
+}
 
 /// Before clap parses: a `run` or `shell` command that still passes a removed flag gets
 /// the 0.9.0 removal notice (and its replacement) instead of clap's "unexpected

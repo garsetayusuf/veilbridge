@@ -1156,7 +1156,7 @@ fn hook_request(headers: &HeaderMap, body: &Bytes) -> Result<HooksRequest, Respo
     }
     let Ok(req) = serde_json::from_slice::<HooksRequest>(body) else { return Err(error(StatusCode::BAD_REQUEST, "invalid request body")) };
     if req.managed {
-        return Err(error(StatusCode::FORBIDDEN, &format!("a managed install needs root: run veilbridge hooks install {} --managed", req.agent)));
+        return Err(error(StatusCode::FORBIDDEN, &format!("a managed install needs root: run veilbridge agent install {} --managed", req.agent)));
     }
     if !AGENTS.contains(&req.agent.as_str()) {
         return Err(error(StatusCode::BAD_REQUEST, &format!("unknown agent {:?} ({})", req.agent, AGENTS.join(", "))));
@@ -1165,7 +1165,7 @@ fn hook_request(headers: &HeaderMap, body: &Bytes) -> Result<HooksRequest, Respo
 }
 
 /// Install the agent's user-level hooks, the same code path as
-/// `veilbridge hooks install <agent>`; this runs as the dashboard's user.
+/// `veilbridge agent install <agent>`; this runs as the dashboard's user.
 fn managed_overrides(agent: &str) -> Option<Response> {
     if !crate::managed_hooks_active(agent, None, crate::default_managed_dir().as_path()) {
         return None;
@@ -1173,7 +1173,7 @@ fn managed_overrides(agent: &str) -> Option<Response> {
     Some(error(
         StatusCode::CONFLICT,
         &format!(
-            "{agent} has system-wide (managed) hooks installed; user-level install, repair and uninstall cannot override them. Manage them as root with `sudo veilbridge hooks install {agent} --managed` or `sudo veilbridge hooks uninstall {agent} --managed`."
+            "{agent} has system-wide (managed) hooks installed; user-level install, repair and uninstall cannot override them. Manage them as root with `sudo veilbridge agent install {agent} --managed` or `sudo veilbridge agent remove {agent} --managed`."
         ),
     ))
 }
@@ -1198,7 +1198,7 @@ async fn api_hooks_install(State(state): State<Arc<AppState>>, headers: HeaderMa
     }
 }
 
-/// Remove them again, the same code path as `veilbridge hooks uninstall <agent>`.
+/// Remove them again, the same code path as `veilbridge agent remove <agent>`.
 async fn api_hooks_uninstall(headers: HeaderMap, body: Bytes) -> Response {
     let req = match hook_request(&headers, &body) {
         Ok(req) => req,
@@ -1235,7 +1235,7 @@ async fn api_hooks_repair(State(state): State<Arc<AppState>>, headers: HeaderMap
     }
 }
 
-/// Register or remove the MCP server, as `veilbridge mcp install|remove` does.
+/// Register or remove the MCP server, as `veilbridge agent install|remove` does.
 async fn api_mcp_install(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
     mcp_change(state, headers, body, false).await
 }
@@ -1256,7 +1256,7 @@ async fn mcp_change(state: Arc<AppState>, headers: HeaderMap, body: Bytes, remov
     }
 }
 
-/// Add or remove the agent's instructions, as `veilbridge skill install|remove` does.
+/// Add or remove the agent's instructions, as `veilbridge agent install|remove` does.
 async fn api_instructions_install(headers: HeaderMap, body: Bytes) -> Response {
     instructions_change(headers, body, false).await
 }
@@ -1474,7 +1474,7 @@ async fn blocking<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 's
 #[cfg(unix)]
 fn agents_report() -> Vec<serde_json::Value> {
     use crate::integrity::Layer;
-    // The same folders `hooks check` and the launcher use.
+    // The same folders `agent check` and the launcher use.
     let managed_dir = crate::default_managed_dir();
     AGENTS
         .iter()

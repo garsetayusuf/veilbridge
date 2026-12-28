@@ -15,7 +15,7 @@ use crate::doctor;
 use crate::install;
 use crate::integrity;
 use crate::managed;
-use crate::paths::{home_abs, short_text, socket_path};
+use crate::paths::{home_abs, socket_path};
 use crate::service;
 use crate::ui;
 
@@ -87,38 +87,13 @@ pub(crate) fn doctor_lines(home: &Path, managed_dir: &Path) -> Result<Vec<doctor
     Ok(doctor::run(home, up, &where_, service))
 }
 
-/// Check one agent's hooks: one result line, the problems under it, one fix line.
-#[cfg(unix)]
-pub(crate) fn hooks_check(agent: &str, config_dir: Option<PathBuf>, system_dir: Option<PathBuf>, managed_dir: PathBuf) -> Result<ExitCode> {
-    let agent = agents::resolve_for("hooks", agent, &[])?;
-    let w = where_for(&agent, config_dir, system_dir, managed_dir)?;
-    let v = integrity::check(&agent, &w);
-    let style = ui::Style::stdout();
-    match (v.layer, v.ok()) {
-        (Some(integrity::Layer::Managed), true) => println!("{} {agent}: hooks installed as managed hooks (system-wide; user-level hooks cannot override them)", style.ok(ui::OK)),
-        (Some(_), true) => println!("{} {agent}: hooks installed as user-level hooks", style.ok(ui::OK)),
-        (Some(integrity::Layer::Managed), false) => println!("{} {agent}: managed hooks are installed but not intact", style.fail(ui::FAIL)),
-        (Some(_), false) => println!("{} {agent}: hooks are installed but not intact", style.fail(ui::FAIL)),
-        (None, _) => println!("{} {agent}: no Veilbridge hooks found", style.fail(ui::FAIL)),
-    }
-    for p in &v.problems {
-        // The summary already says "no Veilbridge hooks"; the detail keeps only where and why.
-        let p = p.strip_prefix("no Veilbridge hooks: ").unwrap_or(p);
-        println!("  {}", short_text(p));
-    }
-    if !v.ok() {
-        println!("fix: veilbridge hooks install {agent}");
-    }
-    Ok(if v.ok() { ExitCode::SUCCESS } else { ExitCode::from(1) })
-}
-
 /// The fixes doctor may apply by itself: nothing that needs root, restores a value or
 /// changes a secret.
 #[cfg(unix)]
 fn safe_fix(what: &str, fix: &str) -> bool {
     fix == "veilbridge serve daemon"
         || fix == "veilbridge service install"
-        || (agents::resolve(what).is_some() && fix.starts_with("veilbridge hooks install ") && !fix.contains("--managed"))
+        || (agents::resolve(what).is_some() && fix.starts_with("veilbridge agent install ") && !fix.contains("--managed"))
         || (what == "home folder" && fix.starts_with("chmod 700 "))
 }
 
@@ -150,7 +125,7 @@ fn apply_fix(home: &Path, what: &str, command: &str) -> Result<()> {
         service::install(&exe, &canonical, None, true, daemon_answers(home))?;
         return Ok(());
     }
-    if let Some(agent) = command.strip_prefix("veilbridge hooks install ") {
+    if let Some(agent) = command.strip_prefix("veilbridge agent install ") {
         // No credential-file registration here: doctor only installs the hooks it found missing.
         let agent = agents::resolve_for("hooks", agent, &[])?;
         let settings = agent_settings(&agent, None)?;

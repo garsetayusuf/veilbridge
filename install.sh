@@ -1,15 +1,15 @@
 #!/bin/sh
-# Install Veilbridge: download the release binary for this machine (Linux), or build it from
-# source (macOS, where no binary is published), verify it, put it on PATH.
+# Install Veilbridge: download the release binary for this machine (Linux or macOS),
+# verify it, put it on PATH.
 #
-#   curl -fsSL https://raw.githubusercontent.com/garsetayusuf/veilbridge/main/install.sh | sh
+#   curl -fsSL https://veilbridge.seri.my.id/install.sh | sh
 #
 # Needs a published GitHub release (with the binary tarballs and SHASUMS256.txt);
 # with none published yet it refuses with a clear message.
 # Environment: VEILBRIDGE_VERSION (default latest), VEILBRIDGE_PREFIX (default ~/.veilbridge/bin),
 # VEILBRIDGE_BASE_URL (the releases URL, for mirrors and tests).
 # GitHub's "latest" skips pre-releases, so install one by pinning its tag:
-#   VEILBRIDGE_VERSION=v0.8.5 sh install.sh
+#   VEILBRIDGE_VERSION=v0.8.6 sh install.sh
 set -eu
 
 REPO="garsetayusuf/veilbridge"
@@ -19,11 +19,15 @@ BASE="${VEILBRIDGE_BASE_URL:-https://github.com/$REPO/releases}"
 
 TMP=""
 CHILD_PID=""
+NEW_BIN=""
 
 say() { printf '%s\n' "$*" >&2; }
 die() { say "veilbridge install: $*"; exit 1; }
 
 cleanup() {
+  if [ -n "$NEW_BIN" ]; then
+    rm -f "$NEW_BIN" 2>/dev/null || :
+  fi
   if [ -n "$TMP" ] && [ -e "$TMP" ]; then
     rm -rf "$TMP" 2>/dev/null || :
   fi
@@ -74,41 +78,6 @@ draw() {
   done
   line="${head}[$bar] $pct%$detail"
   printf '\r%-*s' $((w - 1)) "$line" >&2
-}
-
-# Builds with a bar: cargo's JSON events count the finished crates, the resolved
-# package set is the (upper-bound) total. Ends at 100% only when cargo exits 0.
-progress_build() {
-  manifest=$1
-  total=$(cargo metadata --format-version 1 --manifest-path "$manifest" 2>/dev/null | grep -o '"id":"' | wc -l | tr -d ' ')
-  if [ ! -t 2 ]; then
-    # The caller already said what is happening; keep the log free of cargo's crate lines.
-    cargo build --quiet --locked --release --manifest-path "$manifest" -p veilbridge &
-    CHILD_PID=$!
-    if wait "$CHILD_PID"; then rc=0; else rc=$?; fi
-    CHILD_PID=""
-    return $rc
-  fi
-  cargo build --locked --release --manifest-path "$manifest" -p veilbridge \
-    --message-format=json-render-diagnostics > "$TMP/build.json" 2> "$TMP/build.err" &
-  pid=$!
-  CHILD_PID=$pid
-  while kill -0 "$pid" 2>/dev/null; do
-    n=$(grep -c '"reason":"compiler-artifact"' "$TMP/build.json" 2>/dev/null || true)
-    n=${n:-0}
-    if [ "${total:-0}" -gt 0 ]; then pct=$((n * 99 / total)); else pct=0; fi
-    draw "building" "$pct" "$n/$total crates"
-    sleep 1
-  done
-  if wait "$pid"; then rc=0; else rc=$?; fi
-  CHILD_PID=""
-  if [ $rc = 0 ]; then
-    draw "building" 100 "done"; printf '\n' >&2
-  else
-    printf '\r%-*s\n' "$(width)" "" >&2
-    tail -5 "$TMP/build.err" >&2
-  fi
-  return $rc
 }
 
 # Fetches url into out. The HTTP status is written to $TMP/curl.code and curl's own
@@ -245,34 +214,21 @@ finish() {
   say "  veilbridge serve dashboard             the web console"
 }
 
-# Linux downloads the published binary (x86_64 or aarch64). macOS has no published
-# binary, so it builds from source. Anything else is refused by name.
+# The published binary for this machine: Linux and macOS, on x86_64 or aarch64.
 detect_target() {
   case "$(uname -s)" in
     Linux) case "$(uname -m)" in
       x86_64|amd64) TARGET="x86_64-unknown-linux-gnu" ;;
       aarch64|arm64) TARGET="aarch64-unknown-linux-gnu" ;;
-      *) die "no binary for this machine ($(uname -m)); builds are for x86_64 and aarch64 Linux" ;;
+      *) die "no binary for this machine ($(uname -s) $(uname -m)); builds are for x86_64 and aarch64 Linux and macOS" ;;
     esac ;;
-    Darwin) TARGET="" ;;
-    *) die "this release is for Linux, or built from source on macOS ($(uname -s) is not supported yet). See https://github.com/$REPO" ;;
+    Darwin) case "$(uname -m)" in
+      x86_64|amd64) TARGET="x86_64-apple-darwin" ;;
+      aarch64|arm64) TARGET="aarch64-apple-darwin" ;;
+      *) die "no binary for this machine ($(uname -s) $(uname -m)); builds are for x86_64 and aarch64 Linux and macOS" ;;
+    esac ;;
+    *) die "this release is for Linux and macOS ($(uname -s) is not supported yet). See https://github.com/$REPO" ;;
   esac
-}
-
-install_from_source() {
-  command -v cargo >/dev/null 2>&1 || die "on macOS, install Rust first (https://rustup.rs) and run this again"
-  command -v git >/dev/null 2>&1 || die "on macOS, git is needed (xcode-select --install)"
-  say "macOS: building from source, this takes a few minutes"
-  case "$VERSION" in
-    latest) git clone --depth 1 "https://github.com/$REPO" "$TMP/src" 2>/dev/null || die "cannot download the source from https://github.com/$REPO" ;;
-    *) git clone --depth 1 --branch "$VERSION" "https://github.com/$REPO" "$TMP/src" 2>/dev/null || die "cannot download $VERSION from https://github.com/$REPO" ;;
-  esac
-  : "${CARGO_TARGET_DIR:=$TMP/target}"
-  export CARGO_TARGET_DIR
-  progress_build "$TMP/src/Cargo.toml" || die "the build failed"
-  mkdir -p "$PREFIX"
-  install -m 0755 "$CARGO_TARGET_DIR/release/veilbridge" "$PREFIX/veilbridge"
-  finish
 }
 
 install_from_release() {
@@ -296,8 +252,19 @@ install_from_release() {
   [ "$EXPECTED" = "$ACTUAL" ] || die "checksum mismatch: refusing to install (expected $EXPECTED, got $ACTUAL)"
   tar -xzf "$TMP/$ASSET" -C "$TMP"
   [ -x "$TMP/veilbridge" ] || die "the archive does not contain a veilbridge binary"
+  # A binary that cannot run must not replace a working install.
+  if ! "$TMP/veilbridge" --version > "$TMP/version.out" 2> "$TMP/version.err"; then
+    err=$(awk 'NF && !seen[$0]++' "$TMP/version.err" 2>/dev/null | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+    if [ -z "$err" ]; then err="(no error output)"; fi
+    die "the downloaded binary did not run, so nothing was changed: $err"
+  fi
   mkdir -p "$PREFIX"
-  install -m 0755 "$TMP/veilbridge" "$PREFIX/veilbridge"
+  # Install beside the old binary, then rename it into place.
+  NEW_BIN="$PREFIX/.veilbridge.new.$$"
+  cp "$TMP/veilbridge" "$NEW_BIN" || die "cannot write $NEW_BIN"
+  chmod 0755 "$NEW_BIN" || die "cannot make $NEW_BIN executable"
+  mv -f "$NEW_BIN" "$PREFIX/veilbridge" || die "cannot replace $PREFIX/veilbridge"
+  NEW_BIN=""
   finish
 }
 
@@ -311,11 +278,7 @@ main() {
   trap 'on_signal 130' INT
   trap 'on_signal 143' TERM
 
-  if [ -z "$TARGET" ]; then
-    install_from_source
-  else
-    install_from_release
-  fi
+  install_from_release
 }
 
 main "$@"

@@ -294,8 +294,8 @@ function ConfigurationPage() {
       <DocP>
         <InlineCode>veilbridge update</InlineCode> replaces an installed binary with a published release,
         checksum-verified against the release&apos;s <InlineCode>SHASUMS256.txt</InlineCode>, without rerunning the
-        installer. The published binaries are Linux x86_64 and aarch64; on macOS build from source instead
-        (<InlineCode>cargo build --release -p veilbridge</InlineCode>).
+        installer. The published binaries are for Linux and macOS, x86_64 and aarch64; the Linux ones need glibc
+        2.35 or newer.
       </DocP>
       <DocUl>
         <li>

@@ -92,19 +92,20 @@ function DocsOverview() {
 
       <DocH2 id="quick-start">Quick start</DocH2>
       <DocP>
-        <InlineCode>v0.8.5</InlineCode> is out on GitHub Releases and installs on Linux (x86_64 or aarch64), or builds from source on macOS:
+        <InlineCode>v0.8.6</InlineCode> is out on GitHub Releases and installs on Linux and macOS (x86_64 or aarch64):
       </DocP>
       <CommandBlock label="install" command={INSTALL_COMMAND} />
       <DocP>
         It installs into <InlineCode>~/.veilbridge/bin</InlineCode>, adds that absolute path to PATH in the shell files
-        it finds (zsh, bash, fish) and prints the command to reload your shell. On macOS it builds the same source
-        (needs Rust and git). GitHub&apos;s latest skips pre-releases; pin one with{' '}
+        it finds (zsh, bash, fish) and prints the command to reload your shell. It downloads a checksum-verified
+        release binary for Linux or macOS (x86_64 or aarch64); the Linux binaries need glibc 2.35 or newer.
+        GitHub&apos;s latest skips pre-releases; pin one with{' '}
         <InlineCode>VEILBRIDGE_VERSION</InlineCode> (for example <InlineCode>VEILBRIDGE_VERSION={PRERELEASE}</InlineCode>).
       </DocP>
       <DocP>
         To update an installed copy in place, run <InlineCode>veilbridge update</InlineCode>: it downloads the release,
-        verifies its checksum and replaces the binary atomically (published for Linux x86_64/aarch64; on macOS install
-        from source instead).{' '}
+        verifies its checksum and replaces the binary atomically (published for Linux and macOS, x86_64 and
+        aarch64).{' '}
         <InlineCode>veilbridge update --check</InlineCode> only reports the available version, and{' '}
         <InlineCode>--version TAG</InlineCode> pins a release (pre-releases must be named).
       </DocP>

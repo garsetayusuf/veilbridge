@@ -33,6 +33,11 @@ bad() { FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$1"; }
 expect() { desc=$1; shift; if "$@"; then ok "$desc"; else bad "$desc"; fi; }
 expect_not() { desc=$1; shift; if "$@"; then bad "$desc"; else ok "$desc"; fi; }
 dir_empty() { [ -z "$(find "$1" -mindepth 1 -maxdepth 1 -print 2>/dev/null | head -1)" ]; }
+no_new_bin() { [ -z "$(find "$1" -maxdepth 1 -name '.veilbridge.new.*' -print 2>/dev/null | head -1)" ]; }
+binary_prints() { # binary substring
+  got=$("$1" --version 2>&1) || return 1
+  case "$got" in *"$2"*) return 0 ;; *) return 1 ;; esac
+}
 dir_list() { find "$1" -mindepth 1 -maxdepth 1 -print 2>/dev/null | tr '\n' ' '; }
 
 # --- fake tools on PATH ----------------------------------------------------------
@@ -48,33 +53,7 @@ case "${1:-}" in
 esac
 EOF
 
-# git clone and cargo build stand-ins for the Darwin source path: no network, no Rust.
-cat > "$BIN/git" <<'EOF'
-#!/bin/sh
-if [ -n "${STUB_LOG:-}" ]; then printf 'git %s\n' "$*" >> "$STUB_LOG"; fi
-if [ "$1" = clone ]; then
-  for last in "$@"; do :; done
-  mkdir -p "$last" || exit 1
-  : > "$last/Cargo.toml" || exit 1
-  exit 0
-fi
-exit 1
-EOF
-
-cat > "$BIN/cargo" <<'EOF'
-#!/bin/sh
-if [ -n "${STUB_LOG:-}" ]; then printf 'cargo %s\n' "$*" >> "$STUB_LOG"; fi
-case "${1:-}" in
-  metadata) printf '{"id":"1"},{"id":"2"}\n' ;;
-  build)
-    mkdir -p "$CARGO_TARGET_DIR/release" || exit 1
-    printf '#!/bin/sh\necho "veilbridge 9.9.9"\n' > "$CARGO_TARGET_DIR/release/veilbridge" || exit 1
-    chmod +x "$CARGO_TARGET_DIR/release/veilbridge"
-    ;;
-  *) exit 1 ;;
-esac
-EOF
-chmod +x "$BIN/uname" "$BIN/git" "$BIN/cargo"
+chmod +x "$BIN/uname"
 
 # --- mock release server -----------------------------------------------------------
 cat > "$TMP/mockserver.py" <<'PY'
@@ -252,22 +231,40 @@ closed_port() {
   python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'
 }
 
-ASSET="veilbridge-x86_64-unknown-linux-gnu.tar.gz"
-mkdir -p "$TMP/asset"
-printf '#!/bin/sh\necho "veilbridge 9.9.9"\n' > "$TMP/asset/veilbridge"
-chmod +x "$TMP/asset/veilbridge"
-for d in "$TMP/good" "$TMP/bad"; do
-  mkdir -p "$d/releases/latest/download"
-  tar -czf "$d/releases/latest/download/$ASSET" -C "$TMP/asset" veilbridge
+# One archive per OS/processor pair, each naming its target so a test can see
+# which asset was downloaded.
+TARGETS="x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin"
+for target in $TARGETS; do
+  mkdir -p "$TMP/asset-$target"
+  printf '#!/bin/sh\necho "veilbridge 9.9.9 %s"\n' "$target" > "$TMP/asset-$target/veilbridge"
+  chmod +x "$TMP/asset-$target/veilbridge"
+  for d in "$TMP/good" "$TMP/bad"; do
+    mkdir -p "$d/releases/latest/download"
+    tar -czf "$d/releases/latest/download/veilbridge-$target.tar.gz" -C "$TMP/asset-$target" veilbridge
+    printf '%s  %s\n' "$(sha_of "$d/releases/latest/download/veilbridge-$target.tar.gz")" "veilbridge-$target.tar.gz" >> "$d/releases/latest/download/SHASUMS256.txt"
+  done
 done
-printf '%s  %s\n' "$(sha_of "$TMP/good/releases/latest/download/$ASSET")" "$ASSET" > "$TMP/good/releases/latest/download/SHASUMS256.txt"
+# The bad release has checksums that do not match.
 zeros=$(printf '%064s' '' | tr ' ' '0')
-printf '%s  %s\n' "$zeros" "$ASSET" > "$TMP/bad/releases/latest/download/SHASUMS256.txt"
+: > "$TMP/bad/releases/latest/download/SHASUMS256.txt.new"
+for target in $TARGETS; do
+  printf '%s  %s\n' "$zeros" "veilbridge-$target.tar.gz" >> "$TMP/bad/releases/latest/download/SHASUMS256.txt.new"
+done
+mv "$TMP/bad/releases/latest/download/SHASUMS256.txt.new" "$TMP/bad/releases/latest/download/SHASUMS256.txt"
+
+# A release whose binary cannot run (valid checksum, --version fails).
+BADRUN_DIR="$TMP/good/badrun/releases/latest/download"
+mkdir -p "$BADRUN_DIR" "$TMP/asset-bad"
+printf '#!/bin/sh\necho "this binary cannot run" >&2\nexit 3\n' > "$TMP/asset-bad/veilbridge"
+chmod +x "$TMP/asset-bad/veilbridge"
+tar -czf "$BADRUN_DIR/veilbridge-x86_64-unknown-linux-gnu.tar.gz" -C "$TMP/asset-bad" veilbridge
+printf '%s  %s\n' "$(sha_of "$BADRUN_DIR/veilbridge-x86_64-unknown-linux-gnu.tar.gz")" "veilbridge-x86_64-unknown-linux-gnu.tar.gz" > "$BADRUN_DIR/SHASUMS256.txt"
 
 GOOD_PORT=$(start_server "$TMP/good" "$TMP/good.port")
 BAD_PORT=$(start_server "$TMP/bad" "$TMP/bad.port")
 GOOD_BASE="http://127.0.0.1:$GOOD_PORT/releases"
 BAD_BASE="http://127.0.0.1:$BAD_PORT/releases"
+BADRUN_BASE="http://127.0.0.1:$GOOD_PORT/badrun/releases"
 NOPE_BASE="http://127.0.0.1:$GOOD_PORT/nope/releases"
 E500_BASE="http://127.0.0.1:$GOOD_PORT/e500/releases"
 SLOW_BASE="http://127.0.0.1:$GOOD_PORT/slow/releases"
@@ -285,7 +282,7 @@ run_any() { # script home [base_url]
   OUT="$TMP/out.txt"
   env -i PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$home" TERM=dumb \
     FAKE_OS="${FAKE_OS:-Linux}" FAKE_ARCH="${FAKE_ARCH:-x86_64}" \
-    VEILBRIDGE_BASE_URL="$base" STUB_LOG="$TMP/stub.log" \
+    VEILBRIDGE_BASE_URL="$base" \
     sh "$script" > "$OUT" 2>&1 < /dev/null
   RC=$?
 }
@@ -299,7 +296,7 @@ run_install_pty() { # home [base_url]
   OUT="$TMP/out.txt"
   env -i PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$home" TERM=dumb \
     FAKE_OS="${FAKE_OS:-Linux}" FAKE_ARCH="${FAKE_ARCH:-x86_64}" \
-    VEILBRIDGE_BASE_URL="$base" STUB_LOG="$TMP/stub.log" \
+    VEILBRIDGE_BASE_URL="$base" \
     python3 "$TMP/runpty.py" "$OUT" sh "$INSTALL"
   RC=$?
 }
@@ -454,38 +451,76 @@ test_truncation() {
   done
 }
 
-test_darwin_path() { # run with uname saying Darwin and stub git/cargo
+test_platform_targets() {
+  for spec in "Linux x86_64" "Linux aarch64" "Darwin x86_64" "Darwin arm64"; do
+    os=${spec%% *}; arch=${spec#* }
+    case "$os/$arch" in
+      Linux/x86_64) want="x86_64-unknown-linux-gnu" ;;
+      Linux/aarch64) want="aarch64-unknown-linux-gnu" ;;
+      Darwin/x86_64) want="x86_64-apple-darwin" ;;
+      Darwin/arm64) want="aarch64-apple-darwin" ;;
+    esac
+    H="$TMP/h-target-$os-$arch"; mkdir -p "$H"
+    FAKE_OS=$os; FAKE_ARCH=$arch
+    run_install "$H" "$GOOD_BASE"
+    FAKE_OS=Linux; FAKE_ARCH=x86_64
+    expect "$os/$arch: exits 0 (rc=$RC)" test "$RC" = 0
+    expect "$os/$arch: downloaded the $want asset" grep -qF "veilbridge 9.9.9 $want" "$OUT"
+    expect "$os/$arch: installs the binary" test -x "$H/.veilbridge/bin/veilbridge"
+    expect "$os/$arch: installed binary reports its target" binary_prints "$H/.veilbridge/bin/veilbridge" "veilbridge 9.9.9 $want"
+    expect_not "$os/$arch: does not build from source" grep -qF "building from source" "$OUT"
+  done
+}
+
+test_darwin_bash_profile() { # uname saying Darwin; the mock release has the Darwin archive
   H="$TMP/h-darwin"; mkdir -p "$H"
   printf 'export KEEP_ME=1\n' > "$H/.profile"
-  rm -f "$TMP/stub.log"
   FAKE_OS=Darwin
-  run_install "$H"
+  FAKE_ARCH=arm64
+  run_install "$H" "$GOOD_BASE"
   FAKE_OS=Linux
-  expect "macOS path: exits 0 with the stub toolchain (rc=$RC)" test "$RC" = 0
+  FAKE_ARCH=x86_64
+  expect "macOS path: exits 0 (rc=$RC)" test "$RC" = 0
   line="export PATH=\"$H/.veilbridge/bin:\$PATH\""
   expect "macOS path: PATH line added to the existing ~/.profile" grep -qF -- "$line" "$H/.profile"
   expect "macOS path: ~/.profile keeps its content" grep -qF "KEEP_ME=1" "$H/.profile"
   expect_not "macOS path: no ~/.bash_profile created to hide ~/.profile" test -e "$H/.bash_profile"
-  expect "macOS path: installs the built binary" test -x "$H/.veilbridge/bin/veilbridge"
-  expect "macOS path: prints the version" grep -qF "veilbridge 9.9.9" "$OUT"
-  expect "macOS path: the source build uses --locked" grep -qF -- "--locked" "$TMP/stub.log"
+  expect "macOS path: installs the downloaded binary" test -x "$H/.veilbridge/bin/veilbridge"
+  expect "macOS path: prints the version" grep -qF "veilbridge 9.9.9 aarch64-apple-darwin" "$OUT"
 
   H2="$TMP/h-darwin-existing"; mkdir -p "$H2"
   printf 'export FROM_PROFILE=1\n' > "$H2/.profile"
   printf 'export FROM_BASH_PROFILE=1\n' > "$H2/.bash_profile"
   FAKE_OS=Darwin
-  run_install "$H2"
+  FAKE_ARCH=arm64
+  run_install "$H2" "$GOOD_BASE"
   FAKE_OS=Linux
+  FAKE_ARCH=x86_64
   line2="export PATH=\"$H2/.veilbridge/bin:\$PATH\""
   expect "macOS path: an existing ~/.bash_profile is reused" grep -qF -- "$line2" "$H2/.bash_profile"
   expect_not "macOS path: ~/.profile untouched when ~/.bash_profile exists" grep -qF "veilbridge/bin" "$H2/.profile"
+}
+
+test_bad_binary_keeps_the_old_install() {
+  H="$TMP/h-badrun"; mkdir -p "$H"
+  run_install "$H" "$GOOD_BASE"
+  expect "bad binary: a working install first (rc=$RC)" test "$RC" = 0
+  before=$(cat "$H/.veilbridge/bin/veilbridge")
+  run_install "$H" "$BADRUN_BASE"
+  expect "bad binary: installer exits 1 (got $RC)" test "$RC" = 1
+  expect "bad binary: shows the error" grep -qF "this binary cannot run" "$OUT"
+  expect "bad binary: the old binary still runs" binary_prints "$H/.veilbridge/bin/veilbridge" "veilbridge 9.9.9 x86_64-unknown-linux-gnu"
+  expect "bad binary: the old binary is unchanged" test "$(cat "$H/.veilbridge/bin/veilbridge")" = "$before"
+  expect "bad binary: no temp file left beside it" no_new_bin "$H/.veilbridge/bin"
 }
 
 test_install_twice
 test_signals
 test_download_errors
 test_truncation
-test_darwin_path
+test_platform_targets
+test_darwin_bash_profile
+test_bad_binary_keeps_the_old_install
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

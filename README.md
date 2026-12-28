@@ -51,7 +51,7 @@ veilbridge run claude-code             # start it, protected
 
 <br>
 
-Linux (x86_64, aarch64) downloads a checksum-verified binary. macOS builds from source and needs Rust and git.
+Linux and macOS (x86_64, aarch64) download a checksum-verified binary. The Linux binaries need glibc 2.35 or newer.
 
 The default folder is `~/.veilbridge/bin`, added to your PATH. Use `VEILBRIDGE_PREFIX` to change it, or `VEILBRIDGE_VERSION` to pin a release.
 
@@ -93,7 +93,7 @@ Cursor with hooks alone leaks 1 of 11: a pasted prompt. Counts include only scen
 | `scan FILE` | Find secrets in a file |
 | `status` · `doctor` | Check the setup |
 | `serve dashboard` | Open the web console |
-| `update` | Update to the latest release (Linux) |
+| `update` | Update to the latest release (Linux and macOS) |
 | `uninstall` | Remove Veilbridge from your agents |
 
 Prefix each with `veilbridge`. [All commands and flags](crates/veilbridge/README.md)

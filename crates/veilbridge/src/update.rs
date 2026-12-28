@@ -31,13 +31,12 @@ pub struct UpdateOptions {
 
 /// The release asset for this machine, named as the installer names it.
 fn target() -> Result<&'static str> {
-    if std::env::consts::OS != "linux" {
-        bail!("no published binary for {} (the releases are Linux x86_64 and aarch64); on macOS build from source: cargo build --release -p veilbridge; see https://github.com/{REPO}", std::env::consts::OS);
-    }
-    match std::env::consts::ARCH {
-        "x86_64" => Ok("x86_64-unknown-linux-gnu"),
-        "aarch64" => Ok("aarch64-unknown-linux-gnu"),
-        other => bail!("no binary for this machine ({other}); builds are for x86_64 and aarch64 Linux"),
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => Ok("x86_64-unknown-linux-gnu"),
+        ("linux", "aarch64") => Ok("aarch64-unknown-linux-gnu"),
+        ("macos", "aarch64") => Ok("aarch64-apple-darwin"),
+        ("macos", "x86_64") => Ok("x86_64-apple-darwin"),
+        (os, arch) => bail!("no published binary for {os} {arch} (the releases are Linux and macOS, x86_64 and aarch64); see https://github.com/{REPO}"),
     }
 }
 
